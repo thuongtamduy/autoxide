@@ -556,7 +556,7 @@ async fn khong_ro_ri_giua_khach() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .tenant("a")
-            .tenant_dedicated("b")
+            .tenant("b")
             .user_in("a", "admin-a", 1, &ALL)
             .user_in("b", "admin-b", 2, &ALL)
             .module(crate::module())

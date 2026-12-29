@@ -1,8 +1,5 @@
 //! The notifications already received (`kernel_inbound_deliveries`), in the database of the tenant that received each: written
 //! in the module's own transaction, so a notification counts as received exactly when what the module stored is committed.
-//!
-//! On a merge the rows go with the data; on a split both tenants keep them, since either may be offered the notification
-//! when it is sent again.
 
 use jiff::SignedDuration;
 use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _};
@@ -65,14 +62,12 @@ impl Migration for InboundDeliveries {
     }
 }
 
-/// The key of notification `id` sent to webhook `path` at an address `issuer` gave out. The issuer is part of it: once two
-/// tenants are merged, their two provider accounts may number their notifications alike.
+/// The key of notification `id` sent to webhook `path` of `tenant`.
 //
-// Băm về một UUID thay vì giữ nguyên chữ: khoá ngắn và cố định, ID của nhà cung cấp dài bao nhiêu cũng được, và bước so khoá
-// của lượt tách / gộp tra theo cột UUID được.
-pub(super) fn delivery_key(issuer: TenantId, path: &str, id: &str) -> Uuid {
+// Băm về một UUID thay vì giữ nguyên chữ: khoá ngắn và cố định, ID của nhà cung cấp dài bao nhiêu cũng được.
+pub(super) fn delivery_key(tenant: TenantId, path: &str, id: &str) -> Uuid {
     let mut hash = Sha256::new();
-    hash.update(issuer.as_uuid().as_bytes());
+    hash.update(tenant.as_uuid().as_bytes());
     // Độ dài đứng trước chữ: hai cặp (path, id) khác nhau không bao giờ nối thành cùng một chuỗi.
     hash.update((path.len() as u64).to_be_bytes());
     hash.update(path.as_bytes());

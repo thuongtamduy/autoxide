@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::unstable::storage::{
-    DownloadHeaders, PresignedDownload, PresignedUpload, Storage, StorageLocation, StorageOpener,
-    StoredFile, UploadConstraints, UploadedPart,
+    DownloadHeaders, PresignedDownload, PresignedUpload, Storage, StoredFile, UploadConstraints,
+    UploadedPart,
 };
 use bytes::Bytes;
 use futures_util::{StreamExt as _, TryStreamExt as _};
@@ -222,52 +222,6 @@ impl Storage for MemoryStorage {
     async fn abort_multipart_upload(&self, _key: &str, upload_id: &str) -> Result<(), Error> {
         self.uploads().remove(upload_id);
         Ok(())
-    }
-}
-
-/// Opener of per-placement storage for tests: one [`MemoryStorage`] per place (`dir` of local
-/// storage, `bucket` of S3), created the first time it is opened. Pass it to the app with
-/// `.provide::<dyn StorageOpener>(opener)`; tests inspect content with [`MemoryStorageOpener::store`].
-#[derive(Clone, Default)]
-pub struct MemoryStorageOpener {
-    stores: std::sync::Arc<Mutex<std::collections::HashMap<String, std::sync::Arc<MemoryStorage>>>>,
-}
-
-impl std::fmt::Debug for MemoryStorageOpener {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("MemoryStorageOpener").finish_non_exhaustive()
-    }
-}
-
-impl MemoryStorageOpener {
-    /// Opener with no storage yet.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Storage at place `place` (created if missing).
-    pub fn store(&self, place: &str) -> std::sync::Arc<MemoryStorage> {
-        let mut stores = self.stores.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        stores.entry(place.to_owned()).or_default().clone()
-    }
-
-    /// Makes place `place` point to an existing `store` (e.g. the app's shared storage): two different
-    /// configurations that resolve to the same place.
-    pub fn alias(&self, place: &str, store: std::sync::Arc<MemoryStorage>) {
-        let mut stores = self.stores.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        stores.insert(place.to_owned(), store);
-    }
-}
-
-impl StorageOpener for MemoryStorageOpener {
-    fn open(&self, location: &StorageLocation) -> Result<std::sync::Arc<dyn Storage>, Error> {
-        let place = match location {
-            StorageLocation::Local { dir } => dir.clone(),
-            StorageLocation::S3(s3) => s3.bucket.clone(),
-            _ => return Err(Error::internal("unsupported storage location")),
-        };
-        let store: std::sync::Arc<dyn Storage> = self.store(&place);
-        Ok(store)
     }
 }
 

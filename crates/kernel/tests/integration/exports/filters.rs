@@ -191,7 +191,6 @@ async fn key_hep_khong_thay_gia_tri_loc() {
         let (status, created) = start(&bench, "ada", given.clone()).await;
         assert_eq!(status, StatusCode::CREATED, "{created}");
         let id = created["data"]["id"].as_str().unwrap().to_owned();
-        let query = format!("{{ kernel_get_export(id: \"{id}\") {{ id filters }} }}");
         for (token, shown) in [("ada-key", true), ("ada-fenced", false), ("ada-unit", false)] {
             let expected = if shown { given.clone() } else { Value::Null };
             let one = bench.send(Method::GET, token, &format!("/{id}")).await.1;
@@ -207,11 +206,6 @@ async fn key_hep_khong_thay_gia_tri_loc() {
             let seen = seen.structured_content.unwrap();
             assert_eq!(seen["data"][0]["filters"], expected, "{token}: {seen}");
             mcp.cancel().await.unwrap();
-
-            let asked = bench.app.post("/api/v1/graphql").token(token);
-            let answer = asked.json(json!({"query": query})).send().await.unwrap().json();
-            let found = &answer["data"]["kernel_get_export"];
-            assert_eq!((&found["id"], &found["filters"]), (&json!(id), &expected), "{answer}");
         }
         for token in ["ada-fenced", "ada-unit"] {
             let (status, own) = start(&bench, token, given.clone()).await;
@@ -237,7 +231,6 @@ async fn loi_cua_handler_khong_mang_gia_tri_loc() {
             ("broken", None),
             ("down", None),
             // Tín hiệu cho hàng đợi: lượt chờ, không hỏng.
-            ("moving", None),
             ("put_off", None),
         ] {
             let (status, created) =

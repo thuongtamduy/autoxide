@@ -228,13 +228,11 @@ impl Reach {
 ///
 /// - **Same rule as the permission check.** For a permission some enabled module declares, an account is listed if
 ///   and only if the check described by the [`HolderQuery`] passes for it when it acts on its own outside a request
-///   (whether the permission is scoped is read from the declaration, not from the value passed): deny wins, the
-///   tenant's guardrail
-///   applies, a role requiring two-step sign-in counts only once the account has turned it on, an eligible role
+///   (whether the permission is scoped is read from the declaration, not from the value passed): deny wins, a role requiring two-step sign-in counts only once the account has turned it on, an eligible role
 ///   only while an activation runs.
 /// - **Conditions only known at call time count as met**: the IP range and time window of a membership, and
 ///   re-authentication (step-up). Whoever acts on the answer for a person (sends, assigns) checks again then.
-/// - **Only accounts of `tenant`**: never people who enter it through a delegation from a parent tenant or a
+/// - **Only accounts of `tenant`**: never people who enter it through a
 ///   platform support grant (they have no account here), never end users (no permissions), never locked or
 ///   deleted accounts. A tenant that is not serving (suspended, maintenance) is an error, as for a request.
 /// - A unit that is not a unit of `tenant` is 404 `org_not_found`. A permission no enabled module declares is

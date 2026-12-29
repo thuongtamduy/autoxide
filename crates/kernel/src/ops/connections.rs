@@ -157,8 +157,8 @@ async fn save(tenant: &TenantContext, key: Key, error: Option<String>) {
     }
 }
 
-/// One connection of one tenant on one opened database ([`Database::instance`](crate::database::Database)): two
-/// databases may hold the same tenant ID (the default tenant), and each has its own row.
+/// One connection of one tenant on one opened database ([`Database::instance`](crate::database::Database)): the
+/// databases of two tests hold the same tenant ID (the default tenant), and each has its own row.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct Key {
     database: u64,
@@ -434,7 +434,7 @@ mod tests {
     }
 
     // Đường nóng: dùng kết nối liên tục với cùng kết quả chỉ ghi một lần mỗi phút; đổi kết quả thì ghi ngay. Một lần
-    // mở database khác (test khác, placement khác) với cùng mã khách (khách mặc định) không bị bỏ ghi theo bộ nhớ của
+    // mở database khác (test khác) với cùng mã khách (khách mặc định) không bị bỏ ghi theo bộ nhớ của
     // lần mở trước.
     #[tokio::test]
     async fn chi_ghi_khi_trang_thai_doi() {

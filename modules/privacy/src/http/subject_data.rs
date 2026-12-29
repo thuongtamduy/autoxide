@@ -29,8 +29,8 @@ pub(crate) struct SubjectDataRequest {
     /// kind `contact`; it may also be omitted while a request of the person keeps that address (`contact_email`).
     #[schema(write_only, example = "guest@example.com")]
     pub value: Option<String>,
-    /// `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a
-    /// subject of a merged tenant). What they hold stays there. No effect for kind `contact`: its id is known, so the
+    /// `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (the
+    /// secret key it was hashed with was removed). What they hold stays there. No effect for kind `contact`: its id is known, so the
     /// modules are always asked.
     #[schema(example = false)]
     pub skip_modules: Option<bool>,
@@ -112,8 +112,10 @@ pub(super) async fn export_subject(
 /// Every other module erases what it holds about them, then their identifier (the email or phone number no longer finds
 /// them), birth date and current consents are removed and their open requests closed; the consent history stays under
 /// the bare id as proof. If a module fails, the subject stays and `503 kernel.subject_data_failed` names it: send the same call
-/// again to finish (for an AI agent, with a new approval). For a user, delete the account instead. Requires `privacy.requests.manage` for the whole tenant. An AI
-/// agent's call waits for a person's approval (202).
+/// again to finish (for an AI agent, with a new approval). For a user, delete the account instead; only a user (kind `user`) who has neither
+/// an account nor access in this tenant is erased here: every module of this tenant deletes its part within moments, as after an
+/// account deletion, their open requests close by themselves, and no other tenant is touched. Requires `privacy.requests.manage`
+/// for the whole tenant. An AI agent's call waits for a person's approval (202).
 #[endpoint(
     post,
     path = "/subjects/{id}/erase",
@@ -122,10 +124,10 @@ pub(super) async fn export_subject(
     params(("id" = Uuid, Path, description = "Id of the subject.")),
     request_body = SubjectDataRequest,
     responses(
-        (status = 204, description = "Erased."),
+        (status = 204, description = "Erased; for a user, being erased by every module."),
         (status = 403, description = "Missing permission `privacy.requests.manage` (`permission_denied`), or held only below the root unit (`org_out_of_scope`).", body = Problem),
         (status = 404, description = "No subject with this id, or already erased; code `privacy.subject_not_found`.", body = Problem),
-        (status = 409, description = "The subject is a user account; code `privacy.subject_is_user`.", body = Problem),
+        (status = 409, description = "The subject is a user with an account or access in this tenant; code `privacy.subject_is_user`.", body = Problem),
         (status = 422, description = "`value` is missing, invalid or not this subject's; see `errors`.", body = Problem),
         (status = 503, description = "A module could not finish; send the call again. Code `kernel.subject_data_failed`.", body = Problem),
     )

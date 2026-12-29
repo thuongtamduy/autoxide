@@ -45,9 +45,9 @@ pub(crate) fn all(service: Arc<ExportService>) -> Vec<Tool> {
             "list_exporters",
             "List the exporters you may run (bulk export to a CSV file), by key, with the columns each writes and \
              the filters it takes, with their types.",
-            move |tenant: TenantContext, principal: Principal, input: PageInput| {
+            move |_tenant: TenantContext, principal: Principal, input: PageInput| {
                 let exporters = exporters.clone();
-                async move { exporters.exporters(&tenant, &principal, &input.natural_page()?).await }
+                async move { exporters.exporters(&principal, &input.natural_page()?) }
             },
         )
         .for_any_signed_in()

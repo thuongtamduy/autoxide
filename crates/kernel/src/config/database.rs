@@ -96,12 +96,17 @@ impl DatabaseUrl {
         redact_password(&self.url)
     }
 
-    /// The file path of a SQLite URL; `None` for Postgres and for in-memory SQLite.
+    /// The file a SQLite URL opens, with `%XX` sequences decoded as the driver decodes them; `None` for Postgres, for
+    /// in-memory SQLite, and for a path that is not UTF-8 once decoded (the driver refuses to open it).
     pub fn sqlite_path(&self) -> Option<PathBuf> {
         if self.backend != DatabaseBackend::Sqlite || self.is_sqlite_in_memory() {
             return None;
         }
-        Some(PathBuf::from(sqlite_location(&self.url).0))
+        // Mọi chỗ (khoá migration, quyền file, dọn file) dùng đường dẫn này: chưa giải mã thì hai cách viết cùng một file
+        // cho hai khoá khác nhau, và thư mục thừa tên có `%20`.
+        String::from_utf8(percent_decoded_bytes(sqlite_location(&self.url).0))
+            .ok()
+            .map(PathBuf::from)
     }
 
     /// Whether the URL points to an in-memory SQLite database (`sqlite::memory:`, `?mode=memory`)?
@@ -109,8 +114,12 @@ impl DatabaseUrl {
         let (path, query) = sqlite_location(&self.url);
         self.backend == DatabaseBackend::Sqlite
             && (path.is_empty()
-                || path == ":memory:"
-                || query.split('&').any(|p| p == "mode=memory"))
+                // So sau khi giải mã: driver so chữ thô, nhưng SQLite vẫn mở tên file `:memory:` trong bộ nhớ.
+                || percent_decoded(path) == ":memory:"
+                // Driver giải mã cả tên lẫn giá trị của tham số.
+                || query
+                    .split('&')
+                    .any(|pair| matches!(percent_decoded(pair).as_str(), "mode=memory" | "vfs=memdb")))
     }
 }
 
@@ -120,6 +129,13 @@ impl FromStr for DatabaseUrl {
 
     fn from_str(url: &str) -> Result<Self, Self::Err> {
         let backend = if url.starts_with("sqlite:") {
+            // SQLite tự hiểu tên file `file:…` là một URI thứ hai, có tham số riêng (kể cả chạy trong bộ nhớ): file thật mở
+            // ra không còn là `sqlite_path()`.
+            if percent_decoded(sqlite_location(url).0).starts_with("file:") {
+                return Err("must hold a file path after `sqlite:`, not a SQLite `file:` URI — for example \
+                            `sqlite://data/autoxide.sqlite`"
+                    .to_owned());
+            }
             DatabaseBackend::Sqlite
         } else if url.starts_with("postgres://") || url.starts_with("postgresql://") {
             DatabaseBackend::Postgres
@@ -193,12 +209,18 @@ fn redact_query_password(text: &str) -> String {
 
 /// `text` with `%XX` sequences decoded (bytes that are not valid UTF-8 become `?`).
 fn percent_decoded(text: &str) -> String {
+    String::from_utf8_lossy(&percent_decoded_bytes(text)).replace('\u{fffd}', "?")
+}
+
+/// `text` with `%XX` sequences decoded; a `%` not followed by two hexadecimal digits stays as it is.
+fn percent_decoded_bytes(text: &str) -> Vec<u8> {
+    let digit = |byte: u8| char::from(byte).to_digit(16).and_then(|digit| u8::try_from(digit).ok());
     let bytes = text.as_bytes();
     let mut decoded = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {
-        let hex = bytes.get(index + 1..index + 3).and_then(|pair| std::str::from_utf8(pair).ok());
-        match (bytes[index], hex.and_then(|pair| u8::from_str_radix(pair, 16).ok())) {
+        let hex = bytes.get(index + 1..index + 3);
+        match (bytes[index], hex.and_then(|pair| Some(digit(pair[0])? * 16 + digit(pair[1])?))) {
             (b'%', Some(byte)) => {
                 decoded.push(byte);
                 index += 3;
@@ -209,7 +231,7 @@ fn percent_decoded(text: &str) -> String {
             }
         }
     }
-    String::from_utf8_lossy(&decoded).replace('\u{fffd}', "?")
+    decoded
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -310,17 +332,46 @@ mod tests {
             ("sqlite://data/autoxide.sqlite?mode=rwc", "data/autoxide.sqlite"),
             ("sqlite:data/autoxide.sqlite", "data/autoxide.sqlite"),
             ("sqlite:///var/lib/autoxide/db.sqlite", "/var/lib/autoxide/db.sqlite"),
+            // `%xx` giải mã như driver; `%` lẻ hay không phải hex giữ nguyên (`%+1` cũng vậy), `?` mã hoá thuộc tên file.
+            ("sqlite:///data/my%20app/app.sqlite", "/data/my app/app.sqlite"),
+            ("sqlite:///data/my app/app.sqlite", "/data/my app/app.sqlite"),
+            ("sqlite://data/a%3Fb%23c.sqlite?mode=rwc", "data/a?b#c.sqlite"),
+            ("sqlite://data/%C4%91.sqlite", "data/đ.sqlite"),
+            ("sqlite://data/100%.sqlite", "data/100%.sqlite"),
+            ("sqlite://data/%+1%zz.sqlite", "data/%+1%zz.sqlite"),
         ] {
             let config = read(&[("DATABASE_URL", url)]).unwrap();
             assert_eq!(config.url.sqlite_path(), Some(PathBuf::from(path)), "{url}");
         }
         let postgres = read(&[("DATABASE_URL", "postgres://h/db")]).unwrap();
         assert_eq!(postgres.url.sqlite_path(), None);
+        // Giải mã ra không phải UTF-8: driver từ chối URL này, không có file nào.
+        let broken = read(&[("DATABASE_URL", "sqlite://data/%FF.sqlite")]).unwrap();
+        assert_eq!(broken.url.sqlite_path(), None);
+    }
+
+    #[test]
+    fn sqlite_viet_bang_uri_file_bi_tu_choi() {
+        for url in
+            ["sqlite:file::memory:?mode=rwc", "sqlite://file%3A%3Amemory%3A", "sqlite:file:a.db"]
+        {
+            let message = read(&[("DATABASE_URL", url)]).unwrap_err();
+            assert!(message.contains("not a SQLite `file:` URI"), "{url}: {message}");
+        }
     }
 
     #[test]
     fn sqlite_trong_bo_nho_bi_tu_choi() {
-        for url in ["sqlite::memory:", "sqlite://:memory:", "sqlite:", "sqlite://x?mode=memory"] {
+        for url in [
+            "sqlite::memory:",
+            "sqlite://:memory:",
+            "sqlite:",
+            "sqlite://x?mode=memory",
+            "sqlite://%3Amemory%3A",
+            "sqlite://x?mode=%6Demory",
+            "sqlite://x?mode=rwc&%6Dode=mem%6Fry",
+            "sqlite://x?vfs=memdb",
+        ] {
             let message = read(&[("DATABASE_URL", url)]).unwrap_err();
             assert!(
                 message.contains("DATABASE_URL: in-memory SQLite is not supported"),

@@ -23,9 +23,7 @@
 //! Built like `crates/app/src/runtime.rs`: same authenticator (published by a module, or a fake one when the
 //! test declares a `user`), same idempotency, deprecation, request body limit, MCP tools and translations.
 //!
-//! Multiple tenants: `.tenant("a")` adds a tenant on the app's database (shared placement),
-//! `.tenant_dedicated("b")` adds a tenant on its own database (one more empty database of the same kind);
-//! `.placement("p")` adds a dedicated placement with no tenant yet (a target to move a tenant to);
+//! Multiple tenants: `.tenant("a")` adds a tenant next to the default one;
 //! `.user_in("a", "token-a", 1, &[…])` is a user of tenant `a`. Declaring any tenant runs the app in `multi`
 //! mode (bypassing the fact that this mode is not yet open to users); `app.tenant("a")` gives the tenant's
 //! context for calling services directly.
@@ -33,10 +31,8 @@
 //! Custom domains: `.domain("a", "shop-a.test")` attaches a verified domain to tenant `a`;
 //! `app.get(…).host("shop-a.test")` sends a request to that domain. The app never queries real DNS:
 //! the TXT record is set on `app.dns()` ([`FakeDns`]). `.domain_on("a", "north.shop-a.test", org)` attaches the domain
-//! to one organization unit. Tenants' plans: `.plans(&FakePlans)`; event delivery: `app.deliver_events()`.
+//! to one organization unit. Event delivery: `app.deliver_events()`.
 
-use autoxide_kernel::time::Duration;
-use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
@@ -61,11 +57,9 @@ use crate::dns::FakeDns;
 
 mod builder;
 mod probes;
-mod relocation;
 mod request;
 mod users;
 
-pub use relocation::relocation_violations;
 pub use users::FakeUsers;
 
 pub use request::{TestRequest, TestResponse, TestStream};
@@ -139,10 +133,8 @@ pub struct TestAppBuilder<'a> {
     provided: Vec<Provision>,
     users: HashMap<String, Principal>,
     multi: bool,
-    /// Extra tenants declared: (slug, has its own database, slug of the parent tenant).
-    tenants: Vec<(String, bool, Option<String>)>,
-    /// Dedicated placements with no tenant yet (a target to move a tenant to).
-    placements: Vec<String>,
+    /// Extra tenants declared, by slug.
+    tenants: Vec<String>,
     /// Tenant users: (slug, token, caller).
     tenant_users: Vec<(String, String, Principal)>,
     /// Verified domains of tenants: (slug, domain, organization unit it is attached to).
@@ -171,7 +163,6 @@ impl TestApp {
             users: HashMap::new(),
             multi: false,
             tenants: Vec::new(),
-            placements: Vec::new(),
             tenant_users: Vec::new(),
             domains: Vec::new(),
             empty_database: false,
@@ -201,13 +192,13 @@ impl TestApp {
         self.statements.measure(work).await
     }
 
-    /// The app's database registry (mode, placement, tenant lookup).
+    /// The app's tenant registry (mode, tenant lookup).
     #[cfg(feature = "unstable")]
     pub fn registry(&self) -> &DatabaseRegistry {
         &self.registry
     }
 
-    /// The door to other tenants module `manifest` gets at start, over the app's database registry: for a test that
+    /// The door to other tenants module `manifest` gets at start, over the app's tenant registry: for a test that
     /// builds the module's service by hand next to the app. Accepts only the cross-tenant reasons `manifest`
     /// declares, as in production.
     #[cfg(feature = "unstable")]
@@ -215,11 +206,7 @@ impl TestApp {
         &self,
         manifest: &autoxide_kernel::module::Manifest,
     ) -> autoxide_kernel::tenancy::TenantDirectory {
-        crate::host_bridge::tenant_directory(
-            self.registry.clone(),
-            manifest,
-            self.modules.entitlements(),
-        )
+        crate::host_bridge::tenant_directory(self.registry.clone(), manifest)
     }
 
     /// The default tenant (the platform tenant) on the app's database.
@@ -227,69 +214,27 @@ impl TestApp {
         self.registry.default_tenant()
     }
 
-    /// Context of a tenant declared with [`TestAppBuilder::tenant`] /
-    /// [`TestAppBuilder::tenant_dedicated`] (by slug).
+    /// Context of a tenant declared with [`TestAppBuilder::tenant`] (by slug).
     pub async fn tenant(&self, slug: &str) -> Result<TenantContext, TestAppError> {
         self.registry.tenant_by_slug(slug).await.map_err(|e| fail("tenant", e))
     }
 
-    /// Treats every unfinished tenant move as having passed the wait for other servers to see the move
-    /// (cache TTL + the maximum duration of a request): the copy step runs immediately.
-    ///
-    /// Call after `TenantMoves::start`, before `run` / `step` / the worker. This way a test need not lower
-    /// `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS` to 1 second just to get a short wait — that value
-    /// makes ordinary test requests occasionally get cut off (408) when the CI machine is slow.
-    pub async fn skip_move_wait(&self) -> Result<(), TestAppError> {
-        use sea_orm::ConnectionTrait as _;
-        use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
+    /// Makes tenant `slug` read-only, or writable again, as the operator does (`PATCH /api/v1/kernel/tenants/{id}` with
+    /// `read_only`): changes are then refused with `403 tenant_read_only`, except where a route or tool is marked
+    /// `allowed_while_read_only`. Not for the platform tenant, which cannot be read-only.
+    pub async fn set_read_only(&self, slug: &str, read_only: bool) -> Result<(), TestAppError> {
+        use autoxide_kernel::unstable::tenancy::{TenantAdmin, TenantChanges};
 
-        // Lùi `moving_since` một giờ: xa hơn mọi thời gian chờ test đặt, nhưng không đổi gì khác
-        // của lượt dời (trạng thái, lease, bảng đã chép).
-        let earlier = Timestamp::now() - Duration::from_hours(1);
-        let update = Query::update()
-            .table(Alias::new("kernel_tenant_moves"))
-            .value(Alias::new("moving_since"), earlier)
-            .and_where(Expr::col(Alias::new("finished_at")).is_null())
-            .to_owned();
-        self.registry
-            .control()
-            .write()
-            .execute(&update)
+        let admin = self
+            .api::<TenantAdmin>()
+            .ok_or_else(|| fail("set_read_only", "the kernel has no tenant service"))?;
+        let id = self.tenant(slug).await?.id().as_uuid();
+        let changes = TenantChanges::new().read_only(read_only);
+        admin
+            .update(autoxide_kernel::event::Actor::system(), id, changes, None)
             .await
-            .map_err(|e| fail("skip_move_wait", e))?;
+            .map_err(|e| fail("set_read_only", e))?;
         Ok(())
-    }
-
-    /// Like [`skip_move_wait`](Self::skip_move_wait), for tenant split / merge moves: the freeze step does not
-    /// wait for the cache TTL + the maximum request duration. Call after `build`; no need to lower
-    /// `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`.
-    pub fn skip_relocation_wait(&self) -> Result<(), TestAppError> {
-        let relocations = self
-            .api::<autoxide_kernel::unstable::tenancy::TenantRelocations>()
-            .ok_or_else(|| fail("skip_relocation_wait", "the kernel has no relocation service"))?;
-        relocations.skip_settle();
-        Ok(())
-    }
-
-    /// Gives placement `name` its own file storage (`None`: back to the shared storage), as `autoxide placement
-    /// storage` does. Refused with `tenant_placement_storage_in_use` when tenants are on the placement, unless
-    /// `force` (the new storage already holds their files).
-    #[cfg(feature = "unstable")]
-    pub async fn set_placement_storage(
-        &self,
-        name: &str,
-        location: Option<autoxide_kernel::unstable::storage::StorageLocation>,
-        force: bool,
-    ) -> Result<(), Error> {
-        self.placements()?.set_storage(name, location, force).await.map(|_| ())
-    }
-
-    // Quản lý placement là hạng nội bộ của kernel (chỉ binary dùng): module chỉ chạm nó qua hàm trên. Chỉ hàm đó
-    // (sau feature `unstable`) dùng, nên cùng cfg: build không bật `unstable` không có hàm thừa.
-    #[cfg(feature = "unstable")]
-    fn placements(&self) -> Result<crate::host_bridge::Placements, Error> {
-        crate::host_bridge::placements(&self.modules, &self.registry)
-            .map_err(|error| Error::internal(error.to_string()))
     }
 
     /// The app's fake DNS resolver: a custom domain is verified by the TXT record set here

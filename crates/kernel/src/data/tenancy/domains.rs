@@ -11,21 +11,23 @@
 //!   `failed`; deleted → `revoked`. A `verified` domain is rechecked daily: 3 consecutive checks that do
 //!   not find the right record (`check_failures`) → `failed`, and requests to it no longer reach the
 //!   tenant; one successful check resets the count to 0. A DNS that does not answer (error, timeout) does
-//!   not count as "not found": a DNS outage does not take away a tenant's domain. A `failed` domain can be
-//!   verified again (`POST /domains/{id}/verify`). Only a `verified` domain blocks other tenants from claiming
+//!   not count as "not found": a DNS outage does not take away a tenant's domain. Only the daily check counts:
+//!   verifying by hand resets the count when it finds the record, and changes nothing when it does not. A `failed`
+//!   domain can be verified again (`POST /domains/{id}/verify`). Only a `verified` domain blocks other tenants from claiming
 //!   it.
 //! - The record to set: TXT `_autoxide-challenge.<domain>` = `autoxide-verify=<verification_token>`;
 //!   looked up through the trait [`DnsTxtLookup`] (the real one uses `hickory-resolver`, `dns.rs`; tests use
 //!   a fake).
+//! - A tenant waits on at most [`MAX_PENDING`] domains at once (`tenant_domain_pending_limit`).
 //! - `updated_at` is when the status last changed: a `pending` domain fails 7 days after it.
 //! - Event `kernel.domain_added` / `kernel.domain_verified` / `kernel.domain_revoked` /
-//!   `kernel.domain_failed` / `kernel.domain_updated` are written to the `kernel` outbox in the tenant's
-//!   database (like the events of `TenantAdmin`).
+//!   `kernel.domain_failed` / `kernel.domain_updated` are recorded in the transaction that changes the row
+//!   (`control_events`).
 //! - A domain can be attached to a node of the tenant's organization tree (`org_id`): the node must belong to the tenant, asked through the trait [`OrgNodes`] (published by the
 //!   organization-tree module); if nobody publishes it, the domain can only be detached (`null`).
 //!   Attaching / detaching does not change the status or the 7-day deadline.
-//! - The job `kernel.verify_domains` (every 10 minutes) rechecks `pending` domains, and `verified` domains
-//!   more than a day past their last check.
+//! - The job `kernel.verify_domains` (every 10 minutes) checks `pending` domains; the job `kernel.recheck_domains`
+//!   (every 10 minutes) the `verified` domains more than a day past their last check.
 //! - After verification / revocation the domain is removed from the database registry's cache at once;
 //!   other servers see it after at most `AUTOXIDE_TENANCY_CACHE_SECONDS`.
 
@@ -34,7 +36,8 @@ mod dns;
 mod http;
 mod service;
 
-pub(crate) use checks::{VerifyDomains, schedule};
+use checks::Asked;
+pub(crate) use checks::{RecheckDomains, VerifyDomains, recheck_schedule, schedule};
 
 use crate::time::Timestamp;
 use jiff::SignedDuration;
@@ -44,16 +47,20 @@ use std::time::Duration;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use super::admin::TenantRow;
+use super::control_events::ControlEvents;
 use super::errors::{
     self, tenant_domain_dns_failed, tenant_domain_invalid, tenant_domain_not_found,
-    tenant_domain_revoked, tenant_domain_taken,
+    tenant_domain_pending_limit, tenant_domain_revoked, tenant_domain_taken,
 };
 use super::{
     DatabaseRegistry, OrgId, OrgNodes, TenancyMode, TenantContext, TenantId, TenantStatus,
 };
 use crate::access::Permission;
 use crate::database::Database;
-use crate::db::{Cond, ControlPlane, Queries as _, TenantDb, TenantKey, is_unique_violation};
+use crate::db::{
+    Cond, ControlPlane, Queries as _, TenantDb, TenantKey, TenantTx, is_unique_violation,
+};
 use crate::error::{Error, ErrorKind, FieldError};
 use crate::event::{Actor, Event, EventInfo, Outbox};
 use crate::job::{JobContext, JobHandler, Schedule};
@@ -84,8 +91,11 @@ pub(crate) const DOMAIN_UPDATED: EventInfo = EventInfo::of::<DomainUpdated>(
      detached from it.",
 );
 
-/// Job kind (also the schedule name) that rechecks pending domains.
+/// Job kind (also the schedule name) that checks pending domains.
 pub(crate) const VERIFY_DOMAINS: &str = "kernel.verify_domains";
+
+/// Job kind (also the schedule name) that checks verified domains again every day.
+pub(crate) const RECHECK_DOMAINS: &str = "kernel.recheck_domains";
 
 /// Name of the TXT record placed before the domain.
 pub const CHALLENGE_PREFIX: &str = "_autoxide-challenge";
@@ -96,8 +106,15 @@ pub const CHALLENGE_VALUE_PREFIX: &str = "autoxide-verify=";
 const PENDING_DAYS: i64 = 7;
 /// Waits at most this long for DNS to answer (neither the job nor a request hangs longer).
 const LOOKUP_TIMEOUT: Duration = Duration::from_secs(10);
-/// Number of domains the job checks per run (the next run checks the rest).
+/// How often each of the two jobs runs.
+const SWEEP_EVERY: Duration = Duration::from_secs(600);
+/// Number of domains a job checks per run (the next run checks the rest).
 const SWEEP_BATCH: u64 = 200;
+/// Domains a job checks at the same time. With [`SWEEP_BATCH`] and [`LOOKUP_TIMEOUT`] a run in which no DNS server
+/// answers takes about two minutes, well within [`SWEEP_EVERY`].
+const SWEEP_PARALLEL: usize = 16;
+/// Domains one tenant may wait on (`pending`) at once: an unproven claim is free to make, and each costs lookups.
+const MAX_PENDING: i64 = 50;
 /// Maximum length of `check_error` (the `varchar(200)` column).
 const CHECK_ERROR_MAX: usize = 200;
 /// A `verified` domain is rechecked this many hours after its previous check.
@@ -263,7 +280,8 @@ pub struct TenantDomain {
     /// site); `null`: the tenant as a whole. Set it with `PATCH /domains/{id}`.
     pub org_id: Option<Uuid>,
     pub verified_at: Option<Timestamp>,
-    /// Last time the DNS record was looked up.
+    /// Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup
+    /// that found the record. Kept when a removed or failed domain is added again.
     pub last_checked_at: Option<Timestamp>,
     /// Why the last lookup did not verify the domain.
     pub check_error: Option<String>,
@@ -369,7 +387,7 @@ enum Probe {
 /// (`context.require::<TenantDomains>()`).
 pub struct TenantDomains {
     registry: DatabaseRegistry,
-    outbox: Outbox,
+    events: ControlEvents,
     dns: DnsSlot,
     orgs: OrgSlot,
     /// Host name of `AUTOXIDE_HTTP_PUBLIC_URL`: a tenant may not claim it.

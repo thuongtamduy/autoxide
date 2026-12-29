@@ -7,7 +7,7 @@ Shape (`code`, `errors[]`, `Accept-Language`, `X-Request-Id`, `Retry-After`): th
 
 - An unknown or misspelt body field is refused (`422 invalid_body`, its `errors[]` entry names the expected fields), never ignored.
 - An unknown query parameter is refused (`400 unknown_query_parameter`, one `errors[]` entry per name), so a misspelt
-  filter never returns the unfiltered list. Endpoints that follow an outside standard (OAuth, SCIM, inbound webhooks,
+  filter never returns the unfiltered list. Endpoints that follow an outside standard (OAuth, inbound webhooks,
   provider callbacks) ignore extra parameters, as the standard requires.
 
 <!-- example: sign-in -->

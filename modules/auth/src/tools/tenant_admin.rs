@@ -1,7 +1,7 @@
-//! Tool MCP quản trị phía tenant: API key của người khác, xoá tài khoản dịch vụ, nhà cung cấp OIDC, guardrail,
-//! delegation, SCIM, gửi lại lời mời. Mỗi tool gọi đúng service (hay hàm dùng chung `pub(crate)` trong `http/`) mà
-//! endpoint REST cùng tên gọi, với cùng permission và cùng cơ chế duyệt. Cố ý không có: tạo API key / token SCIM
-//! (trả secret, cần phiên vừa xác nhận lại), duyệt API key, cấp delegation và quyền hỗ trợ (trao quyền xuyên tenant,
+//! Tool MCP quản trị phía tenant: API key của người khác, xoá tài khoản dịch vụ, nhà cung cấp OIDC, gửi lại lời mời.
+//! Mỗi tool gọi đúng service (hay hàm dùng chung `pub(crate)` trong `http/`) mà
+//! endpoint REST cùng tên gọi, với cùng permission và cùng cơ chế duyệt. Cố ý không có: tạo API key
+//! (trả secret, cần phiên vừa xác nhận lại), duyệt API key, cấp quyền hỗ trợ (trao quyền xuyên tenant,
 //! do người quyết định).
 
 use std::sync::Arc;
@@ -18,19 +18,10 @@ use uuid::Uuid;
 use super::{IdInput, VersionedIdInput};
 use crate::http::HttpState;
 use crate::http::api_keys::{ApiKeyResponse, ManagedApiKeyResponse};
-use crate::http::delegations::ChildTenantResponse;
-use crate::http::delegations::{DelegationResponse, Direction};
-use crate::http::guardrails::GuardrailResponse;
 use crate::http::invitations::InvitationResponse;
 use crate::http::oidc_providers::ProviderResponse;
-use crate::http::scim_admin::{
-    ApprovedScimMemberResponse, CreatedScimGroupMappingResponse, ScimGroupMappingResponse,
-    ScimGroupSummaryResponse, ScimTokenResponse,
-};
 use crate::permissions::{
-    API_KEYS_MANAGE, DELEGATIONS_MANAGE, DELEGATIONS_READ, GUARDRAILS_MANAGE, GUARDRAILS_READ,
-    INVITATIONS_MANAGE, OIDC_READ, SCIM_MANAGE, SCIM_READ, SERVICE_ACCOUNTS_MANAGE,
-    SERVICE_ACCOUNTS_READ,
+    API_KEYS_MANAGE, INVITATIONS_MANAGE, OIDC_READ, SERVICE_ACCOUNTS_MANAGE, SERVICE_ACCOUNTS_READ,
 };
 
 /// Which API keys to list, across all users; paging as for every list.
@@ -70,50 +61,6 @@ pub(crate) struct ServiceAccountKeysInput {
     count: Option<bool>,
 }
 
-/// A guardrail to set on a tenant below this one.
-#[derive(Debug, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct SetGuardrailInput {
-    /// The tenant to limit (below this one).
-    tenant_id: Uuid,
-    /// The permissions its roles may grant at most (see `list_permissions`). `[]` leaves no permission.
-    max_permissions: Vec<String>,
-    /// The `version` of the record you read (`list_guardrails`). When given, the change is made only if nobody changed the record since;
-    /// otherwise `precondition_failed`. Omit to change it without checking.
-    #[validate(length(max = 64))]
-    version: Option<String>,
-}
-
-/// The guardrail of a tenant below this one.
-#[derive(Debug, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct RemoveGuardrailInput {
-    /// Id of the tenant.
-    tenant_id: Uuid,
-    /// The `version` of the record you read (`list_guardrails`). When given, the change is made only if nobody changed the record since;
-    /// otherwise `precondition_failed`. Omit to change it without checking.
-    #[validate(length(max = 64))]
-    version: Option<String>,
-}
-
-/// Which delegations to list; paging as for every list.
-#[derive(Debug, Default, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ListDelegationsInput {
-    /// `outgoing` (given by this tenant to its children, the default) or `incoming` (received from tenants above).
-    #[schema(inline)]
-    direction: Option<Direction>,
-    /// Maximum number of items to return, 1 to 200. Defaults to 50.
-    #[schema(minimum = 1, maximum = 200)]
-    limit: Option<u32>,
-    /// The `next_cursor` of the previous page.
-    cursor: Option<String>,
-    /// `desc` (newest first, the default) or `asc`.
-    order: Option<String>,
-    /// `true` to also get `pagination.total` (the number of matching items) on the first page.
-    count: Option<bool>,
-}
-
 /// An invitation to send again.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
@@ -126,33 +73,8 @@ pub(crate) struct ResendInvitationInput {
     language: Option<String>,
 }
 
-/// A rule that gives the members of a SCIM group a role.
-#[derive(Debug, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct CreateScimMappingInput {
-    /// A SCIM group of the tenant (`list_scim_groups`).
-    group_id: Uuid,
-    /// The unit where members get the role; the tenant's id for the root unit.
-    org_id: Uuid,
-    /// The role members get there.
-    role_id: Uuid,
-}
-
-/// A group member to approve.
-#[derive(Debug, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ApproveScimMemberInput {
-    /// Id of the SCIM group.
-    group_id: Uuid,
-    /// Id of the member (a user).
-    user_id: Uuid,
-    /// The account's email as you saw it unmasked (`get_user`): you vouch for it. Needs `auth.read_personal`.
-    #[validate(length(min = 1, max = 320))]
-    email: String,
-}
-
 pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
-    api_keys(state).into_iter().chain(config(state)).chain(scim(state)).collect()
+    api_keys(state).into_iter().chain(config(state)).collect()
 }
 
 /// API key của người khác và tài khoản dịch vụ.
@@ -238,12 +160,9 @@ fn api_keys(state: &Arc<HttpState>) -> Vec<Tool> {
     ]
 }
 
-/// Cấu hình đăng nhập và phân quyền của tenant: OIDC, guardrail, delegation, lời mời.
+/// Cấu hình đăng nhập và phân quyền của tenant: OIDC, lời mời.
 fn config(state: &Arc<HttpState>) -> Vec<Tool> {
-    let (oidc, list_rails, applied, set_rail, remove_rail) =
-        (state.clone(), state.clone(), state.clone(), state.clone(), state.clone());
-    let (list_delegations, children, revoke_delegation, resend) =
-        (state.clone(), state.clone(), state.clone(), state.clone());
+    let (oidc, resend) = (state.clone(), state.clone());
     vec![
         Tool::new(
             "get_oidc_provider",
@@ -259,123 +178,6 @@ fn config(state: &Arc<HttpState>) -> Vec<Tool> {
         )
         .requires(OIDC_READ)
         .read_only(),
-        Tool::new(
-            "list_guardrails",
-            "List the guardrails this tenant set for tenants below it (the most permissions each may use), newest \
-             first; follow `pagination.next_cursor` for more.",
-            move |_tenant: TenantContext, principal: Principal, input: PageInput| {
-                let state = list_rails.clone();
-                async move {
-                    // Service kiểm permission trước tham số trang (đọc hay quản lý đều đủ), như REST.
-                    let page = state.guardrails.list_set(&principal, &input.page()?).await?;
-                    Ok::<Page<GuardrailResponse>, Error>(page.map(GuardrailResponse::from))
-                }
-            },
-        )
-        .requires(GUARDRAILS_READ)
-        .or_requires(GUARDRAILS_MANAGE)
-        .read_only(),
-        Tool::new(
-            "applied_guardrails",
-            "Get the guardrails that limit this tenant, and the most permissions anyone here can use.",
-            move |_tenant: TenantContext, principal: Principal, _: autoxide_kernel::mcp::NoInput| {
-                let state = applied.clone();
-                async move {
-                    crate::http::guardrails::applied(&state, &principal).await
-                }
-            },
-        )
-        .requires(crate::permissions::ROLES_READ)
-        .read_only(),
-        Tool::new(
-            "set_guardrail",
-            "Limit a tenant below this one to the given permissions (replaces its guardrail): any other permission \
-             is refused there, even for administrators.",
-            move |tenant: TenantContext, principal: Principal, input: SetGuardrailInput| {
-                let state = set_rail.clone();
-                async move {
-                    let seen = super::seen(input.version.as_deref());
-                    let view = state
-                        .guardrails
-                        .set(&tenant, &principal, input.tenant_id, input.max_permissions, seen)
-                        .await?;
-                    Ok::<GuardrailResponse, Error>(view.into())
-                }
-            },
-        )
-        .idempotent()
-        .requires(GUARDRAILS_MANAGE)
-        .requires_approval_for_agent(),
-        Tool::new(
-            "remove_guardrail",
-            "Remove the guardrail this tenant set for a tenant below it.",
-            move |tenant: TenantContext, principal: Principal, input: RemoveGuardrailInput| {
-                let state = remove_rail.clone();
-                async move {
-                    let seen = super::seen(input.version.as_deref());
-                    state.guardrails.remove(&tenant, &principal, input.tenant_id, seen).await?;
-                    Ok::<_, Error>(Deleted::new(input.tenant_id))
-                }
-            },
-        )
-        .idempotent()
-        .requires(GUARDRAILS_MANAGE)
-        .destructive()
-        .requires_approval_for_agent(),
-        Tool::new(
-            "list_delegations",
-            "List the delegations (holders of a role of a parent tenant working in a child tenant), newest first; \
-             `direction` picks the ones given or received. Follow `pagination.next_cursor` for more.",
-            move |tenant: TenantContext, _principal: Principal, input: ListDelegationsInput| {
-                let state = list_delegations.clone();
-                async move {
-                    let page = PageInput::new(input.limit, input.cursor, input.order)
-                        .with_count(input.count.unwrap_or(false))
-                        .page()?;
-                    let rows = match input.direction.unwrap_or_default() {
-                        Direction::Outgoing => state.delegations.outgoing(&tenant, &page).await?,
-                        Direction::Incoming => state.delegations.incoming(&tenant, &page).await?,
-                    };
-                    Ok::<Page<DelegationResponse>, Error>(rows.map(Into::into))
-                }
-            },
-        )
-        .requires(DELEGATIONS_READ)
-        .read_only(),
-        Tool::new(
-            "list_child_tenants",
-            "List the tenants below this one (where a delegation can go), in tree order: each tenant right after its \
-             parent, `depth` levels below. Only names and states, nothing of their data. Follow \
-             `pagination.next_cursor` for more.",
-            move |tenant: TenantContext, principal: Principal, input: super::NaturalPageInput| {
-                let state = children.clone();
-                async move {
-                    // Cùng kiểu tham số trang (`NaturalOrderPageQuery`) và cùng hàm với REST.
-                    let page = super::natural_page(input.limit, input.cursor, input.order, input.count);
-                    let page =
-                        crate::http::delegations::child_tenants(&state, &tenant, &principal, page).await?;
-                    Ok::<Page<ChildTenantResponse>, Error>(page)
-                }
-            },
-        )
-        .requires(DELEGATIONS_READ)
-        .or_requires(DELEGATIONS_MANAGE)
-        .read_only(),
-        Tool::new(
-            "revoke_delegation",
-            "Revoke a delegation this tenant gave, or one it received from a parent tenant: its holders lose the access \
-             in the child tenant at once.",
-            move |tenant: TenantContext, principal: Principal, input: IdInput| {
-                let state = revoke_delegation.clone();
-                async move {
-                    let row = state.delegations.revoke(&tenant, &principal, input.id).await?;
-                    Ok::<DelegationResponse, Error>(row.into())
-                }
-            },
-        )
-        .idempotent()
-        .requires(DELEGATIONS_MANAGE)
-        .destructive(),
         Tool::new(
             "resend_invitation",
             "Send an invitation again with a new link (the old one stops working). Only for a pending invitation \
@@ -395,139 +197,5 @@ fn config(state: &Arc<HttpState>) -> Vec<Tool> {
         )
         .open_world()
         .requires(INVITATIONS_MANAGE),
-    ]
-}
-
-/// SCIM: nhóm do nhà cung cấp danh tính đẩy sang, luật gán role theo nhóm, token.
-fn scim(state: &Arc<HttpState>) -> Vec<Tool> {
-    let (groups, mappings, create, delete) =
-        (state.clone(), state.clone(), state.clone(), state.clone());
-    let (approve, tokens, revoke) = (state.clone(), state.clone(), state.clone());
-    vec![
-        Tool::new(
-            "list_scim_groups",
-            "List the groups the identity provider pushed over SCIM, with member and mapping counts; follow \
-             `pagination.next_cursor` for more.",
-            move |tenant: TenantContext, principal: Principal, input: PageInput| {
-                let state = groups.clone();
-                async move {
-                    let page =
-                        crate::http::scim_admin::list_groups(&state, &tenant, &principal, input.page())
-                            .await?;
-                    Ok::<Page<ScimGroupSummaryResponse>, Error>(page)
-                }
-            },
-        )
-        .requires(SCIM_READ)
-        .or_requires(SCIM_MANAGE)
-        .read_only(),
-        Tool::new(
-            "list_scim_group_mappings",
-            "List the rules that give the members of a SCIM group a role at a unit, newest first; follow \
-             `pagination.next_cursor` for more.",
-            move |tenant: TenantContext, principal: Principal, input: PageInput| {
-                let state = mappings.clone();
-                async move {
-                    let page =
-                        crate::http::scim_admin::list_mappings(&state, &tenant, &principal, input.page())
-                            .await?;
-                    Ok::<Page<ScimGroupMappingResponse>, Error>(page)
-                }
-            },
-        )
-        .requires(SCIM_READ)
-        .or_requires(SCIM_MANAGE)
-        .read_only(),
-        Tool::new(
-            "list_scim_tokens",
-            "List the SCIM tokens (never the token itself) with the state of their creator, newest first; follow \
-             `pagination.next_cursor` for more. A person creates tokens over REST.",
-            move |tenant: TenantContext, principal: Principal, input: PageInput| {
-                let state = tokens.clone();
-                async move {
-                    let page =
-                        crate::http::scim_admin::list_tokens(&state, &tenant, &principal, input.page())
-                            .await?;
-                    Ok::<Page<ScimTokenResponse>, Error>(page)
-                }
-            },
-        )
-        .requires(SCIM_READ)
-        .or_requires(SCIM_MANAGE)
-        .read_only(),
-        Tool::new(
-            "create_scim_group_mapping",
-            "Give every member of a SCIM group a role at a unit, now and as members come and go. Members whose \
-             voucher could not give the role wait for `approve_scim_group_member`.",
-            move |tenant: TenantContext, principal: Principal, input: CreateScimMappingInput| {
-                let state = create.clone();
-                async move {
-                    let made = crate::http::scim_admin::create_mapping(
-                        &state,
-                        &tenant,
-                        &principal,
-                        input.group_id,
-                        input.org_id,
-                        input.role_id,
-                    )
-                    .await?;
-                    Ok::<CreatedScimGroupMappingResponse, Error>(made)
-                }
-            },
-        )
-        .requires(SCIM_MANAGE)
-        .requires_approval_for_agent(),
-        Tool::new(
-            "delete_scim_group_mapping",
-            "Delete a group mapping rule: members keep no role that only this rule gave.",
-            move |tenant: TenantContext, principal: Principal, input: IdInput| {
-                let state = delete.clone();
-                async move {
-                    state.scim.delete_mapping(&tenant, &principal, input.id).await?;
-                    Ok::<_, Error>(Deleted::new(input.id))
-                }
-            },
-        )
-        .idempotent()
-        .requires(SCIM_MANAGE)
-        .destructive()
-        .requires_approval_for_agent(),
-        Tool::new(
-            "approve_scim_group_member",
-            "Approve a SCIM group member who waits because the one who added them could not give the group's roles: \
-             the group's rules then judge them by your rights. You vouch for their email.",
-            move |tenant: TenantContext, principal: Principal, input: ApproveScimMemberInput| {
-                let state = approve.clone();
-                async move {
-                    let approved = crate::http::scim_admin::approve_member(
-                        &state,
-                        &tenant,
-                        &principal,
-                        input.group_id,
-                        input.user_id,
-                        &input.email,
-                    )
-                    .await?;
-                    Ok::<ApprovedScimMemberResponse, Error>(approved)
-                }
-            },
-        )
-        .idempotent()
-        .requires(SCIM_MANAGE)
-        .requires_approval_for_agent(),
-        Tool::new(
-            "revoke_scim_token",
-            "Revoke a SCIM token: the identity provider can no longer push users and groups with it.",
-            move |tenant: TenantContext, principal: Principal, input: IdInput| {
-                let state = revoke.clone();
-                async move {
-                    state.scim.revoke_token(&tenant, &principal, input.id).await?;
-                    Ok::<_, Error>(Deleted::new(input.id))
-                }
-            },
-        )
-        .idempotent()
-        .requires(SCIM_MANAGE)
-        .destructive(),
     ]
 }

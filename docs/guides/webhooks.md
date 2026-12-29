@@ -19,10 +19,10 @@ Read when: pushing events to another system's `https://` endpoint, building the 
   address moves: send them again), then resend with `recover` (failed) and `replay-skipped` (events while it was off). Optional `headers` (≤ 10, stored encrypted, only
   `header_names` shown; `PATCH` replaces them all, `{}` removes); server headers (`webhook-*`, `content-type`,
   `user-agent`, `traceparent`, `autoxide-*`…) cannot be overridden.
-- **Endpoint cap:** a plan can set the limit `webhooks.endpoints` (see [plans.md](plans.md); 50 is a sensible level) for
+- **Endpoint cap:** platform staff can set the limit `webhooks.endpoints` (see [limits.md](limits.md); 50 is a sensible level) for
   the number of endpoints a tenant keeps at all its units. Paused and turned-off (`disabled`) endpoints **count**; only
   deleting one frees its slot. At the cap `POST /api/v1/webhooks` (and the MCP create tool) answers
-  `403 webhooks.endpoint_limit_exceeded` (`used`, `max`). No plan, or a plan without that key, means no cap.
+  `403 webhooks.endpoint_limit_exceeded` (`used`, `max`). No level for that key means no cap.
 - **Receiver:** verify `webhook-id`, `webhook-timestamp`, `webhook-signature` with a Standard Webhooks library before
   trusting the body; reject old timestamps; dedupe on `webhook-id` (retries keep it); answer `2xx` within
   `AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`, do slow work afterwards.
@@ -32,10 +32,10 @@ Read when: pushing events to another system's `https://` endpoint, building the 
   (exact `payload`, last status, first 2048 bytes of `response_body`), `…/deliveries/{id}/attempts` (`duration_ms`,
   error). Deliveries kept 30 days; attempts `AUTOXIDE_WEBHOOKS_KEEP_ATTEMPTS_DAYS` (never longer than their delivery).
   The body (`payload`, may hold personal data) and `response_body` are removed `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`
-  (default 7, 1–30) days after the delivery ended (succeeded, failed, sandboxed or skipped); status, HTTP status and
+  (default 7, 1–30) days after the delivery ended (succeeded, failed or skipped); status, HTTP status and
   times stay. A delivery without its body cannot be sent again (`409 webhooks.delivery_body_removed`).
 - **Personal data:** an event that lists a `personal_permission` in `GET /api/v1/kernel/modules` carries personal data.
-  Without that permission at the event's unit, `…/deliveries/{id}` (REST, MCP `webhooks.get_delivery`, GraphQL) answers
+  Without that permission at the event's unit, `…/deliveries/{id}` (REST, MCP `webhooks.get_delivery`) answers
   `payload` and `response_body` as `null`, and `withheld` says why: `personal_data` with the `permission`, or
   `event_not_declared` when the event's module is turned off (nobody sees that payload). Status, times, HTTP status and
   event name stay. Subscribing to such an event (by name, `<module>.*` or `*`), changing the `url` or `events` of an
@@ -47,6 +47,8 @@ Read when: pushing events to another system's `https://` endpoint, building the 
   address, or whose host resolves only to such addresses (checked at every connection, since DNS can change after
   creation), fails at once without retries, with that reason in `last_error`; it counts as a final failure for the
   pause rule above. Once the URL or its DNS is fixed, resend with `redeliver` or `recover` (below).
+- **Paused by the upgrade from 0.9** (`paused_reason: creator_outside_tenant`): see
+  [Upgrading from 0.9](../RUNBOOK.md#upgrading-from-09).
 - **Early warning:** 10 failed attempts in a row, or a final failure when the endpoint was working, record
   `webhooks.endpoint_failing` (once until a delivery succeeds); `notifications` tells the people who hold
   `webhooks.manage` at the endpoint's unit, and again when the endpoint is paused.
@@ -77,7 +79,6 @@ Read when: pushing events to another system's `https://` endpoint, building the 
 - **Secret rotation:** `POST /api/v1/webhooks/{id}/secret` returns a new secret once. `keep_previous_hours` (≤ 72)
   keeps signing with the old one too (two signatures, new first); without it the old one stops at once — use that
   for a leak.
-- Sandbox deliveries: see [sandbox.md](sandbox.md).
 
 ## Example
 

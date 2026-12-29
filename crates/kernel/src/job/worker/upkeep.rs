@@ -6,47 +6,29 @@ use jiff::SignedDuration;
 use std::time::{Duration, Instant};
 
 use super::super::each_tenant::first_page;
-use super::super::execute::{Ending, cleanup_table, dead_letter_stranded, stranded};
+use super::super::execute::{Ending, cleanup_table, dead_letter_stranded, to_end};
 use super::super::schedule::slot_key;
 use super::super::{EnqueueOptions, JobQueue, module_of, table_name};
-use super::{CLEANUP_EVERY, Placement, Worker};
+use super::{CLEANUP_EVERY, Worker};
 use crate::database::Database;
 use crate::error::Error;
-use crate::tenancy::{NO_TENANT, PlacementId};
+use crate::tenancy::NO_TENANT;
 
 impl Worker {
-    /// For each schedule, each database, each time slot: one database-wide job (`NO_TENANT`),
+    /// For each schedule, each time slot: one database-wide job (`NO_TENANT`),
     /// deduplicated by `unique_key` - several workers running together still produce only one job per slot. For a
-    /// schedule for each tenant that job, on the control database only, queues the tenants' jobs
+    /// schedule for each tenant that job queues the tenants' jobs
     /// ([`EachTenant`](super::super::each_tenant::EachTenant)).
-    pub(super) async fn enqueue_schedules(&self, databases: &[Placement]) -> Result<(), Error> {
+    pub(super) async fn enqueue_schedules(&self, database: &Database) -> Result<(), Error> {
         let now = Timestamp::now();
-        for target in databases {
-            let (placement, _, database) = target;
-            self.databases.isolate(target, self.enqueue_on(*placement, database, now)).await?;
-        }
-        Ok(())
-    }
-
-    /// [`enqueue_schedules`](Self::enqueue_schedules) on one database.
-    async fn enqueue_on(
-        &self,
-        placement: PlacementId,
-        database: &Database,
-        now: Timestamp,
-    ) -> Result<(), Error> {
         for schedule in self.schedules.iter() {
             let per_tenant = schedule.is_for_each_tenant();
-            if (schedule.control_only || per_tenant) && placement != crate::tenancy::MAIN_PLACEMENT
-            {
-                continue;
-            }
             let Some(turn) = schedule.slot(now) else { continue };
             let slot = turn.at.as_unix_seconds();
-            let key = (placement, schedule.name);
+            let key = schedule.name;
             {
                 let last = self.last_slots.lock().map_err(|_| Error::internal("schedule lock"))?;
-                if last.get(&key) == Some(&slot) {
+                if last.get(key) == Some(&slot) {
                     continue;
                 }
             }
@@ -60,9 +42,9 @@ impl Worker {
                 .find(|known| **known == module)
                 .copied()
                 .ok_or_else(|| Error::internal(format!("module `{module}` has no job queue")))?;
-            // Module tắt: chỉ ở database có bảng của nó.
+            // Module tắt: chỉ khi đã có bảng của nó.
             let dormant = self.kinds_of(module).is_some();
-            if dormant && !self.dormant_on(placement, database).await?.contains(&module) {
+            if dormant && !self.dormant_here().await?.contains(&module) {
                 continue;
             }
             let options = EnqueueOptions::default()
@@ -76,7 +58,7 @@ impl Worker {
             match queued {
                 Ok(_) => {}
                 Err(error) if dormant => {
-                    self.forget(placement, module, &error);
+                    self.forget(module, &error);
                     continue;
                 }
                 Err(error) => return Err(error),
@@ -87,8 +69,8 @@ impl Worker {
     }
 
     /// Deletes jobs finished more than [`KEEP_COMPLETED`](super::super::execute::KEEP_COMPLETED) ago and old limiter
-    /// rows ([`purge_all`](crate::throttle::purge_all)) and expired form tokens, once an hour, on every database.
-    pub(super) async fn cleanup(&self, databases: &[Placement]) -> Result<(), Error> {
+    /// rows ([`purge_all`](crate::throttle::purge_all)) and expired form tokens, once an hour.
+    pub(super) async fn cleanup(&self, database: &Database) -> Result<(), Error> {
         {
             let mut last = self.last_cleanup.lock().map_err(|_| Error::internal("cleanup lock"))?;
             if last.is_some_and(|at| at.elapsed() < CLEANUP_EVERY) {
@@ -96,86 +78,83 @@ impl Worker {
             }
             *last = Some(Instant::now());
         }
-        // Mỗi bước, mỗi database độc lập: một bước lỗi chỉ ghi log, không bỏ các bước sau (dọn bộ đếm hạn mức) hay các
-        // database sau tới lượt dọn giờ sau.
-        for (placement, name, database) in databases {
-            for module in &self.modules {
-                let long = self.long_schedules(module);
-                if let Err(error) = cleanup_table(database, module, &long).await {
-                    tracing::warn!(placement = %name, module, error = %error, "purging finished jobs failed");
-                }
+        // Mỗi bước độc lập: một bước lỗi chỉ ghi log, không bỏ các bước sau (dọn bộ đếm hạn mức) tới lượt dọn giờ sau.
+        for module in &self.modules {
+            let long = self.long_schedules(module);
+            if let Err(error) = cleanup_table(database, module, &long).await {
+                tracing::warn!(module, error = %error, "purging finished jobs failed");
             }
-            match self.dormant_on(*placement, database).await {
-                Ok(dormant) => {
-                    for module in dormant {
-                        let long = self.long_schedules(module);
-                        if let Err(error) = cleanup_table(database, module, &long).await {
-                            self.forget(*placement, module, &error);
-                        }
+        }
+        match self.dormant_here().await {
+            Ok(dormant) => {
+                for module in dormant {
+                    let long = self.long_schedules(module);
+                    if let Err(error) = cleanup_table(database, module, &long).await {
+                        self.forget(module, &error);
                     }
                 }
-                Err(error) => {
-                    tracing::warn!(placement = %name, error = %error, "listing turned-off modules failed");
-                }
             }
-            for log in &self.sync {
-                if let Err(error) = log.purge(database).await {
-                    tracing::warn!(placement = %name, error = %error, "purging a sync log failed");
-                }
+            Err(error) => {
+                tracing::warn!(error = %error, "listing turned-off modules failed");
             }
-            // Chia sẻ đã kết thúc chỉ còn để sync báo thiết bị bỏ bản ghi: quá hạn giữ của sync thì xoá.
-            let before = crate::time::Timestamp::now() - self.share_keep;
-            if let Err(error) = crate::access::Shares::purge_ended(database, before).await {
-                tracing::warn!(placement = %name, error = %error, "purging ended shares failed");
+        }
+        for log in &self.sync {
+            if let Err(error) = log.purge(database).await {
+                tracing::warn!(error = %error, "purging a sync log failed");
             }
-            // Lịch sử job người dùng theo dõi (`kernel_job_runs`): dọn theo hạn. Lỗi chỉ ghi log như bộ đếm bên dưới.
-            match super::super::runs::purge(database).await {
-                Ok(deleted) if deleted > 0 => tracing::info!(deleted, "old tracked jobs purged"),
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::warn!(placement = %name, error = %error, "purging old tracked jobs failed")
-                }
+        }
+        // Chia sẻ đã kết thúc chỉ còn để sync báo thiết bị bỏ bản ghi: quá hạn giữ của sync thì xoá.
+        let before = crate::time::Timestamp::now() - self.share_keep;
+        if let Err(error) = crate::access::Shares::purge_ended(database, before).await {
+            tracing::warn!(error = %error, "purging ended shares failed");
+        }
+        // Lịch sử job người dùng theo dõi (`kernel_job_runs`): dọn theo hạn. Lỗi chỉ ghi log như bộ đếm bên dưới.
+        match super::super::runs::purge(database).await {
+            Ok(deleted) if deleted > 0 => tracing::info!(deleted, "old tracked jobs purged"),
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(error = %error, "purging old tracked jobs failed")
             }
-            // Mọi bảng `<module>_throttle` (mọi module, kể cả module tắt): module không phải tự nhớ dọn. Lỗi chỉ ghi
-            // log: bộ đếm cũ còn lại không chặn việc dọn job.
-            match crate::throttle::purge_all(database).await {
-                Ok(deleted) if deleted > 0 => tracing::info!(deleted, "old limiter rows purged"),
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::warn!(placement = %name, error = %error, "purging limiter tables failed")
-                }
+        }
+        // Mọi bảng `<module>_throttle` (mọi module, kể cả module tắt): module không phải tự nhớ dọn. Lỗi chỉ ghi
+        // log: bộ đếm cũ còn lại không chặn việc dọn job.
+        match crate::throttle::purge_all(database).await {
+            Ok(deleted) if deleted > 0 => tracing::info!(deleted, "old limiter rows purged"),
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(error = %error, "purging limiter tables failed")
             }
-            // Mọi bảng `<module>_antispam_nonces` (token form đã dùng, quá hạn), cùng cách.
-            match crate::antispam::purge_all(database).await {
-                Ok(deleted) if deleted > 0 => tracing::info!(deleted, "expired form tokens purged"),
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::warn!(placement = %name, error = %error, "purging form token tables failed")
-                }
+        }
+        // Mọi bảng `<module>_antispam_nonces` (token form đã dùng, quá hạn), cùng cách.
+        match crate::antispam::purge_all(database).await {
+            Ok(deleted) if deleted > 0 => tracing::info!(deleted, "expired form tokens purged"),
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(error = %error, "purging form token tables failed")
             }
-            // Thông báo đã nhận từ nhà cung cấp, quá hạn nhớ.
-            match crate::inbound::purge(database).await {
-                Ok(deleted) if deleted > 0 => {
-                    tracing::info!(deleted, "old inbound notifications purged")
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::warn!(placement = %name, error = %error, "purging inbound notifications failed")
-                }
+        }
+        // Thông báo đã nhận từ nhà cung cấp, quá hạn nhớ.
+        match crate::inbound::purge(database).await {
+            Ok(deleted) if deleted > 0 => {
+                tracing::info!(deleted, "old inbound notifications purged")
             }
-            if let Err(error) = refresh_planner_statistics(database).await {
-                tracing::warn!(placement = %name, error = %error, "refreshing SQLite statistics failed");
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(error = %error, "purging inbound notifications failed")
             }
+        }
+        if let Err(error) = refresh_planner_statistics(database).await {
+            tracing::warn!(error = %error, "refreshing SQLite statistics failed");
         }
         Ok(())
     }
 
     /// Moves jobs that ran their last attempt without recording a result to the dead-letter queue: cut off at shutdown
-    /// once their hold ended, or still held by a stopped process a fifth of the lease after it ended (see
-    /// [`stranded`]). Runs every fifth of the lease (one minute by default), not with the hourly cleanup: a job cut off
-    /// at its last attempt does not wait an hour for its [`JobHandler::gave_up`]. One statement per database asks
+    /// once their hold ended, or still held by a stopped process a fifth of the lease after it ended; ends those whose
+    /// worker stopped before it had (see [`to_end`]). Runs every fifth of the lease (one minute by default), not with the hourly cleanup: a job cut off
+    /// at its last attempt does not wait an hour for its [`JobHandler::gave_up`]. One statement asks
     /// which tables have such jobs.
-    pub(super) async fn dead_letter(&self, databases: &[Placement]) -> Result<(), Error> {
+    pub(super) async fn dead_letter(&self, database: &Database) -> Result<(), Error> {
         {
             let every = std::cmp::max(self.lease / 5, Duration::from_millis(200));
             let mut last =
@@ -191,25 +170,17 @@ impl Worker {
         // quả (database bận); đưa vào dead-letter lúc đó thì việc đã xong bị ghi là hỏng. Job kẹt không cần dọn gấp.
         let grace = SignedDuration::try_from(self.lease / 5).map_err(Error::internal)?;
         let tables: Vec<String> = self.modules.iter().map(|module| table_name(module)).collect();
-        for target in databases {
-            let (placement, _, database) = target;
-            let work = async {
-                let now = Timestamp::now();
-                let condition = stranded(now, now - grace);
-                let busy = crate::data::busy::tables_with(database, &tables, &condition).await?;
-                for (module, _) in self.modules.iter().zip(busy).filter(|(_, busy)| *busy) {
-                    dead_letter_stranded(*placement, database, module, grace, ending).await?;
-                }
-                for module in self.dormant_on(*placement, database).await? {
-                    let moved =
-                        dead_letter_stranded(*placement, database, module, grace, ending).await;
-                    if let Err(error) = moved {
-                        self.forget(*placement, module, &error);
-                    }
-                }
-                Ok(())
-            };
-            self.databases.isolate(target, work).await?;
+        let now = Timestamp::now();
+        let condition = to_end(now, now - grace);
+        let busy = crate::data::busy::tables_with(database, &tables, &condition).await?;
+        for (module, _) in self.modules.iter().zip(busy).filter(|(_, busy)| *busy) {
+            dead_letter_stranded(database, module, grace, ending).await?;
+        }
+        for module in self.dormant_here().await? {
+            let moved = dead_letter_stranded(database, module, grace, ending).await;
+            if let Err(error) = moved {
+                self.forget(module, &error);
+            }
         }
         Ok(())
     }

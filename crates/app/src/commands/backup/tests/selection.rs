@@ -31,7 +31,7 @@ async fn backup_chi_core_restore_bang_ban_du_module() {
         runtime.close().await.unwrap();
 
         let backup = scratch.0.join("backup");
-        run_backup(crate::settings::read(&core).unwrap(), backup.clone(), false).await.unwrap();
+        run_backup(crate::settings::read(&core).unwrap(), backup.clone()).await.unwrap();
         let manifest: Value =
             serde_json::from_str(&std::fs::read_to_string(backup.join(MANIFEST)).unwrap()).unwrap();
         let listed: Vec<&str> =

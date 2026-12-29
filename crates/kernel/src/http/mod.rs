@@ -24,6 +24,11 @@
 //! 10. **body limit** - an oversized body is rejected, returning 413;
 //! 11. **304** - a `GET` whose `ETag` matches the client's `If-None-Match` becomes `304 Not Modified`.
 //!
+//! The routes of a module then pass, from the outside in: the limit per tenant, permission, undeclared query parameters,
+//! the request quota (`kernel.api_requests`), an agent's approval, the count of that quota, the handler. A
+//! command one of them refuses costs nothing of the ones after it: the quota's refusal does not use an approval up, and
+//! a command waiting for approval is not counted.
+//!
 //! Outside the log layer (right inside the request id layer) is the **security headers** layer: `nosniff`,
 //! `Referrer-Policy`, `X-Frame-Options`, a strict CSP (HSTS when configured) on every response - see
 //! `security_headers`.
@@ -55,11 +60,10 @@ mod endpoint;
 mod entitlement;
 mod extract;
 pub(crate) mod extras;
-mod graphql;
 mod headers;
 pub(crate) mod health;
 mod home;
-mod idempotency;
+pub(crate) mod idempotency;
 mod inner_call;
 mod input;
 mod item_limit;
@@ -96,10 +100,10 @@ mod timeout;
 pub(crate) mod upload;
 pub(crate) mod webhook;
 
+pub(crate) use timeout::CallDeadline;
 use timeout::timed_out;
-pub(crate) use timeout::{CallDeadline, not_started};
 
-pub(crate) use app::{API_PREFIX, Api, AppRouter};
+pub(crate) use app::{API_PREFIX, AppRouter};
 pub use autoxide_macros::{Params, Schema, Validate, endpoint};
 pub(crate) use body_limit::is_too_large;
 pub use client::ClientInfo;
@@ -115,7 +119,6 @@ pub use endpoint::{Endpoint, EndpointDoc, Routes};
 pub use extract::ValidJson;
 pub(crate) use extract::{contains_nul_escape, nul_refused, value_contains_nul};
 pub(crate) use extras::Extras;
-pub(crate) use graphql::GRAPHQL_PATH;
 pub use headers::Headers;
 pub(crate) use inner_call::kept_extensions;
 pub use input::{Body, Path, Query, State, Validate};

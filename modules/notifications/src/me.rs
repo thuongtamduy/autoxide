@@ -165,7 +165,7 @@ impl NotificationsService {
             return Err(preference_locked());
         }
         if changes.iter().any(|change| change.enabled) {
-            self.directory.ensure_writable(tenant).await?;
+            self.directory.ensure_writable(tenant)?;
         }
         self.store_preferences(tenant, principal.user_id(), Actor::from(principal), &changes)
             .await?;

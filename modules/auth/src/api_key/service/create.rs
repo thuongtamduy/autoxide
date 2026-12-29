@@ -52,11 +52,6 @@ impl ApiKeyService {
         input: NewApiKey,
         replacing: Option<super::super::rotate::Replacing>,
     ) -> Result<CreatedApiKey, Error> {
-        // Tính năng theo gói: khách bị gói giới hạn cần `auth.api_keys`.
-        self.roles
-            .entitlements()
-            .require_feature(tenant.id(), &super::super::API_KEYS_FEATURE)
-            .await?;
         if !creator.is_session() {
             return Err(Error::forbidden(
                 "auth.api_key_cannot_create_keys",
@@ -519,9 +514,7 @@ impl ApiKeyService {
         }
         let lasting = self.roles.lasting_principal_on(transaction, tenant, creator).await?;
         let target = self.roles.principal_on(transaction, tenant, account).await?;
-        if !crate::role::covers_all(transaction, tenant, self.roles.catalog(), &lasting, &target)
-            .await?
-        {
+        if !crate::role::covers_all(transaction, tenant, &lasting, &target).await? {
             return Err(crate::role::target_has_more_permissions());
         }
         let problems: Vec<FieldError> = permissions

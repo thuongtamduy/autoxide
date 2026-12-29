@@ -14,8 +14,7 @@ const KERNEL_TABLES: [&str; 5] = ["events", "jobs", "migrations", "throttle", "a
 impl TestApp {
     /// The columns (`<table>.<column>`, sorted) of the tables `<module>_…` where the id `person` still is: as an id, or
     /// inside a text, JSON or bytes. Empty: the module keeps nothing under that id. The tables the kernel keeps for the
-    /// module (events, jobs, migrations, throttle) are not looked at. Reads the app's own database, not the one of a
-    /// tenant with a dedicated database.
+    /// module (events, jobs, migrations, throttle) are not looked at.
     ///
     /// Only the id is looked for: a name or an email address the module copied is not found. Experimental tier: feature
     /// `unstable` of the test kit.

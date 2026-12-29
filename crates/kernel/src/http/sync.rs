@@ -1,6 +1,6 @@
 //! The write batch of an offline app: `POST /api/v1/kernel/sync/batch`
 //! takes the write commands queued on the device and runs EACH command like a real REST request - through
-//! the module's router (authentication, plan-based permissions, agent approval), the idempotency layer,
+//! the module's router (authentication, permissions, agent approval), the idempotency layer,
 //! error normalization and translation - so each command goes through exactly the same handler and service
 //! as a REST call (architecture rule 8): there is no second write path. One failed command does not block
 //! the others.
@@ -30,6 +30,7 @@ use utoipa_axum::routes;
 use crate::access::Principal;
 use crate::error::{Error, FieldError};
 use crate::http::{NoStore, ValidJson};
+use crate::ops::request_log::{CallerSlot, OuterCaller};
 use crate::response::{Data, Problem};
 use crate::sync::SyncResource;
 
@@ -239,13 +240,9 @@ async fn sync_batch(
     // Cỡ cấp phát cố định, không theo số lệnh client gửi (`check` đã chặn quá `MAX_OPERATIONS`).
     let mut results = Vec::with_capacity(MAX_OPERATIONS);
     for operation in input.operations {
-        if tokio::time::Instant::now() >= deadline {
-            results.push(failed(operation.id, &super::timeout::not_started()));
-            continue;
-        }
         results.push(run(router, &parts, operation, deadline).await?);
     }
-    // Response lô không bao giờ được lưu, cả ở lớp idempotency bao ngoài (như response GraphQL): nó gộp thân của từng
+    // Response lô không bao giờ được lưu, cả ở lớp idempotency bao ngoài: nó gộp thân của từng
     // lệnh, mà mỗi lệnh đã giữ kết quả theo key riêng và theo đúng luật của route đó (`no-store`, lỗi tạm, chờ duyệt).
     // Gửi lại cùng header thì từng lệnh tự trả lời: đã xong thì phát lại, chưa chạy hay lỗi tạm thì chạy.
     let mut response = NoStore(Data { data: results }).into_response();
@@ -311,6 +308,20 @@ fn allowed(resources: &[(&'static str, SyncResource)], path: &str) -> bool {
     })
 }
 
+/// On a command that must not run: the layer inside the request log ([`refuse_unsent`]) answers with this error.
+#[derive(Clone)]
+struct NotSent(Arc<Error>);
+
+/// Answers a command marked [`NotSent`]; the others pass.
+// Đi qua router như mọi lệnh thay vì trả lỗi ngay trong `run`: nhật ký có dòng với đường dẫn MẪU của route (đường dẫn thô
+// không bao giờ vào nhật ký), và lỗi được dịch ở cùng một chỗ.
+async fn refuse_unsent(request: Request, next: Next) -> Response {
+    match request.extensions().get::<NotSent>() {
+        Some(NotSent(error)) => error.replay().into_response(),
+        None => next.run(request).await,
+    }
+}
+
 /// Runs one command through the sub-router with the identity of the batch request.
 async fn run(
     router: &Router,
@@ -318,6 +329,9 @@ async fn run(
     operation: BatchOperation,
     deadline: tokio::time::Instant,
 ) -> Result<BatchResult, Error> {
+    // Lô hết giờ trước khi tới lượt: lệnh không chạy, gửi lại an toàn.
+    let late = tokio::time::Instant::now() >= deadline;
+    let mut not_sent = late.then(super::timeout::not_started);
     let body = match &operation.body {
         Some(value) => Body::from(serde_json::to_vec(value).map_err(Error::internal)?),
         None => Body::empty(),
@@ -325,10 +339,10 @@ async fn run(
     let mut request = Request::new(body);
     *request.method_mut() = operation.method.method();
     // `check` đã kiểm đường dẫn là URI hợp lệ; lỗi ở đây chỉ còn là lỗi của lệnh này, không của cả lô.
-    *request.uri_mut() = match operation.path.parse() {
-        Ok(uri) => uri,
-        Err(_) => return Ok(failed(operation.id, &invalid_path())),
-    };
+    match operation.path.parse() {
+        Ok(uri) => *request.uri_mut() = uri,
+        Err(_) => not_sent = Some(invalid_path()),
+    }
     *request.version_mut() = parts.version;
     // Danh tính, khách, ngôn ngữ đi theo request lô; thân và điều kiện là của từng lệnh.
     let headers = request.headers_mut();
@@ -340,32 +354,41 @@ async fn run(
     if operation.body.is_some() {
         headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
     }
-    let key = HeaderValue::from_str(&operation.idempotency_key).map_err(|_| {
-        Error::validation(vec![FieldError::new(
-            "idempotency_key",
-            "invalid",
-            "must be visible ASCII characters",
-        )])
-    });
-    match key {
+    match HeaderValue::from_str(&operation.idempotency_key) {
         Ok(key) => {
             headers.insert("idempotency-key", key);
         }
-        Err(error) => return Ok(failed(operation.id, &error)),
+        Err(_) => {
+            not_sent.get_or_insert_with(|| {
+                Error::validation(vec![FieldError::new(
+                    "idempotency_key",
+                    "invalid",
+                    "must be visible ASCII characters",
+                )])
+            });
+        }
     }
     if let Some(version) = &operation.if_match {
         match HeaderValue::from_str(version) {
             Ok(value) => {
                 headers.insert(header::IF_MATCH, value);
             }
-            Err(_) => return Ok(failed(operation.id, &crate::version::changed())),
+            Err(_) => {
+                not_sent.get_or_insert_with(crate::version::changed);
+            }
         }
     }
-    // Phần mở rộng theo danh sách trắng như field GraphQL (bộ xác thực, sổ database, địa chỉ client…): không mang kết
+    // Phần mở rộng theo danh sách trắng (bộ xác thực, sổ database, địa chỉ client…): không mang kết
     // quả xác thực hay dấu "đã đếm" của request lô, nên mỗi lệnh xác thực lại và được tính một lượt ở cả ba giới hạn
     // (theo địa chỉ ở router con, theo API key khi xác thực, theo khách ở route của module).
     *request.extensions_mut() = super::kept_extensions(&parts.extensions);
     request.extensions_mut().insert(super::CallDeadline(deadline));
+    if let Some(caller) = parts.extensions.get::<CallerSlot>() {
+        request.extensions_mut().insert(OuterCaller(caller.clone()));
+    }
+    if let Some(error) = not_sent {
+        request.extensions_mut().insert(NotSent(Arc::new(error)));
+    }
     let response = router.clone().oneshot(request).await.map_err(Error::internal)?;
     let status = response.status().as_u16();
     // Đọc header trước khi lấy thân: closure mượn response không được sống qua `await`
@@ -398,31 +421,22 @@ fn invalid_path() -> Error {
     )])
 }
 
-/// The result of a command that failed before reaching the endpoint.
-fn failed(id: String, error: &Error) -> BatchResult {
-    let problem = Problem::from(error);
-    BatchResult {
-        id,
-        status: problem.status,
-        etag: None,
-        location: None,
-        body: serde_json::to_value(problem).ok(),
-    }
-}
-
 /// Sub-router for the sync write batch: the routes of modules that have syncable records under
 /// `/api/v1/<module>`, wrapped in the layers a single command needs like a real REST request - idempotency,
 /// language, error normalization, panic catching, the command's deadline (inside idempotency: a command cut
-/// midway is stored as "outcome unknown"), body limit, and the limit per client address. The authenticator and
+/// midway is stored as "outcome unknown"), body limit, the limit per client address, and the tenant's request log (one
+/// row per command). The authenticator and
 /// database registry travel with the batch request's extensions (`kept_extensions`); each command is counted against
-/// the three rate limits like a request of its own, as a GraphQL field is.
+/// the three rate limits like a request of its own.
 pub(super) fn sync_router(
     routes: Vec<(&'static str, OpenApiRouter)>,
     body_limits: Arc<super::body_limit::BodyLimits>,
     translations: Arc<crate::i18n::Translations>,
     idempotency: Option<Arc<super::idempotency::Settings>>,
     limiter: Option<Arc<super::rate_limit::RateLimiter>>,
+    request_log: Option<crate::ops::request_log::RequestLog>,
 ) -> Router {
+    let outer_translations = translations.clone();
     let mut router = Router::new();
     for (name, routes) in routes {
         router = router.nest(&format!("{}/{name}", super::API_PREFIX), Router::from(routes));
@@ -432,7 +446,7 @@ pub(super) fn sync_router(
         .layer(axum::middleware::from_fn(move |request: Request, next: Next| {
             super::body_limit::limit(body_limits.clone(), request, next)
         }))
-        // `%00` trong path / query của lệnh: như router chính và router GraphQL (Postgres lỗi 500, SQLite thì không).
+        // `%00` trong path / query của lệnh: như router chính (Postgres lỗi 500, SQLite thì không).
         .layer(axum::middleware::from_fn(super::app::refuse_nul_in_url))
         .layer(axum::middleware::from_fn(super::timeout::call_deadline))
         .layer(tower_http::catch_panic::CatchPanicLayer::custom(super::problem::PanicToProblem))
@@ -445,6 +459,13 @@ pub(super) fn sync_router(
         }))
         .layer(axum::middleware::from_fn(move |request: Request, next: Next| {
             super::rate_limit::limit(limiter.clone(), request, next)
+        }))
+        .layer(axum::middleware::from_fn(refuse_unsent))
+        .layer(axum::middleware::from_fn(move |request: Request, next: Next| {
+            super::language::localize_outer(outer_translations.clone(), request, next)
+        }))
+        .layer(axum::middleware::from_fn(move |request: Request, next: Next| {
+            super::log::log_requests(request_log.clone(), request, next)
         }))
 }
 

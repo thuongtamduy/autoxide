@@ -86,18 +86,6 @@ pub(crate) const API_KEYS_APPROVE: Permission = Permission::new(
 )
 .with_risk(Risk::SensitiveData);
 
-pub(crate) const GUARDRAILS_READ: Permission = Permission::new(
-    "auth.guardrails.read",
-    "See the guardrails this tenant set for the tenants below it.",
-);
-
-pub(crate) const GUARDRAILS_MANAGE: Permission = Permission::new(
-    "auth.guardrails.manage",
-    "Set the most permissions a tenant below this one can use (a guardrail): no role there, not \
-     even its administrators, gets more. Whoever holds this can cut what child tenants can do.",
-)
-.with_risk(Risk::Destructive);
-
 pub(crate) const END_USERS_READ: Permission = Permission::new(
     "auth.end_users.read",
     "See the end-user accounts of the tenant (email, name, status), never their passwords.",
@@ -161,18 +149,6 @@ pub(crate) const VIEW_AS: Permission = Permission::new(
 )
 .with_risk(Risk::SensitiveData);
 
-pub(crate) const DELEGATIONS_READ: Permission = Permission::new(
-    "auth.delegations.read",
-    "See the delegations of this tenant: given to child tenants, and received from parents.",
-);
-
-pub(crate) const DELEGATIONS_MANAGE: Permission = Permission::new(
-    "auth.delegations.manage",
-    "Let holders of one of this tenant's roles work in a child tenant with that role, and \
-     revoke it. Whoever holds this extends this tenant's roles to its children.",
-)
-.with_risk(Risk::Destructive);
-
 pub(crate) const OIDC_READ: Permission = Permission::new(
     "auth.oidc.read",
     "See the sign-in providers of the tenant and how they are set up (never their client secrets).",
@@ -182,20 +158,6 @@ pub(crate) const OIDC_MANAGE: Permission = Permission::new(
     "auth.oidc.manage",
     "Add, change and remove sign-in providers of the tenant (Google, Microsoft, GitHub, OpenID \
      Connect). Whoever holds this decides who can sign in.",
-)
-.with_risk(Risk::Destructive);
-
-pub(crate) const SCIM_READ: Permission = Permission::new(
-    "auth.scim.read",
-    "See the SCIM tokens (never the token itself), the groups the identity provider pushed and the rules that map \
-     them to roles.",
-);
-
-pub(crate) const SCIM_MANAGE: Permission = Permission::new(
-    "auth.scim.manage",
-    "Create and revoke the SCIM tokens the company's identity provider (Entra ID, Okta, Google \
-     Workspace) uses to create, change and disable staff accounts, and map its groups to roles. \
-     Whoever holds this lets an outside system manage who works here.",
 )
 .with_risk(Risk::Destructive);
 
@@ -236,12 +198,8 @@ pub(crate) fn all() -> Vec<Permission> {
         IDENTITY_VERIFICATIONS_VERIFY,
         API_KEYS_MANAGE,
         API_KEYS_APPROVE,
-        GUARDRAILS_READ,
-        GUARDRAILS_MANAGE,
         END_USERS_READ,
         END_USERS_MANAGE,
-        DELEGATIONS_READ,
-        DELEGATIONS_MANAGE,
         INVITATIONS_MANAGE.permission(),
         SUPPORT_ACCESS_READ,
         SUPPORT_ACCESS_REVOKE,
@@ -252,8 +210,6 @@ pub(crate) fn all() -> Vec<Permission> {
         VIEW_AS,
         OIDC_READ,
         OIDC_MANAGE,
-        SCIM_READ,
-        SCIM_MANAGE,
         OAUTH_GRANTS_READ,
         OAUTH_GRANTS_MANAGE,
     ]

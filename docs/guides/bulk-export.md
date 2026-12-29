@@ -40,16 +40,14 @@ and `auth.users.read`, which cover every unit of the tenant). The examples use `
   everything they reached when the file was started: every permission, role and unit, no record share ended, no unit moved
   out of their branch, with the sign-in or API key they use now (a "selected records only" key gets only its own files).
   Otherwise `403 export_access_narrowed`: start the export again. `kernel.exports.manage` sees and deletes every export of the
-  tenant but never gets a file (`403 export_not_yours`). Callers who entered from another tenant (delegation, support,
-  platform staff) cannot export (`403 actor_revoked`).
+  tenant but never gets a file (`403 export_not_yours`). Platform staff who entered the tenant
+  (support access) cannot export (`403 actor_revoked`).
 - **How long:** `AUTOXIDE_EXPORT_RETENTION_DAYS` (7; never longer than `AUTOXIDE_SYNC_RETENTION_DAYS`, while an ended record
   share is still known), then `410 export_expired` and the file is deleted. Sooner with
-  `DELETE …/exports/{id}` (an AI agent's call waits for a person's approval), when the person's account is deleted, and
-  for every export of a tenant that is split or merged.
+  `DELETE …/exports/{id}` (an AI agent's call waits for a person's approval), and when the person's account is deleted.
 - **Limits:** `AUTOXIDE_EXPORT_MAX_ROWS` (`export_too_many_rows`); three exports queued or running per person
   (`409 export_too_many_open`). Files are in the server's file storage (module
   `files`); without one, `503 kernel.export_storage_unavailable`.
-- **Read-only tenants** by plan can still export; the plan must include the exporter's module.
 - **Events:** `kernel.export_created`, `kernel.export_finished`, `kernel.export_downloaded`, `kernel.export_deleted` (kept
   by the audit log). `kernel.export_finished` names the person who started it (`requested_by`).
 - **MCP:** `kernel.list_exporters`, `kernel.create_export`, `kernel.get_export`, `kernel.list_exports`,

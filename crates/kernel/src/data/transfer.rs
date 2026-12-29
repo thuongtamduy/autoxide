@@ -13,14 +13,12 @@
 //!   does not matter.
 //! - Everything is written in ONE transaction at the target: if it fails midway the target stays empty.
 //!
-//! Moving a tenant between two placements uses
-//! [`TenantTables`]: the same column-typed reading / writing, but only the `tenant_id = X` rows of
-//! tenant-level tables (leaving out control-plane tables), and the caller opens the transaction at the
-//! target itself.
+//! [`TenantTables`] exports and deletes the data of one tenant: only the `tenant_id = X` rows of tenant-level tables
+//! (leaving out control-plane tables), read by their column type in the same way.
 
-use crate::time::{Date, Timestamp};
+use crate::time::{Date, Precision, Timestamp};
 use futures_util::TryStreamExt as _;
-use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query, SimpleExpr, Value};
+use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query, SimpleExpr, Value};
 use sea_orm::{ConnectionTrait, DatabaseBackend, QueryResult, StreamTrait};
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -28,15 +26,12 @@ use uuid::Uuid;
 use crate::database::Database;
 use crate::tenancy::TenantId;
 
-mod filtered;
 mod kind;
 mod pace;
 mod unowned;
 
-pub(crate) use filtered::{Row, canonical, foreign_keys, primary_key, tenant_is, unique_indexes};
 pub use kind::TableKind;
 use kind::after_prefix;
-pub(crate) use kind::owner_of;
 pub use pace::Pace;
 use pace::Pacer;
 pub use unowned::unowned_tables;
@@ -55,13 +50,6 @@ impl std::fmt::Display for TransferError {
 }
 
 impl std::error::Error for TransferError {}
-
-impl TransferError {
-    /// An error with the sentence `message`.
-    pub(crate) fn new(message: impl Into<String>) -> Self {
-        TransferError(message.into())
-    }
-}
 
 impl From<sea_orm::DbErr> for TransferError {
     fn from(error: sea_orm::DbErr) -> Self {
@@ -164,7 +152,7 @@ pub async fn copy_modules_paced(
     let mut copied = Vec::with_capacity(tables.len());
     let mut pacer = Pacer::new(pace);
     for (table, from, to) in plans {
-        let rows = copy_table(&snapshot, &transaction, table, &from, &to, None, &mut pacer).await?;
+        let rows = copy_table(&snapshot, &transaction, table, &from, &to, &mut pacer).await?;
         // Hàng trăm bảng: từng bảng ở mức debug, kết quả tóm tắt do lệnh gọi in ra.
         tracing::debug!(table, rows, "table copied");
         copied.push(CopiedTable { table: table.clone(), rows });
@@ -299,7 +287,6 @@ async fn copy_table<S: ConnectionTrait + StreamTrait, C: ConnectionTrait>(
     table: &str,
     from: &[Column],
     to: &[Column],
-    tenant: Option<TenantId>,
     pacer: &mut Pacer,
 ) -> Result<u64, TransferError> {
     let target_kinds: HashMap<&str, Kind> =
@@ -316,9 +303,6 @@ async fn copy_table<S: ConnectionTrait + StreamTrait, C: ConnectionTrait>(
     select.from(Alias::new(table));
     for column in from {
         select.column(Alias::new(&column.name));
-    }
-    if let Some(tenant) = tenant {
-        select.and_where(Expr::col(Alias::new(TENANT_COLUMN)).eq(tenant.as_uuid()));
     }
     let backend = ConnectionTrait::get_database_backend(source);
     let rows = source.stream_raw(backend.build(&select)).await?;
@@ -360,6 +344,24 @@ pub(crate) fn read(row: &QueryResult, column: &Column) -> Result<Value, Transfer
         Kind::Bytes => Value::Bytes(row.try_get::<Option<Vec<u8>>>("", name)?),
         Kind::Float => Value::Double(row.try_get::<Option<f64>>("", name)?),
     })
+}
+
+/// A stable text form of a value, to tell whether two reads gave the same one (`None` = `NULL`).
+pub(crate) fn canonical(value: &Value) -> Option<String> {
+    match value {
+        Value::Uuid(value) => value.map(|id| id.to_string()),
+        Value::Enum(_) => Timestamp::from_sql_value(value)
+            .map(|at| at.to_rfc3339_opts(Precision::Micros, true))
+            .or_else(|| Date::from_sql_value(value).map(|day| day.to_string())),
+        Value::String(value) => value.clone(),
+        Value::SmallInt(value) => value.map(|number| number.to_string()),
+        Value::Int(value) => value.map(|number| number.to_string()),
+        Value::BigInt(value) => value.map(|number| number.to_string()),
+        Value::Bool(value) => value.map(|flag| flag.to_string()),
+        Value::Double(value) => value.map(|number| number.to_string()),
+        Value::Bytes(value) => value.as_ref().map(|bytes| format!("{bytes:?}")),
+        _ => None,
+    }
 }
 
 /// Converts a value to the column type at the target (e.g. a SQLite integer to a 4-byte `integer`
@@ -406,19 +408,8 @@ pub(crate) async fn count<C: ConnectionTrait>(
     connection: &C,
     table: &str,
 ) -> Result<u64, TransferError> {
-    count_where(connection, table, None).await
-}
-
-async fn count_where<C: ConnectionTrait>(
-    connection: &C,
-    table: &str,
-    tenant: Option<TenantId>,
-) -> Result<u64, TransferError> {
     let mut select = Query::select();
     select.expr_as(Expr::cust("COUNT(*)"), Alias::new("rows")).from(Alias::new(table));
-    if let Some(tenant) = tenant {
-        select.and_where(Expr::col(Alias::new(TENANT_COLUMN)).eq(tenant.as_uuid()));
-    }
     let backend = connection.get_database_backend();
     let row = connection.query_one_raw(backend.build(&select)).await?;
     let rows: i64 = match row {
@@ -431,68 +422,52 @@ async fn count_where<C: ConnectionTrait>(
 /// The tenant column of a tenant-level table.
 const TENANT_COLUMN: &str = "tenant_id";
 
-/// A tenant-level table: the columns at the source and at the target.
-#[derive(Debug, Clone)]
-struct TablePlan {
-    name: String,
-    kind: TableKind,
-    from: Vec<Column>,
-    to: Vec<Column>,
+/// The condition `tenant_id = tenant` of a tenant-level table.
+pub(crate) fn tenant_is(tenant: TenantId) -> Condition {
+    Condition::all().add(Expr::col(Alias::new(TENANT_COLUMN)).eq(tenant.as_uuid()))
 }
 
-/// The tenant-level tables of the modules in two databases of the same schema, in creation order at the target,
-/// to count, copy and delete the rows of ONE tenant (moving a tenant between two placements).
+/// A tenant-level table and its columns.
+#[derive(Debug, Clone)]
+struct TenantTable {
+    name: String,
+    kind: TableKind,
+    columns: Vec<Column>,
+}
+
+/// The tenant-level tables of the modules in one database, in creation order, to export and delete the rows of ONE
+/// tenant.
 ///
 /// - Leaves out `<module>_migrations` tables and control-plane tables (only the control database holds data).
 /// - Every other table must have a `tenant_id` column (the tenant-level table rule); if missing it
 ///   is an error instead of copying the whole table.
-/// - The tenant's rows are read through a connection that always sees the latest data (`fresh`): the read pool
-///   (on SQLite it does not hold the single write connection; on Postgres without a read replica it reaches the
-///   main database without taking a write connection), or — when the read pool is a Postgres read replica that may
-///   lag — a separate read-only pool on the main database.
 #[derive(Debug, Clone)]
 pub struct TenantTables {
-    tables: Vec<TablePlan>,
-}
-
-/// A connection that sees every committed change of `database` (see [`TenantTables`]).
-fn fresh(database: &Database) -> &sea_orm::DatabaseConnection {
-    database.fresh_connection()
+    tables: Vec<TenantTable>,
 }
 
 impl TenantTables {
-    /// The tenant-level tables of `modules` (except `control_plane`) that exist at `target`, with their
-    /// columns at `source` and `target`. A table missing at the source or a missing column: the two
-    /// databases do not have the same schema yet.
+    /// The tenant-level tables of `modules` (except `control_plane`) that exist in `database`, with their columns.
     pub async fn read(
-        source: &Database,
-        target: &Database,
+        database: &Database,
         modules: &[&str],
         control_plane: &[&str],
     ) -> Result<Self, TransferError> {
         let keep = |table: &String| !control_plane.contains(&table.as_str());
         let names: Vec<String> =
-            module_tables(target.write(), modules).await?.into_iter().filter(keep).collect();
-        let source_names = module_tables(source.write(), modules).await?;
+            module_tables(database.write(), modules).await?.into_iter().filter(keep).collect();
         let mut tables = Vec::with_capacity(names.len());
         for name in names {
-            if !source_names.contains(&name) {
-                return Err(TransferError(format!(
-                    "table `{name}` is in the target but not in the source: run `{}`",
-                    crate::program::command("migrate up --all")
-                )));
-            }
-            let from = columns(source.write(), &name).await?;
-            let to = columns(target.write(), &name).await?;
-            if !from.iter().any(|column| column.name == TENANT_COLUMN) {
+            let columns = columns(database.write(), &name).await?;
+            if !columns.iter().any(|column| column.name == TENANT_COLUMN) {
                 return Err(TransferError(format!(
                     "table `{name}` has no `{TENANT_COLUMN}` column: tenant-level tables carry it; \
                      a table shared by the whole platform is declared in \
                      `Manifest::control_plane_tables`"
                 )));
             }
-            let kind = kind::of(&name, &from, modules);
-            tables.push(TablePlan { name, kind, from, to });
+            let kind = kind::of(&name, &columns, modules);
+            tables.push(TenantTable { name, kind, columns });
         }
         Ok(TenantTables { tables })
     }
@@ -510,28 +485,11 @@ impl TenantTables {
             .map_or(TableKind::Data, |table| table.kind)
     }
 
-    /// The job queues and outboxes among the tables, with their kinds.
-    pub fn queues(&self) -> Vec<(&str, TableKind)> {
-        self.tables
-            .iter()
-            .map(|table| (table.name.as_str(), table.kind))
-            .filter(|(_, kind)| *kind != TableKind::Data)
-            .collect()
-    }
-
-    /// The row count of tenant `tenant` in each table of `database`, in creation order.
-    pub async fn count(
-        &self,
-        database: &Database,
-        tenant: TenantId,
-    ) -> Result<Vec<CopiedTable>, TransferError> {
-        let connection = fresh(database);
-        let mut counts = Vec::with_capacity(self.tables.len());
-        for table in &self.tables {
-            let rows = count_where(connection, &table.name, Some(tenant)).await?;
-            counts.push(CopiedTable { table: table.name.clone(), rows });
-        }
-        Ok(counts)
+    /// Whether column `column` of `table` is a UUID.
+    pub(crate) fn is_uuid_column(&self, table: &str, column: &str) -> bool {
+        self.tables.iter().filter(|known| known.name == table).any(|known| {
+            known.columns.iter().any(|found| found.name == column && found.kind == Kind::Uuid)
+        })
     }
 
     /// Deletes the rows of tenant `tenant` in every table whose name satisfies `only`, through `connection`
@@ -556,32 +514,6 @@ impl TenantTables {
             deleted.push(CopiedTable { table: table.name.clone(), rows });
         }
         Ok(deleted)
-    }
-
-    /// Copies the rows of tenant `tenant` from `source` into `target` (the caller's transaction on the
-    /// target database): first deletes the tenant's rows already at the target (an earlier copy that was
-    /// interrupted, a copy kept from an earlier move), then copies each table in creation order. Returns
-    /// the number of rows copied per table.
-    pub(crate) async fn copy<C: ConnectionTrait>(
-        &self,
-        source: &Database,
-        target: &C,
-        tenant: TenantId,
-    ) -> Result<Vec<CopiedTable>, TransferError> {
-        self.delete(target, tenant, |_| true).await?;
-        // Đọc nguồn trong snapshot không trần thời gian câu: khách lớn chép lâu hơn trần của request.
-        let snapshot = source.begin_fresh_snapshot().await?;
-        let mut copied = Vec::with_capacity(self.tables.len());
-        let mut pacer = Pacer::new(Pace::FULL);
-        for table in &self.tables {
-            let (name, from, to) = (&table.name, &table.from, &table.to);
-            let rows =
-                copy_table(&snapshot, target, name, from, to, Some(tenant), &mut pacer).await?;
-            tracing::info!(table = %table.name, rows, tenant_id = %tenant, "tenant rows copied");
-            copied.push(CopiedTable { table: table.name.clone(), rows });
-        }
-        snapshot.commit().await?;
-        Ok(copied)
     }
 }
 
@@ -623,12 +555,12 @@ impl TenantTables {
         let closed =
             || TransferError("the export was stopped while it was being written".to_owned());
         let mut counted = Vec::new();
-        let exported = |table: &&TablePlan| {
+        let exported = |table: &&TenantTable| {
             table.kind == TableKind::Data && !unexported.contains(&table.name.as_str())
         };
         for table in self.tables.iter().filter(exported) {
             let columns: Vec<&Column> = table
-                .from
+                .columns
                 .iter()
                 .filter(|column| !is_secret_column(&column.name))
                 .filter(|column| !hidden.contains(&(table.name.as_str(), column.name.as_str())))
@@ -730,48 +662,6 @@ fn without_nested_sealed(text: String) -> String {
     }
     let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) else { return text };
     if scrub(&mut value) { serde_json::to_string(&value).unwrap_or(text) } else { text }
-}
-
-/// Whether `a` and `b` are the same database (two placements pointing at the same place): SQLite compares
-/// files, Postgres compares the database name, schema and the server start time
-/// (`pg_postmaster_start_time`, which differs between two servers even with the same database name). Moving
-/// a tenant between two "databases" that are really one would delete the data in the source cleanup step,
-/// so the caller must refuse.
-pub async fn same_database(a: &Database, b: &Database) -> Result<bool, TransferError> {
-    if a.backend() != b.backend() {
-        return Ok(false);
-    }
-    Ok(identity(a).await? == identity(b).await?)
-}
-
-async fn identity(database: &Database) -> Result<String, TransferError> {
-    let connection = database.write();
-    let backend = connection.get_database_backend();
-    let sql = match backend {
-        DatabaseBackend::Sqlite => {
-            "SELECT file AS id FROM pragma_database_list WHERE name = 'main'"
-        }
-        DatabaseBackend::Postgres => {
-            "SELECT current_database()::text || '/' || current_schema()::text || '/' || \
-             pg_postmaster_start_time()::text AS id"
-        }
-        other => return Err(TransferError(format!("unsupported database {other:?}"))),
-    };
-    let row = connection.query_one_raw(crate::database::statement(backend, sql, [])).await?;
-    let id: String = match row {
-        Some(row) => row.try_get::<Option<String>>("", "id")?.unwrap_or_default(),
-        None => String::new(),
-    };
-    if backend == DatabaseBackend::Sqlite {
-        // Database trong bộ nhớ (không file): mỗi kết nối một database riêng.
-        if id.is_empty() {
-            return Ok(uuid::Uuid::now_v7().to_string());
-        }
-        return Ok(
-            std::fs::canonicalize(&id).map_or(id, |path| path.to_string_lossy().into_owned())
-        );
-    }
-    Ok(id)
 }
 
 #[cfg(test)]

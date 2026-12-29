@@ -171,7 +171,6 @@ impl JobHandler for CleanRunner {
 
 pub(crate) fn schedule() -> crate::job::Schedule {
     crate::job::Schedule::new(CLEAN_EXPORTS, CLEAN_EXPORTS, std::time::Duration::from_secs(86_400))
-        .on_control_only()
 }
 
 #[cfg(test)]

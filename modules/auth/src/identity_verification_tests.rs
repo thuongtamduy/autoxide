@@ -1,6 +1,6 @@
 //! Xác thực danh tính: hợp đồng `IdentityRecorder` (module nối nhà cung cấp ghi) và `AccountVerification::identities`
 //! (module khác hỏi) do `auth` cài; event không mang mã tham chiếu; khoá / xoá tài khoản, cách ly khách, đọc bản vừa
-//! commit, ghi đồng thời, đổi khoá gốc, gộp khách. REST và MCP: `identity_verification_http_tests`. Chạy trên SQLite và Postgres.
+//! commit, ghi đồng thời, đổi khoá gốc. REST và MCP: `identity_verification_http_tests`. Chạy trên SQLite và Postgres.
 
 use std::sync::Arc;
 
@@ -14,7 +14,7 @@ use autoxide_kernel::privacy::PersonalData as _;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_testkit::TestDatabase;
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -304,7 +304,7 @@ async fn khoa_hay_xoa_tai_khoan_thi_het_xac_thuc() {
         record(&service, tenant, ada, &identity).await;
         record(&service, tenant, ada, &owner(IdentityMethod::IdCardChip, 1)).await;
         let write = tenant.db().begin_write().await.unwrap();
-        services.users.lock_out_in(tenant, &write, Actor::system(), ada).await.unwrap();
+        services.users.lock_out_in(tenant, &write, Actor::system(), ada, false).await.unwrap();
         write.commit().await.unwrap();
         assert_eq!(ask(&services, tenant, ada).await, []);
         let removed = payloads(&services, "auth.identity_verification_removed").await;
@@ -332,7 +332,6 @@ async fn khach_khac_khong_thay_khong_ghi_khong_go_duoc() {
             "other",
             "Other",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             services.database.clone(),
         );
         let service = identity_service(&services);
@@ -452,70 +451,6 @@ async fn ban_xuat_du_lieu_ca_nhan_co_xac_thuc_danh_tinh() {
     .unwrap();
 }
 
-/// Gộp khách: xác thực đi theo tài khoản; mã tham chiếu băm bằng khoá của khách cũ nên không khớp ở khách mới.
-#[tokio::test]
-async fn gop_khach_thi_xac_thuc_di_theo_tai_khoan() {
-    use crate::service_account::merge_cap_tests::{SOURCE, TARGET, app, settle};
-    use autoxide_kernel::unstable::tenancy::{RelocationInput, RelocationKind, TenantRelocations};
-    TestDatabase::run(async |test| {
-        let app = app(test).await;
-        let (target, source) =
-            (app.tenant(TARGET).await.unwrap(), app.tenant(SOURCE).await.unwrap());
-        let users = crate::user::UserService::new(
-            crate::password::Passwords::new(),
-            autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-        );
-        let input = new_user("ada@example.com");
-        let ada = users.create(&source, Actor::system(), input).await.unwrap().id;
-        let identities = app.api::<dyn IdentityRecorder>().unwrap();
-        let accounts = app.api::<dyn AccountVerification>().unwrap();
-        let identity = owner(IdentityMethod::ElectronicId2, 0);
-        let (system, reference) = (Actor::system(), unattended(Some(REFERENCE)));
-        identities.record(&source, system, ada, identity.clone(), reference).await.unwrap();
-        assert!(identities.matches_reference(&source, ada, "acme", REFERENCE).await.unwrap());
-        assert_eq!(accounts.identities(&target, ada).await.unwrap(), []);
-        settle(&app).await;
-        // Tài khoản có ở cả hai khách (chép khi tách trước đó), mỗi bên tự xác thực lại: gộp không bị chặn, khách nhận
-        // giữ lần của mình.
-        let copied = users.create(&source, system, new_user("bob@example.com")).await.unwrap();
-        let mut row = {
-            use crate::user::entity::UserRow;
-            let read = source.db().read_latest();
-            read.find::<UserRow>().filter(UserRow::ID.eq(copied.id)).one().await.unwrap().unwrap()
-        };
-        row.tenant_id = autoxide_kernel::db::TenantKey::new(target.id());
-        let write = target.db().begin_write().await.unwrap();
-        write.insert(row).exec().await.unwrap();
-        write.commit().await.unwrap();
-        let later = owner(IdentityMethod::ElectronicId2, 30);
-        for (tenant, identity) in [(&source, &identity), (&target, &later)] {
-            identities
-                .record(tenant, system, copied.id, identity.clone(), unattended(None))
-                .await
-                .unwrap();
-        }
-        settle(&app).await;
-
-        let root = autoxide_kernel::tenancy::root_of(target.id()).as_uuid();
-        let merge = RelocationInput::new(
-            RelocationKind::Merge,
-            SOURCE.to_owned(),
-            "Beta joins Alpha.".to_owned(),
-        )
-        .into(Some(TARGET.to_owned()))
-        .under_org(Some(root));
-        let service = app.api::<TenantRelocations>().unwrap();
-        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
-        let done = service.run(started.id, "test").await.unwrap();
-        assert_eq!(done.state, "done", "{done:?}");
-        assert_eq!(accounts.identities(&target, ada).await.unwrap(), [identity]);
-        assert_eq!(accounts.identities(&target, copied.id).await.unwrap(), [later]);
-        assert!(!identities.matches_reference(&target, ada, "acme", REFERENCE).await.unwrap());
-    })
-    .await
-    .unwrap();
-}
-
 /// Chủ tài khoản đang đăng nhập (phiên thật trong database).
 async fn signed_in(services: &Services, user: Uuid) -> Principal {
     let tenant = &services.tenant;
@@ -545,7 +480,7 @@ async fn cau_tra_loi_toi_sau_khi_khoa_tai_khoan_bi_tu_choi() {
         assert_eq!(ask(&services, tenant, ada).await, std::slice::from_ref(&identity));
 
         let write = tenant.db().begin_write().await.unwrap();
-        services.users.lock_out_in(tenant, &write, Actor::system(), ada).await.unwrap();
+        services.users.lock_out_in(tenant, &write, Actor::system(), ada, false).await.unwrap();
         write.commit().await.unwrap();
         let refused = record(ada, later()).await.unwrap_err();
         assert_eq!(refused.code(), "auth.session_ended");

@@ -20,7 +20,6 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::job::JobRegistration;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
-use autoxide_kernel::tenancy::Relocation;
 use autoxide_kernel::unstable::content::ContentField;
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 
@@ -48,12 +47,10 @@ impl Module for IdempotencyModule {
         )
         // Core không chạy được nếu thiếu module này: `AUTOXIDE_MODULES` không tắt được nó.
         .essential()
-        // Module nền: không gói nào tắt được.
-        .always_enabled()
         .migrations(migration::all)
         .records([RecordInfo::of::<entity::IdempotencyRecord>()])
         .translation("vi", include_str!("../locales/vi.json"))
-        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "Sáu thứ mỗi module phủ đủ").
+        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "MCP bắt buộc, năm thứ làm khi cần").
         .unstable(|unstable| {
             unstable.content(
                 [],
@@ -65,8 +62,6 @@ impl Module for IdempotencyModule {
         })
         .schedules([store::cleanup_schedule()])
         .cross_tenant(cross_tenant::ALL.into_iter().chain([BENCH_SEED]))
-        // Tách / gộp khách: key là dữ liệu tạm, không chép.
-        .relocation(Relocation::new().ephemeral(&["idempotency_record"]))
         // Câu trả lời đã lưu là của riêng người gửi request: người xuất dữ liệu khách không được đọc nhờ (có khi chính API
         // giấu với họ). Bản gốc của mọi dữ liệu trong đó vẫn nằm ở bảng của module chủ.
         .unexported_tables(["idempotency_record"])

@@ -142,20 +142,12 @@ impl PlatformSettings {
         PlatformSettings { service, registry }
     }
 
-    /// Tenant `id_or_slug`. Being moved: a write now would go to the old database → `tenant_moving`.
-    pub(super) async fn tenant(
-        &self,
-        id_or_slug: &str,
-        writing: bool,
-    ) -> Result<TenantContext, Error> {
-        let tenant = match id_or_slug.parse::<uuid::Uuid>() {
-            Ok(id) => self.registry.tenant(TenantId::from_uuid(id)).await?,
-            Err(_) => self.registry.tenant_by_slug(id_or_slug).await?,
-        };
-        if writing && tenant.status() == TenantStatus::Moving {
-            return Err(super::super::errors::tenant_moving());
+    /// Tenant `id_or_slug`.
+    pub(super) async fn tenant(&self, id_or_slug: &str) -> Result<TenantContext, Error> {
+        match id_or_slug.parse::<uuid::Uuid>() {
+            Ok(id) => self.registry.tenant(TenantId::from_uuid(id)).await,
+            Err(_) => self.registry.tenant_by_slug(id_or_slug).await,
         }
-        Ok(tenant)
     }
 }
 
@@ -191,7 +183,7 @@ async fn list_tenant_settings(
     principal.require(&super::super::TENANTS_READ)?;
     super::super::require_platform(&principal)?;
     let page = crate::pagination::PageRequest::try_from(page)?;
-    let tenant = platform.tenant(&id, false).await?;
+    let tenant = platform.tenant(&id).await?;
     platform.service.page(&tenant, filter.group.as_deref(), &page).await
 }
 
@@ -217,7 +209,6 @@ async fn list_tenant_settings(
         (status = 401, description = "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`). A setting that needs a recent sign-in cannot be changed with an API key or OAuth client (`step_up_not_delegable`). A module's check of the tenant's data may also refuse the value with its own code (`<module>.…`, 409 or 422).", body = Problem),
         (status = 404, description = "No such tenant; code `tenant_not_found`.", body = Problem),
-        (status = 409, description = "The tenant is being moved to another placement; code `tenant_moving`.", body = Problem),
         (status = 422, description = "No module takes this setting (code `tenant_setting_unknown`) or the value is not valid for it; see `errors`.", body = Problem),
     )
 )]
@@ -229,7 +220,7 @@ async fn set_tenant_setting(
 ) -> Result<Data<SettingState>, Error> {
     principal.require(&super::super::TENANTS_MANAGE)?;
     super::super::require_platform(&principal)?;
-    let tenant = platform.tenant(&id, true).await?;
+    let tenant = platform.tenant(&id).await?;
     Ok(Data { data: platform.service.put(&tenant, &principal, &name, &input.value).await? })
 }
 
@@ -256,7 +247,6 @@ async fn set_tenant_setting(
         (status = 401, description = "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`). A setting that needs a recent sign-in cannot be changed with an API key or OAuth client (`step_up_not_delegable`). A module's check of the tenant's data may also refuse the value with its own code (`<module>.…`, 409 or 422).", body = Problem),
         (status = 404, description = "No such tenant; code `tenant_not_found`.", body = Problem),
-        (status = 409, description = "The tenant is being moved to another placement; code `tenant_moving`.", body = Problem),
         (status = 412, description = "`If-Match` does not match: the setting was set or removed since you read it; code `precondition_failed`.", body = Problem),
         (status = 422, description = "No module takes this setting; code `tenant_setting_unknown`.", body = Problem),
     )
@@ -270,7 +260,7 @@ async fn delete_tenant_setting(
     principal.require(&super::super::TENANTS_MANAGE)?;
     super::super::require_platform(&principal)?;
     let expected = if_match.expected()?;
-    let tenant = platform.tenant(&id, true).await?;
+    let tenant = platform.tenant(&id).await?;
     platform.service.delete(&tenant, &principal, &name, expected).await?;
     Ok(StatusCode::NO_CONTENT)
 }

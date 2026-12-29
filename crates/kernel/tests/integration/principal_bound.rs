@@ -118,6 +118,69 @@ async fn gioi_han_giu_ca_pham_vi() {
     .unwrap();
 }
 
+// `require_at_root` cho qua trên phần chung khi và chỉ khi cả hai bên đều qua, với mọi cặp độ sâu và cả hai loại permission;
+// và phần chung không bao giờ rộng hơn một trong hai bên.
+#[tokio::test]
+async fn phan_chung_o_goc_chi_khi_ca_hai_ben_o_goc() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).build().await.unwrap();
+        let tenant = app.default_tenant();
+        let catalog = PermissionCatalog::new(vec![("demo", vec![READ, WRITE, EXPORT])]).unwrap();
+        let root = root_of(DEFAULT_TENANT);
+        let a = org();
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, a, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let user = Uuid::now_v7();
+        let depths = [Scope::Own, Scope::Unit, Scope::Subtree, Scope::Tenant];
+        for permission in [READ, EXPORT] {
+            let held = |org, scope| {
+                Principal::with_grants(
+                    user,
+                    [(permission.name().to_owned(), Grant::new(org, scope))],
+                )
+            };
+            for (one, other) in depths.iter().flat_map(|one| depths.map(|other| (*one, other))) {
+                for (now, then) in [
+                    (held(root, one), held(a, other)),
+                    (held(a, one), held(root, other)),
+                    (held(root, one), held(root, other)),
+                    (held(a, one), held(a, other)),
+                ] {
+                    let bounded = now.clone().bounded_by(&tenant, &then, &catalog).await.unwrap();
+                    let on_root = |side: &Principal| side.require_at_root(&permission).is_ok();
+                    assert!(
+                        !on_root(&bounded) || (on_root(&now) && on_root(&then)),
+                        "{now:?} within {then:?}: {bounded:?}"
+                    );
+                    if on_root(&now) && on_root(&then) && bounded.allows(permission.name()) {
+                        assert!(on_root(&bounded), "{now:?} within {then:?}: {bounded:?}");
+                    }
+                    // Hẹp hơn cả hai: lấy phần chung lần nữa với từng bên thì không đổi. Trừ `own`: phép so chỉ nhận hai grant
+                    // `own` ở cùng một nút, nên ở đó chỉ so nút và độ sâu.
+                    let own = grants(&bounded, &permission).iter().any(|g| g.scope == Scope::Own);
+                    if own {
+                        assert!(one == Scope::Own || other == Scope::Own);
+                        continue;
+                    }
+                    for side in [&now, &then] {
+                        let again =
+                            bounded.clone().bounded_by(&tenant, side, &catalog).await.unwrap();
+                        assert_eq!(
+                            grants(&again, &permission),
+                            grants(&bounded, &permission),
+                            "{bounded:?} is wider than {side:?}"
+                        );
+                    }
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
 // Không có catalog (`Extras::permissions` chưa đặt, `within_requested` dựng catalog rỗng): mọi permission đều
 // tính là theo phạm vi, đúng như doc — grant vẫn bị cắt theo nút của bản chụp, không được giữ nguyên toàn khách.
 #[tokio::test]

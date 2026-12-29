@@ -190,12 +190,12 @@ pub const TENANT_RATE_LIMIT_PER_MINUTE: Setting = Setting::new(
     "Requests one tenant may make per minute, on average (REST and MCP, every user and API key of \
      the tenant together), on top of the limits per client address and per API key; more are \
      answered with 429 `tenant_rate_limited` and a `Retry-After` header, so one busy tenant cannot \
-     crowd out the others. A plan may set its own level with the limit `kernel.api_rate_per_minute` \
+     crowd out the others. The limit `kernel.api_rate_per_minute`, when set, replaces it \
      (where `0` blocks every request of the tenant). Only signed-in callers are counted, against \
-     the tenant they act in (their own, or one that delegated work to them): requests without a \
+     the tenant they act in: requests without a \
      valid credential (public pages, inbound webhooks), platform staff operating in a tenant and \
      support access only meet the limit per address. `0` here turns it off \
-     (unless a plan sets a level). Counted like the limit per API key \
+     (unless the limit sets a level). Counted like the limit per API key \
      (AUTOXIDE_HTTP_RATE_LIMIT_STORE); with `database` and a small burst nearly every request \
      writes to the database, so prefer `memory` for low levels on a single server.",
 )
@@ -303,7 +303,7 @@ pub const REQUEST_LOG_READS: Setting = Setting::new(
     "Which successful reads (`GET`, `HEAD`, `OPTIONS`) the request log keeps: `all`, `none` (only writes, \
      errors and MCP tool calls — far fewer rows to write) or `auto` (`none` for a tenant whose database is \
      SQLite, where every row waits for the one writer; `all` on PostgreSQL). Writes, errors, MCP tool \
-     calls and every call under a delegation, a support grant or a \"view as\" session are always logged.",
+     calls and every call under a support grant or a \"view as\" session are always logged.",
 )
 .with_default("auto");
 
@@ -424,7 +424,7 @@ pub struct HttpConfig {
     pub trusted_proxies: Vec<IpRange>,
     /// Request limit per API key.
     pub api_key_rate_limit: RateLimit,
-    /// Limit per tenant (`AUTOXIDE_HTTP_RATE_LIMIT_TENANT_*`); `per_minute` 0: off unless a plan sets a level.
+    /// Limit per tenant (`AUTOXIDE_HTTP_RATE_LIMIT_TENANT_*`); `per_minute` 0: off unless `kernel.api_rate_per_minute` sets a level.
     pub tenant_rate_limit: RateLimit,
     /// Where per-API-key rate limit counts are kept.
     pub rate_limit_store: RateLimitStore,
@@ -440,7 +440,7 @@ pub struct HttpConfig {
 }
 
 /// Which successful reads the per-tenant request log keeps (`AUTOXIDE_REQUEST_LOG_READS`). Writes, errors, MCP
-/// tool calls and calls under a delegation, a support grant or a "view as" session are always kept.
+/// tool calls and calls under a support grant or a "view as" session are always kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum RequestLogReads {

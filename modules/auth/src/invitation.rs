@@ -164,8 +164,6 @@ pub(crate) struct Invitations {
     pub users: Arc<UserService>,
     /// Quyền hiện tại của người mời, kiểm lại lúc chấp nhận.
     pub roles: Arc<crate::role::RoleService>,
-    /// Rào quyền khách cấp trên đặt: áp cho quyền người mời lúc kiểm lại.
-    pub guardrails: Arc<crate::guardrail::GuardrailService>,
     pub sessions: Arc<SessionService>,
     pub jobs: JobQueue,
     pub mailer: Arc<dyn Mailer>,
@@ -178,7 +176,7 @@ pub(crate) struct Invitations {
     pub url: Option<String>,
     /// `AUTOXIDE_AUTH_INVITATION_DAYS`.
     pub days: i64,
-    /// Hạn mức số nhân sự theo gói.
+    /// Hạn mức số nhân sự.
     pub entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// Chống spam của form công khai (`AUTOXIDE_AUTH_ANTISPAM`).
     pub forms: crate::antispam::PublicForms,
@@ -216,22 +214,13 @@ impl Invitations {
         let read = &tenant.db().read_latest();
         let target = OrgTarget::unowned(OrgId::from_uuid(org_id));
         if let Some(actor) = principal {
-            // Lúc nhận, quyền người mời được đọc lại ở khách này: người vào bằng uỷ quyền / hỗ trợ không mời được.
+            // Lúc nhận, quyền người mời được đọc lại ở khách này: người vào bằng hỗ trợ không mời được.
             crate::access::require_home_account(actor)?;
             // Kiểm GHI: lời mời tạo membership ở nút đó, nên nút (và các nút cha) phải còn hoạt động — nút đã lưu trữ
             // trả `org_frozen`. Kiểm sớm ở đây, kiểm lại dưới khoá trong transaction ghi.
             actor.require_write_at_unlocked(read, &INVITATIONS_MANAGE, target).await?;
             problems.extend(
-                crate::role::grant_problems(
-                    read,
-                    tenant,
-                    self.roles.catalog(),
-                    actor,
-                    "",
-                    org_id,
-                    &roles,
-                )
-                .await?,
+                crate::role::grant_problems(read, tenant, actor, "", org_id, &roles).await?,
             );
         }
         crate::role::refuse_grants(problems)?;
@@ -249,7 +238,9 @@ impl Invitations {
             org_id,
             role_ids: serde_json::to_string(&roles).map_err(Error::internal)?,
             reference: input.reference,
-            invited_by: principal.map(Principal::user_id),
+            // Lúc nhận xét lại quyền của người mời, và người mời tự nhận thì như tự gán role: với lệnh của agent, người đó
+            // là người duyệt, không thì họ duyệt được lời mời cho chính mình bằng quyền tạm.
+            invited_by: principal.map(crate::role::answerable),
             status: "pending".to_owned(),
             expires_at: now + Duration::from_days(self.days),
             accepted_user_id: None,
@@ -458,9 +449,9 @@ impl Invitations {
                 INVITE_CODE.mail(&invitation.email, &self.translations, language, &params)
             }
         };
-        // Ngân sách thư thường (trong hạn mức gói của khách), KHÔNG phải ngân sách thư tài khoản: thư mời do quản trị viên
+        // Ngân sách thư thường (trong hạn mức của khách), KHÔNG phải ngân sách thư tài khoản: thư mời do quản trị viên
         // khách gửi tới địa chỉ người khác, không phải thư bảo mật của chính chủ — đi ngân sách tài khoản thì một khách
-        // gửi thêm được hàng trăm thư mỗi giờ ngoài gói.
+        // gửi thêm được hàng trăm thư mỗi giờ ngoài hạn mức.
         self.mailer.send(tenant, mail).await
     }
 
@@ -493,7 +484,7 @@ impl Invitations {
         let invitation = latest(&tenant, id).await?.ok_or_else(invalid)?;
         // Khách lấy từ token (request không nêu khách) không qua chốt "khách chỉ đọc" của kernel: kiểm ở đây — sau khi
         // token đã đúng, để token bịa không dò được khách nào đang chỉ đọc.
-        self.tenants.ensure_writable(&tenant).await?;
+        self.tenants.ensure_writable(&tenant)?;
         if !invitation.open(Timestamp::now()) {
             return Err(invalid().with_reason("closed"));
         }
@@ -548,7 +539,7 @@ impl Invitations {
         };
         let roles: BTreeSet<Uuid> = invitation.roles().into_iter().collect();
         // Hạn mức số nhân sự: người chưa giữ role nào ở khách chiếm thêm một chỗ. Giữ chỗ TRƯỚC
-        // mọi lần ghi (kiểm thử bảo mật vòng 2): gói từ chối thì không tạo tài khoản, không lưu mật khẩu, không
+        // mọi lần ghi (kiểm thử bảo mật vòng 2): hết chỗ thì không tạo tài khoản, không lưu mật khẩu, không
         // tiêu token. Giữ chỗ ngoài transaction của module, lỗi thì trả lại.
         let joining = !roles.is_empty()
             && (new_account.is_some() || !crate::role::has_membership(&tenant, user_id).await?);
@@ -567,7 +558,7 @@ impl Invitations {
             // Đối chiếu chỗ với role THẬT sau khi nhận (như mọi lần đổi role): lần gỡ role đồng thời có thể đã trả chỗ
             // giữa lúc quyết "người mới" và lúc ghi, hay người vốn có role vừa bị gỡ hết. Lời mời đã nhận (đã commit,
             // token đã tiêu): lỗi ở bước này không được thay câu trả lời mang phiên của người mới — ghi log, job đối soát
-            // của gói sửa số đếm.
+            // hạn mức sửa số đếm.
             Ok(done) if !roles.is_empty() => {
                 if let Err(error) = self.roles.settle_member(&done.tenant, user_id).await {
                     tracing::warn!(%user_id, error = %error, "staff seat not settled after accepting an invitation");

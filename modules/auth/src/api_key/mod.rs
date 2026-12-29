@@ -19,10 +19,3 @@ pub(crate) use rules::exists;
 pub(crate) use service::{
     ApiKey, ApiKeyService, CreatedApiKey, KeyKind, KeyOwner, NewApiKey, Reauth, revoke_all_in,
 };
-
-/// Tính năng theo gói: tạo API key — khách bị gói giới hạn cần tính năng này.
-pub(crate) const API_KEYS_FEATURE: autoxide_kernel::unstable::entitlement::Feature =
-    autoxide_kernel::unstable::entitlement::Feature::new(
-        "auth.api_keys",
-        "Create API keys, so machines and AI agents can call the API without signing in.",
-    );

@@ -60,7 +60,6 @@ pub mod mcp;
 mod migration;
 mod openapi_snapshot;
 mod ownership;
-mod plans;
 mod postgres;
 #[cfg(feature = "unstable")]
 mod provider;
@@ -85,7 +84,6 @@ mod upgrade;
 mod verification;
 
 pub use app::FakeUsers;
-pub use app::relocation_violations;
 pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, TestStream, tool};
 pub use clock::TestClock;
 pub use instants::edge_instants;
@@ -110,7 +108,6 @@ pub use migration::migration;
 pub use openapi_snapshot::check_text_snapshot;
 pub use openapi_snapshot::{check_openapi_snapshot, module_openapi};
 pub use ownership::schema_ownership_violations;
-pub use plans::FakePlans;
 #[cfg(feature = "unstable")]
 pub use provider::{FakeProviderServer, ProviderRequest, Reply};
 #[cfg(feature = "unstable")]
@@ -126,7 +123,7 @@ pub use schema::{
 #[cfg(feature = "unstable")]
 pub use sms::FakeSmsSender;
 #[cfg(feature = "unstable")]
-pub use storage::{MemoryStorage, MemoryStorageOpener};
+pub use storage::MemoryStorage;
 #[cfg(feature = "unstable")]
 pub use subscriber::thread_subscriber;
 #[cfg(feature = "unstable")]
@@ -168,7 +165,6 @@ pub fn tenant_directory(
     host_bridge::tenant_directory(
         autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
         manifest,
-        autoxide_kernel::unstable::entitlement::EntitlementsHandle::default(),
     )
 }
 
@@ -404,8 +400,7 @@ impl TestDatabase {
         self.backend
     }
 
-    /// Adds one more empty database of the same kind (e.g. a tenant's dedicated placement in multi-tenant
-    /// mode); returns its URL. Extra databases are deleted together with the main one.
+    /// Adds one more empty database of the same kind (e.g. to restore a backup into); returns its URL. Extra databases are deleted together with the main one.
     pub async fn extra_database(&self) -> Result<String, TestDatabaseError> {
         let target = match &self.cleanup {
             Cleanup::SqliteDirectory(_) => Target::Sqlite,

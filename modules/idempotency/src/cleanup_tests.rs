@@ -44,14 +44,14 @@ async fn remaining(database: &autoxide_kernel::database::Database) -> Vec<String
 }
 
 /// Số key hết hạn không chia hết cho cỡ lô, chia hết, và nhiều hơn một lô: lô nào cũng xoá hết phần hết hạn của mọi
-/// khách (cả khách có database chung và khách có database riêng), không đụng key còn hạn.
+/// khách, không đụng key còn hạn.
 #[tokio::test]
 async fn don_theo_lo_toi_het_va_giu_key_con_han() {
     for (expired_a, expired_default, batch) in [(7, 8, 4), (10, 10, 5), (3, 2, 1000), (0, 0, 4)] {
         TestDatabase::run(async |test| {
             let app = TestApp::builder(test)
                 .tenant("a")
-                .tenant_dedicated("b")
+                .tenant("b")
                 .module(crate::module())
                 .build()
                 .await
@@ -73,22 +73,11 @@ async fn don_theo_lo_toi_het_va_giu_key_con_han() {
             )
             .declared_by(&crate::module().manifest());
             let removed = remove_expired(&context, Timestamp::now(), batch).await.unwrap();
-            assert_eq!(removed, (expired_a + expired_default) as u64, "batch {batch}");
+            assert_eq!(removed, (expired_a + expired_default + 6) as u64, "batch {batch}");
             let kept = remaining(app.database()).await;
-            assert_eq!(kept, ["new-0", "new-0", "new-1"], "batch {batch}");
+            assert_eq!(kept, ["new-0", "new-0", "new-0", "new-1"], "batch {batch}");
             // Chạy lại: không còn gì để dọn.
             assert_eq!(remove_expired(&context, Timestamp::now(), batch).await.unwrap(), 0);
-
-            // Khách `b` ở database riêng: job của database đó dọn phần của nó.
-            let on_b =
-                JobContext::for_database(b.database().clone(), CLEANUP, serde_json::Value::Null, 1)
-                    .declared_by(&crate::module().manifest());
-            assert_eq!(
-                remove_expired(&on_b, Timestamp::now(), batch).await.unwrap(),
-                6,
-                "batch {batch}"
-            );
-            assert_eq!(remaining(b.database()).await, ["new-0"]);
         })
         .await
         .unwrap();

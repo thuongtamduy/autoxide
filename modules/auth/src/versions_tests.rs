@@ -1,8 +1,7 @@
 //! `If-Match` / `If-None-Match` (MCP: `version`) của các lệnh xoá, thay role và membership, luật kích hoạt, số điện thoại: bản
-//! ghi đã đổi từ lúc người gọi đọc thì 412, không ghi gì. Rào quyền: `guardrail_cache_tests.rs`. Cả SQLite và Postgres.
+//! ghi đã đổi từ lúc người gọi đọc thì 412, không ghi gì. Cả SQLite và Postgres.
 
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{OrgId, OrgTree};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
@@ -260,70 +259,6 @@ async fn tao_hoac_thay_theo_dieu_da_thay() {
         let phone = run(&client, "auth.get_user_phone", json!({"id": bob})).await;
         let seen = json!({"id": bob, "version": phone["data"]["version"]});
         run(&client, "auth.remove_user_phone", seen).await;
-    })
-    .await
-    .unwrap();
-}
-
-/// Nhóm SCIM cấp role ở một nút ngừng hoạt động: không đặt được luật mới ở đó, và luật có sẵn không thêm ai ở đó nữa; các luật
-/// khác của cùng nhóm vẫn áp. Nút hoạt động lại thì lần đồng bộ sau thêm.
-#[tokio::test]
-async fn nhom_scim_khong_cap_role_o_nut_ngung_hoat_dong() {
-    use crate::scim::tests::{scim, setup, user_body};
-    TestDatabase::run(async |test| {
-        let (app, services, admin, token) = setup(test).await;
-        let tenant = &services.tenant;
-        let unit = OrgId::from_uuid(Uuid::now_v7());
-        let all = autoxide_testkit::all_tenants(&services.database);
-        let write = all.begin_write().await.unwrap();
-        let root = OrgTree::insert_root(&write, tenant.id()).await.unwrap();
-        OrgTree::insert(&write, tenant.id(), unit, root, 8).await.unwrap();
-        write.commit().await.unwrap();
-        let writable = async |on: bool| {
-            let write = all.begin_write().await.unwrap();
-            OrgTree::set_writable(&write, tenant.id(), unit, on).await.unwrap();
-            write.commit().await.unwrap();
-        };
-        let (editor, writer) =
-            (role(&app, &admin, "editor").await, role(&app, &admin, "writer").await);
-        let group = json!({
-            "schemas": ["urn:ietf:params:scim:schemas:core:2.0:Group"], "displayName": "Team",
-        });
-        let (_, group) = scim(&app, "POST", "/Groups", &token, Some(group)).await;
-        let map = async |org: Uuid, role: &str| {
-            let body = json!({"group_id": group["id"], "org_id": org, "role_id": role});
-            with(&app, &admin, ("POST", "/scim/group-mappings"), None, Some(body)).await
-        };
-        assert_eq!(map(unit.as_uuid(), &editor).await.0, StatusCode::CREATED);
-        assert_eq!(map(root.as_uuid(), &writer).await.0, StatusCode::CREATED);
-        writable(false).await;
-        let frozen = map(unit.as_uuid(), &writer).await;
-        assert_eq!(code(&frozen), (StatusCode::FORBIDDEN, "org_frozen"), "{}", frozen.2);
-
-        let (_, ann) =
-            scim(&app, "POST", "/Users", &token, Some(user_body("ann@example.com", "ann"))).await;
-        let ann = ann["id"].as_str().unwrap();
-        let members = async |op: &str| {
-            let body = json!({
-                "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
-                "Operations": [{"op": op, "path": "members", "value": [{"value": ann}]}],
-            });
-            let path = format!("/Groups/{}", group["id"].as_str().unwrap());
-            let (status, body) = scim(&app, "PATCH", &path, &token, Some(body)).await;
-            assert_eq!(status, StatusCode::OK, "{body}");
-        };
-        let units = async || {
-            let path = format!("/users/{ann}/memberships");
-            let (_, _, held) = with(&app, &admin, ("GET", &path), None, None).await;
-            let held = held["data"].as_array().unwrap().clone();
-            held.iter().map(|entry| entry["org_id"].clone()).collect::<Vec<Value>>()
-        };
-        members("add").await;
-        assert_eq!(units().await, [json!(root.as_uuid())]);
-        members("remove").await;
-        writable(true).await;
-        members("add").await;
-        assert_eq!(units().await.len(), 2);
     })
     .await
     .unwrap();

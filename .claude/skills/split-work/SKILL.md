@@ -81,7 +81,7 @@ Mục nào chỉ sửa một crate mới hay crate không ai khác sửa trong �
 - **Migration không chia song song** trong cùng một module: thứ tự là một phần của
   nội dung.
 - Subagent **không** commit vào nhánh chính, không push. Agent chính gộp kết quả,
-  chạy `./gate.sh` trên bản đã gộp rồi mới commit.
+  chạy `./gate.sh --quick` trên bản đã gộp rồi mới commit.
 
 ## 4. Giao việc
 
@@ -103,7 +103,7 @@ Subagent cũng phải tuân mọi luật của `CLAUDE.md`. Giao việc không l
   đọc phần thay đổi chính trước khi tin.
 - Hai agent cho kết luận trái nhau thì kiểm chứng bằng code hoặc lệnh, không chọn
   theo bên nói tự tin hơn.
-- Gate phải xanh trên **bản đã gộp**, trên cả SQLite và Postgres. Từng phần xanh
+- Gate phải xanh trên **bản đã gộp** (SQLite trên máy, cả PostgreSQL trên CI: skill `ship`). Từng phần xanh
   riêng không đảm bảo gộp lại vẫn xanh.
 - Quyết định có ảnh hưởng lâu dài mà subagent đã tự đưa ra: agent chính xem lại
   rồi ghi bằng skill `record-decision`.

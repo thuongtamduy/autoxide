@@ -16,9 +16,7 @@ use super::{
     Delivery, WebhookService, delivery_not_found, endpoint_disabled, endpoint_not_found, in_scope,
     origin, visible,
 };
-use crate::delivery::{
-    STATUS_FAILED, STATUS_PENDING, STATUS_SANDBOXED, STATUS_SKIPPED, STATUS_SUCCEEDED,
-};
+use crate::delivery::{STATUS_FAILED, STATUS_PENDING, STATUS_SKIPPED, STATUS_SUCCEEDED};
 use crate::entity::{DeliveryRow, EndpointRow};
 use crate::events::{self, DeliverySnapshot, Recovery, TestDelivery};
 use crate::permissions::WEBHOOKS_MANAGE;
@@ -94,7 +92,7 @@ pub(crate) fn first_id_at(at: Timestamp) -> Uuid {
 /// Bộ lọc danh sách lần gửi; mọi điều kiện đều tuỳ chọn và cộng lại (AND).
 #[derive(Debug, Default, Clone)]
 pub(crate) struct DeliveryFilter {
-    /// `pending`, `succeeded`, `failed`, `sandboxed` hoặc `skipped`.
+    /// `pending`, `succeeded`, `failed` hoặc `skipped`.
     pub status: Option<String>,
     pub endpoint_id: Option<Uuid>,
     /// Tên event, khớp đúng.
@@ -110,13 +108,13 @@ impl DeliveryFilter {
     fn check(&self) -> Result<(), Error> {
         let mut errors = Vec::new();
         if let Some(status) = &self.status
-            && ![STATUS_PENDING, STATUS_SUCCEEDED, STATUS_FAILED, STATUS_SANDBOXED, STATUS_SKIPPED]
+            && ![STATUS_PENDING, STATUS_SUCCEEDED, STATUS_FAILED, STATUS_SKIPPED]
                 .contains(&status.as_str())
         {
             errors.push(FieldError::new(
                 "status",
                 "invalid",
-                "must be `pending`, `succeeded`, `failed`, `sandboxed` or `skipped`",
+                "must be `pending`, `succeeded`, `failed` or `skipped`",
             ));
         }
         if self.event_name.as_ref().is_some_and(|name| name.is_empty() || name.len() > 200) {

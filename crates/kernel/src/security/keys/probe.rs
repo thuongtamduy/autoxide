@@ -1,4 +1,4 @@
-//! Check `kernel.keys` of `autoxide doctor`: every tenant key the databases recorded is in the key store with
+//! Check `kernel.keys` of `autoxide doctor`: every tenant key the database records is in the key store with
 //! the same check value; the key store is private; the master key that wraps it is not kept in the database.
 
 use sea_orm::ConnectionTrait;
@@ -20,50 +20,39 @@ pub(crate) struct KeysProbe {
 #[async_trait::async_trait]
 impl Probe for KeysProbe {
     async fn probe(&self) -> Finding {
-        let databases = match self.databases.databases().await {
-            Ok(databases) => databases,
-            Err(error) => return Finding::failed(format!("cannot list the databases: {error}")),
+        let database = self.databases.control();
+        let query = Query::select()
+            .column(Alias::new("tenant_id"))
+            .from(Alias::new(TENANT_KEYS))
+            // tenant-scope: bước kiểm của doctor đối chiếu khoá của mọi khách.
+            .and_where(Expr::col(Alias::new("destroyed_at")).is_null())
+            .to_owned();
+        let rows = match database.read().query_all(&query).await {
+            Ok(rows) => rows,
+            Err(error) => return Finding::failed(format!("cannot read tenant keys: {error}")),
         };
         let mut recorded = 0;
-        for (_, name, database) in databases {
-            let query = Query::select()
-                .column(Alias::new("tenant_id"))
-                .from(Alias::new(TENANT_KEYS))
-                // tenant-scope: bước kiểm của doctor đối chiếu khoá của mọi khách.
-                .and_where(Expr::col(Alias::new("destroyed_at")).is_null())
-                .to_owned();
-            let rows = match database.read().query_all(&query).await {
-                Ok(rows) => rows,
+        for row in rows {
+            let tenant = match row.try_get::<Uuid>("", "tenant_id") {
+                Ok(id) => TenantId::from_uuid(id),
+                Err(error) => return Finding::failed(format!("cannot read tenant keys: {error}")),
+            };
+            match self.keys.tenant_key_state(database, tenant).await {
+                Ok(TenantKeyState::Ready) => recorded += 1,
+                Ok(_) => {
+                    return Finding::failed(format!(
+                        "The key of tenant {tenant} is missing from the key store, or the key store holds \
+                         another key: its encrypted data cannot be read."
+                    ))
+                    .with_hint(
+                        "Restore AUTOXIDE_KEY_STORE from its backup (with the AUTOXIDE_SECRET_KEY \
+                         that wrapped it). Never create a new key in its place.",
+                    );
+                }
                 Err(error) => {
                     return Finding::failed(format!(
-                        "cannot read tenant keys on `{name}`: {error}"
+                        "cannot check the key of tenant {tenant}: {error}"
                     ));
-                }
-            };
-            for row in rows {
-                let tenant = match row.try_get::<Uuid>("", "tenant_id") {
-                    Ok(id) => TenantId::from_uuid(id),
-                    Err(error) => {
-                        return Finding::failed(format!("tenant keys on `{name}`: {error}"));
-                    }
-                };
-                match self.keys.tenant_key_state(&database, tenant).await {
-                    Ok(TenantKeyState::Ready) => recorded += 1,
-                    Ok(_) => {
-                        return Finding::failed(format!(
-                            "The key of tenant {tenant} (placement `{name}`) is missing from the key \
-                             store, or the key store holds another key: its encrypted data cannot be read."
-                        ))
-                        .with_hint(
-                            "Restore AUTOXIDE_KEY_STORE from its backup (with the AUTOXIDE_SECRET_KEY \
-                             that wrapped it). Never create a new key in its place.",
-                        );
-                    }
-                    Err(error) => {
-                        return Finding::failed(format!(
-                            "cannot check the key of tenant {tenant}: {error}"
-                        ));
-                    }
                 }
             }
         }

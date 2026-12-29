@@ -248,7 +248,7 @@ async fn get_user_memberships(
     operation_id = "replace_user_memberships",
     params(
         ("id" = Uuid, Path, description = "Id of the user."),
-        ("If-Match" = Option<String>, Header, description = "The `ETag` of `GET /api/v1/auth/users/{id}` (a service account: `GET /api/v1/auth/service-accounts/{id}`), read before the list you are editing: it changes when somebody replaces the user's memberships, or an invitation or SCIM changes them (not when a role itself is edited or deleted). When given, the change is made only if nothing changed since; otherwise `412`."),
+        ("If-Match" = Option<String>, Header, description = "The `ETag` of `GET /api/v1/auth/users/{id}` (a service account: `GET /api/v1/auth/service-accounts/{id}`), read before the list you are editing: it changes when somebody replaces the user's memberships, or an invitation changes them (not when a role itself is edited or deleted). When given, the change is made only if nothing changed since; otherwise `412`."),
     ),
     request_body = MembershipsRequest,
     responses(
@@ -395,7 +395,7 @@ impl From<crate::role::MemberCount> for MemberCountResponse {
     operation_id = "get_my_memberships",
     params(NaturalOrderPageQuery),
     responses(
-        (status = 200, description = "One page of units, by unit id. Empty in a tenant entered through a delegation or a support grant: what you may do there is in `GET /api/v1/auth/me`.", body = Page<MembershipResponse>),
+        (status = 200, description = "One page of units, by unit id. Empty in a tenant entered through a support grant: what you may do there is in `GET /api/v1/auth/me`.", body = Page<MembershipResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )
@@ -407,8 +407,8 @@ async fn get_my_memberships(
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<MembershipResponse>, Error> {
     let page = PageRequest::try_from(page)?;
-    // Đang vào khách khác (uỷ quyền, hỗ trợ): không có membership ở khách đó — quyền đến từ lần
-    // uỷ quyền / cấp hỗ trợ (`GET /me` cho permission và `access`).
+    // Đang vào khách khác (hỗ trợ): không có membership ở khách đó — quyền đến từ lần
+    // cấp hỗ trợ (`GET /me` cho permission và `access`).
     if principal.operator_from().is_some() {
         let total = page.wants_total().then_some(0);
         let pagination =

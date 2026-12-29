@@ -396,20 +396,20 @@ async fn bang_chung_xoa_neu_event_da_dong_yeu_cau() {
     .unwrap();
 }
 
-/// Người của khách cha làm việc ở khách con bằng uỷ quyền, hay nhân sự hỗ trợ của nền tảng: tài khoản của họ không ở khách này, nên thứ họ
+/// Nhân sự nền tảng vào khách để hỗ trợ: tài khoản của họ không ở khách này, nên thứ họ
 /// tự ghi không bị dọn như của người đã xoá tài khoản.
 #[tokio::test]
 async fn nguoi_cua_khach_khac_tu_ghi_khong_bi_don() {
     TestDatabase::run(async |test| {
-        let delegated =
-            Principal::new(ada(), []).with_access(AccessPath::Delegation(Uuid::from_u128(0xde1)));
+        let other =
+            Principal::new(ada(), []).with_access(AccessPath::Support(Uuid::from_u128(0xde1)));
         let supported = Principal::new(Uuid::from_u128(BOB), [])
             .with_access(AccessPath::Support(Uuid::from_u128(0x5a1)));
         let gate = Arc::new(Gate::default());
         gate.elsewhere.lock().unwrap().extend([ada(), Uuid::from_u128(BOB)]);
         let app = TestApp::builder(test)
             .user("dpo", DPO, &ALL)
-            .principal("ada", delegated)
+            .principal("ada", other)
             .principal("bob", supported)
             .module(Accounts::new(gate))
             .module(crate::module())

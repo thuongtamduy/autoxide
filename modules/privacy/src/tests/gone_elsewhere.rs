@@ -130,3 +130,81 @@ async fn module_ket_thi_khong_them_event_moi_dem() {
     .await
     .unwrap();
 }
+
+/// Module giữ dữ liệu của người đó tạm thời không nêu được danh sách: chưa biết có giữ hay không, nên mời gọi lại (503), không nói "không có
+/// ai" (404) với người có quyền yêu cầu. Module khác nêu ra họ thì đủ rồi.
+#[tokio::test]
+async fn module_khong_tra_loi_thi_moi_goi_lai() {
+    TestDatabase::run(async |test| {
+        let (app, shelf, gate) = app_with(test).await;
+        let absent = Uuid::from_u128(BOB);
+        shelf.items.lock().unwrap().insert(absent, 1);
+        gate.elsewhere.lock().unwrap().insert(absent);
+        shelf.unlisted.store(true, Ordering::SeqCst);
+        let ask = async |id: Uuid| {
+            let body = json!({"user_id": id, "kind": "delete", "channel": "paper", "details": "By letter."});
+            let (status, body) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
+            (status, body["code"].as_str().unwrap_or_default().to_owned())
+        };
+        let later = (StatusCode::SERVICE_UNAVAILABLE, "kernel.subject_data_failed".to_owned());
+        assert_eq!(ask(absent).await, later);
+        shelf.unlisted.store(false, Ordering::SeqCst);
+        assert_eq!(ask(absent).await.0, StatusCode::CREATED);
+        // Nay chính module này có dòng về họ.
+        shelf.unlisted.store(true, Ordering::SeqCst);
+        assert_eq!(ask(absent).await.0, StatusCode::CREATED);
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách giữ dữ liệu của người không có tài khoản ở đây, chỉ ở một module khác. Lượt quét không đụng tới họ; họ xin
+/// chính khách này xoá thì nhân sự ghi được yêu cầu, xoá được mọi module, và yêu cầu tự đóng kèm bằng chứng. Người có tài khoản ở đây vẫn đi
+/// đường xoá tài khoản; ID không ai giữ dữ liệu là 404.
+#[tokio::test]
+async fn nguoi_khong_co_tai_khoan_o_day_xin_xoa() {
+    TestDatabase::run(async |test| {
+        let (app, shelf, gate) = app_with(test).await;
+        let (here, absent, unknown) =
+            (Uuid::from_u128(ADA), Uuid::from_u128(BOB), Uuid::from_u128(0xdead));
+        shelf.items.lock().unwrap().extend([(here, 1), (absent, 3)]);
+        gate.elsewhere.lock().unwrap().extend([absent, unknown]);
+        days(&app, 2).await;
+        assert_eq!(shelf.items.lock().unwrap()[&absent], 3, "không ai xin xoá");
+
+        let subject = |id: Uuid| json!({"kind": "user", "value": id});
+        for (id, expected) in [
+            (here, StatusCode::OK),
+            (absent, StatusCode::OK),
+            (unknown, StatusCode::NOT_FOUND),
+        ] {
+            let body = Some(subject(id));
+            let (status, body) = rest(&app, "POST", "/subjects/resolve", "dpo", body).await;
+            assert_eq!(status, expected, "{body}");
+        }
+        let asked = json!({"user_id": absent, "kind": "delete", "channel": "paper", "details": "By letter."});
+        let (status, asked) = rest(&app, "POST", "/requests", "dpo", Some(asked)).await;
+        assert_eq!(status, StatusCode::CREATED, "{asked}");
+        let erase = async |id: Uuid, body| {
+            let path = format!("/subjects/{id}/erase");
+            let (status, body) = rest(&app, "POST", &path, "dpo", Some(body)).await;
+            (status, body["code"].as_str().unwrap_or_default().to_owned())
+        };
+        let refused = (StatusCode::CONFLICT, "privacy.subject_is_user".to_owned());
+        assert_eq!(erase(here, json!({})).await, refused);
+        let (status, _) = erase(absent, json!({"value": "x@example.com"})).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(erase(absent, json!({})).await.0, StatusCode::NO_CONTENT);
+        while app.run_jobs().await.unwrap() > 0 || app.deliver_events().await.unwrap() > 0 {}
+        assert_eq!(told(&app).await, [format!("auth.user:{absent}")]);
+        let left = shelf.items.lock().unwrap().clone();
+        assert_eq!((left[&absent], left[&here]), (0, 1));
+        let path = format!("/requests/{}", asked["data"]["id"].as_str().unwrap());
+        let (_, closed) = rest(&app, "GET", &path, "dpo", None).await;
+        assert_eq!(closed["data"]["status"], "completed", "{closed}");
+        assert_eq!(closed["data"]["evidence"]["account_deleted"]["remaining"], json!({}));
+        assert_eq!(erase(absent, json!({})).await.0, StatusCode::NOT_FOUND, "đã xoá");
+    })
+    .await
+    .unwrap();
+}

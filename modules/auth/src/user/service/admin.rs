@@ -81,7 +81,7 @@ impl<'a> UserAdmin<'a> {
         principal.require(&USERS_MANAGE)?;
         self.require_person(tenant, id).await?;
         // Đặt mật khẩu đầu cho tài khoản người khác là mở cho mình một cửa vào tài khoản đó (có thể là quản trị viên
-        // chỉ đăng nhập bằng OIDC / SCIM): phiên vừa xác nhận lại (step-up), như trao quyền.
+        // chỉ đăng nhập bằng OIDC): phiên vừa xác nhận lại (step-up), như trao quyền.
         principal.require_fresh(&USERS_MANAGE)?;
         self.roles.require_covers(tenant, principal, id).await?;
         self.users.set_initial_password(tenant, Actor::from(principal), id, password).await

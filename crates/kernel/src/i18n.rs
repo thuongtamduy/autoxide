@@ -106,7 +106,7 @@ pub struct Translations {
     // `Arc`: dựng một lần lúc khởi động, mọi request dùng chung.
     vi: Arc<HashMap<String, String>>,
     // Tên module → URL trang tài liệu lỗi của nó. Ở đây vì cùng là cách trình bày lỗi theo `code`, và mọi lớp dựng
-    // lại thân Problem (REST, GraphQL, lô đồng bộ) đã giữ sẵn `Translations`.
+    // lại thân Problem (REST, lô đồng bộ) đã giữ sẵn `Translations`.
     error_docs: Arc<HashMap<&'static str, &'static str>>,
     // Tiêu đề (`title`) của Problem theo mã trạng thái HTTP: file riêng của kernel (`locales/vi.status.json`), vì
     // khoá là mã trạng thái chứ không phải `code` lỗi hay câu mô tả trong source.
@@ -458,13 +458,20 @@ mod tests {
             crate::response::problem_type("shopping.x")
         );
         // Mã của kernel mang tiền tố trùng tên module: vẫn trỏ danh mục của Autoxide.
-        let tenancy = Translations::new(Vec::new())
+        let antispam = Translations::new(Vec::new())
             .unwrap()
-            .with_error_docs([("tenancy", "https://tenancy.example/errors")])
+            .with_error_docs([("antispam", "https://antispam.example/errors")])
             .unwrap();
-        let kernel_code =
-            tenancy.kernel_codes.iter().find(|code| code.starts_with("tenancy.")).unwrap().clone();
-        assert_eq!(tenancy.problem_type(&kernel_code), crate::response::problem_type(&kernel_code));
+        let kernel_code = antispam
+            .kernel_codes
+            .iter()
+            .find(|code| code.starts_with("antispam."))
+            .unwrap()
+            .clone();
+        assert_eq!(
+            antispam.problem_type(&kernel_code),
+            crate::response::problem_type(&kernel_code)
+        );
         for bad in
             ["shop.example/errors", "ftp://shop.example/errors", "https://shop.example/errors#x"]
         {

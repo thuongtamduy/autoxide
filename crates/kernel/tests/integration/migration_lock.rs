@@ -61,36 +61,19 @@ async fn nha_bang_drop_cung_duoc() {
     .unwrap();
 }
 
-/// Khoá của placement tách khỏi khoá chính: lượt chạy nền giữ khoá
-/// placement thì máy chủ khởi động (chỉ cần khoá chính) không phải chờ; hai bên khoá placement vẫn loại trừ nhau.
-#[tokio::test]
-async fn khoa_placement_tach_khoi_khoa_chinh() {
-    TestDatabase::run(async |database| {
-        let config = config_for(database.url());
-        let placements =
-            MigrationLock::acquire_placements(&config, Duration::from_secs(5)).await.unwrap();
-        let main = MigrationLock::acquire(&config, Duration::from_millis(500)).await.unwrap();
-        MigrationLock::acquire_placements(&config, Duration::from_millis(300)).await.unwrap_err();
-        main.release().await.unwrap();
-        placements.release().await.unwrap();
-    })
-    .await
-    .unwrap();
-}
-
 /// `verify`: còn giữ thì đạt; trên Postgres, kết nối giữ khoá bị cắt (proxy, failover) thì báo mất khoá để lượt dừng.
 #[tokio::test]
 async fn verify_bao_khi_mat_khoa() {
     TestDatabase::run(async |database| {
         let config = config_for(database.url());
         let mut lock =
-            MigrationLock::acquire_placements(&config, Duration::from_secs(5)).await.unwrap();
+            MigrationLock::acquire(&config, Duration::from_secs(5)).await.unwrap();
         lock.verify().await.unwrap();
         if database.url().starts_with("postgres") {
             let other = autoxide_kernel::database::Database::connect(&config).await.unwrap();
             let write = other.write();
             let backend = sea_orm::ConnectionTrait::get_database_backend(write);
-            let key = i64::from_be_bytes(*b"autoxplc");
+            let key = i64::from_be_bytes(*b"autoxide");
             let sql = "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' \
                        AND classid::bigint = $1 AND objid::bigint = $2 AND objsubid = 1 \
                        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())";
@@ -105,6 +88,41 @@ async fn verify_bao_khi_mat_khoa() {
             other.close().await.unwrap();
         }
         let _ = lock.release().await;
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai cách viết cùng một file SQLite (`%20` và dấu cách) là một khoá, và không sinh thư mục tên `%20`. Postgres không
+/// có đường dẫn file: cùng bài chạy với hai tên máy khác nhau của một database thì vẫn một khoá (advisory lock).
+#[tokio::test]
+async fn hai_cach_viet_url_cua_mot_database_la_mot_khoa() {
+    TestDatabase::run(async |database| {
+        let (encoded, plain) = match database.url().split_once("/test.sqlite") {
+            Some((directory, _)) => (
+                format!("{directory}/my%20app/app.sqlite"),
+                format!("{directory}/my app/app.sqlite?mode=rwc"),
+            ),
+            None => {
+                (database.url().to_owned(), database.url().replace("postgres://", "postgresql://"))
+            }
+        };
+        let (encoded, plain) = (config_for(&encoded), config_for(&plain));
+        let first = MigrationLock::acquire(&encoded, Duration::from_secs(5)).await.unwrap();
+        MigrationLock::acquire(&plain, Duration::from_millis(300)).await.unwrap_err();
+        assert_eq!(MigrationLock::lock_file(&encoded), MigrationLock::lock_file(&plain));
+        if let Some(file) = MigrationLock::lock_file(&encoded) {
+            let directory = file.parent().unwrap();
+            assert!(directory.ends_with("my app") && directory.is_dir(), "{}", file.display());
+            assert!(!directory.with_file_name("my%20app").exists());
+        }
+        first.release().await.unwrap();
+        MigrationLock::acquire(&plain, Duration::from_secs(5))
+            .await
+            .unwrap()
+            .release()
+            .await
+            .unwrap();
     })
     .await
     .unwrap();

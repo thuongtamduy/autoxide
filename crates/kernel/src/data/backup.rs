@@ -64,14 +64,10 @@ pub struct BackupManifest {
     /// record them.
     #[serde(default)]
     pub migrations: Vec<String>,
-    /// The placement (tenant database) this is the backup of; `None`: the main database. A restore refuses a
-    /// backup meant for another database.
-    #[serde(default)]
-    pub placement: Option<BackupPlacement>,
-    /// Backup of the main database written with `--all`: the placements backed up beside it (in
-    /// `placements/<name>/`), written BEFORE this manifest, so a manifest that lists them means they are there.
-    #[serde(default)]
-    pub placements: Vec<String>,
+    /// Only in a backup that Autoxide 0.9 made of one tenant's own database, which this version no longer has: a
+    /// restore refuses it. Never written.
+    #[serde(default, rename = "placement", skip_serializing)]
+    pub tenant_database: Option<TenantDatabase>,
     /// Tables of the source that hold rows but belong to no module this program knows (a module removed from the
     /// binary, a table made by hand), so the backup does NOT hold them. Written only when the backup was asked to
     /// leave them out ([`UnownedTables::LeaveOut`]); otherwise such tables stop the backup.
@@ -96,45 +92,24 @@ pub enum UnownedTables {
     LeaveOut,
 }
 
-/// The placement a backup belongs to.
+/// The tenant database an Autoxide 0.9 backup is of ([`BackupManifest::tenant_database`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
-pub struct BackupPlacement {
-    pub id: uuid::Uuid,
+pub struct TenantDatabase {
     pub name: String,
 }
 
-impl BackupPlacement {
-    pub fn new(id: uuid::Uuid, name: impl Into<String>) -> Self {
-        BackupPlacement { id, name: name.into() }
-    }
-}
-
-/// What a backup is of, written into its manifest.
+/// How a backup is made.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct BackupOf {
-    /// A placement; `None`: the main database.
-    pub placement: Option<BackupPlacement>,
-    /// Main database with `--all`: the placements already backed up beside it.
-    pub placements: Vec<String>,
+pub struct BackupOptions {
     /// What to do with tables no module owns.
     pub unowned: UnownedTables,
     /// How fast the rows are copied (still one snapshot); [`Pace::FULL`] unless set.
     pub pace: Pace,
 }
 
-impl BackupOf {
-    /// The main database.
-    pub fn main(placements: Vec<String>) -> Self {
-        BackupOf { placement: None, placements, ..BackupOf::default() }
-    }
-
-    /// A placement.
-    pub fn placement(placement: BackupPlacement) -> Self {
-        BackupOf { placement: Some(placement), ..BackupOf::default() }
-    }
-
+impl BackupOptions {
     /// The same, with `unowned` deciding what happens to tables no module owns.
     pub fn with_unowned(mut self, unowned: UnownedTables) -> Self {
         self.unowned = unowned;
@@ -238,7 +213,7 @@ impl BackupSink for StorageSink {
 
 /// Creates a backup of `database` in `sink`: the tables of `modules` and every file of `files` (if any) except
 /// [`BACKUP_PREFIX`]. Tables that hold rows but belong to none of `modules` stop the backup
-/// ([`UnownedTables::Refuse`]; [`write_backup_of`] can leave them out instead). The copy gets exactly the migrations applied to `database` (not the newer ones of
+/// ([`UnownedTables::Refuse`]; [`write_backup_with`] can leave them out instead). The copy gets exactly the migrations applied to `database` (not the newer ones of
 /// `migrator`), so a database that is behind is backed up as it is, and its own program can restore it. `scratch` is a temporary directory used to
 /// build the SQLite file before pushing it to `sink` (needs free space about the size of the database): it must
 /// NOT exist yet — the function creates it itself, private ([`new_private_dir`]), refuses a path that already
@@ -251,18 +226,19 @@ pub async fn write_backup(
     sink: &dyn BackupSink,
     scratch: &Path,
 ) -> Result<BackupManifest, Error> {
-    write_backup_of(database, migrator, modules, files, sink, scratch, BackupOf::default()).await
+    let options = BackupOptions::default();
+    write_backup_with(database, migrator, modules, files, sink, scratch, options).await
 }
 
-/// Like [`write_backup`], recording in the manifest which database it is the backup of.
-pub async fn write_backup_of(
+/// Like [`write_backup`], with `options`.
+pub async fn write_backup_with(
     database: &Database,
     migrator: &Migrator,
     modules: &[&str],
     files: Option<Arc<dyn Storage>>,
     sink: &dyn BackupSink,
     scratch: &Path,
-    of: BackupOf,
+    options: BackupOptions,
 ) -> Result<BackupManifest, Error> {
     // Bảng có dữ liệu mà không module nào của bản backup sở hữu: bản backup không dựng được schema của nó (không có
     // migration), nên mặc định dừng trước khi ghi gì — báo rõ bảng nào, thay vì "thành công" mà thiếu dữ liệu.
@@ -275,7 +251,7 @@ pub async fn write_backup_of(
             .map(|table| format!("{} ({} rows)", table.table, table.rows))
             .collect::<Vec<_>>()
             .join(", ");
-        match of.unowned {
+        match options.unowned {
             UnownedTables::Refuse => {
                 return Err(Error::internal(format!(
                     "these tables hold rows but belong to no module of this program, so a backup cannot hold \
@@ -316,7 +292,7 @@ pub async fn write_backup_of(
         // `backup.json` ghi đúng những gì bản sao có (không phải mọi thứ của nguồn): migration của module mà bản
         // sao bỏ qua (module đang tắt) không được liệt kê như thể có.
         let held = migrator.status(&copy).await;
-        let tables = copy_modules_paced(database, &copy, modules, of.pace).await;
+        let tables = copy_modules_paced(database, &copy, modules, options.pace).await;
         // Đóng trước khi đọc file: mọi trang đã nằm trong file chính, không còn file `-wal`.
         copy.close().await?;
         let tables = tables.map_err(|error| Error::internal(error.to_string()))?;
@@ -344,8 +320,7 @@ pub async fn write_backup_of(
             files: count,
             file_bytes: bytes,
             migrations,
-            placement: of.placement,
-            placements: of.placements,
+            tenant_database: None,
             left_out: unowned
                 .into_iter()
                 .map(|table| BackupTable { table: table.table, rows: table.rows })
@@ -465,7 +440,9 @@ pub async fn open_sqlite_where(
     migrator: &Migrator,
     wanted: &(dyn Fn(&str, &str) -> bool + Sync),
 ) -> Result<Database, Error> {
-    let url = format!("sqlite://{}?mode=rwc", path.display());
+    // Đường dẫn là chữ thô, URL thì được giải mã `%XX` và cắt ở `?`.
+    let location = path.display().to_string().replace('%', "%25").replace('?', "%3F");
+    let url = format!("sqlite://{location}?mode=rwc");
     let source = ConfigSource::from_pairs([("DATABASE_URL", url.as_str())]);
     let mut reader = ConfigReader::new(&source);
     let config = DatabaseConfig::read(&mut reader);

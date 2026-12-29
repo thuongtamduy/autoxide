@@ -22,13 +22,10 @@ use crate::role::RoleService;
 use crate::user::entity::{self, SERVICE, UserRow};
 use crate::user::{UserChanges, UserService};
 
-pub(crate) mod merge_cap;
-#[cfg(test)]
-pub(crate) mod merge_cap_tests;
 #[cfg(test)]
 mod tests;
 
-/// Số tài khoản dịch vụ tối đa của một khách (kể cả đang khoá). Không tính vào ghế của gói (`auth.members`).
+/// Số tài khoản dịch vụ tối đa của một khách (kể cả đang khoá). Không tính vào hạn mức nhân sự (`auth.members`).
 pub(crate) const MAX_PER_TENANT: u64 = 50;
 
 /// Service của tài khoản dịch vụ. REST và tool MCP gọi chung; key của nó tạo ở `ApiKeyService::create_for_service_account`.

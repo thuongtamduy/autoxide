@@ -229,8 +229,7 @@ async fn ben_truoc_loi_ben_sau_van_nhan_dung_mot_lan() {
         let undelivered = "SELECT COUNT(*) AS n FROM notes_events WHERE delivered_at IS NULL";
         assert_eq!(count(&setup, undelivered).await, 0, "the fan-out is finished");
         // Tồn đọng của `notes` đếm cả lần giao còn chờ của bên nhận.
-        let snapshot =
-            backlog(&setup.database, "main", &[], &["notes"], Timestamp::now()).await.unwrap();
+        let snapshot = backlog(&setup.database, &[], &["notes"], Timestamp::now()).await.unwrap();
         assert_eq!(snapshot.modules[0].events_pending, 1);
         assert_eq!(snapshot.modules[0].events_dead, 0);
 
@@ -271,8 +270,7 @@ async fn dead_letter_rieng_cho_tung_ben() {
         assert_eq!(dispatcher.run_once().await.unwrap(), 0);
         assert_eq!((alpha.count(), beta.count()), (1, MAX_ATTEMPTS as usize));
         assert_eq!(retries(&setup).await, [("beta".to_owned(), MAX_ATTEMPTS, false, true)]);
-        let snapshot =
-            backlog(&setup.database, "main", &[], &["notes"], Timestamp::now()).await.unwrap();
+        let snapshot = backlog(&setup.database, &[], &["notes"], Timestamp::now()).await.unwrap();
         assert_eq!((snapshot.modules[0].events_pending, snapshot.modules[0].events_dead), (0, 1));
 
         // Event sau tới cả hai bên ngay lượt đầu.

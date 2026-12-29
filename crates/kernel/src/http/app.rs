@@ -93,9 +93,6 @@ pub struct Api {
     /// The tasks requests leave running (idempotent commands and their saved results); the server waits for them
     /// on shutdown before closing the database.
     pub detached: DetachedTasks,
-    // Endpoint GraphQL: giữ để lệnh `autoxide graphql-schema` in schema đã chiếu.
-    pub(super) graphql: Arc<graphql::GraphqlState>,
-    pub(super) graphql_problems: Vec<String>,
 }
 
 /// Assembles the whole HTTP application: `root` (routes outside `/api/v1`, such as `host::http::health_routes`) and the routes
@@ -173,20 +170,7 @@ pub fn build(
     let llms_base = llms_text.clone();
     let module_documents = openapi_modules::ModuleDocuments::default();
     let mut root = root;
-    // GraphQL: route có mặt luôn (hợp đồng OpenAPI không đổi theo cấu hình); schema và router con điền
-    // sau khi có tài liệu OpenAPI.
-    let graphql_setup = std::mem::take(&mut extras.graphql);
-    let graphql_state = Arc::new(graphql::GraphqlState {
-        config: graphql_setup.config.clone(),
-        request_timeout: config.request_timeout,
-        translations: Arc::new(extras.translations.clone()),
-        schema: std::sync::OnceLock::new(),
-        router: std::sync::OnceLock::new(),
-        introspection: crate::graphql::IntrospectionCache::default(),
-        limiter: std::sync::OnceLock::new(),
-    });
-    root = root.merge(graphql::routes(graphql_state.clone()));
-    let mut graphql_routes = Vec::new();
+    let translations = Arc::new(extras.translations);
     if extras.authenticator.is_some() {
         root = root.merge(oauth::routes(protected.clone()));
     }
@@ -233,20 +217,23 @@ pub fn build(
             routes = routes.merge(sync::routes(sync_state.clone()));
         }
         openapi::label_module(name, routes.get_openapi_mut());
-        // Gói của khách: đếm request ở mọi module; chặn ở module bị gói chi phối.
-        if name != crate::user_flags::ME {
-            let always = extras.entitlements.catalog().is_always_enabled(name);
-            if !always {
-                let marks = marks.get(name);
-                openapi::document_plan_gate(routes.get_openapi_mut(), |path, method| {
-                    marks
-                        .and_then(|marks| marks.get(&(path.to_owned(), method.clone())))
-                        .is_some_and(|mark| mark.while_read_only)
-                });
-            }
+        // Các lớp dưới đây xếp từ TRONG ra ngoài (thêm sau = chạy trước): đếm lượng → duyệt của agent → hạn mức → tham số
+        // query → permission → giới hạn theo khách. Hạn mức đứng NGOÀI duyệt: lệnh bị từ chối vì hết lượng không tạo
+        // yêu cầu duyệt và không tiêu lượt duyệt đã có. Đếm đứng trong cùng: lệnh còn chờ
+        // người duyệt (202) hay bị lớp duyệt từ chối chưa chạy nên không tính vào `kernel.api_requests`.
+        let metered = name != crate::user_flags::ME;
+        if metered && !extras.entitlements.quota_exempt(name) {
+            let marks = marks.get(name);
+            openapi::document_read_only(routes.get_openapi_mut(), |path, method| {
+                marks
+                    .and_then(|marks| marks.get(&(path.to_owned(), method.clone())))
+                    .is_some_and(|mark| mark.runs_while_read_only())
+            });
+        }
+        if metered {
             let handle = extras.entitlements.clone();
             routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
-                entitlement::gate(handle.clone(), name, always, request, next)
+                entitlement::count(handle.clone(), request, next)
             }));
         }
         // Lệnh cần duyệt khi agent gọi: `x-approval: "agent"` của module.
@@ -256,6 +243,13 @@ pub fn build(
             let approvals = Arc::new(approvals);
             routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
                 crate::ops::approvals::gate(approvals.clone(), request, next)
+            }));
+        }
+        // Khách đã dùng hết lượng request của kỳ.
+        if metered {
+            let handle = extras.entitlements.clone();
+            routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
+                entitlement::gate(handle.clone(), name, request, next)
             }));
         }
         // Tham số query không khai trong OpenAPI: `400 unknown_query_parameter`. Chạy sau permission (người không
@@ -268,7 +262,7 @@ pub fn build(
                 query_gate::check(queries.clone(), request, next)
             }));
         }
-        // Kiểm permission trước gói, duyệt của agent và mọi extractor của handler: người
+        // Kiểm permission trước hạn mức, duyệt của agent và mọi extractor của handler: người
         // không có quyền không học được endpoint cần gì, trường nào sai hay bản ghi nào tồn tại.
         let permissions =
             permission_gate::rules(name, routes.get_openapi(), extras.idempotency.is_some());
@@ -279,9 +273,9 @@ pub fn build(
             }));
         }
         // Giới hạn request theo khách (tầng thứ ba), mọi module, đúng MỘT lớp và ở ngoài
-        // cùng (thêm sau cùng = chạy trước). Thứ tự: giới hạn → permission → tham số query → duyệt của agent → gói → handler.
-        // Request bị 429 không được lớp gói đếm vào hạn mức `kernel.api_requests`;
-        // request bị lớp permission hay gói từ chối vẫn trừ ngân sách của khách — dò hàng loạt bằng request bị 403
+        // cùng (thêm sau cùng = chạy trước). Thứ tự: giới hạn → permission → tham số query → hạn mức → duyệt của agent → đếm lượng → handler.
+        // Request bị 429 không được đếm vào hạn mức `kernel.api_requests`;
+        // request bị lớp permission từ chối vẫn trừ ngân sách của khách — dò hàng loạt bằng request bị 403
         // cũng bị chặn.
         if let Some(limiter) = tenant_limiter.clone() {
             routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
@@ -291,8 +285,8 @@ pub fn build(
         if let Some(marks) = marks.get(name) {
             let prefix = format!("{API_PREFIX}/{name}");
             marked.add(&prefix, &routes.get_openapi().paths, marks);
-            // Route chạy cả khi khách chỉ đọc: gắn dấu lên request TRƯỚC mọi lớp hỏi khách (thêm sau cùng = chạy trước),
-            // vì lớp gói và chỗ giải khách của request đều đọc nó. Trước `clone` cho GraphQL và đồng bộ.
+            // Route chạy cả khi khách chỉ đọc, hay chỉ đọc dù là `POST`: gắn dấu lên request TRƯỚC mọi lớp hỏi khách (thêm sau cùng = chạy trước),
+            // vì chỗ giải khách của request đọc nó. Trước `clone` cho đồng bộ.
             let mut own = route_marks::Marked::default();
             own.add(&prefix, &routes.get_openapi().paths, marks);
             if own.any_while_read_only() {
@@ -305,7 +299,6 @@ pub fn build(
         if sync_state.resources.iter().any(|(module, _)| *module == name) {
             sync_routes.push((name, routes.clone()));
         }
-        graphql_routes.push((name, routes.clone()));
         api = api.nest(&format!("/{name}"), routes);
     }
     let (router, mut openapi) = OpenApiRouter::with_openapi(openapi::base_document())
@@ -328,8 +321,6 @@ pub fn build(
         let full = discovery::render_full(&llms_base, &value, &extras.tools);
         let _ = discovery.full.set(full.into());
     }
-    let graphql_problems =
-        graphql::build(&graphql_state, &graphql_setup, &openapi, &graphql_routes);
     let document = axum::body::Bytes::from(json);
     let mut router = router.route(
         OPENAPI_PATH,
@@ -367,7 +358,6 @@ pub fn build(
         };
         rate_limit::ApiKeyLimited::wrap_in(inner, config.api_key_rate_limit, shared)
     });
-    let translations = Arc::new(extras.translations);
     // Nhật ký request theo khách: chỉ khi có sổ database và hạn lưu > 0.
     let request_log = extras.tenancy.as_ref().and_then(|registry| {
         crate::ops::request_log::RequestLog::start(
@@ -435,14 +425,6 @@ pub fn build(
         translations.clone(),
         idempotency.clone(),
         limiter.clone(),
-    ));
-    let _ = graphql_state.limiter.set(limiter.clone());
-    let _ = graphql_state.router.set(graphql::sub_router(
-        graphql_routes,
-        body_limits.clone(),
-        translations.clone(),
-        idempotency.clone(),
-        limiter.clone(),
         request_log.clone(),
     ));
     // .github/SECURITY.md hứa: các cấu hình mở rộng tay này đều có cảnh báo lúc khởi động (rà soát bảo mật
@@ -491,6 +473,8 @@ pub fn build(
     let security = security_headers::Prepared::new(&config.security_headers);
     // `.layer` bọc thêm một lớp RA NGOÀI các lớp trước đó: lớp khai sau cùng là lớp
     // request gặp đầu tiên. Đọc từ dưới lên sẽ ra thứ tự ở đầu file.
+    let (idempotency_translations, limit_translations) =
+        (translations.clone(), translations.clone());
     let cache_policy = Arc::new(cache::Policy::new(config.public_cache_seconds));
     let router = router
         // TRONG lớp 304: ETag lớp cache thêm cho đọc công khai cũng cho được `304`.
@@ -502,8 +486,6 @@ pub fn build(
         // (CDN, reverse proxy) phải tách bản lưu theo header này, không thì trả nội dung của khách
         // này cho khách khác. Đặt ngoài lớp 304 để cả 304 cũng mang nó.
         .layer(middleware::map_response(vary_tenant))
-        // Response của sandbox mang `Autoxide-Sandbox` và `noindex`; cả 304 cũng vậy.
-        .layer(middleware::from_fn(crate::tenancy::sandbox::headers::mark))
         // Giới hạn mặc định của axum (2 MiB cho extractor) tắt đi: lớp `body_limit`
         // đã giới hạn theo từng route.
         .layer(DefaultBodyLimit::disable())
@@ -523,6 +505,10 @@ pub fn build(
         // NGOÀI lớp ngôn ngữ: lưu đúng response client nhận lần đầu.
         .layer(middleware::from_fn(move |request: Request, next: Next| {
             idempotency::idempotency(idempotency.clone(), request, next)
+        }))
+        // Lỗi của chính lớp idempotency. TRONG lớp nén: dựng lại thân của một response đã nén thì hỏng.
+        .layer(middleware::from_fn(move |request: Request, next: Next| {
+            language::localize_outer(idempotency_translations.clone(), request, next)
         }));
     // NGOÀI lớp idempotency: bản lưu để trả lại là bản chưa nén.
     // Tắt bằng cấu hình thì lớp không có mặt.
@@ -537,6 +523,10 @@ pub fn build(
         // 429 vẫn mang header CORS để trang web đọc được lỗi.
         .layer(middleware::from_fn(move |request: Request, next: Next| {
             rate_limit::limit(limiter.clone(), request, next)
+        }))
+        // 429 của lớp giới hạn; response từ phía trong đã có `Content-Language` nên đi qua y nguyên.
+        .layer(middleware::from_fn(move |request: Request, next: Next| {
+            language::localize_outer(limit_translations.clone(), request, next)
         }))
         .layer(cors::layer(&cors_policy, &extras.cors_headers))
         // NGOÀI lớp CORS: quyết origin một lần (có thể tra tên miền của khách), lớp CORS chỉ đọc kết quả.
@@ -565,14 +555,7 @@ pub fn build(
         route_marks::apply(marked.clone(), request, next)
     }));
 
-    Api {
-        router: AppRouter(router),
-        openapi: OpenApiDocument(openapi),
-        schema_conflicts,
-        detached,
-        graphql: graphql_state,
-        graphql_problems,
-    }
+    Api { router: AppRouter(router), openapi: OpenApiDocument(openapi), schema_conflicts, detached }
 }
 
 /// Rejects a request with a NUL character (`%00`) in the path or query: that value reaching the database makes

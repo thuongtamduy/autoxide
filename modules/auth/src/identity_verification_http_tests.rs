@@ -344,7 +344,7 @@ async fn nhan_vien_doi_chieu_giay_to() {
     .unwrap();
 }
 
-/// Không phải phiên đăng nhập (API key, agent) hay vào khách bằng uỷ quyền: không ghi đã đối chiếu giấy tờ được, dù có
+/// Không phải phiên đăng nhập (API key, agent) hay vào khách từ khách khác: không ghi đã đối chiếu giấy tờ được, dù có
 /// permission.
 #[tokio::test]
 async fn doi_chieu_giay_to_can_nhan_vien_cua_khach_dang_dang_nhap() {
@@ -365,7 +365,6 @@ async fn doi_chieu_giay_to_can_nhan_vien_cua_khach_dang_dang_nhap() {
         const HOME: &str = "auth.home_account_required";
         let refused_for = [
             (staff.clone().via_api_key(Uuid::now_v7()), "auth.session_required"),
-            (staff.clone().with_access(AccessPath::Delegation(Uuid::now_v7())), HOME),
             (staff.clone().with_access(AccessPath::Support(Uuid::now_v7())), HOME),
             (staff.clone().with_step_up(stale), "step_up_required"),
             (staff.clone().with_session(Uuid::now_v7()), "auth.session_ended"),

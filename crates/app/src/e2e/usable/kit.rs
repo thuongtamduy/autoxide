@@ -20,13 +20,7 @@ const KERNEL_PERMISSIONS: &[&str] = &[
     "kernel.settings.manage",
     "kernel.tenants.read",
     "kernel.tenants.manage",
-    "kernel.placements.read",
     "kernel.domains.manage",
-    "kernel.tenants.move",
-    "kernel.tenants.relocate",
-    "kernel.relocations.request",
-    "kernel.sandboxes.read",
-    "kernel.sandboxes.manage",
     "kernel.data.export",
     "kernel.tenants.delete",
     "kernel.jobs.read",
@@ -34,8 +28,8 @@ const KERNEL_PERMISSIONS: &[&str] = &[
     "kernel.devtools.read",
     "kernel.devtools.manage",
     "kernel.ops.read",
-    "kernel.plans.read",
-    "kernel.plans.manage",
+    "kernel.limits.read",
+    "kernel.limits.manage",
     "kernel.usage.read",
 ];
 
@@ -189,8 +183,7 @@ pub(crate) const DRAIN_CONCURRENCY: u64 = 4;
 /// Dừng khi không còn việc tới hạn NGAY: job tự hoãn (`Deferred`, vd lần gửi webhook hết chỗ gửi tới endpoint) sang
 /// tương lai thì vẫn nằm lại, chưa chạy. Test cần mọi việc xong phải dựng app sao cho không job nào tự hoãn.
 pub(crate) async fn drain(app: &TestApp) {
-    let worker =
-        app.modules().worker(DRAIN_CONCURRENCY).unwrap().blocked_delay(std::time::Duration::ZERO);
+    let worker = app.modules().worker(DRAIN_CONCURRENCY).unwrap();
     let dispatcher = app.modules().dispatcher().unwrap();
     for _ in 0..20 {
         let events = dispatcher.run_once().await.unwrap();

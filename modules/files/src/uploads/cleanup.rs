@@ -120,7 +120,7 @@ impl FileService {
         self.jobs.enqueue(transaction, tenant, &job, options).await.map(drop)
     }
 
-    /// Trả chỗ giữ trong hạn mức của lượt `id`. Lỗi chỉ ghi log: chỗ sót được job đối soát của gói sửa lại (bộ đếm chỉ
+    /// Trả chỗ giữ trong hạn mức của lượt `id`. Lỗi chỉ ghi log: chỗ sót được job đối soát hạn mức sửa lại (bộ đếm chỉ
     /// cộng lượt còn sống).
     pub(crate) async fn release_hold(&self, tenant: &TenantContext, id: Uuid) {
         release_hold(Some(&self.entitlements), tenant, id).await;
@@ -193,7 +193,7 @@ impl FileService {
         let ended = self.sweep_ended(tenants, &sweep, now).await?;
         let stale = self.sweep_stale_scans(tenants, &sweep, now).await?;
         let evidence = self.sweep_evidence(tenants, &sweep, now).await?;
-        let unscanned = self.sweep_unscanned(tenants, &sweep, now - self.scan_deadline()).await?;
+        let unscanned = self.sweep_unscanned(tenants, &sweep, now).await?;
         let expired = self.sweep_expired(tenants, &sweep, now).await?;
         let parts = [&ended, &stale, &evidence, &unscanned, &expired];
         failed += parts.iter().map(|part| part.failed).sum::<u64>();
@@ -212,7 +212,7 @@ impl FileService {
         Ok(removed)
     }
 
-    /// Xoá dòng của lượt đã kết thúc quá [`KEEP_ENDED`], mỗi khách một transaction: khách đang dời thì để lần sau ([`open_to_sweep`]), khách lỗi
+    /// Xoá dòng của lượt đã kết thúc quá [`KEEP_ENDED`], mỗi khách một transaction: khách đang nâng cấp thì để lần sau ([`open_to_sweep`]), khách lỗi
     /// không chặn khách khác.
     async fn sweep_ended(
         &self,
@@ -300,8 +300,8 @@ impl Swept {
     }
 }
 
-/// Khách `tenant` để một lượt dọn của cả máy chủ ghi vào. `None`: để lần sau, khách đang tách, gộp, dời — dòng (kể cả job) thêm hay xoá lúc
-/// đó làm số dòng hai bên lệch nhau và lượt dời phải chép lại. Khách tạm khoá thì vẫn dọn. Lỗi: khách không còn trong sổ, hay chưa mở được
+/// Khách `tenant` để một lượt dọn của cả máy chủ ghi vào. `None`: để lần sau, khách đang tạo dở hay database của nó đang
+/// nâng cấp. Khách tạm khoá thì vẫn dọn. Lỗi: khách không còn trong sổ, hay chưa mở được
 /// database của nó.
 pub(crate) async fn open_to_sweep(
     tenants: &TenantDirectory,

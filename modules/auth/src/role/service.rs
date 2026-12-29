@@ -2,6 +2,7 @@
 //! của một người dùng.
 
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::access::who_lacks;
 use std::collections::{BTreeSet, HashMap};
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
@@ -37,14 +38,12 @@ pub(crate) use members::MembershipWrite;
 mod principal;
 mod reach;
 pub(crate) use reach::reach;
-mod scim_grants;
 mod service_accounts;
 pub(crate) use admins::*;
 pub(crate) use counts::*;
 pub(crate) use grants::*;
 pub(crate) use members::*;
 pub(crate) use principal::*;
-pub(crate) use scim_grants::{ScimBatch, ScimLink, ScimTarget, forget_scim_grants};
 
 /// Role đã kiểm: tên, mô tả, permission cấp (kèm độ sâu) và permission cấm.
 type CheckedRole = (String, String, RoleRules);
@@ -142,7 +141,7 @@ pub(crate) struct RoleService {
     outbox: Outbox,
     /// Bản dịch mô tả permission; mặc định rỗng (tiếng Anh).
     translations: autoxide_kernel::i18n::Translations,
-    /// Hạn mức số nhân sự theo gói.
+    /// Hạn mức số nhân sự của khách.
     entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// `auth.require_mfa` của khách: bắt mọi nhân sự bật MFA.
     mfa_policy: crate::mfa::MfaPolicy,
@@ -204,19 +203,13 @@ impl RoleService {
         &self.mfa_policy
     }
 
-    /// Hạn mức số nhân sự theo gói.
+    /// Hạn mức số nhân sự của khách.
     pub(crate) fn with_entitlements(
         mut self,
         entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     ) -> Self {
         self.entitlements = entitlements;
         self
-    }
-
-    pub(crate) fn entitlements(
-        &self,
-    ) -> &autoxide_kernel::unstable::entitlement::EntitlementsHandle {
-        &self.entitlements
     }
 
     /// Mọi permission của chương trình.
@@ -300,7 +293,7 @@ impl RoleService {
     }
 
     /// Như `update` (đường chỉ có trong test), do `principal` làm (REST, MCP): không thêm, nới hay mở cấm permission mà
-    /// chính họ không có (PT-9, [`grants::rules_beyond`]).
+    /// chính họ không có (PT-9, [`grants::rules_within`]).
     pub(crate) async fn update_as(
         &self,
         tenant: &TenantContext,
@@ -355,38 +348,33 @@ impl RoleService {
         if let Some(authority) = authority
             && current.requires_mfa
             && !requires_mfa
-            && !grantable(
-                &transaction,
-                tenant,
-                &self.catalog,
-                authority,
-                (root_of(tenant.id()).as_uuid(), id),
-                true,
-            )
-            .await?
         {
-            transaction.rollback().await?;
-            return Err(role_beyond_you(root_of(tenant.id()).as_uuid(), id));
+            let give = [(root_of(tenant.id()).as_uuid(), id)];
+            if let Err(error) = require_grantable(&transaction, tenant, authority, &give, &[]).await
+            {
+                transaction.rollback().await?;
+                return Err(error);
+            }
         }
         if let Some(authority) = authority
-            && crate::role::conditions::restricted_holder(&transaction, authority.user_id(), id)
-                .await?
+            && let Some(holder) =
+                crate::role::conditions::restricted_holder(&transaction, &behind(authority), id)
+                    .await?
         {
             transaction.rollback().await?;
-            return Err(crate::role::conditions::own_conditions());
+            return Err(authority.refusal_about(holder, crate::role::conditions::own_conditions()));
         }
         if let Some(authority) = authority {
             let mut rules = permissions_of(&transaction, [id]).await?;
             let held = rules.remove(&id).unwrap_or_default();
-            let unrailed =
-                grants::unrailed_of(&transaction, tenant, &self.catalog, authority).await?;
-            let covering = grants::Covering::new(authority, unrailed.as_ref());
-            if let Some(permission) =
-                grants::rules_beyond(covering, root_of(tenant.id()), &held, &permissions)
-            {
+            let within = |who: &Principal| {
+                grants::rules_within(who, root_of(tenant.id()), &held, &permissions)
+            };
+            if let Err(refused) = within(authority) {
                 transaction.rollback().await?;
-                tracing::warn!(role_id = %id, permission, "role change beyond the editor refused");
-                return Err(grants::permission_beyond_you(&permission));
+                tracing::warn!(role_id = %id, "role change beyond the editor refused");
+                let Some(alone) = authority.alone() else { return Err(refused) };
+                return Err(who_lacks(refused, within(alone)));
             }
             let loosens_mfa = current.requires_mfa && !requires_mfa;
             if let Err(error) = self
@@ -405,7 +393,7 @@ impl RoleService {
                 return Err(error);
             }
             // Thêm / nới / bỏ cấm permission nhạy cảm, hay bỏ đòi MFA của role rủi ro cao: là trao quyền cho mọi người
-            // giữ role (và mọi luật SCIM / OIDC trỏ tới nó) — người sửa vừa xác nhận lại (step-up).
+            // giữ role (và mọi nhà cung cấp OIDC lấy nó làm role mặc định) — người sửa vừa xác nhận lại (step-up).
             let mut fresh = self.require_fresh_rules(authority, &held, &permissions);
             if fresh.is_ok() && current.requires_mfa && !requires_mfa {
                 fresh = self.require_fresh_grant(&transaction, authority, [id], []).await;
@@ -510,8 +498,7 @@ impl RoleService {
         }
         if let Some(authority) = authority {
             let take = [(root_of(tenant.id()).as_uuid(), id)];
-            if let Err(error) =
-                require_grantable(&transaction, tenant, &self.catalog, authority, &[], &take).await
+            if let Err(error) = require_grantable(&transaction, tenant, authority, &[], &take).await
             {
                 transaction.rollback().await?;
                 return Err(error);
@@ -532,9 +519,6 @@ impl RoleService {
         }
         let before = role_snapshot(&transaction, &current).await?;
         transaction.delete::<RoleRow>().filter(RoleRow::ID.eq(id)).exec().await?;
-        // Luật ánh xạ nhóm SCIM trỏ tới role này và dấu "do SCIM cấp" của nó: không có
-        // foreign key, xoá cùng transaction (membership xoá theo foreign key của `auth_user_role`).
-        scim_grants::forget_role(&transaction, tenant, id).await?;
         // Lần kích hoạt role này (đang chờ / đang chạy) kết thúc cùng role. Trước khi đụng dòng chia sẻ: như người tự kết
         // thúc kích hoạt (khoá lần kích hoạt rồi mới tới khoá ghi chia sẻ của khách), không khoá chéo trên Postgres.
         self.end_unbacked(&transaction, tenant, actor, Some(id), None, true).await?;

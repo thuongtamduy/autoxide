@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use autoxide_auth::api::{Accounts, NewAccount};
-use autoxide_files::api::{Attachments, RecordKey};
+use autoxide_files::api::{Attachments, NewFile, RecordFiles, RecordKey};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Change, Event, EventInfo, Outbox};
@@ -83,10 +83,14 @@ fn migrations() -> Vec<Box<dyn autoxide_kernel::migration::Migration>> {
 trait Records: Send + Sync {
     /// Xoá bản ghi và ghi event `Removed` cùng một transaction.
     async fn delete(&self, tenant: &TenantContext, id: Uuid) -> Result<(), Error>;
+
+    /// File module tự lưu trên bản ghi của mình.
+    fn files(&self) -> &RecordFiles;
 }
 
 struct RecordService {
     outbox: Outbox,
+    files: RecordFiles,
 }
 
 #[async_trait::async_trait]
@@ -97,6 +101,10 @@ impl Records for RecordService {
         let subject = Some(format!("{KIND}:{id}"));
         self.outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
         transaction.commit().await
+    }
+
+    fn files(&self) -> &RecordFiles {
+        &self.files
     }
 }
 
@@ -116,7 +124,8 @@ impl Module for RecordsModule {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.provide::<dyn Records>(Arc::new(RecordService { outbox: context.kernel()? }))
+        let files = RecordFiles::new(context);
+        context.provide::<dyn Records>(Arc::new(RecordService { outbox: context.kernel()?, files }))
     }
 }
 
@@ -310,6 +319,48 @@ async fn file_mo_coi_sau_khi_chu_xoa_tai_khoan_vao_thung_rac_khi_het_ban_ghi_giu
             in_trash(both).await
         })
         .await;
+        let _ = std::fs::remove_dir_all(&dir);
+    })
+    .await
+    .unwrap();
+}
+
+/// Với module tài khoản thật: người tải lên của file module tự lưu phải thuộc khách này. ID gõ tay, và tài khoản của khách khác không có quyền
+/// vào đây, bị từ chối: lưu dưới ID đó thì file mất theo tài khoản của một người lạ.
+#[tokio::test]
+async fn nguoi_tai_len_phai_co_tai_khoan_o_khach() {
+    TestDatabase::run(async |test| {
+        let dir = std::env::temp_dir().join(format!("autoxide-files-uploader-{}", Uuid::now_v7()));
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
+            .setting("AUTOXIDE_FILES_DIR", &dir.join("files").display().to_string())
+            .tenant("other")
+            .module(autoxide_mail::module())
+            .module(autoxide_auth::module())
+            .module(autoxide_files::module())
+            .module(RecordsModule)
+            .build()
+            .await
+            .unwrap();
+        let (tenant, other) = (app.default_tenant(), app.tenant("other").await.unwrap());
+        let accounts = app.api::<dyn Accounts>().unwrap();
+        let account = async |tenant: &TenantContext| {
+            let new = NewAccount::new("lan@example.com".to_owned(), "Lan".to_owned());
+            accounts.create(tenant, new).await.unwrap().id
+        };
+        let (lan, stranger) = (account(&tenant).await, account(&other).await);
+        let records = app.api::<dyn Records>().unwrap();
+        let record = RecordKey::new(KIND, Uuid::now_v7()).unwrap();
+        for (user, accepted) in [(lan, true), (stranger, false), (Uuid::now_v7(), false)] {
+            let file = NewFile::new(user.to_string(), "invoice.txt", "text/plain", "x".to_owned());
+            let file = file.uploaded_by(user);
+            match records.files().store(&tenant, Actor::system(), &record, file).await {
+                Ok(_) => assert!(accepted, "{user}"),
+                Err(error) => {
+                    assert_eq!((error.code(), accepted), ("files.uploader_unknown", false));
+                }
+            }
+        }
         let _ = std::fs::remove_dir_all(&dir);
     })
     .await

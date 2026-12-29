@@ -232,7 +232,7 @@ async fn ghi_dong_y_dong_thoi_trang_thai_khop_so() {
     .unwrap();
 }
 
-/// Đổi khoá mục đích (gỡ trùng khoá trước khi gộp khách): khoá trùng bị từ chối, module khác hỏi theo khoá mới.
+/// Đổi khoá mục đích: khoá trùng bị từ chối, module khác hỏi theo khoá mới.
 #[tokio::test]
 async fn doi_khoa_muc_dich() {
     TestDatabase::run(async |test| {

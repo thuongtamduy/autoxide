@@ -54,8 +54,7 @@ fn event_rong_la_object_rong() {
     assert_eq!(value(&all), json!({"after": {"count": 3, "kept": null}}));
 }
 
-/// Người dùng: ảnh chụp đủ (có `null`) từ `UserService`, ảnh chụp SCIM không có `locale` / `time_zone`; ba hình
-/// dạng `auth.user_created`.
+/// Người dùng: ảnh chụp đủ (có `null`) từ `UserService`; hình dạng `auth.user_created`.
 #[test]
 fn nguoi_dung_giu_nguyen_json() {
     let at = Timestamp::now();
@@ -63,8 +62,8 @@ fn nguoi_dung_giu_nguyen_json() {
         email: "ada@example.com".to_owned(),
         name: "Ada".to_owned(),
         disabled_at: None,
-        locale: Some(None),
-        time_zone: Some(Some("Asia/Ho_Chi_Minh".to_owned())),
+        locale: None,
+        time_zone: Some("Asia/Ho_Chi_Minh".to_owned()),
     };
     let disabled = UserSnapshot { disabled_at: Some(at), ..full.clone() };
     assert_eq!(
@@ -76,25 +75,12 @@ fn nguoi_dung_giu_nguyen_json() {
                       "time_zone": "Asia/Ho_Chi_Minh"},
         })
     );
-    let scim = UserSnapshot {
-        email: "bo@example.com".to_owned(),
-        name: "Bo".to_owned(),
-        disabled_at: None,
-        locale: None,
-        time_zone: None,
-    };
-    let created =
-        UserCreated { after: CreatedUser::Scim(ScimCreatedAccount { user: scim, scim: true }) };
-    assert_eq!(
-        value(&created),
-        json!({"after": {"email": "bo@example.com", "name": "Bo", "disabled_at": null, "scim": true}})
-    );
     let admin = UserCreated {
-        after: CreatedUser::Account(CreatedAccount {
+        after: CreatedAccount {
             email: "cy@example.com".to_owned(),
             name: "Cy".to_owned(),
             admin: true,
-        }),
+        },
     };
     assert_eq!(
         value(&admin),
@@ -259,32 +245,9 @@ fn nha_cung_cap_dang_nhap_giu_nguyen_json() {
     assert_eq!(value(&edited), json!({"before": base, "after": after}));
 }
 
-/// `auth.scim_group_updated` có hai hình dạng; `auth.passkey_removed` có hay không `after`.
+/// `auth.passkey_removed` có hay không `after`.
 #[test]
 fn hinh_dang_dac_biet_giu_nguyen_json() {
-    let (member, admin, added) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-    let synced = ScimGroupUpdated::Synced(ScimGroupSynced {
-        before: ScimGroupName { display_name: "Old".to_owned() },
-        after: ScimGroupSync {
-            display_name: "New".to_owned(),
-            added: vec![added],
-            removed: vec![],
-        },
-    });
-    assert_eq!(
-        value(&synced),
-        json!({"before": {"display_name": "Old"},
-               "after": {"display_name": "New", "added": [added], "removed": []}})
-    );
-    let approved = ScimGroupUpdated::MemberApproved(ScimMemberApproved {
-        before: WaitingScimMember { member, added_by: None },
-        after: ApprovedScimMember { member, added_by: admin, approved: true, vouched: false },
-    });
-    assert_eq!(
-        value(&approved),
-        json!({"before": {"member": member, "added_by": null},
-               "after": {"member": member, "added_by": admin, "approved": true, "vouched": false}})
-    );
     let by_user =
         PasskeyRemoved { before: PasskeySnapshot { name: "Phone".to_owned() }, after: None };
     assert_eq!(value(&by_user), json!({"before": {"name": "Phone"}}));

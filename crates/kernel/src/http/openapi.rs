@@ -66,7 +66,7 @@ the wrong type or format such as a malformed UUID, and the unknown fields of eac
 payload_too_large`), and every array (items) and object (keys) in the body of an operation, nested ones too, \
 each counted alone, holds at most 1000 items (or keys) unless the operation's `x-max-items` gives another number (`422 \
 too_many_items`, the array or object named in `errors`). \
-GraphQL `variables` are not counted; each field is checked by the endpoint it calls. MCP tool arguments get \
+MCP tool arguments get \
 the same cap, shown in each tool's `inputSchema` (`maxItems`, `maxProperties`).
 - **Lists**: accept `limit` (1–200, default 50), `order` (`desc` or `asc`, by creation time) and \
 `cursor`. Some lists also take `sort` to order by another field, and their own filters. To get the \
@@ -177,33 +177,30 @@ pub(super) fn label_module(module: &str, openapi: &mut OpenApi) {
     }
 }
 
-/// Records on every operation of a plan-governed module that it may return 403 because of the
-/// plan: appends a sentence to an existing 403 response, or adds a new 403 response.
-pub(super) fn document_plan_gate(
+/// Records on every operation of a module that changes data that it may return 403 while the tenant is read-only:
+/// appends a sentence to an existing 403 response, or adds a new 403 response.
+pub(super) fn document_read_only(
     openapi: &mut OpenApi,
     while_read_only: impl Fn(&str, &axum::http::Method) -> bool,
 ) {
+    const SENTENCE: &str =
+        "The tenant is read-only: its data can only be read (`tenant_read_only`).";
     for (path, item) in &mut openapi.paths.paths {
         for (method, operation) in operations_mut(item) {
-            // Route chạy cả khi khách chỉ đọc (`Routes::allowed_while_read_only`): không hứa lỗi mà nó không trả.
+            // Route chạy cả khi khách chỉ đọc (`Routes::allowed_while_read_only`, `Routes::reads_only`): không hứa lỗi mà nó không trả.
             let marked = axum::http::Method::from_bytes(method.to_ascii_uppercase().as_bytes())
                 .is_ok_and(|method| while_read_only(path, &method));
-            let writes = matches!(method, "post" | "put" | "patch" | "delete") && !marked;
-            let sentence = if writes {
-                "The tenant's plan does not include this module (`module_not_enabled`), or the \
-                 subscription is suspended or canceled and data can only be read \
-                 (`tenant_read_only`)."
-            } else {
-                "The tenant's plan does not include this module (`module_not_enabled`)."
-            };
+            if marked || !matches!(method, "post" | "put" | "patch" | "delete") {
+                continue;
+            }
             match operation.responses.responses.get_mut("403") {
                 Some(RefOr::T(response)) => {
-                    response.description = format!("{} {sentence}", response.description);
+                    response.description = format!("{} {SENTENCE}", response.description);
                 }
                 Some(RefOr::Ref(_)) => {}
                 None => {
                     let response = ResponseBuilder::new()
-                        .description(sentence)
+                        .description(SENTENCE)
                         .content(
                             PROBLEM_CONTENT_TYPE,
                             ContentBuilder::new()
@@ -258,8 +255,6 @@ pub(super) fn finish(openapi: &mut OpenApi, idempotency: bool) {
                 .build(),
         ))
     });
-
-    rate_limit_components(components);
 
     rate_limit_components(components);
 
@@ -407,7 +402,7 @@ fn rate_limit_components(components: &mut utoipa::openapi::Components) {
                     "The limits that apply (draft-ietf-httpapi-ratelimit-headers-12), one list \
                      member each: `q` requests per window of `w` seconds. Policies: `address` (per \
                      client address, on every response), `api-key` (per API key) and `tenant` (per \
-                     tenant, from its plan).",
+                     tenant).",
                 ))
                 .build(),
         ),
@@ -425,7 +420,7 @@ fn rate_limit_components(components: &mut utoipa::openapi::Components) {
     ];
     let mut too_many = ResponseBuilder::new().description(
         "Too many requests: wait `Retry-After` seconds, then retry. `code` is `rate_limited` (too \
-         many from this address or API key) or `tenant_rate_limited` (the tenant reached its plan's \
+         many from this address or API key) or `tenant_rate_limited` (the tenant reached its \
          rate); `RateLimit` names the policy that refused the request.",
     );
     for (name, header) in headers {
@@ -464,19 +459,28 @@ fn document_rate_limit(operation: &mut Operation) {
     }
 }
 
-/// Parts of the stable error codes an operation names when it refuses every API key (it needs a person signed in
-/// with a password): `<module>.session_required`, `auth.api_key_cannot_…`, and the kernel's approval decisions
-/// (only a person decides).
-const API_KEY_REFUSED: [&str; 3] =
-    ["session_required`", "api_key_cannot_", "`kernel.approval_forbidden`"];
+/// Extension of an operation only a person signed in may call: API keys are refused, so the document lists `bearer`
+/// alone.
+const SESSION_ONLY: &str = "x-session-only";
 
-/// An operation that accepts the bearer token also accepts an API key, unless it names a code of
-/// [`API_KEY_REFUSED`] in its description or responses.
+/// Parts of the stable error codes an operation names when it refuses every API key (it needs a person signed in
+/// with a password): `<module>.session_required`, `auth.api_key_cannot_…`.
+const API_KEY_REFUSED: [&str; 2] = ["session_required`", "api_key_cannot_"];
+
+/// An operation that accepts the bearer token also accepts an API key, unless it declares [`SESSION_ONLY`] or names a
+/// code of [`API_KEY_REFUSED`] in its description or responses.
+// Khai tường minh là cách đúng cho endpoint mới; dò mã lỗi trong lời mô tả còn ở lại vì các endpoint tài khoản hiện chỉ
+// nêu điều đó bằng mã lỗi: gỡ khi chúng khai `x-session-only`.
 fn document_api_key(operation: &mut Operation) {
     let Some(security) = operation.security.as_mut() else { return };
     let bearer = SecurityRequirement::new(BEARER_AUTH, Vec::<String>::new());
     let api_key = SecurityRequirement::new(API_KEY_AUTH, Vec::<String>::new());
     if !security.contains(&bearer) || security.contains(&api_key) {
+        return;
+    }
+    let declared =
+        operation.extensions.as_ref().and_then(|extensions| extensions.get(SESSION_ONLY));
+    if declared == Some(&serde_json::Value::Bool(true)) {
         return;
     }
     let mut text = operation.description.clone().unwrap_or_default();
@@ -630,12 +634,18 @@ mod tests {
         for refused in [
             "The request used an API key; code `auth.session_required`.",
             "The request used an API key; code `auth.api_key_cannot_create_keys`.",
-            "You may not decide it; code `kernel.approval_forbidden`.",
         ] {
             let mut person = operation(refused);
             document_api_key(&mut person);
             assert_eq!(serde_json::to_value(&person.security).unwrap(), json!([{"bearer": []}]));
         }
+        // Khai tường minh: không cần nêu mã lỗi nào.
+        let mut person = operation("Missing permission `kernel.tenants.export`.");
+        let mut extensions = utoipa::openapi::extensions::Extensions::default();
+        extensions.insert(SESSION_ONLY.to_owned(), json!(true));
+        person.extensions = Some(extensions);
+        document_api_key(&mut person);
+        assert_eq!(serde_json::to_value(&person.security).unwrap(), json!([{"bearer": []}]));
         // Công khai (không có bearer): không đổi.
         let mut public: Operation = serde_json::from_value(json!({"responses": {}})).unwrap();
         document_api_key(&mut public);

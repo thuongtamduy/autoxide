@@ -1,9 +1,8 @@
 //! The one door a module has to the data of a tenant other than the one it was handed: opening another
-//! tenant, the platform tenant, every tenant, every database of the installation, every file store. Each door is a
-//! method with its own name and takes a [`CrossTenant`] reason that the module declares in
+//! tenant, the platform tenant, every tenant. Each door is a method with its own name and takes a [`CrossTenant`] reason that the module declares in
 //! [`Manifest::cross_tenant`](crate::module::Manifest::cross_tenant): a reason the module did not declare is
 //! refused, and each use is counted in `kernel_cross_tenant_access_total{module, kind}`. The registry under it
-//! (connection pools, raw databases) never reaches the module.
+//! (the raw database) never reaches the module.
 //!
 //! What it does not promise: a module runs in the same process as the kernel, so a module written to do harm has
 //! other ways out (see `docs/COMPATIBILITY.md`). The door makes a deliberate cross-tenant access visible — a name,
@@ -11,12 +10,13 @@
 
 use std::sync::Arc;
 
-use super::registry::homes::TenantHomes;
-use super::registry::{ChildTenant, FileStore};
-use super::{DatabaseRegistry, PlacementId, TenancyMode, TenantContext, TenantId};
-use crate::database::Database;
+use sea_orm::sea_query::{Alias, Expr, Query};
+use sea_orm::{ConnectionTrait as _, ExprTrait as _};
+use uuid::Uuid;
+
+use super::{DatabaseRegistry, TenancyMode, TenantContext, TenantId, TenantStatus};
 use crate::error::Error;
-use crate::storage::Storage;
+use crate::time::Timestamp;
 
 /// Why a module reaches data of other tenants: a key `<module>.<reason>` and one sentence for people. Declared in
 /// [`Manifest::cross_tenant`](crate::module::Manifest::cross_tenant) and passed to every cross-tenant call, so each
@@ -88,11 +88,8 @@ pub(crate) enum Kind {
     Tenant,
     Platform,
     EveryTenant,
-    EveryDatabase,
-    FileStore,
-    /// Every tenant of one database: `ControlPlane::sweep_all_tenants` (the control database) and
-    /// `JobContext::sweep_all_tenants` (the database a job of the whole database runs on),
-    /// `UpgradeContext::sweep_all_tenants` (the database being upgraded).
+    /// The rows of every tenant: `ControlPlane::sweep_all_tenants`, `TenantDirectory::sweep_all_tenants`,
+    /// `JobContext::sweep_all_tenants` and `UpgradeContext::sweep_all_tenants`.
     Sweep,
 }
 
@@ -102,8 +99,6 @@ impl Kind {
             Kind::Tenant => "tenant",
             Kind::Platform => "platform",
             Kind::EveryTenant => "every_tenant",
-            Kind::EveryDatabase => "every_database",
-            Kind::FileStore => "file_store",
             Kind::Sweep => "sweep",
         }
     }
@@ -174,17 +169,14 @@ impl DeclaredReasons {
 /// The door to other tenants of one module: `context.kernel::<TenantDirectory>()` at start. Cheap to clone.
 ///
 /// Stable: finding the tenant of a link's token ([`resolve_link_token`](Self::resolve_link_token)) and checking that it
-/// accepts writes ([`ensure_writable`](Self::ensure_writable)) and has the module
-/// ([`module_enabled`](Self::module_enabled)). In power, the first opens a tenant by ID: whoever writes
+/// accepts writes ([`ensure_writable`](Self::ensure_writable)). In power, the first opens a tenant by ID: whoever writes
 /// the token picks the tenant, so it is safe only when the module then proves the raw part there. The other doors
-/// (another tenant by a trusted ID, every tenant, every database, the file stores) need the kernel feature `unstable`.
+/// (another tenant by a trusted ID, every tenant) need the kernel feature `unstable`.
 #[derive(Clone)]
 pub struct TenantDirectory {
     registry: DatabaseRegistry,
     module: &'static str,
     reasons: DeclaredReasons,
-    /// Plans, for [`TenantDirectory::ensure_writable`] and [`TenantDirectory::module_enabled`].
-    entitlements: crate::entitlement::EntitlementsHandle,
 }
 
 impl std::fmt::Debug for TenantDirectory {
@@ -199,9 +191,8 @@ impl TenantDirectory {
         registry: DatabaseRegistry,
         module: &'static str,
         reasons: impl IntoIterator<Item = CrossTenant>,
-        entitlements: crate::entitlement::EntitlementsHandle,
     ) -> Self {
-        TenantDirectory { registry, module, reasons: DeclaredReasons::of(reasons), entitlements }
+        TenantDirectory { registry, module, reasons: DeclaredReasons::of(reasons) }
     }
 
     // Sổ của module `manifest` cho test dựng service bằng tay (`host::testing::tenant_directory`): chỉ nhận lý do
@@ -210,14 +201,12 @@ impl TenantDirectory {
     pub(crate) fn declared_by(
         registry: DatabaseRegistry,
         manifest: &crate::module::Manifest,
-        entitlements: crate::entitlement::EntitlementsHandle,
     ) -> Self {
         let module = manifest.name;
         TenantDirectory {
             registry,
             module,
             reasons: DeclaredReasons::of_manifest(module, manifest),
-            entitlements,
         }
     }
 
@@ -233,23 +222,8 @@ impl TenantDirectory {
         &self.registry
     }
 
-    pub(crate) fn entitlements(&self) -> &crate::entitlement::EntitlementsHandle {
-        &self.entitlements
-    }
-
-    /// Whether the plan of `tenant` includes this module (the one this directory was handed to).
-    ///
-    /// Rarely needed: the kernel already refuses the module's routes, tools, jobs, events and inbound webhooks for a tenant
-    /// whose plan leaves the module out, and [`Later::for_tenant`](crate::module::Later::for_tenant) leaves out what the
-    /// module publishes to others. Ask here only where the kernel does not know the tenant: a public endpoint that takes it
-    /// from the token of a link ([`resolve_link_token`](Self::resolve_link_token)), a trait other modules
-    /// [`require`](crate::module::StartContext::require). Ask before `begin_write()`: it reads the plan.
-    pub async fn module_enabled(&self, tenant: &TenantContext) -> Result<bool, Error> {
-        self.entitlements.module_enabled(tenant.id(), self.module).await
-    }
-
     /// The context of tenant `id`, which is not the tenant the caller was handed: a job that found rows of several
-    /// tenants, a support or parent–child feature that checked its own permission first. Missing:
+    /// tenants, a support feature that checked its own permission first. Missing:
     /// `tenant_not_found`. Uses the registry's cache: no extra query on the hot path.
     #[autoxide_macros::unstable_pub]
     pub async fn open_other_tenant(
@@ -288,64 +262,56 @@ impl TenantDirectory {
         self.registry.all_tenants().await
     }
 
-    /// Every database this server runs jobs for (`single` mode: the control database), each as a
-    /// [`DatabaseSweep`]: for a check that must look at the data of every tenant on every database.
-    #[autoxide_macros::unstable_pub]
-    pub async fn every_database(&self, reason: &CrossTenant) -> Result<Vec<DatabaseSweep>, Error> {
-        self.admit(reason, Kind::EveryDatabase)?;
-        Ok(self
-            .registry
-            .databases()
-            .await?
-            .into_iter()
-            .map(|(placement, name, database)| {
-                DatabaseSweep::new(placement, name, database, self.module, *reason)
-            })
-            .collect())
-    }
-
-    /// Every place a tenant with data lives, also on databases this server runs no jobs for: to look someone up in the
-    /// whole installation when "nowhere" must be right. See [`TenantHomes`] for how to read it.
-    #[autoxide_macros::unstable_pub]
-    pub async fn tenant_homes(&self, reason: &CrossTenant) -> Result<TenantHomes, Error> {
-        self.admit(reason, Kind::EveryDatabase)?;
-        TenantHomes::open(self.registry.clone(), self.module, *reason).await
-    }
-
-    /// Handles across every tenant on the database of `tenant` (a tenant this module already opened): for work that
-    /// must change rows of several tenants on that one database in one transaction (moving a tenant's report
-    /// figures between two root tenants' stores that share a database). Counted like
+    /// Handles across every tenant: for a check that looks at the rows of all of them, or work that changes rows of several
+    /// in one transaction. Counted like
     /// [`ControlPlane::sweep_all_tenants`](crate::db::ControlPlane::sweep_all_tenants).
     #[autoxide_macros::unstable_pub]
-    pub fn sweep_database_of<'t>(
+    pub fn sweep_all_tenants(
         &self,
-        tenant: &'t TenantContext,
         reason: &CrossTenant,
-    ) -> Result<crate::db::AllTenants<'t>, Error> {
+    ) -> Result<crate::db::AllTenants<'_>, Error> {
         self.admit(reason, Kind::Sweep)?;
-        Ok(crate::db::AllTenants::counted(tenant.database(), self.module, reason))
+        Ok(crate::db::AllTenants::counted(self.registry.control(), self.module, reason))
     }
 
-    /// The shared file store (of the `files` module), holding the files of every tenant that has no store of its
-    /// own; `None` when no module publishes one.
+    /// Which of `tenants` still have data in use, as last committed: not one erased, or set aside to be. Whatever the
+    /// tenancy mode of this process: one started without `AUTOXIDE_TENANCY_MODE` still sees every tenant.
     #[autoxide_macros::unstable_pub]
-    pub fn shared_file_store(
+    pub async fn living(
         &self,
+        tenants: impl IntoIterator<Item = Uuid>,
         reason: &CrossTenant,
-    ) -> Result<Option<Arc<dyn Storage>>, Error> {
-        self.admit(reason, Kind::FileStore)?;
-        Ok(self.registry.shared_storage())
+    ) -> Result<Vec<Uuid>, Error> {
+        self.admit(reason, Kind::EveryTenant)?;
+        let tenants: Vec<Uuid> = tenants.into_iter().collect();
+        if tenants.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ended = [TenantStatus::Deleted, TenantStatus::Abandoned].map(TenantStatus::as_str);
+        let select = Query::select()
+            .column(Alias::new("id"))
+            .from(Alias::new("kernel_tenants"))
+            .and_where(Expr::col(Alias::new("id")).is_in(tenants))
+            .and_where(Expr::col(Alias::new("status")).is_not_in(ended))
+            .to_owned();
+        let rows = self.registry.control().write().query_all(&select).await?;
+        rows.iter().map(|row| Ok(row.try_get::<Uuid>("", "id")?)).collect()
     }
 
-    /// Every file store: `shared`, then each placement's own store (the orphan-file cleanup scans each one).
+    /// Until when tenant `id` held rows in common with another tenant; `None`: never. Version 0.9 could divide a tenant in
+    /// two or join two into one. Two tenants that both have a time may each hold rows about the same person, although no
+    /// one there worked in the other: what a person asks one of them says nothing about the rows of the other.
     #[autoxide_macros::unstable_pub]
-    pub async fn every_file_store(
-        &self,
-        shared: Arc<dyn Storage>,
-        reason: &CrossTenant,
-    ) -> Result<Vec<FileStore>, Error> {
-        self.admit(reason, Kind::FileStore)?;
-        self.registry.file_stores(shared).await
+    pub async fn data_shared_until(&self, id: TenantId) -> Result<Option<Timestamp>, Error> {
+        let select = Query::select()
+            .column(Alias::new("data_shared_until"))
+            .from(Alias::new("kernel_tenants"))
+            .and_where(Expr::col(Alias::new("id")).eq(id.as_uuid()))
+            .to_owned();
+        match self.registry.control().write().query_one(&select).await? {
+            Some(row) => Ok(row.try_get("", "data_shared_until")?),
+            None => Ok(None),
+        }
     }
 
     /// Whether the installation runs one tenant or many.
@@ -353,74 +319,12 @@ impl TenantDirectory {
     pub fn tenancy_mode(&self) -> TenancyMode {
         self.registry.mode()
     }
-
-    /// The ancestor tenants of tenant `id`, parent first (IDs only, no data).
-    #[autoxide_macros::unstable_pub]
-    pub async fn tenant_ancestors(&self, id: TenantId) -> Result<Vec<TenantId>, Error> {
-        self.registry.tenant_ancestors(id).await
-    }
-
-    /// One page of the descendant tenants of tenant `id` (IDs and names only, no data), in tree order: each tenant
-    /// right after its parent, the children of one parent by tenant id.
-    #[autoxide_macros::unstable_pub]
-    pub async fn tenant_descendants_page(
-        &self,
-        id: TenantId,
-        page: &crate::pagination::PageRequest,
-    ) -> Result<crate::pagination::Page<ChildTenant>, Error> {
-        self.registry.tenant_descendants_page(id, page).await
-    }
-}
-
-/// One database of the installation (the control database or a placement), from
-/// [`TenantDirectory::every_database`]. It never hands out the database itself: only handles of `db` across its
-/// tenants.
-pub struct DatabaseSweep {
-    placement: PlacementId,
-    name: String,
-    database: Database,
-    module: &'static str,
-    reason: CrossTenant,
-}
-
-impl std::fmt::Debug for DatabaseSweep {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DatabaseSweep").field("name", &self.name).finish_non_exhaustive()
-    }
-}
-
-impl DatabaseSweep {
-    pub(crate) fn new(
-        placement: PlacementId,
-        name: String,
-        database: Database,
-        module: &'static str,
-        reason: CrossTenant,
-    ) -> Self {
-        DatabaseSweep { placement, name, database, module, reason }
-    }
-
-    /// The placement of the database (`MAIN_PLACEMENT` for the control database).
-    pub fn placement(&self) -> PlacementId {
-        self.placement
-    }
-
-    /// The placement's name (`main` for the control database).
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// Handles that read and write tenant records of every tenant on this database, counted like
-    /// [`ControlPlane::sweep_all_tenants`](crate::db::ControlPlane::sweep_all_tenants) under the reason given to
-    /// [`TenantDirectory::every_database`].
-    pub fn all_tenants(&self) -> crate::db::AllTenants<'_> {
-        crate::db::AllTenants::counted(&self.database, self.module, &self.reason)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::database::Database;
 
     const GOOD: CrossTenant = CrossTenant::new("notes.sweep", "Sweep old notes of every tenant.");
 
@@ -444,7 +348,7 @@ mod tests {
     #[tokio::test]
     async fn ly_do_chua_khai_bi_tu_choi_truoc_khi_cham_so() {
         let registry = DatabaseRegistry::single(Database::detached());
-        let directory = TenantDirectory::new(registry, "notes", [GOOD], Default::default());
+        let directory = TenantDirectory::new(registry, "notes", [GOOD]);
         let other = CrossTenant::new("notes.other", "Not declared.");
         let refused = directory.platform_tenant(&other).unwrap_err();
         // Lỗi nội bộ: câu trả cho client là câu chung, chi tiết (để sửa) nằm trong lỗi.
@@ -452,11 +356,9 @@ mod tests {
         assert!(format!("{refused:?}").contains("does not declare"), "{refused:?}");
         // Lý do đã khai: được (sổ một khách trả khách mặc định, không chạm database).
         assert!(directory.platform_tenant(&GOOD).unwrap().is_platform());
-        assert!(directory.every_database(&other).await.is_err());
-        assert!(directory.tenant_homes(&other).await.is_err());
-        let platform = directory.platform_tenant(&GOOD).unwrap();
-        assert!(directory.sweep_database_of(&platform, &other).is_err());
-        assert!(directory.sweep_database_of(&platform, &GOOD).is_ok());
+        assert!(directory.sweep_all_tenants(&other).is_err());
+        assert!(directory.sweep_all_tenants(&GOOD).is_ok());
+        assert!(directory.living([uuid::Uuid::nil()], &other).await.is_err());
         assert!(
             directory
                 .open_other_tenant(TenantId::from_uuid(uuid::Uuid::nil()), &other)
@@ -471,23 +373,17 @@ mod tests {
     fn so_dung_tu_manifest_chi_nhan_ly_do_da_khai() {
         let registry = DatabaseRegistry::single(Database::detached());
         let manifest = crate::module::Manifest::new("notes", "").cross_tenant([GOOD]);
-        let directory =
-            TenantDirectory::declared_by(registry.clone(), &manifest, Default::default());
+        let directory = TenantDirectory::declared_by(registry.clone(), &manifest);
         assert!(directory.platform_tenant(&GOOD).is_ok());
         let other = CrossTenant::new("notes.other", "Not declared.");
         assert!(directory.platform_tenant(&other).is_err());
         let broken = crate::module::Manifest::new("notes", "").cross_tenant([GOOD, GOOD]);
-        assert!(
-            TenantDirectory::declared_by(registry, &broken, Default::default())
-                .platform_tenant(&GOOD)
-                .is_err()
-        );
+        assert!(TenantDirectory::declared_by(registry, &broken).platform_tenant(&GOOD).is_err());
     }
 
-    // Cửa đi qua sổ thật ở cả hai chế độ, trên cả hai database: mọi database là database điều khiển (`main`) khi chưa
-    // có placement nào, khách nền tảng mở được, và `DatabaseSweep` chỉ trao handle của `db`.
+    // Cửa đi qua sổ thật ở cả hai chế độ, trên cả hai database.
     #[tokio::test]
-    async fn moi_database_va_khach_nen_tang_qua_so_that() {
+    async fn khach_nen_tang_va_khach_con_song_qua_so_that() {
         use crate::config::{ConfigReader, ConfigSource};
         use crate::migration::{Migrator, ModuleMigrations};
         use autoxide_testkit::TestDatabase;
@@ -506,23 +402,14 @@ mod tests {
                 .unwrap();
             for mode in [TenancyMode::Single, TenancyMode::Multi] {
                 let tenancy = super::super::TenancyConfig { mode, ..Default::default() };
-                let registry = crate::host::tenancy::registry(
-                    database.clone(),
-                    config.database.clone(),
-                    tenancy,
-                );
-                let directory = TenantDirectory::new(registry, "notes", [GOOD], Default::default());
+                let registry = crate::host::tenancy::registry(database.clone(), tenancy);
+                let directory = TenantDirectory::new(registry, "notes", [GOOD]);
                 assert_eq!(directory.tenancy_mode(), mode);
-                let sweeps = directory.every_database(&GOOD).await.unwrap();
-                let names: Vec<&str> = sweeps.iter().map(DatabaseSweep::name).collect();
-                assert_eq!(names, ["main"], "{mode:?}");
-                assert_eq!(sweeps[0].placement(), super::super::MAIN_PLACEMENT);
-                let _handle = sweeps[0].all_tenants().read();
                 let platform = directory.platform_tenant(&GOOD).unwrap();
                 assert!(platform.is_platform());
-                // Quét database của một khách đã mở: đúng database của khách đó.
-                let sweep = directory.sweep_database_of(&platform, &GOOD).unwrap();
-                assert!(std::ptr::eq(sweep.database, platform.database()));
+                let home = platform.id().as_uuid();
+                let living = directory.living([home, uuid::Uuid::now_v7()], &GOOD).await.unwrap();
+                assert_eq!(living, [home], "{mode:?}");
                 // Chế độ nhiều khách đọc `kernel_tenants` đủ cột (cần mọi migration của kernel): chỉ mở ở chế độ một
                 // khách, nơi sổ trả thẳng khách mặc định.
                 if mode == TenancyMode::Single {

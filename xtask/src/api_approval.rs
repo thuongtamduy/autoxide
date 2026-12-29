@@ -4,12 +4,12 @@
 //!
 //! - `api-approval` (`docs/openapi.json`): mọi `DELETE`, và mọi `POST` / `PUT` / `PATCH` mà đoạn cuối của đường dẫn là
 //!   một động từ chạm tiền hay không hoàn tác được ([`RISKY`]: `refunds`, `payouts`, `void`, `erase`, `issue`…), phải
-//!   mang `x-approval: "agent"` (`approval = "agent"` trên `#[endpoint]`). Endpoint công khai (`x-public`) và SCIM
-//!   (IdP gọi bằng token SCIM, không phải agent) đứng ngoài.
+//!   mang `x-approval: "agent"` (`approval = "agent"` trên `#[endpoint]`). Endpoint công khai (`x-public`)
+//!   đứng ngoài.
 //! - `mcp-approval` (`docs/mcp-tools.json`): tool khai `destructive` phải khai `requires_approval_for_agent`; và tool
 //!   cùng việc với một endpoint mang `x-approval: "agent"` cũng vậy (MCP không làm được điều REST cấm). Chiều ngược
-//!   lại thuộc `api-approval`: tool đòi duyệt cho agent thì endpoint cùng việc cũng phải đòi (agent gọi REST hay
-//!   GraphQL — chạy chính handler REST — không được bỏ qua bước duyệt mà tool có). "Cùng việc" theo quy ước tên:
+//!   lại thuộc `api-approval`: tool đòi duyệt cho agent thì endpoint cùng việc cũng phải đòi (agent gọi REST
+//!   không được bỏ qua bước duyệt mà tool có). "Cùng việc" theo quy ước tên:
 //!   `operationId` của endpoint là `<module>_<tên>` và tool là `<module>.<tên>`.
 //!
 //! Ngoại lệ có chủ đích ghi ở [`ALLOW_FILE`], mỗi dòng `<luật> <METHOD|TOOL> <đường dẫn|tên tool> # lý do` — lý do
@@ -26,25 +26,20 @@ use crate::boundaries::Violation;
 const OPENAPI_FILE: &str = "docs/openapi.json";
 const MCP_FILE: &str = "docs/mcp-tools.json";
 pub const ALLOW_FILE: &str = "xtask/approval-allow.txt";
-const SCIM_PREFIX: &str = "/api/v1/auth/scim/v2/";
 const RULES: &[&str] = &["api-approval", "mcp-approval"];
 
 /// Lệnh rủi ro mà đoạn cuối đường dẫn không nói lên được: (method, đường dẫn đầy đủ). Mọi lệnh cấp quyền (role,
 /// permission, trần quyền, nhà cung cấp đăng nhập) nằm ở đây hay ở [`RISKY`].
 const RISKY_OPERATIONS: &[(&str, &str)] = &[
-    // Thay toàn bộ nội dung một gói: module / tính năng / hạn mức của mọi khách trên gói đổi theo, bản cũ không giữ.
-    ("put", "/api/v1/plans/plans/{id}"),
+    // Thay toàn bộ hạn mức (mặc định của mọi khách, hay của một khách; `{}` là gỡ hết), bản cũ không giữ.
+    ("put", "/api/v1/kernel/limits"),
+    ("put", "/api/v1/kernel/tenants/{id}/limits"),
     // Sửa permission của một role = đổi quyền của mọi người giữ role đó.
     ("put", "/api/v1/auth/roles/{id}"),
     // Mời người lạ kèm role.
     ("post", "/api/v1/auth/invitations"),
-    // Cấp role cho mọi thành viên một nhóm SCIM; duyệt một thành viên là cấp ngay role của nhóm.
-    ("post", "/api/v1/auth/scim/group-mappings"),
-    ("post", "/api/v1/auth/scim/groups/{id}/members/{user_id}/approve"),
-    // Cho role của khách cha vào khách con; cho nhân viên nền tảng vào hỗ trợ; nới trần quyền của khách con.
-    ("post", "/api/v1/auth/delegations"),
+    // Cho nhân viên nền tảng vào hỗ trợ.
     ("post", "/api/v1/auth/support-grants"),
-    ("put", "/api/v1/auth/guardrails/{tenant_id}"),
     // Chia một bản ghi cho người, cả một role hay một nút: cấp quyền trên bản ghi đó.
     ("post", "/api/v1/kernel/shares"),
     // Đặt mật khẩu cho tài khoản chưa có: người đặt đăng nhập được thay chủ tài khoản.
@@ -81,7 +76,6 @@ const RISKY: &[&str] = &[
     "purge",
     "refunds",
     "release",
-    "relocations",
     "replace",
     "retire",
     "reverse",
@@ -174,7 +168,7 @@ fn operations(document: &Value) -> Vec<(Key, String)> {
     };
     let mut found = Vec::new();
     for (path, item) in paths {
-        if !path.starts_with("/api/v1/") || path.starts_with(SCIM_PREFIX) {
+        if !path.starts_with("/api/v1/") {
             continue;
         }
         let last = path.trim_end_matches('/').rsplit('/').next().unwrap_or("");
@@ -288,7 +282,7 @@ fn operations_of_approved_tools(openapi: &Value, tools: &Value) -> Vec<(Key, Str
         .collect();
     let mut found = Vec::new();
     for (path, item) in openapi.get("paths").and_then(Value::as_object).into_iter().flatten() {
-        if !path.starts_with("/api/v1/") || path.starts_with(SCIM_PREFIX) {
+        if !path.starts_with("/api/v1/") {
             continue;
         }
         for (method, operation) in item.as_object().into_iter().flatten() {
@@ -302,7 +296,7 @@ fn operations_of_approved_tools(openapi: &Value, tools: &Value) -> Vec<(Key, Str
             found.push((
                 ("api-approval", method.to_uppercase(), path.clone()),
                 "does what an MCP tool marked `requires_approval_for_agent` does (same name), but an AI agent's \
-                 call through REST or GraphQL runs without a person's approval; add `approval = \"agent\"`"
+                 call through REST runs without a person's approval; add `approval = \"agent\"`"
                     .to_owned(),
             ));
         }
@@ -322,7 +316,6 @@ mod tests {
             "/api/v1/x/{id}/refunds": {"post": {}},
             "/api/v1/x/{id}/approved": {"delete": {"x-approval": "agent"}},
             "/api/v1/x/public/{id}/cancel": {"post": {"x-public": true}},
-            "/api/v1/auth/scim/v2/Users/{id}": {"delete": {}},
         }});
         let keys: Vec<_> = operations(&document).into_iter().map(|(key, _)| key).collect();
         assert_eq!(

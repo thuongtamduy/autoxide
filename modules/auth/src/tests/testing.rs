@@ -10,11 +10,12 @@ use std::sync::Arc;
 
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
+use autoxide_kernel::event::Actor;
 use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::config::{Config, ConfigSource};
 use autoxide_kernel::unstable::migration::Migrator;
-use autoxide_testkit::TestDatabase;
+use autoxide_testkit::{TestApp, TestDatabase};
 
 /// Kết nối tới database trống của test và áp dụng mọi migration của module.
 pub async fn database(test: &TestDatabase) -> Database {
@@ -44,16 +45,6 @@ pub async fn database(test: &TestDatabase) -> Database {
 pub fn manifest() -> autoxide_kernel::module::Manifest {
     use autoxide_kernel::module::Module as _;
     crate::AuthModule::default().manifest()
-}
-
-/// Service rào quyền trên database của test (dựng service bằng tay cần nó).
-pub fn guardrails(services: &Services) -> Arc<crate::guardrail::GuardrailService> {
-    Arc::new(crate::guardrail::GuardrailService::new(
-        autoxide_testkit::tenant_directory(&services.database, &manifest()),
-        autoxide_testkit::control_plane(&services.database, "auth"),
-        services.roles.catalog().clone(),
-        autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-    ))
 }
 
 /// Khoá ký access token cố định của test (`AUTOXIDE_AUTH_TOKEN_SECRET`).
@@ -90,8 +81,10 @@ pub async fn services(test: &TestDatabase) -> Services {
     // Một khách (khách mặc định) trên database của test: token mang khách tra qua sổ này.
     let tenants = autoxide_testkit::tenant_directory(&database, &manifest());
     let outbox = autoxide_kernel::event::Outbox::standalone("auth", crate::events::all());
-    let users =
-        Arc::new(crate::user::UserService::new(crate::password::Passwords::new(), outbox.clone()));
+    let users = Arc::new(
+        crate::user::UserService::new(crate::password::Passwords::new(), outbox.clone())
+            .with_tenants(tenants.clone()),
+    );
     let tokens = crate::token::AccessTokens::new(
         TOKEN_SECRET.as_bytes().to_vec(),
         std::time::Duration::from_secs(900),
@@ -438,4 +431,61 @@ pub fn identity_service(
         secrets: autoxide_kernel::secret::SecretKey::new(services.database.clone(), None),
         outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
     }
+}
+
+const PASSWORD: &str = "correct horse battery staple";
+
+/// Tài khoản `email` ở `tenant`, đăng nhập được bằng [`sign_in`].
+pub async fn person(services: &Services, tenant: &TenantContext, email: &str) -> uuid::Uuid {
+    let input = crate::user::NewUser {
+        email: email.to_owned(),
+        name: email.to_owned(),
+        password: Some(PASSWORD.to_owned()),
+    };
+    services.users.create(tenant, Actor::system(), input).await.unwrap().id
+}
+
+/// Access token của `email` ở khách `slug`.
+pub async fn sign_in(app: &TestApp, slug: &str, email: &str) -> String {
+    let body = serde_json::json!({"email": email, "password": PASSWORD});
+    let response = app
+        .post("/api/v1/auth/login")
+        .header("autoxide-tenant", slug)
+        .json(body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status_code(), 200, "{}", response.json());
+    response.json()["data"]["access_token"].as_str().unwrap().to_owned()
+}
+
+/// Bản cài có khách nền tảng và hai khách không liên quan: `shop`, `stranger`.
+pub struct Installation {
+    pub app: TestApp,
+    pub platform: TenantContext,
+    pub shop: TenantContext,
+    /// Token của quản trị viên khách nền tảng.
+    pub admin: String,
+}
+
+pub async fn installation(test: &TestDatabase) -> (Installation, Services) {
+    let services = services(test).await;
+    let mailer: Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
+    let app = TestApp::builder(test)
+        .tenant("shop")
+        .tenant("stranger")
+        .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
+        .module(crate::module())
+        .build()
+        .await
+        .unwrap();
+    let platform = app.default_tenant();
+    let shop = app.tenant("shop").await.unwrap();
+    let admin = person(&services, &platform, "boss@platform.example").await;
+    let write = platform.db().begin_write().await.unwrap();
+    crate::role::grant_admin(&write, &platform, admin).await.unwrap();
+    write.commit().await.unwrap();
+    admin_without_mfa(&platform).await;
+    let admin = sign_in(&app, "default", "boss@platform.example").await;
+    (Installation { app, platform, shop, admin }, services)
 }

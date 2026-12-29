@@ -312,7 +312,7 @@ async fn xuat_xoa_du_hai_dong_cua_cung_mot_nguoi() {
     .unwrap();
 }
 
-/// Mã băm theo khoá không còn giữ (khoá cũ đã gỡ, hay chủ thể chuyển sang từ khách đã gộp): không kiểm được giá trị nên
+/// Mã băm theo khoá không còn giữ (khoá cũ đã gỡ): không kiểm được giá trị nên
 /// chỉ bỏ qua module được; đăng ký lại giá trị đó rồi xoá thì tới được các module.
 #[tokio::test]
 async fn chu_the_khong_con_kiem_duoc_van_xoa_het_duoc() {
@@ -347,7 +347,7 @@ async fn chu_the_khong_con_kiem_duoc_van_xoa_het_duoc() {
     .unwrap();
 }
 
-/// Cùng một bản ghi người có hai dòng (một dòng chuyển sang từ khách đã gộp, băm theo khoá khác): xoá từ dòng nào cũng hết
+/// Cùng một bản ghi người có hai dòng (một dòng băm theo khoá khác): xoá từ dòng nào cũng hết
 /// cả hai, kể cả khi bỏ qua module.
 #[tokio::test]
 async fn ban_ghi_nguoi_hai_dong_xoa_ca_hai() {

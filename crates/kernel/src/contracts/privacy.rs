@@ -62,13 +62,18 @@ pub trait PersonalData: Send + Sync {
 
     /// The ids of the users whose data in tenant `tenant` the module deletes on [`USER_DELETED`]: one page, each id once, in
     /// ascending order, empty past the last one ([`PeoplePage::read`] and [`PeoplePage::merge`] build it). Every night the
-    /// `privacy` module asks which of them have no account left anywhere and has every module delete their data. Without
-    /// this, the data of a person whose account was in **another** tenant stays here until `privacy` or another module
-    /// names them too.
+    /// `privacy` module asks which of them **deleted their account**, with a deletion that counts for this tenant, and has every
+    /// module delete their data. Without this, the data of a person who worked here with an account of **another** tenant stays
+    /// here until `privacy` or another module names them too.
+    ///
+    /// Listing someone deletes nothing by itself. An id without an account is not taken for a deleted one: the tenant that has the
+    /// account may have been erased, or may be the one a 0.9 release split this tenant off from. In a tenant split off that way, the
+    /// people who came with it are its own data subjects: a deletion at the other tenant does not reach them, and staff erase
+    /// them here when they ask this tenant (which this list also makes possible: it says that data is held about them).
     ///
     /// - List **only** ids of user accounts the module knows to be one: the caller who acted, a recipient that was looked up.
-    ///   Any other id (a contact, an organization, one somebody typed in a request and nobody checked) has no account, and
-    ///   every module would delete what it keeps under it. The nil id is never listed.
+    ///   Any other id (a contact, an organization, one somebody typed in a request and nobody checked) may be the account of a
+    ///   stranger, and every module would delete what it keeps under it with that account. The nil id is never listed.
     /// - List a person **only while** something is left that the module's handler of that event deletes or clears. A row
     ///   the handler leaves as it is (a log the law requires) does not count: the person would be listed, and the event
     ///   recorded again, every night.

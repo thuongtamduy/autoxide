@@ -355,6 +355,8 @@ async fn fill_disk(database: &Database) {
         }
         DatabaseBackend::Sqlite => {
             // SQLite có đúng một kết nối ghi (cấu hình của kernel): trần số trang đặt trên nó là trần của file.
+            // Dồn file trước: migration đã bỏ nhiều bảng, trang trống chúng để lại còn chứa được lần ghi đầu.
+            execute(database, "VACUUM").await;
             let pages = count(database, "SELECT page_count AS n FROM pragma_page_count()").await;
             execute(database, &format!("PRAGMA max_page_count = {pages}")).await;
         }

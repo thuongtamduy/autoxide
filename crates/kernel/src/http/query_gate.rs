@@ -5,9 +5,9 @@
 //!
 //! The only source is the module's OpenAPI document (like the permission layer): every `Query<T>` of a handler is
 //! described there (`params(…)` / `IntoParams`), so the check holds for every endpoint without a line in the
-//! handler, also for a GraphQL field (it runs the REST route in process) and a command of a sync batch.
+//! handler, also for a command of a sync batch (it runs the REST route in process).
 //!
-//! Exception, on purpose: public operations (no `x-permissions`: OAuth, SCIM, inbound webhooks, provider
+//! Exception, on purpose: public operations (no `x-permissions`: OAuth, inbound webhooks, provider
 //! callbacks, public forms) are not checked. They follow other standards or receive calls from systems we do not
 //! write, which add their own parameters (RFC 6749 §3.1: the authorization server MUST ignore unrecognized request
 //! parameters); refusing those would break the integration, not help a caller.

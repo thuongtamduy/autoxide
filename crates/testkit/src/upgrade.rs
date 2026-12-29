@@ -90,7 +90,7 @@ async fn upgrade<S, R>(
     migrator.up_where(&database, &at_release).await.map_err(|error| fail("released", error))?;
     let released_schema = crate::schema_snapshot(&database).await?;
     let seeded = seed(&database).await;
-    migrator.up(&database).await.map_err(|error| fail("upgrade", error))?;
+    migrator.up_scratch(&database).await.map_err(|error| fail("upgrade", error))?;
     let first = check(&database, &seeded).await;
 
     crate::host_bridge::rollback(&migrator, &database, &at_release)
@@ -117,7 +117,7 @@ async fn upgrade<S, R>(
              much)\nreleased: {released_schema:#?}\nafter rollback: {rolled_back:#?}"
         )));
     }
-    migrator.up(&database).await.map_err(|error| fail("upgrade after rollback", error))?;
+    migrator.up_scratch(&database).await.map_err(|error| fail("upgrade after rollback", error))?;
     let second = check(&database, &seeded).await;
     database.close().await?;
     Ok((first, second))

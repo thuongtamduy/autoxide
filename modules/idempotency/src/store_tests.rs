@@ -425,14 +425,13 @@ async fn key_het_han_va_lan_dau_chet_giua_chung() {
     .unwrap();
 }
 
-/// cùng key ở hai khách là hai lần chạy khác nhau (trên database chung và database
-/// riêng); job dọn chạy trên từng database.
+/// Cùng key ở hai khách là hai lần chạy khác nhau; job dọn đi qua mọi khách.
 #[tokio::test]
 async fn cung_key_o_hai_khach_deu_chay() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .tenant("a")
-            .tenant_dedicated("b")
+            .tenant("b")
             .module(crate::module())
             .build()
             .await
@@ -448,19 +447,13 @@ async fn cung_key_o_hai_khach_deu_chay() {
         let rows = b.db().read().find::<Row>().all().await.unwrap();
         assert_eq!(rows.len(), 1);
 
-        // Job dọn chạy trên database riêng của `b`: chỉ dọn key hết hạn ở đó, database chung không bị đụng.
-        set_all(b.database(), Row::EXPIRES_AT).await;
-        set_all(a.database(), Row::EXPIRES_AT).await;
-        let on_b =
-            JobContext::for_database(b.database().clone(), CLEANUP, serde_json::Value::Null, 1)
+        // Job dọn: key hết hạn của mọi khách.
+        set_all(app.database(), Row::EXPIRES_AT).await;
+        let context =
+            JobContext::for_database(app.database().clone(), CLEANUP, serde_json::Value::Null, 1)
                 .declared_by(&crate::module().manifest());
-        Cleanup.run(&on_b).await.unwrap();
-        assert!(b.db().read().find::<Row>().all().await.unwrap().is_empty());
-        assert_eq!(
-            a.db().read().find::<Row>().count().await.unwrap(),
-            1,
-            "shared database untouched"
-        );
+        Cleanup.run(&context).await.unwrap();
+        assert_eq!(all_tenants(app.database()).read().find::<Row>().count().await.unwrap(), 0);
     })
     .await
     .unwrap();

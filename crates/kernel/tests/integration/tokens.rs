@@ -16,7 +16,7 @@ use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::module::Modules;
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use autoxide_testkit::TestDatabase;
 
@@ -235,7 +235,6 @@ async fn token_cua_khach_khac_nhu_token_la() {
             "other",
             "Other",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             database.clone(),
         );
         let tokens = OneTimeTokens::new("demo");

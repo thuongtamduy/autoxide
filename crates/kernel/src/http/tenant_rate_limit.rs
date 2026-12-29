@@ -1,22 +1,21 @@
 //! Rate limit per tenant: the third layer after the limit per client address and
 //! the limit per API key, so one busy tenant cannot crowd out the others.
 //!
-//! - Level: the tenant's plan, limit `kernel.api_rate_per_minute` (requests per minute; the burst equals the
-//!   rate), when the plan sets it — "unlimited" included; otherwise `AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE`
-//!   / `_BURST` (`0`: off). The plan comes from the entitlements snapshot, which `plans` caches: no query per
-//!   request.
+//! - Level: the tenant's limit `kernel.api_rate_per_minute` (requests per minute; the burst equals the rate), when it
+//!   is set — "unlimited" included; otherwise `AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE` / `_BURST` (`0`: off). It
+//!   comes from the limits snapshot, which the provider caches: no query per request.
 //! - Counted like the limit per API key: in each process's memory (GCRA), or shared by every server through the
 //!   database with `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database` (fixed one-minute windows taken in lots).
-//! - Counts only callers that are signed in (session, API key, MCP token), against the tenant they act in
-//!   (their own, or one that delegated work to them), on every module's REST routes and every MCP tool call. A request without credentials or with a credential
+//! - Counts only callers that are signed in (session, API key, MCP token), against the tenant they act in,
+//!   on every module's REST routes and every MCP tool call. A request without credentials or with a credential
 //!   that does not authenticate is never counted against a tenant, whatever tenant it names (`Autoxide-Tenant`,
 //!   `Host`): it only meets the limit per address, so nobody can drain a tenant's budget from outside, and
 //!   inbound webhooks and public routes are never refused for a tenant at its limit. Platform staff
 //!   operating in a tenant and support access are not counted either, so support can help a tenant that is
 //!   at its limit.
-//! - A write batch (`/kernel/sync/batch`) counts the batch request and each of its writes, like a GraphQL request
-//!   and each of its fields: a write runs through the module's routes, this layer included, with the credential
-//!   authenticated again (it does not carry the batch request's result or mark).
+//! - A write batch (`/kernel/sync/batch`) counts the batch request and each of its writes: a write runs through the
+//!   module's routes, this layer included, with the credential authenticated again (it does not carry the batch
+//!   request's result).
 //! - Over the limit: 429 `tenant_rate_limited` with `Retry-After` and the `RateLimit-Policy` / `RateLimit` headers
 //!   of policy `tenant`.
 
@@ -41,13 +40,13 @@ use crate::entitlement::{EntitlementsHandle, Limit};
 use crate::error::{Error, ErrorKind, RateLimitPolicy};
 use crate::tenancy::{DatabaseRegistry, SignedInTenant, TenantId};
 
-/// The plan's request rate of a tenant (declared by the kernel).
+/// The request rate of a tenant (declared by the kernel).
 pub const API_RATE: Limit = Limit::amount(
     "kernel.api_rate_per_minute",
     "API requests (REST and MCP) a tenant may make per minute, all its users and API keys together; \
      more are answered with 429 `tenant_rate_limited`. `0` blocks every request; unlimited lifts the \
-     limit. A plan that does not set it keeps the server's AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE \
-     (where `0` means off).",
+     limit. While it is not set, AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE applies (where `0` \
+     means off).",
     "requests per minute",
 );
 
@@ -85,10 +84,8 @@ impl TenantLimiter {
     async fn level(&self, tenant: TenantId) -> Result<Option<RateLimit>, Error> {
         if self.entitlements.is_enforced() {
             let snapshot = self.entitlements.snapshot(tenant).await?;
-            if !snapshot.unrestricted
-                && let Some(planned) = snapshot.limits.get(API_RATE.key())
-            {
-                return Ok(planned.map(|rate| {
+            if let Some(own) = snapshot.limits.get(API_RATE.key()) {
+                return Ok(own.map(|rate| {
                     let rate = u32::try_from(rate.max(0)).unwrap_or(u32::MAX);
                     RateLimit { per_minute: rate, burst: rate.max(1) }
                 }));
@@ -103,7 +100,7 @@ impl TenantLimiter {
         let tenant = tenant.id();
         let Some(level) = self.level(tenant).await? else { return Ok(()) };
         if level.per_minute == 0 {
-            // Gói đặt 0: không request nào qua.
+            // Hạn mức đặt 0: không request nào qua.
             let policy = RateLimitPolicy { name: "tenant", quota: 0, window: 60 };
             return Err(tenant_rate_limited(Duration::from_secs(60)).with_rate_limit(policy));
         }
@@ -126,7 +123,7 @@ impl TenantLimiter {
         }
     }
 
-    /// The shared counter for level `level` (one per distinct level, so plans with different levels count apart).
+    /// The shared counter for level `level` (one per distinct level, so tenants with different levels count apart).
     fn counter(&self, level: RateLimit, registry: &DatabaseRegistry) -> Option<Arc<SharedCounter>> {
         let mut shared = self.shared.lock().ok()?;
         let key = (level.per_minute, level.burst);
@@ -163,7 +160,7 @@ pub(crate) fn tenant_rate_limited(wait: Duration) -> Error {
     Error::too_many_requests(
         "tenant_rate_limited",
         "Too many requests for this tenant. Wait {seconds} seconds, then retry; send requests more \
-         slowly, or move to a plan with a higher rate.",
+         slowly, or ask the platform's operator for a higher rate.",
     )
     .with_param("seconds", seconds)
     .with_retry_after(seconds)
@@ -197,27 +194,19 @@ pub(crate) async fn signed_in(parts: &mut Parts) -> Result<Option<Principal>, Er
     }
 }
 
-/// Marks a request already counted, so the commands of a write batch (which carry the batch's extensions) are
-/// not counted again.
-#[derive(Clone, Copy)]
-struct Counted;
-
 /// The HTTP layer of a module's routes.
 pub(crate) async fn limit(limiter: Arc<TenantLimiter>, request: Request, next: Next) -> Response {
     let (mut parts, body) = request.into_parts();
-    if parts.extensions.get::<Counted>().is_none() {
-        // Chỉ người gọi đã xác thực mới tính vào khách: request ẩn danh nêu tên khách (header, tên miền) không
-        // được làm cạn hạn mức của khách đó.
-        let tenant = match signed_in(&mut parts).await {
-            Ok(principal) => principal.as_ref().and_then(budget_tenant),
-            Err(error) => return error.into_response(),
-        };
-        if let Some(tenant) = tenant {
-            if let Err(error) = limiter.admit(tenant).await {
-                return error.into_response();
-            }
-            parts.extensions.insert(Counted);
-        }
+    // Chỉ người gọi đã xác thực mới tính vào khách: request ẩn danh nêu tên khách (header, tên miền) không
+    // được làm cạn hạn mức của khách đó.
+    let tenant = match signed_in(&mut parts).await {
+        Ok(principal) => principal.as_ref().and_then(budget_tenant),
+        Err(error) => return error.into_response(),
+    };
+    if let Some(tenant) = tenant
+        && let Err(error) = limiter.admit(tenant).await
+    {
+        return error.into_response();
     }
     next.run(Request::from_parts(parts, body)).await
 }
@@ -258,10 +247,8 @@ mod tests {
             .in_tenant(home)
             .operating(target);
         assert_eq!(budget_tenant(&staff), None);
-        let support = user.clone().with_access(AccessPath::Support(Uuid::from_u128(3)));
+        let support = user.with_access(AccessPath::Support(Uuid::from_u128(3)));
         assert_eq!(budget_tenant(&support), None);
-        let delegated = user.with_access(AccessPath::Delegation(Uuid::from_u128(4)));
-        assert_eq!(budget_tenant(&delegated).map(SignedInTenant::id), Some(target));
     }
 
     #[test]

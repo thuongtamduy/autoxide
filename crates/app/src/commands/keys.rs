@@ -1,7 +1,7 @@
 //! Lệnh `autoxide keys`: khoá của khách cho dữ liệu lưu trữ.
 //!
-//! - `init`: tạo khoá cho mọi khách chưa có (trong kho `AUTOXIDE_KEY_STORE`) và ghi dấu vân tay vào database của
-//!   khách. Không bao giờ thay khoá đã ghi nhận; chạy lại được.
+//! - `init`: tạo khoá cho mọi khách chưa có (trong kho `AUTOXIDE_KEY_STORE`) và ghi dấu vân tay vào database. Không
+//!   bao giờ thay khoá đã ghi nhận; chạy lại được.
 //! - `status`: mỗi khách một dòng — trạng thái khoá và số khoá dữ liệu.
 //! - `rotate-kek`: sau khi đổi `AUTOXIDE_SECRET_KEY` (khoá cũ ở `AUTOXIDE_SECRET_KEY_PREVIOUS`), bọc lại mọi khoá
 //!   của khách và mọi khoá dữ liệu bọc bằng khoá của bản cài; không đổi khoá nào, không đổi dữ liệu. Xong thì nhắc
@@ -11,6 +11,7 @@ use std::process::ExitCode;
 
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::security::{DataKeys, TenantKeyState};
+use autoxide_kernel::unstable::tenancy::TenantAdmin;
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
 use crate::runtime::{self, Migrations};
@@ -72,9 +73,12 @@ async fn act(modules: &Modules, action: Action) -> Result<String, String> {
     let mut lines = Vec::new();
     match action {
         Action::Init => {
+            // Qua `TenantAdmin`: không tạo khoá cho khách đang bị xoá hẳn.
+            let admin =
+                modules.api::<TenantAdmin>().ok_or("the kernel did not start its tenants")?;
             for tenant in &tenants {
-                let check = keys
-                    .init_tenant(&database_of(&registry, tenant).await?, tenant.id())
+                let check = admin
+                    .init_key(tenant.id())
                     .await
                     .map_err(|error| format!("tenant {}: {}", tenant.slug(), error.message()))?;
                 lines.push(format!("{}: key ready ({})", tenant.slug(), check.as_str()));
@@ -83,7 +87,7 @@ async fn act(modules: &Modules, action: Action) -> Result<String, String> {
         Action::Status => {
             for tenant in &tenants {
                 let state = keys
-                    .tenant_key_state(&database_of(&registry, tenant).await?, tenant.id())
+                    .tenant_key_state(registry.control(), tenant.id())
                     .await
                     .map_err(|error| format!("tenant {}: {}", tenant.slug(), error.message()))?;
                 let state = match state {
@@ -96,7 +100,7 @@ async fn act(modules: &Modules, action: Action) -> Result<String, String> {
                     _ => "unknown".to_owned(),
                 };
                 let counts = keys
-                    .counts(&database_of(&registry, tenant).await?, tenant.id())
+                    .counts(registry.control(), tenant.id())
                     .await
                     .map_err(|error| error.message())?
                     .into_iter()
@@ -119,11 +123,8 @@ async fn act(modules: &Modules, action: Action) -> Result<String, String> {
             let provider = keys.provider().await.map_err(|error| error.message())?;
             let files = provider.rewrap_tenant_keys().await.map_err(|error| error.message())?;
             lines.push(format!("{files} tenant key(s) wrapped again"));
-            let databases = registry.databases().await.map_err(|error| error.message())?;
-            for (_, name, database) in databases {
-                let rows = keys.rewrap(&database).await.map_err(|error| error.message())?;
-                lines.push(format!("placement {name}: {rows} data key(s) wrapped again"));
-            }
+            let rows = keys.rewrap(registry.control()).await.map_err(|error| error.message())?;
+            lines.push(format!("{rows} data key(s) wrapped again"));
             // Bước kiểm khoá tự sinh lỗi thì vẫn in phần đã bọc lại.
             match super::secrets::generated_key_note(modules).await {
                 Ok(Some(note)) => lines.push(note),
@@ -139,13 +140,4 @@ async fn act(modules: &Modules, action: Action) -> Result<String, String> {
         return Ok("No tenant.".to_owned());
     }
     Ok(lines.join("\n"))
-}
-
-// Database của khách lấy qua sổ khách (`placement_database`): `TenantContext::database()` là nội bộ kernel. Kho khoá
-// làm việc trên bảng của kernel ở database của khách, không qua handle lọc khách của module.
-async fn database_of(
-    registry: &autoxide_kernel::unstable::tenancy::DatabaseRegistry,
-    tenant: &autoxide_kernel::tenancy::TenantContext,
-) -> Result<autoxide_kernel::database::Database, String> {
-    registry.placement_database(tenant.placement()).await.map_err(|error| error.message())
 }

@@ -1,4 +1,4 @@
-//! Lần đầu có người chứng minh giữ hộp thư của một tài khoản KHÔNG tự đăng ký (quản trị viên tạo, hay sang khi gộp khách)
+//! Lần đầu có người chứng minh giữ hộp thư của một tài khoản KHÔNG tự đăng ký (quản trị viên tạo)
 //! mà email chưa ai xác minh: không đăng nhập thì nhận tài khoản và gỡ cửa vào đặt trước đó, đang đăng nhập thì không mất
 //! gì; yếu tố thứ hai không bị vượt (nhà cung cấp đăng nhập: `oidc/tests/first_confirmation.rs`). Cả SQLite và Postgres.
 

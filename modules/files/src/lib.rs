@@ -31,7 +31,6 @@ mod permissions;
 mod processors;
 mod public;
 mod range;
-mod relocation;
 mod retention;
 mod scan;
 mod service;
@@ -57,7 +56,6 @@ use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::storage::Storage;
-use autoxide_kernel::unstable::tenancy::RelocationCheck;
 
 use crate::config::{Backend, FilesConfig};
 use crate::service::FileService;
@@ -124,8 +122,6 @@ impl Module for FilesModule {
             "files",
             "File storage for every module, on disk or on S3-compatible storage.",
         )
-        // Module nền: không gói nào tắt được.
-        .always_enabled()
         // Máy quét virus do module khác cắm vào (`api::Scanner`): có thì dùng, không có thì như cũ.
         .optional::<dyn api::Scanner>()
         .limits([service::STORAGE_LIMIT])
@@ -139,9 +135,6 @@ impl Module for FilesModule {
             RecordInfo::of::<entity::AttachmentRow>(),
             RecordInfo::of::<entity::EvidenceRow>(),
         ])
-        // Tách / gộp khách: file đi theo bản ghi giữ nó; nội dung được kernel chép theo khoá
-        // `tenants/<khách>/<thư mục>/<ID file>/…` (`relocation.rs`).
-        .relocation(relocation::relocation())
         .permissions(permissions::all())
         .tenant_settings([tenant_limits::ALLOWED_TYPES, tenant_limits::MAX_BYTES])
         .retention(retention::policies(self.config.as_ref()))
@@ -153,7 +146,7 @@ impl Module for FilesModule {
         .schedules([
             // Một lần mỗi ngày cho cả bản cài (database điều khiển): job quét mọi nơi lưu file và đối
             // chiếu từng khoá với database của đúng khách — chạy trên mọi database chỉ lặp lại việc đó.
-            Schedule::new(cleanup::CLEAN_ORPHANS, cleanup::CLEAN_ORPHANS, day).on_control_only(),
+            Schedule::new(cleanup::CLEAN_ORPHANS, cleanup::CLEAN_ORPHANS, day),
             // Lượt tải lên bỏ dở / kẹt và file chờ quét quá lâu: bảng nằm ở database của từng khách, nên chạy trên
             // mọi database.
             Schedule::new(uploads::SWEEP, uploads::SWEEP, hour),
@@ -231,7 +224,6 @@ impl Module for FilesModule {
         // Một lần quét chạy tới hạn cấu hình (gửi cả file); cho job thêm một phút để ghi kết quả.
         let scan_limit = config.scan.timeout + std::time::Duration::from_secs(60);
         let trash = service.trash.clone();
-        context.contribute::<dyn RelocationCheck>(Arc::new(relocation::FilesFollowRecords))?;
         context.usage_counter(&service::STORAGE_LIMIT, Arc::new(service::StorageCounter))?;
         // Ô tìm chung (`GET /api/v1/kernel/find`) và trang tổng quan (`GET /api/v1/kernel/figures`).
         context.contribute::<dyn autoxide_kernel::find::FinderSource>(Arc::new(find::Files))?;
@@ -259,11 +251,7 @@ impl Module for FilesModule {
             // Một event có thể báo `Removed` cho nhiều loại: đăng ký một lần, bên nghe tự xét từng loại.
             if !subscribed.contains(&removal.event) {
                 subscribed.push(removal.event);
-                // Cả khi gói của khách chỉ đọc: bản ghi đã xoá rồi (việc luật bắt buộc vẫn xoá được), event bị bỏ qua thì
-                // không giao lại và file của nó công khai mãi.
-                context.subscribe(
-                    Subscription::new(removal.event, removed.clone()).allowed_while_read_only(),
-                )?;
+                context.subscribe(Subscription::new(removal.event, removed.clone()))?;
             }
         }
         context.routes(http::routes(service.clone(), tenants.clone()))?;
@@ -330,10 +318,6 @@ impl Module for FilesModule {
         }))?;
         context.provide::<dyn api::Attachments>(service.clone())?;
         context.provide::<dyn api::Files>(service)?;
-        // Nơi lưu riêng của placement mở bằng cùng cài đặt.
-        context.provide::<dyn autoxide_kernel::unstable::storage::StorageOpener>(Arc::new(
-            store::Opener { ambient: config.s3_ambient.clone() },
-        ))?;
         context.provide::<dyn Storage>(storage)
     }
 
@@ -355,16 +339,16 @@ impl Module for FilesModule {
             },
             None => None,
         };
-        if let (Some(storage), Some(config)) = (&storage, &self.config) {
-            let opener = store::Opener { ambient: config.s3_ambient.clone() };
-            context.share_storage(storage.clone(), Some(Arc::new(opener)));
+        if let Some(storage) = &storage {
+            context.share_storage(storage.clone());
         }
-        // Bảng của module tắt vẫn đi theo lượt tách / gộp: trạng thái ẩn, công khai vẫn phải đúng.
-        context.relocation_check(Arc::new(relocation::FilesFollowRecords));
         context.personal_data(Arc::new(service::DormantPrivacy { storage: storage.clone() }))?;
         context.on_user_deleted(Arc::new(service::DormantPrivacy { storage }))
     }
 }
+
+#[cfg(test)]
+mod agent_tests;
 
 #[cfg(test)]
 mod list_tests;
@@ -467,7 +451,6 @@ pub(crate) mod testing {
             "other",
             "Other",
             autoxide_kernel::unstable::tenancy::TenantStatus::Active,
-            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
             database.clone(),
         )
     }

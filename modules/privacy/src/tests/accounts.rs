@@ -20,16 +20,14 @@ use uuid::Uuid;
 /// đúng sau lần hỏi đó.
 #[derive(Default)]
 pub(crate) struct Gate {
-    /// Không ai còn tài khoản nào.
+    /// Mọi người đã xoá tài khoản.
     pub gone: AtomicBool,
-    /// Những người này không còn tài khoản nào.
+    /// Những người này đã xoá tài khoản.
     pub deleted: Mutex<HashSet<Uuid>>,
     /// Những người này còn tài khoản, nhưng ở khách khác và không có quyền vào khách đang hỏi.
     pub elsewhere: Mutex<HashSet<Uuid>>,
     /// Module tài khoản đang lỗi.
     pub broken: AtomicBool,
-    /// Có khách đang dời: chưa biết ai còn tài khoản ở khách khác.
-    pub moving: AtomicBool,
     /// Phiên của những người này đã bị cắt.
     pub signed_out: Mutex<HashSet<Uuid>>,
     /// Số lần được hỏi ai không còn tài khoản.
@@ -78,12 +76,6 @@ impl Gate {
 impl AccountPresence for Accounts {
     async fn gone(&self, _: &TenantContext, ids: &[Uuid]) -> Result<Vec<Uuid>, Error> {
         self.0.questions.fetch_add(1, Ordering::SeqCst);
-        if self.0.moving.load(Ordering::SeqCst) {
-            return Err(Error::unavailable(
-                crate::accounts::TENANTS_MOVING,
-                "A tenant is being moved.",
-            ));
-        }
         let gone = ids.iter().copied().filter(|id| self.0.is_gone(*id)).collect();
         self.0.answered().await?;
         Ok(gone)
@@ -100,6 +92,24 @@ impl AccountPresence for Accounts {
         }
         transaction.commit().await?;
         Ok(gone)
+    }
+
+    async fn forget_on_request(
+        &self,
+        tenant: &TenantContext,
+        actor: Actor,
+        id: Uuid,
+    ) -> Result<bool, Error> {
+        if self.belongs(tenant, id).await? {
+            return Ok(false);
+        }
+        let transaction = tenant.db().begin_write().await?;
+        let event = UserDeleted { before: serde_json::json!({"id": id}) };
+        let subject = Some(format!("auth.user:{id}"));
+        let outbox = self.1.as_ref().unwrap();
+        outbox.record(&transaction, tenant, actor, subject, &event).await?;
+        transaction.commit().await?;
+        Ok(true)
     }
 
     async fn still_signed_in(

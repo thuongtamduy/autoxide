@@ -198,8 +198,6 @@ pub(crate) struct FilesConfig {
     pub links: LinkLimits,
     /// Ảnh thu nhỏ.
     pub thumbnails: Thumbnails,
-    /// Nguồn credential S3 khi không có khoá tĩnh (cả cho nơi lưu riêng của placement).
-    pub s3_ambient: Ambient,
 }
 
 /// Hạn của link tải xuống ký sẵn (`downloads.rs`) và trần hạn của link chia sẻ (`share.rs`).
@@ -447,7 +445,7 @@ impl FilesConfig {
                 access_key_id,
                 secret_access_key,
                 session_token,
-                ambient: ambient.clone(),
+                ambient,
             })),
         };
         let scan_timeout = std::time::Duration::from_secs(scan_seconds?);
@@ -457,7 +455,7 @@ impl FilesConfig {
             share_max: autoxide_kernel::time::Duration::from_hours(share_days? * 24),
         };
         let thumbnails = Thumbnails { sizes: thumbnail_sizes?, max_pixels: max_pixels? };
-        Ok(FilesConfig { backend, limits, uploads, scan, links, thumbnails, s3_ambient: ambient })
+        Ok(FilesConfig { backend, limits, uploads, scan, links, thumbnails })
     }
 }
 

@@ -19,7 +19,7 @@ examples use `notes.notes` of the sample module `notes`, which is a teaching exa
   read; some may have failed), `failed` (unreadable file, missing required column, too many rows, the starter may
   no longer import; reason in `error`), `cancelled`. The file is deleted when the import ends.
 - **Checks per row:** the column types, then the module's own endpoint checks (your permission at the row's unit,
-  unique values, plan limits). Valid rows are written in batches of 200, one short transaction each, and the person
+  unique values, the tenant's limits). Valid rows are written in batches of 200, one short transaction each, and the person
   who started the import is checked again before each batch.
 - **`dry_run=true`:** check and report errors, write nothing.
 - **Crash-safe:** a stopped server resumes after the last saved batch; no row is written twice. A batch refused for
@@ -50,7 +50,7 @@ examples use `notes.notes` of the sample module `notes`, which is a teaching exa
 - **Visibility:** your own imports; all of the tenant's with `kernel.imports.manage`.
 - **The starter is checked again** before each batch: a revoked API key or OAuth grant (`credential_revoked`), an
   account deleted or locked (`actor_revoked`), or a lost importer permission (`permission_revoked`) stops the run
-  before the next batch; written rows stay. Callers who entered from another tenant (delegation, support, platform staff) cannot start one
+  before the next batch; written rows stay. Platform staff who entered the tenant (support access) cannot start one
   (`403 actor_revoked`).
 - **Cancel:** `POST …/imports/{id}/cancel` stops before the next batch; written rows stay. An ended import answers
   `409 import_not_cancellable`.

@@ -107,18 +107,6 @@ impl RoleService {
         self.user_principal_in(tenant, user_id, Some(session), Some(facts)).await
     }
 
-    /// Quyền LÂU DÀI của người dùng `user_id`: bỏ role đủ điều kiện (kể cả đang kích hoạt — quyền tạm); permission cấm
-    /// vẫn áp. Membership có điều kiện IP / giờ vẫn tính (lâu dài, chỉ giới hạn nơi / lúc dùng; ngoài request coi như
-    /// thoả). Cho việc tạo ra thứ sống lâu hơn quyền tạm của người làm (luật nhóm SCIM cấp role mãi).
-    pub(crate) async fn lasting_principal(
-        &self,
-        tenant: &TenantContext,
-        user_id: Uuid,
-    ) -> Result<Option<Principal>, Error> {
-        let found = self.user_principal_rows(tenant, user_id, None, None, true).await?;
-        Ok(found.map(|(_, principal, _)| principal))
-    }
-
     /// Như [`Self::user_principal`] (`facts` `None`) / [`Self::user_principal_at`]: cho quyền của việc chạy thay
     /// người dùng ngoài request (job nền, luật tự động) — khoá tài khoản, gỡ role, gỡ MFA ngay trước khi job chạy có
     /// hiệu lực ở chính lần chạy đó.
@@ -140,7 +128,7 @@ impl RoleService {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<Option<(User, Principal)>, Error> {
-        let found = self.user_principal_on(handle, tenant, user_id, None, None, false).await?;
+        let found = self.user_principal_on(handle, tenant, user_id, None, None).await?;
         Ok(found.map(|(user, principal, _)| (user, principal)))
     }
 
@@ -151,19 +139,8 @@ impl RoleService {
         session: Option<Uuid>,
         facts: Option<&RequestFacts>,
     ) -> Result<Option<(User, Principal, bool)>, Error> {
-        self.user_principal_rows(tenant, user_id, session, facts, false).await
-    }
-
-    async fn user_principal_rows(
-        &self,
-        tenant: &TenantContext,
-        user_id: Uuid,
-        session: Option<Uuid>,
-        facts: Option<&RequestFacts>,
-        lasting: bool,
-    ) -> Result<Option<(User, Principal, bool)>, Error> {
         let latest = tenant.db().read_latest();
-        self.user_principal_on(&latest, tenant, user_id, session, facts, lasting).await
+        self.user_principal_on(&latest, tenant, user_id, session, facts).await
     }
 
     // Câu chung của mọi biến thể, trên `read`: bản vừa commit (`read_latest()`) hay transaction ghi của bên gọi.
@@ -175,7 +152,6 @@ impl RoleService {
         user_id: Uuid,
         session: Option<Uuid>,
         facts: Option<&RequestFacts>,
-        lasting: bool,
     ) -> Result<Option<(User, Principal, bool)>, Error> {
         let all_staff = self.mfa_policy.all_staff(tenant).await?;
         // Hạn hiện tại của khách (qua cache cài đặt: thường không thêm câu nào), chỉ khi có phiên.
@@ -193,17 +169,18 @@ impl RoleService {
             user_id,
             (session, limits),
             facts,
-            lasting,
+            false,
             all_staff,
         )
         .await
     }
 
-    /// Quyền LÂU DÀI (như [`Self::lasting_principal`]) của người dùng `user_id`, đọc trên `connection` — transaction ghi
-    /// đang khoá dòng người dùng đó. Cho việc người gọi tự đổi quyền của CHÍNH mình (tự gán role, sửa role mình giữ, uỷ
-    /// quyền role mình giữ): quyền nạp lúc xác thực request có thể đã cũ (một lần gỡ role, kết thúc kích hoạt vừa commit
-    /// giữa lúc xác thực và lúc ghi) và còn gồm quyền tạm; dựa vào nó là biến quyền tạm / quyền vừa bị gỡ thành thường
-    /// trực. Không có người dùng: không quyền gì.
+    /// Quyền LÂU DÀI của người dùng `user_id`: bỏ role đủ điều kiện (kể cả đang kích hoạt — quyền tạm); permission
+    /// cấm vẫn áp; membership có điều kiện IP / giờ vẫn tính (lâu dài, chỉ giới hạn nơi / lúc dùng; ngoài request coi
+    /// như thoả). Đọc trên `connection` — transaction ghi đang khoá dòng người dùng đó. Cho việc người gọi tự đổi
+    /// quyền của CHÍNH mình (tự gán role, sửa role mình giữ, uỷ quyền role mình giữ): quyền nạp lúc xác thực request
+    /// có thể đã cũ (một lần gỡ role, kết thúc kích hoạt vừa commit giữa lúc xác thực và lúc ghi) và còn gồm quyền
+    /// tạm; dựa vào nó là biến quyền tạm / quyền vừa bị gỡ thành thường trực. Không có người dùng: không quyền gì.
     pub(crate) async fn lasting_principal_on<H: Handle<Access = InTenant>>(
         &self,
         connection: &H,
@@ -215,7 +192,7 @@ impl RoleService {
     }
 }
 
-/// Thân của [`RoleService::lasting_principal_on`], cho service không giữ `RoleService` (uỷ quyền). `all_staff`: khách
+/// Thân của [`RoleService::lasting_principal_on`], cho service không giữ `RoleService`. `all_staff`: khách
 /// bắt mọi nhân sự bật MFA (`MfaPolicy::all_staff`).
 pub(crate) async fn lasting_principal_on<H: Handle<Access = InTenant>>(
     connection: &H,
@@ -353,7 +330,8 @@ impl RoleService {
     /// `Ok` nếu `actor` có mọi permission người dùng `target` có, đủ rộng (nút + độ sâu). Dùng trước khi một
     /// quản trị viên tác động lên tài khoản người khác (gỡ MFA, khoá, đặt mật khẩu đầu):
     /// người chỉ có `auth.users.manage` không được làm yếu tài khoản của người quyền cao
-    /// hơn mình, rồi chiếm nó.
+    /// hơn mình, rồi chiếm nó. API key gắn đơn vị: mọi membership của họ còn phải nằm trong nhánh của key
+    /// ([`belongs_to_branch`]).
     pub(crate) async fn require_covers(
         &self,
         tenant: &TenantContext,
@@ -373,20 +351,58 @@ impl RoleService {
         if !staff {
             return Err(crate::user::user_not_found(target));
         }
-        let target = self.principal(tenant, target).await?;
-        if super::grants::covers_all(&read, tenant, &self.catalog, actor, &target).await? {
+        let held = self.principal(tenant, target).await?;
+        let covers = async |who: &Principal| {
+            if let Some(fence) = who.fence()
+                && !belongs_to_branch(&read, tenant, target, fence).await?
+            {
+                return Ok(false);
+            }
+            super::grants::covers_all(&read, tenant, who, &held).await
+        };
+        if covers(actor).await? {
             return Ok(());
         }
-        Err(target_has_more_permissions())
+        let refused = target_has_more_permissions();
+        let Some(alone) = actor.alone() else { return Err(refused) };
+        let own = if covers(alone).await? { Ok(()) } else { Err(target_has_more_permissions()) };
+        Err(autoxide_kernel::unstable::access::who_lacks(refused, own))
     }
 }
 
-/// Lỗi khi người làm không bao trùm mọi quyền của người bị tác động.
+/// Tài khoản `user` chỉ thuộc nhánh `branch`: có membership, và MỌI membership (kể cả role không có permission, chỉ cấm, đủ
+/// điều kiện hay có điều kiện) ở đơn vị trong nhánh. Xét riêng với quyền: role không có permission nào thì không có gì để
+/// so. Người chưa ở đơn vị nào là của cả khách, như membership ở gốc.
+async fn belongs_to_branch<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
+    connection: &H,
+    tenant: &TenantContext,
+    user: Uuid,
+    branch: OrgId,
+) -> Result<bool, Error> {
+    let rows = connection.find::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user)).all().await?;
+    let root = root_of(tenant.id());
+    let units: std::collections::HashSet<OrgId> =
+        rows.iter().map(|row| row.org_id.map_or(root, OrgId::from_uuid)).collect();
+    if units.is_empty() {
+        return Ok(false);
+    }
+    let units: Vec<OrgId> = units.into_iter().collect();
+    let inside: std::collections::HashSet<OrgId> =
+        OrgTree::ancestors_of(connection, tenant.id(), &units)
+            .await?
+            .into_iter()
+            .filter_map(|(unit, above)| (above == branch).then_some(unit))
+            .collect();
+    Ok(units.iter().all(|unit| inside.contains(unit)))
+}
+
+/// Lỗi khi người làm không bao trùm mọi quyền của người bị tác động, hay người đó không thuộc nhánh của API key.
 pub(crate) fn target_has_more_permissions() -> Error {
     Error::forbidden(
         "auth.target_has_more_permissions",
-        "This user has permissions that you do not have, so you cannot change their \
-         account this way. Ask someone who has all of their permissions.",
+        "This user has permissions that you do not have, or does not work only inside the unit \
+         your API key is bound to, so you cannot change their account this way. Ask someone who \
+         has all of their permissions and is not bound to a unit.",
     )
 }
 
@@ -437,7 +453,7 @@ pub(crate) async fn role_grants(
     if ids.is_empty() {
         return Ok(std::collections::HashMap::new());
     }
-    // Bản vừa commit: kết quả quyết quyền (vào khách con, hỗ trợ, sandbox), bản sao trễ có thể còn luật cũ của role.
+    // Bản vừa commit: kết quả quyết quyền (vào khách bằng hỗ trợ), bản sao trễ có thể còn luật cũ của role.
     let read = tenant.db().read_latest();
     let rows = read.find::<RoleRow>().filter(RoleRow::ID.is_in(ids.iter().copied())).all().await?;
     let mut permissions = permissions_of(&read, rows.iter().map(|row| row.id)).await?;
@@ -448,21 +464,6 @@ pub(crate) async fn role_grants(
             (row.id, (row.all_permissions, granted))
         })
         .collect())
-}
-
-/// Như [`role_grants`] cho một role, đọc trong `transaction` sau khi khoá dòng role (`FOR UPDATE`): lần sửa role chạy
-/// song song nối đuôi, nên bên gọi quyết theo đúng luật sẽ được commit. `None`: không có role này.
-pub(crate) async fn locked_role_grants(
-    transaction: &TenantTx,
-    id: Uuid,
-) -> Result<Option<(bool, RoleRules)>, Error> {
-    let Some(row) =
-        transaction.find::<RoleRow>().filter(RoleRow::ID.eq(id)).for_update().one().await?
-    else {
-        return Ok(None);
-    };
-    let granted = permissions_of(transaction, [id]).await?.remove(&id).unwrap_or_default();
-    Ok(Some((row.all_permissions, granted)))
 }
 
 /// Một dòng (role, permission) của một người dùng, như câu đọc quyền trả: `all_permissions`, `requires_mfa` của role

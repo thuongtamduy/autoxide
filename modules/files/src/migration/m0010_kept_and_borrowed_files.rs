@@ -1,6 +1,6 @@
 //! Marks on a link of `files_attachments` (`attachments.rs`): `kept`, the owning module needs the file, so nobody
 //! deletes it while the link stands (`keep.rs`); `borrowed`, the file was attached only because it was public;
-//! `lent_elsewhere`, it was borrowed at the tenant a split took the record from (`relocation.rs`). Links are read by record
+//! `lent_elsewhere`, it was borrowed at the tenant a split of version 0.9 took the record from (no longer read). Links are read by record
 //! or by file id: no new index is needed.
 
 use autoxide_kernel::migration::prelude::*;

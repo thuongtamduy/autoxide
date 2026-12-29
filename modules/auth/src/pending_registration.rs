@@ -96,8 +96,8 @@ pub(crate) enum Claim {
 /// khoản `user_id` mà email CHƯA ai xác minh: nhận tài khoản trong `transaction` (dòng người dùng đã khoá) — gỡ mọi cửa vào
 /// đặt trước đó (mật khẩu, phiên, passkey, API key, liên kết ngoài, token đang chờ), đánh dấu email đã xác minh, bỏ dấu chờ.
 ///
-/// Cho MỌI tài khoản, không chỉ tài khoản tự đăng ký: người tạo tài khoản bằng email của người khác (quản trị viên, khách
-/// vừa gộp vào) biết mật khẩu mà chủ hộp thư không đặt, và từ khi email được xác minh thì nhà cung cấp đăng nhập tự liên
+/// Cho MỌI tài khoản, không chỉ tài khoản tự đăng ký: người tạo tài khoản bằng email của người khác (quản trị viên; bản 0.9
+/// gộp khách khác vào) biết mật khẩu mà chủ hộp thư không đặt, và từ khi email được xác minh thì nhà cung cấp đăng nhập tự liên
 /// kết chủ hộp thư vào tài khoản đó.
 ///
 /// Yếu tố thứ hai của tài khoản tự đăng ký do người đăng ký đặt: gỡ hết. Của tài khoản khác thì có thể là của chủ thật, mà
@@ -135,7 +135,7 @@ pub(crate) async fn claim_unverified_in(
         return Err(error);
     }
     let actor = Actor::user(user_id);
-    users.lock_out_keeping_in(tenant, transaction, actor, user_id, keep_totp).await?;
+    users.lock_out_in(tenant, transaction, actor, user_id, keep_totp).await?;
     let now = Timestamp::now();
     transaction
         .update::<UserRow>()

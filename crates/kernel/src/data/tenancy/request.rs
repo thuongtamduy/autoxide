@@ -113,7 +113,7 @@ impl TenantHint {
     }
 }
 
-/// The tenant whose budget a request uses — the rate limit per tenant and the plan's `kernel.api_requests` quota.
+/// The tenant whose budget a request uses — the rate limit per tenant and the `kernel.api_requests` quota.
 /// Built only from an authenticated caller ([`SignedInTenant::of`]), never from [`TenantHint`]: a request
 /// without a credential that names a tenant (`Autoxide-Tenant`, `Host`) can neither drain that tenant's budget
 /// nor be refused because that tenant is at its limit. The quota functions take this type, so a tenant read from a hint cannot be
@@ -123,7 +123,7 @@ impl TenantHint {
 pub struct SignedInTenant(super::TenantId);
 
 impl SignedInTenant {
-    /// The tenant `principal` acts in (its own, or one that delegated work to it); `None` for platform staff
+    /// The tenant `principal` acts in; `None` for platform staff
     /// operating in another tenant and for support access, which never use the tenant's budget (so support
     /// can help a tenant that is at its limit).
     pub fn of(principal: &Principal) -> Option<Self> {
@@ -250,24 +250,23 @@ async fn check(
             Ok(target) => target,
             Err(error) if sees_registry => return Err(error),
             Err(_) => {
-                // Vẫn chạy bước tra đường vào (uỷ quyền, hỗ trợ) như với khách có thật, trên một khách không thể tồn
-                // tại (ID mới sinh, nên không có uỷ quyền hay lần cấp nào trỏ tới nó): số lần gọi `enter` như nhau.
-                // Kết quả bỏ đi, nhưng lỗi thì trả ra như nhánh khách có thật: khi người gọi không có lần cấp / uỷ quyền
-                // nào trỏ tới khách đích, lỗi của `enter` chỉ đến từ database nhà / nền tảng (hợp đồng ở doc của
+                // Vẫn chạy bước tra đường vào (lần cấp hỗ trợ) như với khách có thật, trên một khách không thể tồn
+                // tại (ID mới sinh, nên không có lần cấp nào trỏ tới nó): số lần gọi `enter` như nhau.
+                // Kết quả bỏ đi, nhưng lỗi thì trả ra như nhánh khách có thật: khi người gọi không có lần cấp nào
+                // trỏ tới khách đích, lỗi của `enter` chỉ đến từ database nhà / nền tảng (hợp đồng ở doc của
                 // `Authenticator::enter`), nên hai nhánh lỗi giống nhau, không dò được khách.
                 let probe = TenantContext::new(
                     super::TenantId::from_uuid(Uuid::now_v7()),
                     "",
                     "",
                     super::TenantStatus::Active,
-                    home.placement(),
                     home.database().clone(),
                 );
                 authenticator.enter(&principal, &probe, hint).await?;
                 return Err(errors::tenant_mismatch());
             }
         };
-        // Đường vào do module xác thực quyết (uỷ quyền, hỗ trợ).
+        // Đường vào do module xác thực quyết (lần cấp hỗ trợ).
         if let Some(entered) = authenticator.enter(&principal, &target, hint).await? {
             tracing::info!(
                 user_id = %principal.user_id(),
@@ -339,10 +338,6 @@ pub(crate) async fn tenant(parts: &mut Parts) -> Result<TenantContext, Error> {
         slot.note_tenant(&tenant);
     }
     crate::http::RequestSpan::note_tenant(&parts.extensions, tenant.id());
-    // Sandbox: lớp HTTP thêm `Autoxide-Sandbox` và `X-Robots-Tag` vào response.
-    if let Some(slot) = parts.extensions.get::<super::sandbox::headers::SandboxSlot>() {
-        slot.note(&tenant);
-    }
     Ok(tenant)
 }
 

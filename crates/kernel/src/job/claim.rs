@@ -11,7 +11,7 @@
 //!
 //! The gate runs the concurrent claim test on both databases, so both branches are tested.
 use crate::time::Timestamp;
-use sea_orm::ConnectionTrait as _;
+use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{
     Alias, CommonTableExpression, Condition, Expr, ExprTrait as _, LockBehavior, LockType, Order,
     Query, SelectStatement, UpdateStatement, WithClause, WithQuery,

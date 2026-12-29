@@ -18,7 +18,7 @@ use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::migration::Migrator;
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_testkit::{TestDatabase, all_tenants, register_tenant_tables};
 use uuid::Uuid;
 
@@ -104,7 +104,6 @@ fn tenant(database: &Database, n: u128) -> TenantContext {
         format!("t{n}"),
         format!("T{n}"),
         TenantStatus::Active,
-        MAIN_PLACEMENT,
         database.clone(),
     )
 }

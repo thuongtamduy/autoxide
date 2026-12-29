@@ -13,8 +13,7 @@ problem at once; `autoxide doctor` checks the whole installation.
 - [Backups and recovery](#backups-and-recovery) · [RPO and RTO](#recovery-objectives-rpo-and-rto)
 - [Files](#files): [S3 uploads](#uploads-straight-to-s3), [virus scanning](#virus-scanning-of-uploads)
 - [Tenants](#tenants): [settings](#settings-and-state-of-each-tenant), [domains](#custom-domains-of-tenants),
-  [accounts](#accounts-of-a-tenant), [moving](#moving-a-tenant-to-another-database),
-  [splitting and merging](#splitting-a-branch-into-its-own-tenant-and-merging-tenants)
+  [accounts](#accounts-of-a-tenant), [moving data between tenants](#moving-data-between-tenants)
 - [Monitoring](#monitoring)
 
 ## Settings worth knowing
@@ -62,7 +61,7 @@ secrets and the IP hashes; `autoxide doctor` warns.
 ### Rotating the root key
 
 `autoxide secrets reseal` encrypts again, in batches, every secret an old key encrypted: the columns each module
-declares as sealed (`Relocation::sealed`) and the placement connection URLs, in every database. It is safe to run again
+declares as sealed (`Manifest::sealed`). It is safe to run again
 and while servers serve. It then reports, for each key of `AUTOXIDE_SECRET_KEY_PREVIOUS`, whether a stored value still
 needs it (a value outside the declared columns, a key `autoxide keys rotate-kek` has not wrapped again); keep the old
 key while it does. After removing it, links and short-lived tokens signed with it (upload and download links, form
@@ -89,7 +88,7 @@ but its report of old keys (and `autoxide secrets remove-generated-key`) finds s
 
 Once a `reseal` run succeeds and, checked again after its pass, every declared value is encrypted with the current key,
 each old key (`AUTOXIDE_SECRET_KEY_PREVIOUS`, a key generated earlier in the database) is marked retired in the
-database; the command lists them. A run that stops on an error or on a tenant move marks nothing; a run that finds
+database; the command lists them. A run that stops on an error marks nothing; a run that finds
 values another key sealed during its pass names those columns, marks nothing and exits with an error (restart that
 server with the current key, run `reseal` again). A value an old-key server writes in the instant between that check and
 the marking still gets through: the old key keeps opening it from `AUTOXIDE_SECRET_KEY_PREVIOUS`, and its report of old
@@ -126,6 +125,7 @@ autoxide keys init     # creates missing tenant keys; never replaces one. Run ag
 autoxide keys status   # per tenant: ready / missing / destroyed
 ```
 
+- `keys init` stops with `tenant_provisioning_busy` at a tenant that is being erased: run it again once that is over.
 - A key the database knows but the store lacks is an error (`db.tenant_key_missing`); a new key is never made in its
   place.
 - Back up the key store apart from the database (other place, other credentials). A restore needs a key store backup
@@ -209,7 +209,8 @@ the `GRANT SELECT ON ALL TABLES` line.
 - Secrets in a Kubernetes `Secret` (`kubectl create secret`), never in the file.
 - The `Job` runs `autoxide upgrade --backup recent --backup-max-age-hours 30`: it relies on scheduled backups and
   refuses without a good one from the last 30 hours. Pods refuse to start while a migration is pending, so old pods
-  serve until the `Job` ends.
+  serve until the `Job` ends. When the upgrade notes of a release ask you to stop every server first, scale the
+  `Deployment` (and workers) to `0` and wait for the pods to end before you apply the `Job`.
 - Probes, a 15-second drain and `terminationGracePeriodSeconds: 60` give rolling updates without dropped requests.
 - `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database`; `AUTOXIDE_HTTP_CLIENT_IP_HEADER` with `AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT=1`
   (the ingress controller), and a `NetworkPolicy` that lets only the ingress controller reach the pods, so no other pod
@@ -250,66 +251,64 @@ One server without a balancer: keep drain `0`.
 
 1. **Checks** the installed release (from applied migrations): refuses one older than it supports, or a database of a
    newer release (`kernel.database_newer`); lists manual steps of releases in between — do each, rerun with
-   `--confirm <id>`. Releases that add no migration leave the database unchanged, so `from` is the newest release with
+   `--confirm <id>`. A release that removes something may stop here while the database holds work only the release you
+   have can finish: the error lists it, nothing was changed. Releases that add no migration leave the database unchanged, so `from` is the newest release with
    the same migrations: it can be a patch release after the one you ran.
-2. **Backs up** (like `autoxide backup --all`) the main database and every tenant database with pending migrations,
-   with files, into `--backup-dir` (default `backups/upgrade-<from>-to-<to>-<time>`; in a container, a volume). Backup
-   fails → nothing migrated. It refuses an unreadable or empty tenant database (wrong address, unmounted volume) and a
-   turned-off module that still holds data.
+2. **Backs up** (like `autoxide backup`) the database, with files, when migrations are pending, into `--backup-dir` (default `backups/upgrade-<from>-to-<to>-<time>`; in a container, a volume). Backup
+   fails → nothing migrated. It refuses a turned-off module that still holds data.
    - `--no-backup`: only with another way back (point-in-time recovery, volume snapshot).
    - `--backup recent`: no new backup; requires a good scheduled backup newer than `--backup-max-age-hours` (24) with
-     its files still in storage; listed as `recent_backups`, kept 30 days regardless of `AUTOXIDE_BACKUP_KEEP`.
+     its files still in storage; listed as `recent_backup`, kept 30 days regardless of `AUTOXIDE_BACKUP_KEEP`.
      Scheduled backups hold no uploads unless `AUTOXIDE_BACKUP_INCLUDE_FILES=true`: keep your own copy of the storage.
    - `--leave-out-unowned`: back up without tables no module of this build owns.
-   - `--keep N`: after every database is upgraded, delete all but the newest `N` `upgrade-…` backups in `backups/`
+   - `--keep N`: after the upgrade, delete all but the newest `N` `upgrade-…` backups in `backups/`
      (this run's included). Only folders of that name that hold a `backup.json` are touched; not allowed with
      `--backup-dir`. Without it old backups stay until you delete them.
    - A **new install** (empty database: no migrations applied) takes no backup. If `backups/` already holds `upgrade-…`
      folders the report warns: an empty database after a PostgreSQL major version change, an unmounted volume or a wrong
      `DATABASE_URL` looks exactly like a first install.
-3. **Migrates** the main database, then tenant databases, `--parallel` at a time (1–16, default 2; 1 on SQLite). A
-   failing tenant database does not stop the others. Recorded as a migration run of kind `upgrade`
-   (`GET /api/v1/kernel/placements/migrations`).
+3. **Migrates** the database.
 4. **Runs `doctor`** and prints a report with the way back.
 
 | Option / output | Meaning |
 | --- | --- |
-| `--dry-run` | Prints the plan, only reads; current servers keep serving |
-| `--json` `outcome` | `up_to_date`, `planned`, `done`, `partial`, `failed`, `refused`; also `from`, `to`, `backup`, `recent_backups`, `parallel`, `databases` (`pending`, `applied`, `error`), `doctor_failed`, `rollback`, `earlier_backup`, `pruned_backups` (`--keep`) |
-| exit 0 / 1 / 2 / 3 | done or nothing to do / refused or main database failed / invalid configuration / main done, some tenant databases failed |
+| `--dry-run` | Prints the plan and whether the upgrade would refuse this database, only reads; current servers keep serving |
+| `--json` `outcome` | `up_to_date`, `planned`, `done`, `failed`, `refused`; also `from`, `to`, `message` (why it refused or failed, or a warning), `pending` and `applied` (migrations), `backup`, `recent_backup` (`id`, `storage_prefix`, `finished_at`), `doctor_failed`, `rollback`, `pruned_backups` (`--keep`) |
+| exit 0 / 1 / 2 | done or nothing to do / refused or failed / invalid configuration |
 
-Rerunning continues where it stopped (new backup only of databases still behind). What to do per outcome:
+Rerunning continues where it stopped, with a new backup. That one holds a half-upgraded database: keep the backup of the first run
+until the upgrade is done. What to do per outcome:
 [RUNBOOK](RUNBOOK.md#an-upgrade-failed-or-went-wrong).
 
 ### Two versions at once
 
 During a rolling update old and new servers share the database, so schema changes go **expand** (add nullable or
 defaulted columns and new tables; write both shapes) then, in a later release, **contract** (drop the old shape).
-Run `autoxide migrate up --all` (main, then every tenant database) before starting new servers, then replace old ones
+Run `autoxide migrate up` before starting new servers, then replace old ones
 as in [Updating without dropping requests](#updating-without-dropping-requests).
+
+A 0.x release may drop what the previous one still reads. Its upgrade notes in the [changelog](../CHANGELOG.md) then say so:
+stop every old server and worker, upgrade, then start the new ones. 0.10.0 is one: no 0.9 server may run on an upgraded
+database.
 
 ### Migration locks
 
-One process migrates at a time, with two locks: main database (`migrate up`, `AUTOXIDE_MIGRATE_ON_START`) and tenant
-databases (`migrate up --all` takes it after the main one; background runs and tenant moves take only it).
+One process migrates at a time (`upgrade`, `migrate up`, `AUTOXIDE_MIGRATE_ON_START`); the others wait.
 
-- PostgreSQL: advisory locks on their own connection. A proxy or failover that cuts it drops the lock; the run stops
-  before the next tenant database (rerun). Use PgBouncer in session mode, or connect directly.
-- SQLite: files `.migrate-lock`, `.placements-lock` next to the database; in-memory SQLite has none.
-- `migrate up --all` holds the main lock while it waits (up to 15 min) for the tenant lock; servers with start-up work
-  wait too.
+- PostgreSQL: an advisory lock on its own connection. A proxy or failover that cuts it drops the lock and the run stops
+  (rerun). Use PgBouncer in session mode, or connect directly.
+- SQLite: a file `.migrate-lock` next to the database; in-memory SQLite has none.
 
 ### Rolling back to an earlier release
 
 `autoxide rollback --to X.Y.Z`, with the binary of the release you leave (only it can revert its migrations;
 keep that binary or image until you no longer need the way back, or build it again from its tag):
 
-1. `--dry-run`: per database, migrations to revert, tables / columns dropped with row counts, rows deleted. SQLite works
+1. `--dry-run`: migrations to revert, tables / columns dropped with row counts, rows deleted. SQLite works
    on a copy next to the database (needs that much free space); PostgreSQL runs the reverts in a rolled-back
    transaction holding locks up to `--lock-timeout-seconds` (2) — run at low load.
 2. Stop every server and worker; back up if data would be dropped.
-3. `--yes` (plus `--accept-data-loss` when data is dropped). Tenant databases first, main last; a failure leaves main
-   unchanged — fix and rerun.
+3. `--yes` (plus `--accept-data-loss` when data is dropped). When it fails, fix and rerun.
 4. Start the servers of `X.Y.Z` (the binary or image you kept, or a new build of tag `vX.Y.Z`:
    [DEPLOY](DEPLOY.md#building-from-source)).
 
@@ -329,16 +328,12 @@ max, no redirect, `User-Agent: autoxide`, nothing about your installation sent).
 the server runs. Restore with `autoxide restore <dir>` into an empty database. PostgreSQL and SQLite restore into each
 other.
 
-- **Several tenants.** The backup holds the main database and the shared file storage. `--all` adds every placement
-  with its own storage under `placements/<name>/`; `backup.json` of the main database is written last, so a failed
-  placement means an incomplete directory (delete, rerun). To bring a placement back: restore main first if lost,
-  create an empty database at the placement's address, stop the service, then `autoxide restore <dir> --placement
-  <name>` (same name and id; its tenants get 503 meanwhile). Main restored from an older backup than its placements lacks
-  the accounts made since: start with the module `privacy` left out until they are back
-  ([why](PRIVACY.md#people-whose-account-is-gone)). No command restores one tenant into a live database:
-  [RUNBOOK](RUNBOOK.md#restoring-one-tenant-from-a-backup).
+- **Several tenants.** A backup holds every tenant: the database and the file storage. `backup.json` is written last: a
+  directory without it is incomplete (delete, rerun). A database restored from an older backup has back the accounts deleted
+  since: delete them again ([personal data](PRIVACY.md#people-whose-account-is-gone)). No command restores one tenant into a
+  live database: [RUNBOOK](RUNBOOK.md#restoring-one-tenant-from-a-backup).
 - **Checking a backup.** `backup.json` records the SHA-256 of `database.sqlite` and of every file. `autoxide backup
-  verify <dir>` checks them without a database or configuration (and every placement of an `--all` backup); it exits
+  verify <dir>` checks them without a database or configuration; it exits
   with status 1 naming the first missing, extra or damaged file. Run it after copying a backup off-site, and on the
   copy you are about to restore. A backup made before checksums were recorded is checked for its file count and size
   only, and the command says so.
@@ -355,8 +350,8 @@ other.
 
 ### Scheduled backups
 
-Every process running background work backs up each database it handles every `AUTOXIDE_BACKUP_INTERVAL_HOURS` (24;
-`0` = off) into the `files` storage under `kernel/backups/<database>/<id>/`, keeping the newest `AUTOXIDE_BACKUP_KEEP`
+A process running background work backs up the database every `AUTOXIDE_BACKUP_INTERVAL_HOURS` (24;
+`0` = off) into the `files` storage under `kernel/backups/main/<id>/`, keeping the newest `AUTOXIDE_BACKUP_KEEP`
 good ones (7). Each is `backup.json`, `database.sqlite` and, with `AUTOXIDE_BACKUP_INCLUDE_FILES=true`, `files/`. Their
 `backup.json` records checksums like a manual backup's.
 
@@ -375,16 +370,15 @@ good ones (7). Each is `backup.json`, `database.sqlite` and, with `AUTOXIDE_BACK
 
 CI practises this (`dien_tap_backup_restore_roi_khoi_dong`); practise it yourself too.
 
-1. **Get the directory.** Scheduled: copy `kernel/backups/<database>/<id>/` out (S3: `aws s3 cp --recursive
+1. **Get the directory.** Scheduled: copy `kernel/backups/main/<id>/` out (S3: `aws s3 cp --recursive
    s3://<bucket>/kernel/backups/main/<id>/ ./restore/`), choosing the newest `succeeded` row of `kernel_backups`. Manual:
    the directory as is. Only backups you made. `autoxide backup verify <dir>` tells a complete copy from a damaged one.
 2. **Empty target**: a new database (`createdb`, or a SQLite path that does not exist), empty file storage, the same
    `AUTOXIDE_SECRET_KEY` as at backup time.
 3. **Stop the servers** on the target; `autoxide restore <dir>` with the target's `DATABASE_URL` and storage settings.
    It migrates, copies every table and file, and refuses a database that already has Autoxide tables.
-4. **Check**: `autoxide migrate up --all` (multi-tenant), `autoxide doctor`, `autoxide serve`; `/health/ready` is `200`
+4. **Check**: `autoxide doctor`, `autoxide serve`; `/health/ready` is `200`
    and an administrator can sign in.
-5. **Placements**: `autoxide restore --placement <name> <dir>` as above.
 
 ### Encrypted off-site backups
 
@@ -403,7 +397,7 @@ autoxide backup verify restore/2026-11-21
 ### Point-in-time recovery on PostgreSQL
 
 Standard PostgreSQL WAL archiving; Autoxide needs nothing special. Covers the database only: turn on bucket versioning
-for files. Each placement needs its own setup.
+for files.
 
 - **Managed** (RDS, Cloud SQL, Azure…): turn on automated backups with point-in-time recovery and storage encryption;
   restore to a new database, point `DATABASE_URL` at it.
@@ -458,16 +452,13 @@ RPO: data you can lose. RTO: time until the service answers again. Measure RTO b
 | PostgreSQL with point-in-time recovery | bad bulk change, database server | seconds to minutes (`archive_timeout`) | base backup + WAL replay: minutes to an hour | a standby |
 | Several servers, PostgreSQL standby | one app server | none | balancer health check: seconds | — |
 | | primary database | none (synchronous) or seconds | your failover (often 1–2 min); servers reconnect | — |
-| Tenants on their own placement | its database or storage | its backups / PITR | `restore --placement`; only its tenants wait | per-placement PITR |
 | Files on S3 | deleted or overwritten files | none with versioning | restore versions | versioning + cross-region replication |
 
 - The RPO assumes scheduled backups are copied off their storage.
 - Count fetching `AUTOXIDE_SECRET_KEY` in the RTO.
 - Jobs and events waiting at backup time run after restore; outside effects after the backup (mail, partner payments)
   are not undone: check provider dashboards.
-- CI drills on SQLite and PostgreSQL: full restore then sign-in (`dien_tap_backup_restore_roi_khoi_dong`),
-  `backup --all` + `restore --placement` (`multi_backup_all_roi_restore_placement`), a tenant with its own database and
-  storage both lost (`dien_tap_khoi_phuc_khach_co_database_va_kho_file_rieng`).
+- CI drills on SQLite and PostgreSQL: full restore then sign-in (`dien_tap_backup_restore_roi_khoi_dong`).
 
 ## Files
 
@@ -508,8 +499,8 @@ new file in the background before it can be downloaded (e.g. `docker run -d -p 1
 
 ## Tenants
 
-With `AUTOXIDE_TENANCY_MODE=multi`. Platform staff entering a tenant's data, delegation between tenants:
-[ACCESS.md](ACCESS.md#3-platform-staff-entering-a-tenants-data). Plans and limits: [guides/plans.md](guides/plans.md).
+With `AUTOXIDE_TENANCY_MODE=multi`. Platform staff entering a tenant's data:
+[ACCESS.md](ACCESS.md#3-platform-staff-entering-a-tenants-data). Limits: [guides/limits.md](guides/limits.md).
 
 ### Settings and state of each tenant
 
@@ -535,15 +526,15 @@ Tenant settings replace server settings for one tenant:
   are rechecked at each send; a lost domain falls back to the server address with a log warning. Stored values that no
   longer qualify show `problem: kernel.public_url_unverified` / `kernel.link_unverified`.
 - **Suspended**: `autoxide tenant suspend|resume <tenant>` or `PATCH /api/v1/kernel/tenants/{id}` `{"status":
-  "suspended"}` — every request `403 tenant_suspended`, no new certificates.
+  "suspended"}` — every request `403 tenant_suspended`, no new certificates. A tenant whose data is being deleted cannot be
+  resumed (`409 tenant_provisioning_busy`), up to 10 minutes after a deletion that stopped half-way.
 - **Read-only**: `autoxide tenant read-only|writable <tenant>` or `{"read_only": true}` — reads, sign-in, password
   reset, data export and mail links work, and so does what the law grants at any time: unsubscribing, withdrawing consent,
   deleting one's account or, for staff, an account of someone else, suppressing an address, requests on personal data and handling them,
   the breach register. Other changes get `403 tenant_read_only`, and so do MCP tools that write, except those of the
   breach register and `auth.delete_user` / `auth.delete_end_user`. Approving an AI agent's call is refused too: make the tenant writable for it.
 - Both keep jobs, events and retention deletions running. The platform tenant can be neither.
-- `GET /api/v1/kernel/tenants` filters: `status`, `read_only`, `placement_kind`, `schema_state`, `near_limit` (≥ 80% of a
-  plan limit), `subscription_status`; `expand=placement,subscription,usage`.
+- `GET /api/v1/kernel/tenants` filters: `status`, `read_only`, `near_limit` (≥ 80% of a limit); `expand=usage`.
 
 ### Custom domains of tenants
 
@@ -553,10 +544,12 @@ A request to a tenant's verified domain reaches it without the `Autoxide-Tenant`
    `_autoxide-challenge.shop.example` = `autoxide-verify=…`.
 2. Create the TXT record; point the domain at the server (`A` / `AAAA`, or `CNAME`).
 3. `POST /api/v1/kernel/domains/{id}/verify` → `verified`, or `pending` with `check_error`. Pending domains are checked
-   every 10 minutes and become `failed` after 7 days.
+   every 10 minutes (never-checked ones first, up to 200 a run) and become `failed` after 7 days.
 4. Keep the TXT record: rechecked daily, 3 misses in a row → `failed` (event `kernel.domain_failed`); `failed_checks`
-   counts misses; DNS that does not answer is not a miss.
+   counts misses; DNS that does not answer is not a miss, nor is a `verify` by hand.
 
+- At most 50 pending domains per tenant: one more answers `409 tenant_domain_pending_limit`. Verify or remove one first;
+  until then a `failed` one can only go straight to `verified`.
 - Refused: the platform host, IP addresses, `localhost`. One tenant per domain; another may claim it once removed or
   failed. `DELETE /api/v1/kernel/domains/{id}` removes one.
 - `PATCH /api/v1/kernel/domains/{id}` `{"org_id": …}` attaches it to a unit of the tenant's tree (`null` detaches; only
@@ -623,199 +616,17 @@ server):
   outbound 443.
 - Links and invitations need SMTP and a running worker. Tree depth: `AUTOXIDE_ORGANIZATIONS_MAX_DEPTH` (8).
 
-### Moving a tenant to another database
+### Moving data between tenants
 
-Each tenant lives on a *placement*: `main` (`DATABASE_URL`) or a database added with `autoxide placement add`. The
-platform tenant always stays on `main`.
+Every tenant lives in the one database (`DATABASE_URL`), told apart by `tenant_id`; tenants are equals, none belongs to
+another. No command copies, splits or merges tenants, and none imports a whole tenant. By hand: create the new tenant, give its
+people accounts there, then carry over what each module can import from a file ([exports](guides/bulk-export.md),
+[imports](guides/bulk-import.md)). `POST /api/v1/kernel/tenants/{id}/exports` (`kernel.data.export`) writes every row of the old
+tenant as JSON Lines, to keep or to read from: without secrets, and without the contents of files. Records get new ids, and
+passwords, API keys, consents, links in mails already sent and the audit log do not come along. Suspend the old tenant when the
+new one is in use, and erase it once nothing in it has to be kept.
 
-```bash
-printf '%s' 'postgres://autoxide:<password>@db2.example.com:5432/acme' \
-  | autoxide placement add acme-db --kind dedicated --url -
-autoxide migrate up --all
-autoxide tenant move acme --to acme-db --dry-run     # rows per table, files, blockers
-autoxide tenant move acme --to acme-db               # in a maintenance window
-```
-
-- Placements can also be migrated from the API: `POST /api/v1/kernel/placements/migrations` (`{"dry_run": true}` to
-  preview; follow `GET …/migrations/{id}`).
-- During the move the tenant answers `503 tenant_maintenance` with `Retry-After`; others are unaffected. The command
-  waits for every server to see it (`AUTOXIDE_TENANCY_CACHE_SECONDS`), for requests
-  (`AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`) and running jobs / events to end, copies every row (queued jobs and events
-  included) in one transaction, compares counts, switches, deletes the old copy. SQLite and PostgreSQL mix either way.
-- Files (`tenants/<id>/`) stay when storage is shared; with a placement's own storage they are copied first and deleted
-  from the old at the end.
-- `--keep-source` keeps the old copy (jobs and events removed); delete it later with `autoxide tenant purge-copy acme
-  --placement main`.
-- API: `POST /api/v1/kernel/tenants/{id}/move` `{"to": "acme-db"}` is a dry run; `"dry_run": false` starts a job
-  (`kernel.tenants.move`; follow the `Location`; MCP `kernel.move_tenant`). Jobs run about four minutes at most: move
-  large tenants with the command.
-- **Stopped half-way**: nothing is lost. Rerun the same command (resumes), or before the switch `autoxide tenant move
-  acme --abort`. `GET /api/v1/kernel/tenants/{id}/moves/{move_id}` shows `state` and `error`.
-
-**A placement's own file storage** (set while it has no tenants; stored encrypted, keys never shown):
-
-```bash
-printf '%s' "$SECRET_ACCESS_KEY" | autoxide placement storage acme-db \
-  --s3-bucket acme-files --s3-region eu-west-1 \
-  --s3-endpoint https://<account>.r2.cloudflarestorage.com \
-  --s3-access-key-id "$ACCESS_KEY_ID" --s3-secret-access-key -
-autoxide placement storage acme-db --dir /var/lib/autoxide/files-acme   # or a directory
-```
-
-The bucket must exist. Changing it later is refused unless `--force` (same files, e.g. a new key); `--clear` sends new
-uploads back to shared storage. Every server must run the `files` module.
-
-### Splitting a branch into its own tenant, and merging tenants
-
-Platform staff split a unit's branch into a new tenant on another database, or merge a tenant into another under a
-unit. Ids are kept, so split then merge restores the original rows, except what [would widen access](#before-a-merge).
-
-```bash
-autoxide tenant split acme --org <north> --slug acme-north --name "Acme North" \
-  --placement acme-north-db --reason "Contract 2026-11: the region becomes its own company" --dry-run
-autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" --dry-run
-```
-
-- **Dry run** lists rows per table (move, copy, stay, must run first), blockers and **conflicts** (rows pointing across
-  the boundary, unique values the receiver already has). Fix, then run without `--dry-run`.
-- Blocker `tenancy.relocation_table_undeclared`: an installed module (turned off included) does not say how the tables it
-  names travel, so rows could be lost. Only a new version of that module fixes it (`Manifest::relocation`); so do
-  `…_columns_invalid`, `…_parent_invalid`, `…_not_one_per_tenant` and `…_retained_follower`. Such a plan counts no table.
-- Warning `relocation_rows_existing`: the receiving tenant already has rows with the same natural key (a name, a code);
-  its values stay, the merged tenant's are dropped.
-- A merge keeps the receiving tenant's settings: none of the merged tenant's travels, even one the receiving tenant never
-  set. The plan names them (warning `relocation_settings_left_out`, never a value): set again what is needed.
-- A split leaves the partner accounts (`<module>.connection.…`) with the source tenant (warning
-  `relocation_connections_left_out`). Set the new tenant's own right after the run: until then webhooks about its records get
-  `503 inbound.not_accepted`, and the provider sends them again.
-- `kept` of a table counts rows that go **and** stay: a file both sides use, a category of a unit above the branch. Each
-  tenant then has its own.
-- `scheduled` of a job queue counts jobs waiting for a later time that go with their record. Warnings
-  `relocation_jobs_undeclared` and `relocation_jobs_unnamed` name kinds whose module does not say what they are about: on
-  a split they run at the source tenant, on a merge never. Wait for their time, or ask for a newer version of the module.
-- Warning `relocation_shared_elsewhere`: rows that go point to rows of another branch, which stay. Fix those rows first if
-  the new tenant needs them. Warning `relocation_records_unknown`: rows about records without a UUID stay.
-- On a merge a table with one row per tenant (a policy, a state) keeps the receiving tenant's row: action `drop`, warning
-  `relocation_rows_dropped`; `combine` means the module folds the two rows into one.
-- A split's dry run counts the source tenant's audit entries per distinct subject in the database and adds up the
-  subjects that go: about 1 s per million entries on SQLite, 0.5 s on PostgreSQL. A merge's dry run counts with one
-  query. A merge that would leave the receiving tenant above `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS` webhook endpoints is
-  blocked (`webhooks.merge_endpoint_cap`, or `webhooks.merge_endpoint_limit` for its plan, with how many to delete);
-  so is one that would leave it above 50 service accounts (`auth.merge_service_account_cap`). Both are checked again at
-  the end of the freeze step — an endpoint or service account created after the plan ends the run as `failed` before
-  anything is copied, and both tenants are served again. The webhook check holds while `webhooks` is turned off too.
-  The plan usage (`GET /api/v1/kernel/tenants/{id}/plan`) is counted again from the records: the receiving tenant's
-  right after the switch, a split's source tenant once its moved rows are cleaned. Limits of a turned-off module keep
-  their old usage until the first upkeep after it is turned back on.
-- A merge of two tenants that both hold a module's built-in row (same unique name) needs that module to map the row
-  (`relocation_merge_remap` warning in the plan); without it the plan lists a `unique` conflict.
-- The receiving tenant of a merge serves until the freeze step, which checks conflicts again (it reads the keys of every
-  row going, while both tenants answer 503, so it takes longer on big tenants). A row written since the plan that collides
-  stops the run (`tenancy.relocation_conflict_after_plan`) and both tenants serve again: run a dry run to see it. Before
-  that check the freeze step waits for the receiving tenant's queued events and due jobs too, as for the merged one: run
-  after the merge, they would act on the rows that came with it (an account deleted there may live on in the other tenant).
-- Another tenant of the target database may hold a row with the same primary key as a row going (a copy kept when a
-  tenant was split), or a value unique across tenants: the plan lists it (`taken`, `unique`). If such a row appears after
-  the freeze step, the copy step writes nothing (or rolls back), the run fails with `tenancy.relocation_rows_refused` and
-  the tenants serve again: change that row on one side (a dry run lists it), then start a new run.
-- Source and target must be different databases (move a tenant first if needed).
-- Tenants answer `503 tenant_maintenance`; queued events and due jobs drain first, on a merge those of both tenants
-  (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, 300, then the run fails and they serve again; those of turned-off modules are marked failed at the source tenant, and wait at
-  the receiving one until the module is turned on). Rows copy in one
-  transaction; the branch root becomes the new tenant (same id); the switch carries attached domains (on a merge
-  every domain; those of the whole merged tenant are attached to the unit it becomes); a merged tenant becomes `merged`. Files are copied; moved audit entries are rewritten into the target chain.
-- What moves is declared per module ([`Manifest::relocation`](MODULE_GUIDE.md#splitting-and-merging-tenants)): unit-less personal data stays on split, moves on merge;
-  staff with a role in the branch are copied; sessions, subscriptions and counters stay.
-- `--reason` is required (a transfer between controllers may need a legal basis); kept in the run and the audit log.
-- On a merge the rows of a table with action `stay` are deleted with the merged tenant. Among them are the addresses its
-  mail is not sent to (`mail_bounces`: complaints, blocks set by hand): list them with `GET /api/v1/mail/bounces` before,
-  and block again at the receiving tenant those that must get no mail.
-- Resume: `autoxide tenant split --resume <id>` (or `merge`); `autoxide tenant relocation-status <id>`.
-- API: `POST /api/v1/kernel/relocations` (`kernel.tenants.relocate`; dry run unless `"dry_run": false`; follow
-  `GET …/relocations/{id}`). A tenant's administrators ask with `POST /api/v1/kernel/tenant/relocation-requests`
-  (`kernel.relocations.request`); staff run it with `"request_id"`.
-
-#### After a split
-
-The dry run lists the first two as warnings.
-
-- **Sign-in providers** (`auth.split_providers_on`, every one by name). The new tenant gets a copy of each, turned on or
-  off as it was, so that the people of the branch keep their way in. Whoever runs a provider that is on can still sign
-  people in to the new tenant: into accounts linked to it and, where it may create accounts, into new ones. An
-  administrator of the new tenant reviews each one (`GET /api/v1/auth/oidc-providers`), then turns off or deletes what
-  the new tenant does not trust. First make sure that the people who only sign in through it have another way (a password,
-  a passkey, the new tenant's own provider).
-- **Bans** (`auth.split_bans_carried`, `auth.split_bans_kept`). A ban binds a person in the whole tenant, whatever unit
-  they hold it at. So for people with a role on both sides, a ban held outside the branch comes too, and one held in the
-  branch also stays, each at a unit where the person already has a role. From a role that also allows something only the
-  bans do so, as the role `<role>-bans`. Take the role from a person to lift the ban (after merging
-  back, the `<role>-bans` role too).
-- **An administrator.** The role `admin` is held at the root unit of the old tenant only, so nobody has it at the new one:
-  `autoxide user create --tenant <slug> --email … --name … --admin`.
-- **Settings** of the old tenant, and those set at a unit above the branch, do not come. Set again the ones that restrict
-  sign-in first (`auth.sso_only`, `auth.require_mfa`…).
-- **Files** go with the records they are attached to. A file only used by records that go leaves the old tenant; one both
-  sides use is copied, and each tenant changes or deletes its own; one attached to nothing that goes stays. Public addresses
-  and share links given out before keep working for files that left. `files.split_owners_left` counts files whose
-  uploader has no account at the new tenant: they have no owner there. `files.split_publications_ended` counts public files
-  a record of one side keeps hidden: on the other side they stop being public; publish them again if they may be.
-- The history (audit) of a file or shared row that is copied stays with the source: it also tells of the records and people
-  that stay.
-- `tenancy.relocation_files_missing`: the target's file storage lost files between the copy and the check. Nothing was
-  deleted at the source; run the split or merge again.
-- Work that comes due while the run is under way waits, and runs once within about 15 minutes after the tenant serves
-  again.
-- **Unsubscribe links** in mails sent before the split work at both tenants, and what people turned off comes with their
-  account.
-- Two branches that use the same file or account cannot be split into the same database: the plan of the second lists
-  `taken`. Use another placement.
-- API keys of the branch stop working (a key names its tenant), and webhooks, record shares, delegations and SCIM
-  connections stay with the old tenant: set up again what the new one needs.
-
-#### Before a merge
-
-A merge never widens access, recipients or ways to sign in at the receiving tenant. What applied to the whole merged
-tenant applies to its branch only (the unit it becomes); what cannot be limited to the branch does not come. The dry run
-names all of it:
-
-| Warning | What to do |
-| --- | --- |
-| `auth.merge_memberships_left_out` | Members of `admin`, and of roles both tenants have that reach the whole tenant or that the receiving tenant shares records with, come without that role. After the merge an administrator of the receiving tenant gives them a role limited to the unit |
-| `auth.merge_own_memberships_left_out` | A role that reaches a person's own records (`own`) does not come for an account both tenants have, unless the person has that permission at the receiving tenant: give a role limited to the unit |
-| `auth.merge_permissions_left_out`, `…_narrowed` | Roles only the merged tenant has lose permissions that have no unit scope; the others reach the member's unit and the units below it |
-| `auth.merge_role_changes_left_out` | Roles both tenants have keep the receiving tenant's permissions, activation rules and two-step sign-in |
-| `auth.merge_providers_off` | Sign-in providers come turned off. Before the merge ask the people counted in brackets to set a password or a passkey, or review the provider and turn it on after the merge |
-| `auth.merge_identities_left_out` | Links to providers both tenants have do not come: the people counted set a password from a reset email, then link the provider again |
-| `auth.merge_emails_unverified` | Accounts only the merged tenant has get no notifications by email, and no provider links to them, until they confirm their email again: `POST /api/v1/auth/users/{id}/email/verification` sends the message. They still sign in as before. Ask them to open the link while signed in: opened without a sign-in it proves only the mailbox, so the password, passkeys, linked sign-ins, phone and identity check the account came with are removed and an email lets the person choose a new password |
-| `auth.merge_sso_only` | The receiving tenant has `auth.sso_only`: staff only the merged tenant has cannot sign in until they confirm their email, then sign in through its provider |
-| `auth.merge_sign_in_kept` | Accounts both tenants have keep the receiving tenant's password, passkeys, authenticator app, linked sign-ins and phone |
-| `auth.merge_accounts_locked` | Such an account turned off at the merged tenant comes without its roles there; one turned off at the receiving tenant stays off: turn it on if the person should work there |
-| `auth.merge_invitations_left_out` | Invite again |
-| `auth.merge_connections_left_out`, `relocation_shares_left_out` | Delegations, SCIM connections and record shares end: set up again what is still needed |
-| `files.merge_publications_left_out` | Files both tenants have (copied by an earlier split) that are public at the merged tenant only stay private: publish them at the receiving tenant if wanted. A file its record keeps hidden there, or a virus found there, counts here too |
-| `relocation_unit_shares_ended` | Shares of the receiving tenant with units that come back end: share again if wanted |
-| `notifications.merge_templates_left_out`, `…_branding_left_out` | Notification templates and branding do not come (they would apply to everyone of the receiving tenant): copy what is still needed before the merge, publish it again after |
-| `relocation_jobs_undeclared`, `relocation_jobs_unnamed`, `relocation_jobs_left_out` | The waiting jobs named (mail to try again, for example) never run: do their work before the merge, or ask for a newer version of the module |
-| (no warning) | A person with an account at both tenants keeps the notification choices of the receiving tenant, except what they turned off at the merged tenant later than that |
-| `notifications.merge_unsent_left_out` | Notifications waiting for a digest or for quiet hours to end are dropped |
-| `webhooks.merge_endpoints_narrowed` | Every endpoint of the merged tenant pauses at its next event; tenant-wide ones become endpoints of the unit. Someone of the receiving tenant who manages webhooks there turns each on again |
-
-Two blockers need work at the merged tenant first: `auth.merge_ban_lost` (move what the named roles forbid into a new role
-without permissions, held by the same people, or take from them the roles that allow it) and `auth.merge_ban_spreads`
-(take the named roles from accounts that have a role at the receiving tenant, together with the roles that allow what they forbid). A
-ban the receiving tenant already applies to the same person blocks nothing. Everyone signs in again, apps register again for push notifications, and API keys of the
-merged tenant stop working: create new ones.
-
-**Rows attached to a unit outside the tree** (written by older versions) answer 403 / 404 when opened. List and fix:
-
-```sh
-autoxide tenant stray-units acme
-autoxide tenant stray-units acme --attach-to <unit-id> --table notes_note
-```
-
-Tables where the unit grants access (memberships, API key fences, invitations, delegations) are not listed: fix them
-through their module's API, as for units that mean more than a label. The target unit must be open to changes and the
-tenant active or suspended. One transaction per table; a unique-key clash names the table to fix by hand.
+A customer who must have a database or file storage of their own gets an installation of their own.
 
 ## Monitoring
 
@@ -865,8 +676,7 @@ Shipped files:
 - [`deploy/grafana/autoxide-dashboard.json`](../deploy/grafana/autoxide-dashboard.json): Grafana dashboard (Import).
 
 Besides `http_requests_total` and `http_request_duration_seconds`, worker processes update backlog gauges every
-`AUTOXIDE_METRICS_BACKLOG_SECONDS` (30), labelled `database` and `module` (past `AUTOXIDE_METRICS_MAX_DATABASE_LABELS`,
-50, summed as `other`). With several workers, take the maximum across instances, not the sum. Only processes that run
+`AUTOXIDE_METRICS_BACKLOG_SECONDS` (30), labelled `database` (always `main`) and `module`. With several workers, take the maximum across instances, not the sum. Only processes that run
 background work set them (and stop exporting them when they stop), which is what `AutoxideNoWorker` relies on.
 
 | Gauge | Meaning |
@@ -879,7 +689,7 @@ background work set them (and stop exporting them when they stop), which is what
 
 **One tenant.** Metrics have no tenant label. Logs and spans carry `tenant_id` (JSON logs: `span.tenant_id`; spans
 `job`, `event_delivery`, `mcp_tool`; OTLP attribute `tenant_id`): `jq 'select(.span.tenant_id == "<id>")'`.
-`GET /api/v1/kernel/ops/backlog` (`kernel.ops.read`) counts waiting work per database and module.
+`GET /api/v1/kernel/ops/backlog` (`kernel.ops.read`) counts waiting work per module.
 
 **Traces** follow OpenTelemetry semantic conventions: requests `<METHOD> <route>`, jobs and events `process <kind>`
 (`messaging.*`), outgoing calls are client spans (`server.address`, never the URL). Outgoing calls carry

@@ -1,14 +1,9 @@
 //! Permission explanations: `POST /api/v1/me/can` takes up to 50 pairs (permission,
 //! node) and returns, for each pair, whether it is allowed and **why not** — so the UI can show the reason a
-//! button is locked instead of hiding it. The result uses the real check functions (the plan's
-//! `module_enabled`, `Principal::require_at`), in the same order as a real request: module enabled first,
-//! permission after.
+//! button is disabled instead of hiding it. The result uses the real check function (`Principal::require_at`).
 //!
-//! Reasons: `unknown_permission` (no such permission), `module_not_enabled` (the tenant's plan does not
-//! include the module, with `required_module`), `feature_not_in_plan` (the action needs a plan feature that
-//! is missing, with `required_feature`), `quota_exceeded` (the usage limit is used up, with `limit`, `used`,
-//! `max`), `missing_permission` (the caller has no permission at that node). The answer does not name plans: plan
-//! codes and names are the platform's business, not something every signed-in user may see.
+//! Reasons: `unknown_permission` (no such permission), `missing_permission` (the caller has no permission at that node),
+//! `quota_exceeded` (the usage limit is used up, with `limit`, `used`, `max`).
 
 use std::sync::Arc;
 
@@ -37,10 +32,7 @@ pub(crate) struct CanCheck {
     /// The organization unit; omitted: the whole tenant.
     #[serde(default)]
     pub org_id: Option<Uuid>,
-    /// A plan feature the action needs (as a navigation item's `required_feature`), e.g. `shop.pos`.
-    #[serde(default)]
-    pub feature: Option<String>,
-    /// A counted limit the action uses one more of, e.g. `kernel.sandboxes`.
+    /// A counted limit the action uses one more of, e.g. `auth.members`.
     #[serde(default)]
     pub limit: Option<String>,
 }
@@ -59,17 +51,10 @@ pub(crate) struct CanAnswer {
     pub permission: String,
     pub org_id: Option<Uuid>,
     pub allowed: bool,
-    /// Why not: `unknown_permission`, `module_not_enabled` (the tenant's plan does not include the
-    /// module), `feature_not_in_plan`, `quota_exceeded` or `missing_permission` (none of your
-    /// roles grants it at this unit).
+    /// Why not: `unknown_permission`, `missing_permission` (none of your roles grants it at this unit) or
+    /// `quota_exceeded`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
-    /// With `module_not_enabled`: the module the plan must include.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub required_module: Option<String>,
-    /// With `feature_not_in_plan`: the feature the plan must include.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub required_feature: Option<String>,
     /// With `quota_exceeded`: the limit, how much is used and the most allowed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limit: Option<String>,
@@ -87,12 +72,11 @@ pub(crate) struct CanState {
 
 /// Ask what you may do, and why not.
 ///
-/// Any signed-in user. For each `{permission, org_id, feature?, limit?}` (up to 50), says whether
-/// you may use it there and, when not, the reason — the same checks a real request makes, in the
-/// same order: the module must be in the tenant's plan, then the `feature` (when sent), then one of
-/// your roles must grant the permission at that unit, then one more of the counted `limit` must fit
-/// (when sent and it is a limit of the same module; usage is shown only to callers who hold the
-/// permission). Use it to show why a button is disabled instead of hiding it.
+/// Any signed-in user. For each `{permission, org_id, limit?}` (up to 50), says whether you may use
+/// it there and, when not, the reason — the same checks a real request makes, in the same order:
+/// one of your roles must grant the permission at that unit, then one more of the counted `limit`
+/// must fit (when sent and it is a limit of the same module; usage is shown only to callers who
+/// hold the permission). Use it to show why a button is disabled instead of hiding it.
 #[utoipa::path(
     post,
     path = "/can",
@@ -131,8 +115,6 @@ async fn check_my_permissions(
             org_id: check.org_id,
             allowed: false,
             reason: None,
-            required_module: None,
-            required_feature: None,
             limit: None,
             used: None,
             max: None,
@@ -145,20 +127,6 @@ async fn check_my_permissions(
             continue;
         };
         let module = permission.name().split('.').next().unwrap_or_default();
-        if !state.entitlements.module_enabled(tenant.id(), module).await? {
-            answer.reason = Some("module_not_enabled".to_owned());
-            answer.required_module = Some(module.to_owned());
-            answers.push(answer);
-            continue;
-        }
-        if let Some(feature) = check.feature.as_deref()
-            && !snapshot.has_feature(feature)
-        {
-            answer.reason = Some("feature_not_in_plan".to_owned());
-            answer.required_feature = Some(feature.to_owned());
-            answers.push(answer);
-            continue;
-        }
         // Permission trước hạn mức, như endpoint thật (handler kiểm quyền rồi mới giữ suất): người không có quyền
         // nhận `missing_permission`, không thấy lượng đang dùng của khách.
         let target =

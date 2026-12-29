@@ -75,11 +75,11 @@ pub(super) fn parse_mapping(raw: Option<&str>) -> Result<BTreeMap<String, String
 )]
 async fn list_importers(
     State(service): State<Arc<ImportService>>,
-    tenant: TenantContext,
+    _tenant: TenantContext,
     principal: Principal,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<ImporterView>, Error> {
-    service.importers(&tenant, &principal, &PageRequest::try_from(page)?).await
+    service.importers(&principal, &PageRequest::try_from(page)?)
 }
 
 /// Download the CSV template of an importer.
@@ -95,17 +95,17 @@ async fn list_importers(
     responses(
         (status = 200, description = "The template.", body = String, content_type = "text/csv"),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Missing the permission of the importer (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), your tenant is read-only (`tenant_read_only`), or the run could not check you again later (`actor_revoked`: you entered from another tenant, or the server has no account module).", body = Problem),
+        (status = 403, description = "Missing the permission of the importer (`permission_denied`), your tenant is read-only (`tenant_read_only`), or the run could not check you again later (`actor_revoked`: you entered from another tenant, or the server has no account module).", body = Problem),
         (status = 404, description = "No installed module offers this importer; code `import_importer_not_found`.", body = Problem),
     )
 )]
 async fn download_import_template(
     State(service): State<Arc<ImportService>>,
-    tenant: TenantContext,
+    _tenant: TenantContext,
     principal: Principal,
     Path(key): Path<String>,
 ) -> Result<Download, Error> {
-    let template = service.template(&tenant, &principal, &key).await?;
+    let template = service.template(&principal, &key)?;
     let name = format!("{}.csv", key.replace('.', "-"));
     Ok(Download::new(template.into_bytes(), "text/csv; charset=utf-8", name))
 }
@@ -135,7 +135,7 @@ async fn download_import_template(
         (status = 201, description = "The import, `queued`.", body = Data<ImportView>),
         (status = 400, description = "The upload was cut off; code `import_upload_interrupted`.", body = Problem),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Missing the permission of the importer (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), or your tenant is read-only (`tenant_read_only`).", body = Problem),
+        (status = 403, description = "Missing the permission of the importer (`permission_denied`) or your tenant is read-only (`tenant_read_only`).", body = Problem),
         (status = 404, description = "No installed module offers this importer; code `import_importer_not_found`.", body = Problem),
         (status = 409, description = "The import was cancelled while its file was uploading; code `import_cancelled`.", body = Problem),
         (status = 413, description = "The file is too large; code `import_too_large` (or `payload_too_large` when `Content-Length` already says so).", body = Problem),

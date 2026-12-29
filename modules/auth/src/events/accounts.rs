@@ -1,5 +1,5 @@
 //! Kiểu payload của event về tài khoản: người dùng, phiên, xác thực hai bước, passkey, email, lời mời, đăng nhập
-//! bằng nhà cung cấp ngoài, SCIM.
+//! bằng nhà cung cấp ngoài.
 
 use autoxide_kernel::event::Change;
 use autoxide_kernel::http::Schema;
@@ -41,29 +41,17 @@ pub(crate) struct UserSnapshot {
     pub name: String,
     /// When the account was disabled; `null` while it is enabled.
     pub disabled_at: Option<Timestamp>,
-    /// The preferred language (`null`: none chosen). Absent when the change came from the identity provider (SCIM).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub locale: Option<Option<String>>,
-    /// The preferred time zone (`null`: none chosen). Absent when the change came from the identity provider (SCIM).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub time_zone: Option<Option<String>>,
+    /// The preferred language (`null`: none chosen).
+    pub locale: Option<String>,
+    /// The preferred time zone (`null`: none chosen).
+    pub time_zone: Option<String>,
 }
 
 /// Payload of `auth.user_created`: `after` is the new account.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct UserCreated {
     /// The new account.
-    pub after: CreatedUser,
-}
-
-/// A new user account; the shape depends on how it was created.
-#[derive(Debug, Serialize, Schema)]
-#[serde(untagged)]
-pub(crate) enum CreatedUser {
-    /// Created by an administrator, by sign-up, by accepting an invitation or from the command line.
-    Account(CreatedAccount),
-    /// Provisioned by the organization's identity provider (SCIM).
-    Scim(ScimCreatedAccount),
+    pub after: CreatedAccount,
 }
 
 /// A user account created by an administrator, by sign-up, by accepting an invitation or from the command line.
@@ -75,15 +63,6 @@ pub(crate) struct CreatedAccount {
     pub name: String,
     /// Whether the account got the built-in `admin` role.
     pub admin: bool,
-}
-
-/// A user account provisioned through SCIM.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct ScimCreatedAccount {
-    #[serde(flatten)]
-    pub user: UserSnapshot,
-    /// Always `true`: the identity provider created the account.
-    pub scim: bool,
 }
 
 /// Payload of `auth.user_updated`: the account before and after.
@@ -317,7 +296,7 @@ pub(crate) struct MfaTurnedOff {
     /// `true` when an administrator (or the server operator) did it, `false` otherwise.
     pub by_administrator: bool,
     /// `true` when it was removed while every way into the account was cut (the mailbox owner claimed an unverified
-    /// account, or SCIM took over or re-addressed it); no "two-step sign-in turned off" security mail is sent for it.
+    /// account); no "two-step sign-in turned off" security mail is sent for it.
     pub locked_out: bool,
 }
 
@@ -550,187 +529,4 @@ pub(crate) struct UpdatedOidcProvider {
     /// the change.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub removed_links: Option<u64>,
-}
-
-// --- SCIM ---
-
-/// A SCIM token, as events tell it (never the token).
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct ScimTokenSnapshot {
-    /// The token's id.
-    pub id: Uuid,
-    /// The token's name.
-    pub name: String,
-    /// The visible start of the token, to recognize it.
-    pub prefix: String,
-}
-
-/// Payload of `auth.scim_token_created`: `after` is the new token.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct ScimTokenCreated(pub Change<ScimTokenSnapshot>);
-
-/// Payload of `auth.scim_token_revoked`: `before` is the revoked token.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct ScimTokenRevoked(pub Change<ScimTokenSnapshot>);
-
-/// Payload of `auth.scim_token_expiring`: `after` is the token that is about to stop working.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct ScimTokenExpiring {
-    pub after: ExpiringScimToken,
-}
-
-/// A SCIM token that stops working soon.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct ExpiringScimToken {
-    #[serde(flatten)]
-    pub token: ScimTokenSnapshot,
-    /// Who created it.
-    pub created_by: Uuid,
-    /// When the token stops working.
-    pub expires_at: Timestamp,
-}
-
-/// Payload of `auth.scim_group_created`.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct ScimGroupCreated {
-    /// The new group.
-    pub after: CreatedScimGroup,
-}
-
-/// A SCIM group the identity provider created.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct CreatedScimGroup {
-    /// The group's id.
-    pub id: Uuid,
-    /// The group's name.
-    pub display_name: String,
-    /// The member user ids.
-    pub members: Vec<Uuid>,
-}
-
-/// Payload of `auth.scim_group_deleted`.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct ScimGroupDeleted {
-    /// The deleted group.
-    pub before: DeletedScimGroup,
-}
-
-/// A SCIM group the identity provider deleted.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct DeletedScimGroup {
-    /// The group's id.
-    pub id: Uuid,
-    /// The group's name.
-    pub display_name: String,
-    /// How many members it had.
-    pub members: usize,
-}
-
-/// Payload of `auth.scim_group_updated`: a sync by the identity provider, or an administrator approving a waiting
-/// member.
-#[derive(Debug, Serialize, Schema)]
-#[serde(untagged)]
-pub(crate) enum ScimGroupUpdated {
-    /// The identity provider renamed the group or changed its members.
-    Synced(ScimGroupSynced),
-    /// An administrator approved a waiting member.
-    MemberApproved(ScimMemberApproved),
-}
-
-/// The identity provider renamed a SCIM group or changed its members.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct ScimGroupSynced {
-    /// The group's name before.
-    pub before: ScimGroupName,
-    /// The group's name after and the member changes.
-    pub after: ScimGroupSync,
-}
-
-/// The name of a SCIM group.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct ScimGroupName {
-    /// The group's name.
-    pub display_name: String,
-}
-
-/// A SCIM group after a sync.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct ScimGroupSync {
-    /// The group's name.
-    pub display_name: String,
-    /// The user ids that joined.
-    pub added: Vec<Uuid>,
-    /// The user ids that left.
-    pub removed: Vec<Uuid>,
-}
-
-/// An administrator approved a waiting member of a SCIM group.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct ScimMemberApproved {
-    /// The member before.
-    pub before: WaitingScimMember,
-    /// The member after.
-    pub after: ApprovedScimMember,
-}
-
-/// A SCIM group member waiting for approval.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct WaitingScimMember {
-    /// The member's user id.
-    pub member: Uuid,
-    /// Who vouched for the member; `null` when nobody.
-    pub added_by: Option<Uuid>,
-}
-
-/// An approved SCIM group member.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct ApprovedScimMember {
-    /// The member's user id.
-    pub member: Uuid,
-    /// The administrator who approved.
-    pub added_by: Uuid,
-    /// Always `true`.
-    pub approved: bool,
-    /// Whether the approver took over vouching for the account.
-    pub vouched: bool,
-}
-
-/// Payload of `auth.scim_group_mapped`.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct ScimGroupMapped {
-    /// The new rule.
-    pub after: ScimMapping,
-}
-
-/// A rule giving the members of a SCIM group a role at a unit.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct ScimMapping {
-    /// The rule's id.
-    pub id: Uuid,
-    /// The group's name.
-    pub group: String,
-    /// The unit.
-    pub org_id: Uuid,
-    /// The role.
-    pub role_id: Uuid,
-}
-
-/// Payload of `auth.scim_group_unmapped`.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct ScimGroupUnmapped {
-    /// The removed rule.
-    pub before: RemovedScimMapping,
-}
-
-/// A removed rule from a SCIM group to a role at a unit.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct RemovedScimMapping {
-    /// The rule's id.
-    pub id: Uuid,
-    /// The group's id.
-    pub group_id: Uuid,
-    /// The unit.
-    pub org_id: Uuid,
-    /// The role.
-    pub role_id: Uuid,
 }

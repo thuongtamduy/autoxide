@@ -443,7 +443,6 @@ impl OAuthService {
         // Không có lần xác nhận lại nào gắn với token của client: permission nhạy cảm theo chính sách step-up của
         // khách vẫn bị đòi xác nhận (tức là không dùng được qua client).
         let principal = step_up.apply(&tenant, principal, None, false).await?;
-        let principal = self.guardrails.apply(principal).await?;
         if grant.last_used_at.is_none_or(|last| last + TOUCH_EVERY < now) {
             touch(&tenant, grant.id, now).await;
         }

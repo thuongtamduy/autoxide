@@ -30,38 +30,38 @@ pub(super) fn may_see(principal: &Principal, approval: &ApprovalView) -> bool {
     approval.requested_by == principal.user_id() || may_decide(principal, approval)
 }
 
-/// The agent's reach for the command's permissions, kept with the request: who decides must reach at least as far
-/// ([`covers_requester`]).
-pub(super) fn requester_snapshot(
-    principal: &Principal,
-    permissions: &[String],
-) -> Result<String, Error> {
-    let only = principal.clone().only(permissions.iter().map(String::as_str));
-    serde_json::to_string(&only.snapshot()).map_err(Error::internal)
+/// Everything the agent may do as it asks, kept with the request: who decides must reach at least as far for the
+/// command's permissions ([`uncovered`]), and the approved command runs with no more than this.
+pub(super) fn requester_snapshot(principal: &Principal) -> Result<String, Error> {
+    serde_json::to_string(&principal.snapshot()).map_err(Error::internal)
 }
 
-/// Whether `approver` holds every one of the command's permissions the agent held, everywhere the agent held it
-/// when it asked: a branch manager does not approve what an agent with tenant-wide reach may do across every
-/// branch, and holding one of two permissions the agent runs with is not enough. A request recorded before the
-/// reach was kept (`requester` empty), or a command that needs no permission: nothing more to check.
+/// The first of the command's permissions `approver` does not hold as the agent did; `None` when they may decide. They
+/// hold every one the agent held, everywhere the agent held it when it asked: a branch manager does not approve what an
+/// agent with tenant-wide reach may do across every branch, and holding one of two permissions the agent runs with is not
+/// enough. What the agent held at the tenant's root ([`Principal::require_at_root`]), `approver` holds at the root too. A
+/// request recorded before the reach was kept (`requester` empty), or a command that needs no permission: nothing more to
+/// check.
 //
 // Người duyệt "có permission ở một đơn vị nào đó" là chưa đủ: lệnh của agent chạy với phạm vi của agent. Mỗi grant của
 // agent phải được grant của người duyệt phủ — một grant phủ, hay nhiều grant hẹp cùng phủ cả nhánh (`covered`); `own`
 // là bản ghi của chính agent (chủ key), chỉ grant toàn khách / phủ cả cây phủ được nó khi người duyệt là người khác.
-pub(super) async fn covers_requester(
-    state: &ApprovalsState,
+// Cây tổ chức đọc qua `tenant`: câu trả lời dẫn tới một lần ghi (quyết, dùng lượt duyệt) thì đưa `tenant.reading_latest()`.
+pub(super) async fn uncovered(
+    catalog: Option<&crate::access::PermissionCatalog>,
     tenant: &TenantContext,
     approver: &Principal,
     approval: &ApprovalView,
     requester: Option<&str>,
-) -> Result<bool, Error> {
-    let Some(requester) = requester.filter(|text| !text.is_empty()) else { return Ok(true) };
+) -> Result<Option<String>, Error> {
+    let Some(requester) = requester.filter(|text| !text.is_empty()) else { return Ok(None) };
     if approval.permissions.is_empty() || approver.has_all_permissions() {
-        return Ok(true);
+        return Ok(None);
     }
+    let first = || approval.permissions.first().cloned();
     // Rào nút chỉ có ở API key, mà API key không bao giờ quyết duyệt (`decides_at_all`): gặp thì không coi là phủ.
     if approver.fence().is_some() {
-        return Ok(false);
+        return Ok(first());
     }
     let snapshot: crate::access::PrincipalSnapshot =
         serde_json::from_str(requester).map_err(Error::internal)?;
@@ -76,10 +76,10 @@ pub(super) async fn covers_requester(
             None => Vec::new(),
         }
     };
-    // Permission không theo nút (`scoped = false`) có hiệu lực cả khách dù grant ở đâu: có nó là đủ. Tên catalog không
-    // biết coi là theo nút (phía chặt).
+    // Permission không theo nút (`scoped = false`) có hiệu lực cả khách dù grant ở đâu: ngoài việc đòi gốc (xét riêng
+    // dưới đây) thì có nó là đủ. Tên catalog không biết coi là theo nút (phía chặt).
     let scoped = |permission: &str| {
-        state.permissions.as_ref().is_none_or(|catalog| {
+        catalog.is_none_or(|catalog| {
             catalog
                 .iter()
                 .find(|known| known.name() == permission)
@@ -90,7 +90,9 @@ pub(super) async fn covers_requester(
     // Lệnh khai nhiều permission: agent chạy với MỌI permission nó giữ trong số đó, nên người duyệt phải phủ từng cái
     // (phủ một cái là chưa đủ — vd agent giữ `a` cả khách, `b` một nhánh; quản lý nhánh có `b` không được duyệt).
     // Permission agent không giữ thì bỏ qua: nó không mở thêm gì cho lệnh.
-    for permission in &approval.permissions {
+    // Thứ handler xét THÊM ngoài permission khai (quyền của role được trao, quyền gửi ra ngoài…) thì lúc này chưa ai biết: lần
+    // chạy bị cắt theo quyền của người duyệt (`within_approved`), nên handler tự từ chối thứ họ không có.
+    for permission in approval.permissions.iter().map(String::as_str) {
         let mut wanted = grants_of(&agent, permission);
         // Key agent gắn một nhánh (fence) chỉ với tới trong nhánh đó: cắt grant theo nhánh trước khi so, để quản lý
         // nhánh duyệt được lệnh của agent nhánh mình.
@@ -101,7 +103,13 @@ pub(super) async fn covers_requester(
             continue;
         }
         if !approver.allows(permission) {
-            return Ok(false);
+            return Ok(Some(permission.to_owned()));
+        }
+        // Lệnh có đòi permission ở nút gốc không thì chỉ code của handler biết (`require_at_root`), lúc duyệt chưa chạy nó.
+        // Agent giữ ở gốc thì lệnh có thể là việc đó, nên người duyệt cũng phải giữ ở gốc — cả với permission không
+        // theo nút: grant ở nhánh có hiệu lực cả khách, trừ đúng những việc đòi gốc.
+        if agent.holds_at_root(permission) && !approver.holds_at_root(permission) {
+            return Ok(Some(permission.to_owned()));
         }
         if !scoped(permission) {
             continue;
@@ -109,12 +117,12 @@ pub(super) async fn covers_requester(
         let mine = grants_of(approver, permission);
         for grant in wanted {
             if !crate::access::covered(tenant, &mine, grant, same_user).await? {
-                return Ok(false);
+                return Ok(Some(permission.to_owned()));
             }
         }
     }
     // Phủ hết mọi permission agent giữ (hay agent không giữ cái nào: handler từ chối nó, duyệt không mở thêm gì).
-    Ok(true)
+    Ok(None)
 }
 
 /// Only a person signed in with a session decides approvals: never an API key, an OAuth client or an automation
@@ -141,12 +149,90 @@ pub(super) fn may_decide(principal: &Principal, approval: &ApprovalView) -> bool
     approval.permissions.iter().any(|permission| principal.allows(permission))
 }
 
+/// The person who approved the agent's command `approval`, with what they could do both when they decided (`decider`) and now:
+/// the command runs with no more than that. `None` when they could no longer approve it, asked when the agent sends the
+/// command: an active account, still holding what [`may_decide`] and [`uncovered`] ask. Someone who came in from another
+/// tenant (support, platform staff) is as they were when they decided: they are not asked again.
+//
+// Handler xét gì cũng xét trên phần chung của agent và người duyệt, nên không ai duyệt được việc chính họ bị từ chối, và module
+// không phải khai hay nhớ gì. Không chọn cách khai trước "lệnh này xét thêm quyền kia": quên khai là hở.
+//
+// Quyền THƯỜNG TRỰC (`principal_of`), không phải "lúc này": người duyệt ngoài giờ làm việc lúc agent gửi lại thì lần duyệt vẫn
+// đứng. Nhưng quyền thường trực gồm cả role mà điều kiện (giờ, địa chỉ) lúc duyệt không cho họ dùng, nên cắt thêm theo bản chụp
+// lúc duyệt: duyệt không cho agent thứ họ không tự làm được ngay lúc đó. Người vào từ khách khác chỉ có quyền qua lối vào của một request (`Authenticator::enter`, xét cả địa chỉ máy của họ);
+// không có request của họ thì kernel không có cách hỏi, nên giữ quyết định của họ — giới hạn ghi ở DECISIONS.
+pub(super) async fn approver_still_decides(
+    authenticator: Option<&dyn crate::access::Authenticator>,
+    catalog: Option<&crate::access::PermissionCatalog>,
+    tenant: &TenantContext,
+    approval: &ApprovalView,
+    requester: Option<&str>,
+    decider: Option<&str>,
+) -> Result<Option<Principal>, Error> {
+    // Không biết lúc duyệt họ là ai (duyệt bằng bản cũ hơn, chưa giữ điều này) thì không đoán: agent xin lại.
+    let Some(decider) = decider else { return Ok(None) };
+    let decider = serde_json::from_str::<crate::access::PrincipalSnapshot>(decider)
+        .map_err(Error::internal)?
+        .restore();
+    // Lệnh không đòi permission nào: người duyệt là chính chủ của agent (`may_decide`), và credential của họ vừa xác thực xong ở
+    // request này, nên quyền họ có LÚC NÀY đã nằm trong principal của agent; còn thiếu phần LÚC DUYỆT. Hỏi `principal_of` thì
+    // sai: người dùng cuối luôn là `None` ở đó.
+    if approval.permissions.is_empty() || came_from_elsewhere(&decider) {
+        return Ok(Some(decider));
+    }
+    // Không có ai để hỏi thì không coi là còn quyền (phía chặt).
+    let (Some(authenticator), Some(approver)) = (authenticator, approval.decided_by) else {
+        return Ok(None);
+    };
+    let Some(approver) = authenticator.principal_of(tenant, approver).await? else {
+        return Ok(None);
+    };
+    // Cây tổ chức cũng đọc bản vừa commit: đơn vị vừa chuyển nhánh thì trưởng nhánh cũ không còn phủ nó.
+    let latest = tenant.reading_latest();
+    let still = may_decide(&approver, approval)
+        && uncovered(catalog, &latest, &approver, approval, requester).await?.is_none();
+    if !still {
+        return Ok(None);
+    }
+    Ok(Some(common(&latest, approver, &decider, catalog).await?))
+}
+
+/// What `principal` and `limit` may both do: the permissions, and the roles records are shared with.
+pub(super) async fn common(
+    tenant: &TenantContext,
+    principal: Principal,
+    limit: &Principal,
+    catalog: Option<&crate::access::PermissionCatalog>,
+) -> Result<Principal, Error> {
+    // Chưa đặt catalog: catalog rỗng — `bounded_by` coi tên lạ là theo phạm vi, tức mọi permission đều bị cắt theo bản
+    // chụp (đúng doc `Extras::permissions`).
+    let empty;
+    let catalog = match catalog {
+        Some(catalog) => catalog,
+        None => {
+            empty = crate::access::PermissionCatalog::new(Vec::new()).map_err(|problems| {
+                Error::internal(format!("empty permission catalog: {problems:?}"))
+            })?;
+            &empty
+        }
+    };
+    let mut both = principal.bounded_by(tenant, limit, catalog).await?;
+    both.narrow_sharing_to(limit);
+    Ok(both)
+}
+
+/// Whether `principal` came into this tenant from another one: platform staff or support.
+fn came_from_elsewhere(principal: &Principal) -> bool {
+    use crate::access::AccessPath;
+    principal.operator_from().is_some() || matches!(principal.access(), AccessPath::Support(_))
+}
+
 /// Whether the way `principal` came into this tenant lets them decide `approval`: a request a module raised is decided
 /// by the tenant's own people, signed in to it directly (403 `kernel.approval_members_only` otherwise). Shared by
 /// `decide` and the inbox ([`decidable`]).
 //
 // Yêu cầu do module tạo (lệnh hai người, kích hoạt role, nhân sự nền tảng xin vào) do người của chính khách quyết: nhân
-// sự nền tảng vào bằng lần cấp hỗ trợ hay người khách cha vào bằng uỷ quyền không làm "người thứ hai" cho nhân viên của
+// sự nền tảng vào bằng lần cấp hỗ trợ không làm "người thứ hai" cho nhân viên của
 // khách. Không nằm trong `may_decide`: `may_see` dùng hàm đó, người ấy vẫn được thấy yêu cầu và nhận 403 nói rõ lý do,
 // không phải 404.
 pub(super) fn decides_from_here(principal: &Principal, approval: &ApprovalView) -> bool {
@@ -157,7 +243,7 @@ pub(super) fn decides_from_here(principal: &Principal, approval: &ApprovalView) 
 
 /// Clears `approval.details` unless the caller may read them: the agent's owner through the very credential that asked
 /// (or in their own session), or a person who may decide it AND reaches as far as the agent (`requester`, see
-/// [`covers_requester`]). The rest of the request stays visible as before ([`may_see`]).
+/// [`uncovered`]). The rest of the request stays visible as before ([`may_see`]).
 //
 // `details` mang dữ liệu cá nhân (người nhận, bcc…): "thấy yêu cầu" (có một permission của lệnh ở đâu đó) chưa đủ —
 // quản lý một nhánh không quyết được lệnh của agent phạm vi cả khách thì cũng không đọc nội dung lệnh. Key agent khác
@@ -180,7 +266,9 @@ pub(super) async fn show_details(
         return Ok(());
     }
     if !(may_decide(principal, approval)
-        && covers_requester(state, tenant, principal, approval, requester).await?)
+        && uncovered(state.permissions.as_ref(), tenant, principal, approval, requester)
+            .await?
+            .is_none())
     {
         approval.details = None;
     }
@@ -192,7 +280,7 @@ const INBOX: usize = 200;
 const PAGES: usize = 20;
 
 /// The pending requests the caller can decide right now, newest first: [`may_decide`], from where they came in
-/// ([`decides_from_here`]), and reaching as far as who asked ([`covers_requester`]) — a branch manager's inbox does not show (or count) what another branch asks.
+/// ([`decides_from_here`]), and reaching as far as who asked ([`uncovered`]) — a branch manager's inbox does not show (or count) what another branch asks.
 //
 // Lọc phạm vi TRONG vòng đọc: lấy một trang rồi mới lọc thì vài trăm lệnh mới hơn của agent nhánh khác che hết việc của
 // nhánh mình.
@@ -219,8 +307,10 @@ pub(super) async fn decidable(
                 Some(covers) => *covers,
                 None => {
                     let requester = key.0.as_deref();
-                    let covers =
-                        covers_requester(state, tenant, principal, &approval, requester).await?;
+                    let catalog = state.permissions.as_ref();
+                    let covers = uncovered(catalog, tenant, principal, &approval, requester)
+                        .await?
+                        .is_none();
                     judged.insert(key, covers);
                     covers
                 }
@@ -239,3 +329,6 @@ pub(super) async fn decidable(
     tracing::warn!(tenant_id = %tenant.id(), "too many pending approval requests: the inbox may miss older ones");
     Ok(mine)
 }
+
+#[cfg(test)]
+mod tests;

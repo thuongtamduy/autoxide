@@ -19,9 +19,7 @@ the secret shown when it was turned on, and `oathtool --totp -b "$TOTP_SECRET"` 
 | [mobile.md](mobile.md) | you build a mobile or desktop app: SDKs, PKCE, push, offline sync |
 | [authentication.md](authentication.md) | you sign users in and keep them signed in (access and refresh tokens) |
 | [oidc.md](oidc.md) | users sign in with Google, Microsoft, GitHub or another OpenID Connect provider |
-| [scim.md](scim.md) | an identity provider (Entra ID, Okta, Google Workspace) manages staff accounts |
 | [api-keys.md](api-keys.md) | a program or AI agent needs a key, or a service account (a key no person owns) |
-| [graphql.md](graphql.md) | you read several things in one request, or pick fields (`POST /api/v1/graphql`) |
 | [errors.md](errors.md) | you handle an error (`code`, `errors`, `Retry-After`) |
 | [realtime-events.md](realtime-events.md) | a screen should update live (Server-Sent Events) |
 | [webhooks.md](webhooks.md) | another system should receive events |
@@ -31,8 +29,7 @@ the secret shown when it was turned on, and `oathtool --totp -b "$TOTP_SECRET"` 
 | [bulk-import.md](bulk-import.md) | you import CSV or Excel files |
 | [bulk-export.md](bulk-export.md) | you export records to a CSV file |
 | [trash.md](trash.md) | you restore deleted records, or add a trash to a module |
-| [sandbox.md](sandbox.md) | you try changes on a test copy of a tenant |
-| [plans.md](plans.md) | you put tenants on plans and limits |
+| [limits.md](limits.md) | you limit how much a tenant may use |
 | [feature-flags.md](feature-flags.md) | you roll out a feature to some tenants or users first |
 
 ## AI agents

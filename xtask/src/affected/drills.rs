@@ -46,7 +46,7 @@ mod tests {
             "(package(=autoxide)) - test(/(^|::)restore_drill/)"
         );
         for touched in [
-            "crates/app/src/commands/backup_placements.rs",
+            "crates/app/src/commands/backup.rs",
             "crates/kernel/src/data/backup/copy.rs",
             "modules/notes/src/migrations/m0001.rs",
         ] {

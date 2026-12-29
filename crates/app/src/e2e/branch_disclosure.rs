@@ -1,5 +1,5 @@
 //! Người làm ở một nhánh không thấy dữ liệu nhánh khác qua đường phụ (cả SQLite và Postgres): "hoạt động gần đây"
-//! (`GET /api/v1/audit/activity`, field GraphQL `audit_list_activity`) chỉ có mục về bản ghi người gọi đọc được —
+//! (`GET /api/v1/audit/activity`) chỉ có mục về bản ghi người gọi đọc được —
 //! cùng phạm vi với REST đọc chính bản ghi đó; trang và cursor vẫn đúng. Bản ghi là ghi chú của module mẫu `notes`
 //! (thêm vào cạnh mọi module của binary), gắn với nút tổ chức.
 
@@ -57,7 +57,7 @@ async fn call(
 
 /// Giao hết event đang chờ (audit ghi dòng khi nhận event).
 async fn drain(app: &TestApp) {
-    let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+    let worker = app.modules().worker(4).unwrap();
     let dispatcher = app.modules().dispatcher().unwrap();
     for _ in 0..10 {
         let events = dispatcher.run_once().await.unwrap();
@@ -104,7 +104,8 @@ async fn hoat_dong_chi_co_muc_nguoi_goi_doc_duoc() {
         let south_note = note(&app, "admin", Some(south), "South HR complaints").await;
         let mut north_notes = Vec::new();
         for index in 0..3 {
-            north_notes.push(note(&app, "north", Some(north), &format!("North note {index}")).await);
+            north_notes
+                .push(note(&app, "north", Some(north), &format!("North note {index}")).await);
         }
         let tenant_note = note(&app, "admin", None, "Confidential admin draft").await;
         drain(&app).await;
@@ -112,12 +113,14 @@ async fn hoat_dong_chi_co_muc_nguoi_goi_doc_duoc() {
 
         // REST đọc chính các bản ghi: ngoài phạm vi → 404.
         for id in [&south_note, &tenant_note] {
-            let (status, _) = call(&app, "north", "GET", &format!("/api/v1/notes/{id}"), None).await;
+            let (status, _) =
+                call(&app, "north", "GET", &format!("/api/v1/notes/{id}"), None).await;
             assert_eq!(status, StatusCode::NOT_FOUND);
         }
 
         // Người có mọi quyền thấy đủ 5 mục: 3 của nhánh bắc, 1 của nhánh nam, 1 cấp khách.
-        let mut every: Vec<String> = north_notes.iter().chain([&south_note, &tenant_note]).map(subject).collect();
+        let mut every: Vec<String> =
+            north_notes.iter().chain([&south_note, &tenant_note]).map(subject).collect();
         every.sort();
         for limit in [2, 100] {
             let mut seen = activity(&app, "admin", limit).await;
@@ -133,22 +136,6 @@ async fn hoat_dong_chi_co_muc_nguoi_goi_doc_duoc() {
             seen.sort();
             assert_eq!(seen, own, "limit {limit}");
         }
-
-        // GraphQL chạy cùng handler: cùng kết quả.
-        let answer = app
-            .post("/api/v1/graphql")
-            .token("north")
-            .without_idempotency_key()
-            .json(json!({"query": "{ audit_list_activity(first: 50) { nodes { subject sentence } } }"}))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
-        let text = answer.text();
-        for id in &north_notes {
-            assert!(text.contains(id.as_str()), "{text}");
-        }
-        assert!(!text.contains(&south_note) && !text.contains(&tenant_note), "{text}");
     })
     .await
     .unwrap();

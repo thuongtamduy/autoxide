@@ -118,7 +118,7 @@ impl Module for PrivacyModule {
         .events(events::all())
         .exporters([export::REQUESTS_EXPORT, export::BREACHES_EXPORT])
         .translation("vi", include_str!("../locales/vi.json"))
-        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "Sáu thứ mỗi module phủ đủ").
+        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "MCP bắt buộc, năm thứ làm khi cần").
         .unstable(|unstable| {
             unstable.content(
                 [],
@@ -137,44 +137,6 @@ impl Module for PrivacyModule {
         // `privacy_controller` cũng không giữ: thông tin pháp nhân của chính khách, không phải hồ sơ luật bắt phải lưu.
         // `privacy_dossier` cố ý KHÔNG giữ: văn bản không nêu thời hạn giữ hồ sơ sau khi thôi xử lý (docs/DECISIONS.md).
         .retained_tables(["privacy_breach"])
-        // Tách / gộp khách (bảng của module không theo nút tổ chức — dữ liệu này của cả khách, tức bên kiểm soát):
-        // - `privacy_purpose`, `privacy_notice`, `privacy_consent`, `privacy_request`, `privacy_breach`, `privacy_dossier`:
-        //   tách thì Ở LẠI
-        //   khách nguồn, gộp thì CHUYỂN sang khách nhận, không bao giờ bị bỏ. Mục đích và thông báo KHÔNG chép sang khách
-        //   mới: nội dung thông báo nêu tên bên kiểm soát cũ, và đồng ý chỉ có hiệu lực với bên kiểm soát người đó biết
-        //   rõ (Luật 91/2025 Điều 9 khoản 2 điểm b) — khách mới tự khai mục đích, tự xin đồng ý. Nhờ vậy hai bên không
-        //   bao giờ dùng chung một ID mục đích: gộp lại không lệch phiên bản, không lẫn đồng ý / rút đồng ý của hai bên.
-        //   Hai bên cùng khai một `key` thì kế hoạch gộp báo trùng; đổi `key` một bên (`PATCH /privacy/purposes/{id}`)
-        //   rồi gộp. Sổ đồng ý, yêu cầu, sự cố là hồ sơ của bên kiểm soát đã nhận: khách nhận kế tục, hạn còn mở vẫn nhắc.
-        // - `privacy_controller` (hồ sơ pháp nhân, mỗi khách đúng một dòng): không đi đâu. Gộp thì khách nhận giữ hồ sơ
-        //   của chính mình (chuyển sang sẽ đụng chỉ mục duy nhất); tách thì khách mới tự khai pháp nhân của nó.
-        // - `privacy_consent_state` (trạng thái đồng ý hiện tại): không đi đâu. Đồng ý cho khách đã gộp không thành đồng
-        //   ý cho khách nhận: mặc định "chưa đồng ý" là chặt (im lặng không là đồng ý); lịch sử vẫn đi theo sổ đồng ý.
-        // - `privacy_subject` (chủ thể, ngày sinh): như sổ đồng ý — tách thì ở lại, gộp thì chuyển. Người dùng là trẻ em
-        //   giữ ngày sinh khi sang khách nhận (tra theo ID người dùng). Email / số điện thoại băm bằng khoá của khách
-        //   nguồn nên khách nhận không tra ra: lần tra sau đăng ký chủ thể mới, chưa có đồng ý (đồng ý không theo khi gộp).
-        .relocation(
-            autoxide_kernel::tenancy::Relocation::new()
-                .stay(&[
-                    "privacy_purpose",
-                    "privacy_notice",
-                    "privacy_consent",
-                    "privacy_request",
-                    "privacy_breach",
-                    "privacy_dossier",
-                    "privacy_subject",
-                ])
-                .ephemeral(&[
-                    "privacy_consent_state",
-                    "privacy_controller",
-                    // Email thô của lần xin link (giữ một ngày) và bộ đếm: không theo khi tách / gộp.
-                    "privacy_request_link",
-                    "privacy_throttle",
-                ])
-                .ephemeral_jobs(&[request_links::SEND_REQUEST_LINK])
-                // Sổ đồng ý, yêu cầu, chủ thể sang khách nhận: việc hỏi lại tài khoản của họ cũng vậy.
-                .stay_jobs(&[settle::SETTLE, gone::FORGET_GONE, finishing::FINISH]),
-        )
         // Lần xin link: dòng khớp chủ thể có `subject_id`, dòng không khớp thì không — bản xuất dữ liệu khách chụp lúc đó
         // là lộ địa chỉ có trong sổ. Không xuất.
         .unexported_tables(["privacy_request_link"])
@@ -242,30 +204,27 @@ impl Module for PrivacyModule {
             reminders::REMIND,
             Arc::new(reminders::Reminders { service: service.clone(), tenants: context.kernel()? }),
         ))?;
-        // Quyền của chủ thể (rút đồng ý, gửi yêu cầu) dùng được bất cứ lúc nào, kể cả khi khách chỉ đọc: route đánh dấu ở
-        // `http::routes`, job và event làm nốt việc đó đánh dấu ở đây.
         let send_link = autoxide_kernel::job::JobRegistration::new(
             request_links::SEND_REQUEST_LINK,
             Arc::new(request_links::RequestLinkSender(service.clone())),
         );
-        context.job(send_link.allowed_while_read_only())?;
+        context.job(send_link)?;
         let settle = autoxide_kernel::job::JobRegistration::new(
             settle::SETTLE,
             Arc::new(settle::Settler(service.clone())),
         );
-        // Dọn dữ liệu của người đã xoá tài khoản: như event xoá, không gói nào của khách giữ lại được.
-        context.job(settle.allowed_outside_plan())?;
+        context.job(settle)?;
         let finish = autoxide_kernel::job::JobRegistration::new(
             finishing::FINISH,
             Arc::new(finishing::Finisher(service.clone())),
         );
-        context.job(finish.allowed_outside_plan())?;
+        context.job(finish)?;
         let forget_gone = autoxide_kernel::job::JobRegistration::new(
             gone::FORGET_GONE,
             Arc::new(gone::ForgetGone(service.clone())),
         )
         .timeout(gone::TIME_LIMIT);
-        context.job(forget_gone.allowed_outside_plan())?;
+        context.job(forget_gone)?;
         context.contribute::<dyn PersonalData>(service.clone())?;
         context.contribute::<dyn autoxide_kernel::figures::FigureSource>(Arc::new(
             figures::OpenRequests,

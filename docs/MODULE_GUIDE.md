@@ -13,7 +13,7 @@ Working examples, built and tested by CI on both databases:
 | --- | --- |
 | [`examples/external-module`](../examples/external-module) | a module (`bookmarks/`) and its server (`server/`) in a repository of their own — what `cargo autoxide new` generates |
 | [`examples/external-module/hello`](../examples/external-module/hello/src/lib.rs) | the smallest module: one public endpoint, no table |
-| [`modules/notes`](../modules/notes) | a tenant-scoped, shareable record end to end (tenants, units, sync, trash, plans, import, a setting); the [parts it leaves out](#what-notes-leaves-out) point to other examples |
+| [`modules/notes`](../modules/notes) | a tenant-scoped, shareable record end to end (tenants, units, sync, trash, limits, import, a setting); the [parts it leaves out](#what-notes-leaves-out) point to other examples |
 
 ## Start
 
@@ -29,7 +29,7 @@ result passes the checks as it is. Then rewrite the tables, the service, the des
 
 `cargo xtask check` (this repository) and `cargo autoxide check` (any repository) print a `how to fix:` line under
 each finding. What lives in the database is checked by the test kit (`schema_ownership_violations`,
-`schema_tenancy_violations`, `relocation_violations`, `leak_check`): keep those tests.
+`schema_tenancy_violations`, `leak_check`): keep those tests.
 
 - **Two public items.** `pub mod api;` (traits and types for other modules) and `pub fn module()`. Other modules use
   only `autoxide_<name>::api::…`; `api` does not reach into the crate.
@@ -72,15 +72,15 @@ impl Module for NotesModule {
 
 | Function | Holds |
 | --- | --- |
-| `manifest` | Plain data known before start, read without starting anything (migrations, `.env.example`, module selection, docs). One `Manifest` builder function per concept: `stability`, `essential`, `always_enabled`, `depends_on`, `migrations`, `upgrades`, `records`, `tenant_settings`, `org_settings`, `retained_tables`, `secret_columns`, `unexported_tables`, `retention`, `control_plane_tables`, `cross_tenant`, `features`, `limits`, `flags`, `importers`, `exporters`, `permissions`, `events`, `resource_events`, `schedules`, `deprecations`, `cors_request_headers`, `cors_response_headers`, `graphql`, `translation`, `error_docs`, `navigation`, `relocation`; experimental ones under `unstable(…)` (`sync_resources`) |
+| `manifest` | Plain data known before start, read without starting anything (migrations, `.env.example`, module selection, docs). One `Manifest` builder function per concept: `stability`, `essential`, `depends_on`, `migrations`, `upgrades`, `records`, `tenant_settings`, `org_settings`, `retained_tables`, `secret_columns`, `unexported_tables`, `retention`, `control_plane_tables`, `cross_tenant`, `limits`, `flags`, `importers`, `exporters`, `permissions`, `events`, `resource_events`, `schedules`, `deprecations`, `cors_request_headers`, `cors_response_headers`, `translation`, `error_docs`, `navigation`, `sealed`, `sealed_when`, `access_scoped`; experimental ones under `unstable(…)` (`sync_resources`) |
 | `configure` | Reads the module's settings (`ConfigReader`) |
 | `start` | Builds the services and registers on `StartContext` what needs them: `subscribe`, `routes`, `tools`, `job`, `task`, `check`, `prompt`, `mcp_resource`, `client_config`, `usage_counter`, `resource_type`, `badge_source`, `shareable`, `import_handler`, `export_handler`; `provide` / `require` traits between modules |
 | `dormant` | Personal-data duties of a module that is compiled in but turned off ([below](#personal-data)) |
 
 - **Kernel handles**: `context.kernel::<H>()` — `Outbox`, `JobQueue`, `SyncLog`, `EntitlementsHandle`, `Trash`,
   `ControlPlane`, `DatabaseRegistry`, `unstable::privacy::PersonalDataExport`… (types that implement `KernelHandle`).
-- **Kernel extension points**: `context.contribute::<dyn Trait>(Arc::new(…))?` for `TenantSeed`, `SandboxCopy`,
-  `SwitchHook`, `RelocationCheck`, `PersonalData`, `SubjectData`, `DataProcessors`, `SettingGuard`, `WorkSource`,
+- **Kernel extension points**: `context.contribute::<dyn Trait>(Arc::new(…))?` for `TenantSeed`,
+  `PersonalData`, `SubjectData`, `DataProcessors`, `SettingGuard`, `WorkSource`,
   `FinderSource`, `FigureSource`, `ConnectionProbe`, `MailRecheck`, `ContentSource` ([content scanning](guides/content-scanning.md)). Always name the trait: without `::<dyn Trait>` the concrete type is contributed, nobody reads it, and start fails.
 - The contract grows only by new `Manifest` and `StartContext` functions; a module written for an older release keeps
   compiling.
@@ -92,14 +92,10 @@ about 1,000 lines go in a `tests/` folder, one file per feature.
 
 ### What `notes` leaves out
 
-`notes` is the template `cargo xtask new-module` copies, so it shows only what a module of personal notes needs. Two
-parts of the contract have no example in it; read them here.
-
-- **`context.require::<T>()`** (a kernel type, or a trait another module `provide`s): `modules/audit/src/lib.rs`
-  (`DataKeys`), `modules/auth/src/lib.rs` (`require::<dyn Mailer>`, a trait of another module).
-- **GraphQL relations** (`Manifest::graphql`): every operation is in the GraphQL schema without declaring anything;
-  a relation follows an id to another operation's records, so it needs a second module. The example is the doc of
-  `Relation` in `crates/kernel/src/graphql/relation.rs`.
+`notes` is the template `cargo xtask new-module` copies, so it shows only what a module of personal notes needs. One
+part of the contract has no example in it: **`context.require::<T>()`** (a kernel type, or a trait another module
+`provide`s). See `modules/audit/src/lib.rs` (`DataKeys`) and `modules/auth/src/lib.rs` (`require::<dyn Mailer>`, a trait
+of another module).
 
 ## Tables
 
@@ -125,8 +121,8 @@ parts of the contract have no example in it; read them here.
 
 ### Tenants
 
-One installation serves many customers (tenants) whose data never mixes, in the shared database or one of their own;
-module code is the same either way. Classify every table:
+One installation serves many customers (tenants) in one database, and their data never mixes. Tenants are equals: none belongs
+to another. Classify every table:
 
 | Kind | `tenant_id` | Examples |
 | --- | --- | --- |
@@ -165,10 +161,10 @@ module code is the same either way. Classify every table:
   ([provider adapters](guides/provider-adapters.md)).
 - **Webhooks a tenant's provider sends you**: declare an `inbound::InboundWebhook` with `context.inbound_webhook(webhook,
   receiver)`; write no route. The kernel gives every tenant its address, limits size and rate, and stores each notification
-  once, through splits and merges ([how](guides/provider-adapters.md#4-receive-webhooks)).
+  once ([how](guides/provider-adapters.md#4-receive-webhooks)).
 - **Check a new setting value against the tenant's data** ("the default section must exist"): contribute a
   `tenancy::SettingGuard` for settings your module declares, per tenant or per unit. It runs on every save and removal
-  (REST, GraphQL, MCP, platform staff), sees the value about to be stored and the tenant's other settings, and its
+  (REST, MCP, platform staff), sees the value about to be stored and the tenant's other settings, and its
   error (422 / 409, your code) reaches the caller; nothing is stored.
 
   ```rust
@@ -191,8 +187,8 @@ module code is the same either way. Classify every table:
 
   It runs inside the write transaction: read only, no network call; the guards of one save get 2 seconds together
   (then 503 `kernel.setting_check_timeout`). It cannot see a change made at the same moment or later: also refuse to
-  delete the section a setting names, or ignore a value that no longer fits when you read it. Values copied into a
-  sandbox, or changed because a unit moved, are not checked.
+  delete the section a setting names, or ignore a value that no longer fits when you read it. Values changed
+  because a unit moved are not checked.
 - **React to a changed setting**: subscribe to `kernel.setting_changed` and read the payload as
   `tenancy::SettingChanged` (`name`, `before`, `after`). A secret setting has `secret: true` and never a value. A
   webhook receives the event only when its creator holds `kernel.settings.manage`.
@@ -202,7 +198,7 @@ module code is the same either way. Classify every table:
   ```rust
   let app = TestApp::builder(test)
       .tenant("a")
-      .tenant_dedicated("b")            // a tenant on a database of its own
+      .tenant("b")
       .user_in("a", "admin-a", 1, &all)
       .user_in("b", "admin-b", 2, &all)
       .module(crate::module())
@@ -271,169 +267,46 @@ async fn list_products(
   store's domain too, or let the page name the unit in a parameter.
 - Anyone can send any `Host`: the unit chooses which **public** data to show, never what the caller may do. Take the unit
   of a record someone writes from it only where the public could name any unit anyway (a contact form).
-- The unit may be the root (the whole tenant; e.g. after a split), suspended or archived: filter by
+- The unit may be the root (the whole tenant), suspended or archived: filter by
   `OrgTree::subtree`, not by equality, and check the unit as for any other `org_id`.
 - Changes to a domain reach the other servers within `AUTOXIDE_TENANCY_CACHE_SECONDS`.
 - In tests: `TestAppBuilder::domain_on(tenant, "north.store.test", org)` gives a verified domain attached to unit `org`
   (no module that keeps the tree is needed, and the unit is not checked), `domain(tenant, "store.test")` one of the whole
   tenant; then `app.get(…).host("north.store.test")`.
 
-### Splitting and merging tenants
+### What a tenant's tables declare
 
-Staff can split a branch into its own tenant or merge tenants
-([OPERATIONS.md](OPERATIONS.md#splitting-a-branch-into-its-own-tenant-and-merging-tenants)). Declare how each tenant-level
-table travels in `Manifest::relocation` (stable tier: `autoxide_kernel::tenancy::{Relocation, OnSplit, CombineRow}`).
-**No run starts while a module leaves a table out** (`tenancy.relocation_table_undeclared` names the module and the
-tables), except the tables the kernel knows for certain: its helper tables (`<module>_events`, `_jobs`, `_throttle`,
-`_antispam_nonces`) and tables with a UUID `org_id`, which go with the unit (declare them anyway: the plan warns). A
-declaration that names a missing column or a parent that cannot lead blocks runs too. Limit: control-plane tables do not
-travel; their rows stay under the old tenant's id.
+Rows never move between tenants, so a module says nothing about that. Three declarations on `Manifest` cover what the kernel
+does with a tenant's tables:
 
-```rust
-.relocation(
-    Relocation::new()
-        .by_org(&["shop_orders"])                              // goes with the unit in `org_id`
-        .follow("shop_order_lines", "order_id", "shop_orders") // goes with its parent row, at any depth
-        .follow("shop_order_tags", "order_id", "shop_orders")  // a join table follows the side that decides
-        .referenced("shop_tags", "shop_order_tags", "tag_id")  // copied when a row that goes points to it
-        .copy_on_split(&["shop_settings"])                     // the new tenant gets a copy
-        .stay(&["shop_customers"])                             // personal data stays
-        .one_per_tenant(&["shop_state"], OnSplit::Stay)        // one row per tenant: see below
-        .ephemeral(&["shop_carts"])                            // never moves, deleted by a merge
-        .sealed("shop_settings", "api_key", "shop.api_key", "id"), // sealed with `Sealer`
-)
-```
+- `sealed(table, column, purpose, row_column)`, or `sealed_when(…, when)` for a column that is sealed only where a boolean column says so:
+  every column that holds a value sealed with `Sealer`. `autoxide secrets reseal` encrypts those again after a rotation
+  of the root key.
+- `access_scoped([tables])`: tables whose `org_id` decides what someone may do (a membership, the fence of a key). `autoxide
+  tenant stray-units` never re-attaches their rows to another unit.
+- `unexported_tables([tables])`: tables the tenant's own administrators must not read. Name every one, also those that hold details
+  of their rows or numbers derived from them.
 
-Rows keep their primary keys; only `tenant_id` changes. A child row holds its parent's id with or without a foreign key;
-the migrations create the child table after its parent.
+### Rebuilding a table
 
-**What the branch uses but does not hold.** `by_org` and `follow` move what is inside the branch. Three more cases, all
-about a split (on a merge every row goes):
+SQLite's `ALTER TABLE` cannot change the type or nullability of a column, the primary key or a constraint. Use
+`plan.rebuild_table(Rebuild::to(Table::new("shop_order")…))` with every column and constraint the table has afterwards;
+it runs on both databases and keeps the rows, the rows of other tables that reference them, and the indexes and triggers.
 
-| The rows | Declare | On a split |
-| --- | --- | --- |
-| A catalog, author profiles… kept at a unit above and used below | `.shared_tree_from_above("shop_category", "parent_id", &[("shop_product", "category_id")])`, or `shared_from_above` for a flat table | The rows above the branch that a row which goes points to are copied, with the rows above them in the tree. Nothing else comes |
-| A block list, limits… set at a unit above and binding below | `.binding_below(&["shop_block"])` | Every row above the branch is copied: the split lifts no restriction |
-| Rows about a record of any module (`record`: `blog.post:<uuid>`, or `user_id`) | `.by_record("shop_comment", "record")` | They go with the record, and are copied when it is |
-| Things several rows use (media) | `.held_by("shop_media", "shop_media_use", "media_id")` | A thing goes with the last row using it. While a row that stays uses it, it is copied. One nothing that goes uses stays |
-
-- A copy keeps its primary key; its `org_id` becomes the root unit of the new tenant (`NULL` stays `NULL`). The source's
-  row does not change. Rows that `follow` a copied row are copied. The plan counts copies as `kept`.
-- Use `(tenant_id, id)` as the primary key of such tables. With `id` alone, two branches that share a row cannot be split
-  into the same database (plan conflict `taken`).
-- Two rows that would hold one unique key at the new root (`(tenant_id, org_id, slug)`) are a `unique` conflict: the
-  operator renames or deletes one.
-- A row of another branch is never copied: the plan warns `relocation_shared_elsewhere`.
-- A record key without a UUID (`blog.page:home`) tells nothing: its rows stay (`relocation_records_unknown`).
-
-**Files.** Attach a file to the record that shows it (`autoxide_files::api::Attachments`), even when the record also has
-a `file_id` column: `files` moves and copies by attachment, and a file nobody attached stays with the source tenant. The
-file id does not change, so the column stays right. Do not store a public address: ask `Files::public_files` (an address
-given out before the split still works).
-
-**Jobs that wait** (`EnqueueOptions::run_at`, retries). Due jobs run before anything is copied; the others go nowhere by
-themselves. Declare every kind the module queues for a tenant, those meant to run at once too (a failed attempt waits):
-
-```rust
-.follow_jobs("blog.publish", "post_id", "blog_post") // the payload's `post_id` is `blog_post.id`: runs where the post is
-// Only prepares the tenant's own copy of the row (scan, thumbnail): a copied row takes a copy of the job along.
-.copy_jobs("blog.draw_cover", "post_id", "blog_post")
-.stay_jobs(&["blog.refresh_report"])                 // work of the whole tenant: stays on a split, goes on a merge
-.ephemeral_jobs(&["blog.expire_draft"])              // about data that goes nowhere: never runs after a merge (`relocation_jobs_left_out`)
-```
-
-Each runs once, at its time, never while the split or merge is under way. When the record is only copied, the job stays
-with the source tenant (`copy_jobs` aside). On a merge a job whose
-`unique_key` a waiting job of the receiving tenant holds is dropped as the same work. A kind nobody declares stays on a
-split and never runs after a merge; the plan warns (`relocation_jobs_undeclared`) and `relocation_violations` names it.
-The handler finds its record under the tenant of the job (`JobContext::tenant`), never under a tenant id in the payload.
-
-**Links in mails already sent.** The token names the tenant that issued it. For a link that must keep working (unsubscribe,
-withdraw a consent, a shared download) look in every tenant of `TenantDirectory::link_tenants`:
-
-- a token whose hash is stored: the row moved or was copied with its table; the first tenant that has the hash is the one;
-- a signed token: verify it once with the keys of `link.issued_by()`, then look for the record it names. Sign the time of
-  issue too and pass it to `issued_at`, so a token issued after a split never reaches the new tenant.
-
-The tenants follow the order of the splits and merges: a branch that left a tenant before the data came to it is not one of
-them. After a merge the answer is exact. After a split a row that was *copied* is found at the source tenant first; a refusal
-that must bind both sides goes through all the tenants instead of stopping, then
-calls `ensure_complete`, which fails while one of them does not serve (the sender tries again). Keep `resolve_link_token` for links that sign
-someone in, reset a password or accept an invitation: they end with the tenant that issued them.
-
-**One row per tenant** (a state, a lock row, totals; unique key: `tenant_id` alone): on a split `OnSplit::Copy` or
-`OnSplit::Stay`. On a merge the row moves when the receiving tenant has none. When both have one:
-
-| Declaration | Result |
-| --- | --- |
-| `one_per_tenant(&[…], …)` | the receiving tenant's row stays; the merged tenant's is dropped with the rows that `follow` it (plan: action `drop`, warning `relocation_rows_dropped`) |
-| `one_per_tenant_combined(table, …, hook)` | the `CombineRow` hook folds the merged tenant's row into the receiving tenant's, exactly once per run, in the transaction of the copy (plan: action `combine`), and points the rows that `follow` it to the receiving tenant's row. An error refuses the merge |
-| `stay`, `copy_on_split` | conflict `one_per_tenant` in the plan: the merge does not start |
-
-A key without a UUID (`(tenant_id, name)`) means the same on both sides only by name: when both tenants have it, a merge
-keeps the receiving tenant's value and warns `relocation_rows_existing`.
-
-**Test it** with the test kit, on both databases:
-
-```rust
-let app = TestApp::builder(test).module(crate::module()).tenant("acme").placement("spare").build().await.unwrap();
-assert_eq!(autoxide_testkit::relocation_violations(&app).await.unwrap(), Vec::<String>::new());
-// … units with `OrgTree::insert`, rows through the module's own API …
-let north = app.split_tenant("acme", north, "acme-north", "spare").await.unwrap();
-// … parent, child and join rows of the branch are in `north.db()`, none is left at `acme` …
-let acme = app.merge_tenant("acme-north", "acme", root).await.unwrap();
-```
-
-The rest of this section is the unstable tier (`unstable::tenancy`). A table with its own handling (a
-hash chain) implements `RelocateTable` (`Relocation::custom`), as `audit` does. A rule about the whole run (a cap
-the receiving tenant would exceed) is a contributed `RelocationCheck`, as `webhooks` does: its refusals block the plan
-and the start, and stop the run before anything is copied. Override `applies` to skip the kinds the check does not
-concern (`webhooks` checks merges only), so those runs do not load the moving ids for it. A turned-off module's rows
-move too: register the same check in `Module::dormant` with `context.relocation_check`; it is asked only when the
-source database has the module's tables, and `RelocationContext::target_has_module` tells whether the target has them.
-
-**A merge never widens access at the receiving tenant.** A row that applied to the whole merged tenant (a recipient of
-every event, a tenant-wide grant, a way to sign in) would apply to the whole receiving tenant. Answer
-`RelocationCheck::narrow` with a `Narrowed`: `write` limits the row to the branch (`RelocationContext::merged_root`, the
-unit the merged tenant becomes) or brings it turned off, `leave_out` keeps rows (and those that `follow` them) from
-coming, `warn` tells the operator in the plan. When leaving a row behind does harm (a ban would be lifted), refuse the
-merge in `refusals` and say what to do first. `webhooks` and `auth` do this. `ephemeral` tables need nothing. The hook is
-asked for the plan, at the end of the freeze step and by the copy, and must depend on the rows of the two tenants alone;
-an answer that does not fit the tables ends the run with nothing copied. When the receiving tenant's own row must change
-because of what arrived (a file both have, hidden by a record of the merged tenant), do it in `complete_merge`, in the
-transaction of the copy; never widen anything there. `files` does this.
-
-**A split must not lift a restriction.** Rows travel by unit, so one that binds the people of the branch from outside it
-stays behind. When it is a row of a unit above the branch, declare the table `binding_below`. For the rest (a ban that
-comes from a role held elsewhere), write it for the new tenant in `RelocationCheck::complete_split`: it gets the new
-tenant's handle in the transaction of the copy, once the rows of the branch are there, and `RelocationContext::moved`
-tells which units and rows go, `leaves` which of them the source keeps no row of. The other way round, `keep_on_split`
-keeps at the old tenant a restriction held in the branch, before the clean step deletes the branch's rows. `split_warnings` tells the operator in the
-plan. `auth` does all three.
-
-Two tenants that grew apart can hold the same built-in row under a unique name (an `admin` role): a merge would stop on a
-`unique` conflict. Declare `.merge_remap("x_roles", &[("x_members", "role_id")], hook)`: on a merge, the `MergeRemap`
-hook returns one-to-one `(merged tenant's id, receiving tenant's id)` pairs read from both tenants; the kernel does not
-copy a mapped row nor the rows that follow it (the receiving row's own children win), and rewrites the listed references
-(and those of a `referenced` table on it) to the receiving tenant's row. Keys are compared with the receiving tenant as
-rewritten, so a rewritten reference that collides on a unique index there is a plan conflict. The hook is asked by the
-plan and at the end of the freeze step; the copy and verify steps use the answer stored then. A pair whose target row does
-not exist (`tenancy.relocation_remap_missing`) or an answer that breaks the contract
-(a `tenancy.relocation_remap_*` code naming the broken rule) blocks the run. Contract details: `MergeRemap`.
-
-### Sandboxes
-
-A sandbox is a test copy of a tenant: its configuration, none of its personal data
-([guide](guides/sandbox.md)).
-
-- **Partners are simulated by the kernel** for every contract it wraps (`SmsSender`, `WebPushSender`,
-  `MobilePushSender`, `Mailer`). Do not branch on `TenantContext::is_sandbox()`; a partner contract your module
-  defines swaps in its simulation in one place.
-- **Copy configuration** with a contributed `SandboxCopy`, run once while the sandbox is created: write through your
-  own service (`context.principal`), skip what `copied(context.sandbox, kind, id)` already finds, record each copy with
-  `link_copy`, skip and log a row that cannot be written. Never copy users, orders, ledgers, documents, private files,
-  secrets or partner accounts.
-
+- Do not put it together from `create_table`, `drop_table` and `rename_table`: on SQLite `drop_table` applies the
+  `ON DELETE` of the foreign keys that reference the table, as deleting its rows would.
+- Declare everything the table keeps: a `CHECK`, `UNIQUE`, default or foreign key of its own that is left out is gone.
+- A column left out must be named: `Rebuild::to(…).drop_column("legacy_code")`. Drop an index that uses it first
+  (`plan.drop_index`), else the migration fails with `kernel.migration_rebuild_used`. The body of a Postgres trigger
+  function is not checked: change it in the same migration.
+- Values are copied as they are; a new column type converts them by the rules of each database, which differ. Convert
+  them, or fill a column that becomes `NOT NULL`, with a [data step](#data-steps) before the rebuild.
+- Give the rebuild a migration of its own: on SQLite foreign keys are off while that migration runs, so a `DELETE` in it
+  does not cascade. Rows left referencing nothing fail it with `kernel.migration_foreign_keys`, and nothing changes.
+- On Postgres it copies every row under an exclusive lock and does not keep grants, comments, storage parameters,
+  extended statistics, publications, rules, `REPLICA IDENTITY` or `UNLOGGED` of the table; it refuses a table with row
+  level security, partitions or a view on it (`kernel.migration_rebuild_lossy`). For such a table, or a large one, use `alter_table` there and rebuild on SQLite only
+  (`match plan.backend()`).
 
 ### Data steps
 
@@ -498,6 +371,13 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
   the version it read (428), shows it to the person and, when the record changed before the approved command ran, turns
   your 412 into `kernel.approval_outdated` (nothing done, ask again). A command that creates the record the first time
   and replaces it afterwards takes [`Precondition`](#create-or-replace) instead.
+- **Only a signed-in person** (the service refuses API keys): declare `extensions(("x-session-only" = json!(true)))` in
+  `#[endpoint]`, so OpenAPI lists `bearer` without `apiKey`; refuse the key before looking anything up, so the answer
+  does not tell which records exist.
+- **A `POST` that only reads** (its input does not fit a URL: a check, a preview): register it with
+  `Routes::reads_only()`, else callers with read-only access get 403 `read_only_access` and a read-only tenant refuses
+  it. Only for a handler that saves, sends and queues nothing; `checks.reads_only().merge(writes)` marks the routes
+  added so far. Its MCP tool is `.read_only()`.
 - **Docs**: a `///` summary, the permission, and a `description` for every response naming its error `code`s —
   English, for callers.
 - **Input**: JSON bodies with `ValidJson<T>`. A field the service checks is checked only there; the service collects
@@ -642,7 +522,7 @@ match checked.claim(&transaction, Some(&id.to_string())).await? { // INSIDE it: 
 - A person or an agent? `principal.via_mcp()` is true for every call through `/mcp`, the kernel's tools included, and
   in work that runs later from its snapshot (the rows of a bulk import started with `kernel.create_import`); a client
   cannot set or drop it. `principal.actor_kind()` tells the credential (`Agent`: an agent's API key or OAuth client),
-  over REST and GraphQL too. "A person did this directly" = `actor_kind() == ActorKind::Human && !via_mcp()`. Events
+  over REST too. "A person did this directly" = `actor_kind() == ActorKind::Human && !via_mcp()`. Events
   recorded with `Actor::from(&principal)` carry both (`event.actor.kind()`, `event.actor.via_mcp`). A subscriber that
   calls code taking a `&Principal` rebuilds it with `Principal::from_actor(&event.actor, event.tenant.id())`: same person,
   credential and MCP mark, no permission at all; use it only to say who acts, decide nothing from it. Work that needs the person's permissions keeps `principal.snapshot()`
@@ -653,8 +533,7 @@ match checked.claim(&transaction, Some(&id.to_string())).await? { // INSIDE it: 
   the server at start.
 - Breaking change: a new tool, the old one as `Deprecation::tool(…).successor(…)` in `Manifest::deprecations`.
 
-Everything a module declares is listed at `GET /api/v1/kernel/modules`; GraphQL fields come from the REST handlers
-([graphql](openapi.json)). After changing the API or settings run `cargo xtask regen` (this repository) —
+Everything a module declares is listed at `GET /api/v1/kernel/modules`. After changing the API or settings run `cargo xtask regen` (this repository) —
 `docs/openapi.json`, `docs/mcp-tools.json`, `docs/events.json`, `.env.example`.
 
 ## Input size and cost
@@ -727,17 +606,9 @@ A module that declares `provides` must publish the trait in every `start` (not d
 leave the module out with `AUTOXIDE_MODULES` instead. Do not write `context.require::<…>().ok()` for a trait you can
 do without: if a module publishes it after you asked and found nothing, the start fails.
 
-**When a tenant's plan may leave the other module out**, take `context.later::<dyn Trait>()` in `start` and, while serving,
-`handle.for_tenant(&tenant).await?`: `None` when nobody publishes the trait **or this tenant's plan does not include the
-module that does**. One check, one meaning: "this tenant does not have it". The provider checks nothing.
-`context.later_contributions::<dyn Trait>()` has the same `for_tenant`. `get()` and `all()` ignore plans: only for what no plan
-may turn off (erasing a person's data, a consent, a virus scan). `require` and `optional` ignore plans too: use them for a
-module every tenant has (`always_enabled`), or when your own module is useless without it and is sold with it. `later` also
-serves two modules that need each other: neither can start first.
-
-The kernel already refuses your own routes, tools, jobs, events and inbound webhooks for a tenant whose plan leaves your
-module out. Only a public endpoint that finds the tenant from a link's token asks itself:
-`TenantDirectory::module_enabled(&tenant)`.
+**Two modules that need each other**: neither can start first, so take `context.later::<dyn Trait>()` in `start` and read it
+with `handle.get()?` while serving (`None`: nobody publishes the trait). `context.later_contributions::<dyn Trait>()`
+is the same for contributed traits.
 
 **Records others attach things to** (`autoxide_kernel::unstable::resource`): `context.resource_type("shop.item",
 resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has_children`, `children` have defaults);
@@ -800,7 +671,7 @@ must come down, detaching is not enough: a public file stays open at its address
   neither `withdraw` nor `Removed` does. `Held::not_held` names what could not be held. It counts against the storage quota but is held even over it. When a person asks for
   erasure, tell them what you keep and why.
 - Attach every file a record shows, at every write: a record that only stores a file's id does not keep it public.
-- Mark the route or job that takes content down `allowed_while_read_only()` ([below](#work-that-must-run-while-a-tenant-is-read-only)),
+- Mark the route or tool that takes content down `allowed_while_read_only()` ([below](#work-that-must-run-while-a-tenant-is-read-only)),
   not the one that shows it again.
 - This server refuses the file at once; a CDN and signed download addresses take a little longer. Limits and the rest of
   the rules: the documentation of `RecordFiles` ([modules/files/src/api.rs](../modules/files/src/api.rs)).
@@ -880,10 +751,12 @@ needed).
 - Implement `PersonalData` (the user's data as JSON, no secrets) and contribute it: it appears in
   `GET /api/v1/auth/me/export`.
 - Implement `PersonalData::people` too: the ids of the users whose data that handler deletes, one page (`page.read(find,
-  column)` per table, `page.merge([…])`). The person's account may be in another tenant (staff of the parent tenant), whose
+  column)` per table, `page.merge([…])`). The person's account may be in another tenant (platform staff who worked here under a support grant), whose
   deletion sends no event here: the nightly check of `privacy` finds them through this list
-  ([PRIVACY](PRIVACY.md#people-whose-account-is-gone)). List only ids known to be user accounts (never one a caller typed
-  and nobody checked), and only while something is left to delete. Example: `modules/notes/src/service/privacy.rs`.
+  ([PRIVACY](PRIVACY.md#people-whose-account-is-gone)). It erases only people whose account deletion is on record and counts in this
+  tenant; an id without an account is not enough. List only ids known to be user accounts (never one a caller typed
+  and nobody checked), and only while something is left to delete. Also through this list, staff find that the tenant holds data
+  about someone without an account here, and can erase it when that person asks. Example: `modules/notes/src/service/privacy.rs`.
 - Subscribe to `privacy::USER_DELETED` and delete the user's rows (`privacy::deleted_user(event)`); it may arrive
   twice.
 - `Manifest::retention`: one `privacy::RetentionPolicy` per kind (`<module>.<kind>`, `DataCategory`,
@@ -932,8 +805,7 @@ needed).
 - `Module::dormant`: a turned-off module still exports and deletes — register `context.personal_data`,
   `context.subject_data` and `context.on_user_deleted` built without the service (`modules/notes/src/lib.rs`), keep clean-up with
   `context.retention_job` (`modules/notifications/src/lib.rs`), delete what you keep outside the tenant's database
-  with `context.before_tenant_erased`, and keep split / merge rules with `context.relocation_check`
-  (`modules/webhooks/src/lib.rs`).
+  with `context.before_tenant_erased`.
 - Fields holding personal data: without `<module>.read_personal` (`principal.sees_personal(&…)`), the service masks them
   (`privacy::mask_email`, `mask_phone`, `mask_url`, `mask_text`), and the handler wraps the answer in
   `version::Masked` so the masked body gets its own `ETag`. A record that can be shared: read the source of the access with
@@ -955,15 +827,12 @@ needed).
   Accounting entries are append-only with a stable `reference`. The core keeps no ledger and never holds money.
 - Templates a tenant writes go through `unstable::template::TemplateEngine` (`validate` on save, `render` to print).
 
-## Plans: features and limits
+## Limits per tenant
 
-A tenant's plan ([guide](guides/plans.md)) decides its modules, features and limits. The kernel enforces modules
-itself (`403 module_not_enabled`, tools hidden, jobs wait; a suspended subscription answers `403 tenant_read_only`
-to writes, [except what the law requires](#work-that-must-run-while-a-tenant-is-read-only)); a foundation module returns `true` from `Manifest::always_enabled`. Features and limits are declared in
-`Manifest::features` / `Manifest::limits` and checked with `context.kernel::<EntitlementsHandle>()`
-(`modules/notes`, limit `notes.notes`):
+Every module is on for every tenant; what differs per tenant is how much it may use ([guide](guides/limits.md)). Declare
+limits in `Manifest::limits` and check them with `context.kernel::<EntitlementsHandle>()` (`modules/notes`, limit
+`notes.notes`):
 
-- Feature: `entitlements.require_feature(tenant.id(), &EXPORT).await?` (`403 feature_not_enabled`).
 - Count or amount (`Limit::count`, `Limit::amount`): reserve **before** the write transaction (never inside: SQLite
   has one writer), then confirm or release:
 
@@ -984,29 +853,22 @@ to writes, [except what the law requires](#work-that-must-run-while-a-tenant-is-
 
 ### Work that must run while a tenant is read-only
 
-A tenant is read-only when an operator says so (`{"read_only": true}`) or when its plan is suspended. Some work must run
-anyway because a person is entitled to it at any time. One mark, `allowed_while_read_only()`, lifts both kinds:
+A tenant is read-only when an operator says so (`{"read_only": true}`). Its jobs, schedules and events go on; what is
+refused is a change somebody asks for. Some of those must run anyway because a person is entitled to them at any time. Mark
+them `allowed_while_read_only()`:
 
-| Mark | Without it, in a module governed by plans |
+| Mark | Without it |
 | --- | --- |
-| `Routes::allowed_while_read_only` | writes answer `403 tenant_read_only` (an operator's read-only blocks them in every module) |
-| `JobRegistration::allowed_while_read_only` | the tenant's jobs wait until the plan is active again |
-| `JobRegistration::allowed_outside_plan` (experimental) | the same, and also when the plan does not include the module: only for finishing the deletion of a person's data |
-| `Subscription::allowed_while_read_only` | the event is skipped for good, not delivered later ([catching up](#events-missed-while-the-module-was-off)) |
+| `Routes::allowed_while_read_only` | writes answer `403 tenant_read_only` |
 | `Tool::allowed_while_read_only` | an MCP tool that writes answers `tenant_read_only`, like the route |
 
-- Use it only for: withdrawing consent or unsubscribing, erasing or taking down on request (and the staff route, job or
-  handler that finishes it), a link in a mail that confirms an address, a record or notice the law sets a deadline for
+- Use it only for: withdrawing consent or unsubscribing, erasing or taking down on request (and the staff route that finishes it), a link in a mail that confirms an address, a record or notice the law sets a deadline for
   (a data breach). Never for the module's ordinary work, nor because a customer asks to keep writing: read-only is how a tenant stops changing data. Say in a comment which duty it serves.
 - Mark only the routes that do that and nothing else (`routes![take_down].allowed_while_read_only().merge(…)`). A route
   that also does ordinary work (give **or** withdraw) calls `TenantDirectory::ensure_writable` for the rest.
 - A route that takes the tenant from a token does not call `ensure_writable`; still mark it, because the request may name
   the tenant too.
-- Mark the subscriptions through which another module tells yours to stop: `privacy.consent_recorded`,
-  `privacy.processing_restricted` ([PRIVACY.md](PRIVACY.md)). A plan without your module still skips them.
-- No mark needed: `privacy::USER_DELETED` (always delivered to a subscription by that name, even when the plan does not
-  include the module), `privacy::SubjectData` (called directly, whatever the plan), and cleanup schedules (jobs of the whole database, which no plan holds back).
-- It lifts read-only alone: sign-in, permissions, limits, a suspended tenant and a module outside the plan still refuse.
+- It lifts read-only alone: sign-in, permissions, limits, and a suspended tenant still refuse.
 - Mark a tool only when its REST endpoint is marked and it calls the same service with the same permission.
 
 Examples: `modules/privacy/src/http/mod.rs`, `modules/notifications/src/unsubscribe.rs`.
@@ -1024,7 +886,7 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
 - **Settings**: `Setting` read in `configure`; prefix `AUTOXIDE_<NAME>_` in this repository, your own prefix
   (`ACME_…`) elsewhere. A setting without a sensible default (a signing key, the address of a site) gets none: the server
   then refuses to start until it is set. Commands that only print what the program declares (`openapi`, `mcp-manifest`,
-  `events-manifest`, `graphql-schema`, and `cargo autoxide check` through them) read its `with_example(…)` instead, or a
+  `events-manifest`, and `cargo autoxide check` through them) read its `with_example(…)` instead, or a
   random text for a secret without one, so the example must be a value the setting accepts.
 - **Jobs**: handlers with `context.job`, recurring ones in `Manifest::schedules` ([schedules](#schedules)), enqueue with
   `JobQueue`. Handlers are retried, so they must be safe to run twice.
@@ -1048,7 +910,7 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
 
 ```rust
 .schedules([
-    // Every hour, one job per database: `JobContext::tenant` is `None`.
+    // Every hour, one job for all tenants: `JobContext::tenant` is `None`.
     Schedule::new("shop.clean", CLEAN, Duration::from_secs(3600)),
     // Each day at midnight in Vietnam, one job for EACH tenant: `JobContext::tenant` is that tenant.
     Schedule::daily("shop.close_day", CLOSE_DAY, "00:00", "Asia/Ho_Chi_Minh")
@@ -1063,19 +925,17 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
   ran does not run any more. Write the job to do everything due by now
   ("close every day still open"), not one day's share. The first start with a new schedule also runs its current turn.
 - `for_each_tenant` queues every active tenant created before the turn started; one created during a turn starts with the
-  next. A tenant that is moving, in maintenance or being provisioned gets its job when it is active again, if the turn has
-  not ended. A suspended tenant, or one whose plan lacks the module or is read-only, is skipped for the turn.
+  next. A tenant that is still being provisioned, or whose database waits for migrations, gets its job when it is served, if
+  the turn has not ended. A suspended tenant is skipped for the turn.
 - Use `for_each_tenant` instead of a whole-database job that opens tenants one by one: no `CrossTenant` reason is needed,
   and one failing tenant is retried alone. Each turn leaves one finished job row per tenant for 7 days: prefer daily turns
   to frequent ones when tenants are many.
 - Turning an existing whole-database schedule into one `for_each_tenant`: give it a new job kind (servers of the previous
   version still run beside the new ones during a rolling upgrade).
-- On a split a waiting job stays with the source tenant, on a merge it goes to the receiving one; declare the kind in
-  `Manifest::relocation` only to change that.
 
 ### Events missed while the module was off
 
-A module that is off for a tenant (turned off on the server, not in the plan, held read-only by the plan) gets no events,
+A module turned off on the server (`AUTOXIDE_MODULES`) gets no events,
 and they are not delivered later. A module that keeps a copy of other modules' state through events names a job that
 compares its copy with the current state:
 
@@ -1087,9 +947,8 @@ Manifest::new("engage", "…").after_missed_events(RECONCILE) // a kind register
   again, however long it was off. The changes behind the missed events are visible to it.
 - Not promised: which events were missed or how many; the job works from the current state, read through the other modules'
   traits. New events arrive meanwhile as usual, so compare `occurred_at` as always.
-- The kind is neither `allowed_while_read_only` nor a retention job of `dormant`: it would run while the module is off.
-- The job has a `null` payload and `JobContext::tenant`. It may run when nothing relevant happened. After a plan includes
-  the module again it starts within `AUTOXIDE_JOBS_BLOCKED_DELAY_SECONDS` (an hour by default).
+- The kind is not a retention job of `dormant`: it would run while the module is off.
+- The job has a `null` payload and `JobContext::tenant`. It may run when nothing relevant happened.
 - The first installation of a module is not a return: fill initial state with a `TenantSeed` or a task.
 - The same kind can also be on a `for_each_tenant` schedule (a nightly check of the copy).
 
@@ -1241,11 +1100,10 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 
 - Also: `app.database()`, `app.api::<dyn Trait>()`, `app.module_names()`, `app.control_plane_tables()`.
 - Domains: `.domain(tenant, host)` / `.domain_on(tenant, host, org)` ([One site per unit](#one-site-per-unit)).
-- Read-only plan: keep a `FakePlans`, pass it with `.plans(&plans)`, then `plans.set_read_only(tenant_id, true)`. Use a
-  tenant declared with `.tenant(…)`: the platform tenant and `always_enabled` modules are never restricted by a plan.
-  `plans.set_modules(tenant_id, &["shop"])` gives a tenant only those modules: test what yours does without the others.
+- Read-only tenant: `app.set_read_only("acme", true).await`, for a tenant declared with `.tenant(…)` (the platform tenant is
+  never read-only).
 - Events and jobs run only when the test asks: `app.deliver_events()` is one delivery round, `app.run_jobs()` one round
-  of due jobs (schedules queued first), **at most one job per module** (and per database). To finish everything, call
+  of due jobs (schedules queued first), **at most one job per module**. To finish everything, call
   both until they return 0.
 - Personal data: `app.personal_data_modules()` / `app.subject_data_modules()` name the modules that registered
   `PersonalData` / `SubjectData`. Assert yours is there, also with `.module_turned_off(…)`.
@@ -1289,7 +1147,7 @@ Foundation modules only (the list in `crates/app/src/modules.rs` is closed). Reg
 3. `crates/app/src/modules.rs`, in `all()`: `Box::new(autoxide_<name>::module())`, after the modules it requires.
 
 Dependencies are `<library>.workspace = true`, with `license.workspace = true` and `[lints] workspace = true`. Done
-means `./gate.sh --quick` green before each commit and the full `./gate.sh` (both databases) before a release
+means `./gate.sh --quick` green before each commit; CI runs both databases before a release
 ([`AGENTS.md`](../AGENTS.md)).
 
 ## A module in its own repository
@@ -1383,7 +1241,7 @@ Rules that do **not** apply to a module in its own repository:
 | --- | --- |
 | `layout`, `license`, `lints`, `test-binary`, `module-import` | Conventions of the core workspace (crate folders, shared license and lints, one test program) or knowledge of the other modules. Your copy of the example already carries the lints; `module-import` is replaced by the compiler, which refuses the private parts of another module |
 | `unwrap` / `expect` / `panic!` / `unsafe` | Enforced by the lints, not by a text rule: the example's `[workspace.lints]` denies `clippy::unwrap_used`, `expect_used`, `panic` and forbids `unsafe`, and `check.sh` runs `cargo clippy -- -D warnings` |
-| Table ownership, foreign keys, indexes, tenant leaks | Read from the database, so the test kit checks them (`schema_ownership_violations`, `schema_tenancy_violations`, `relocation_violations`, `leak_check`): keep those tests |
+| Table ownership, foreign keys, indexes, tenant leaks | Read from the database, so the test kit checks them (`schema_ownership_violations`, `schema_tenancy_violations`, `leak_check`): keep those tests |
 | Route prefix | Structural: `StartContext::routes` mounts every route of the module under `/api/v1/<module>`, so there is no way to register one outside it |
 | `testing-feature` | Covered by `host-tier` for a module outside the repository |
 | `exhaustive`, `deprecated-note`, `stable-*`, `api-*`, `mcp-tool-contract`, `mcp-approval`, `mcp-page-count`, `arazzo`, `event-payload`, `setting-tier`, `cross-tenant` | The compatibility promises, generated catalogs and audit lists of the core's own API; your module's contract and versioning are yours |
@@ -1459,7 +1317,7 @@ release. A module without them needs no `unstable` feature in `[dependencies]`.
 | --- | --- | --- |
 | [Offline sync](#offline-sync) | `unstable::sync` (`SyncResource`, `SyncLog`, `SyncChange`, `ChangesQuery`, `create_table`, `drop_table`), `Manifest::unstable(…).sync_resources` | `service.rs`, `http.rs`, `lib.rs`, `migration/m0001_create_note.rs` |
 | Sharing a record with people and groups | `unstable::access` (`Shares`, `ShareTarget`, `ShareKind`, `ShareRelation`) | `permissions.rs`, `service.rs` |
-| [Plans: limits](#plans-features-and-limits) | `unstable::entitlement` (`Limit`, `EntitlementsHandle`, `UsageCounter`) | `service.rs` |
+| [Limits](#limits-per-tenant) | `unstable::entitlement` (`Limit`, `EntitlementsHandle`, `UsageCounter`) | `service.rs` |
 | Feature flags | `unstable::flags` (`Flag`, `FeatureFlags`) | `service.rs` |
 | [Content a scanner may read](guides/content-scanning.md) | `unstable::content` (`ContentKind`, `ContentField`, `ContentSource`), `Manifest::unstable(…).content` | `content.rs`, `lib.rs` |
 
@@ -1468,9 +1326,10 @@ Its tests reach further into the experimental tier than a module's tests need to
 `unstable::access::{StepUp, PermissionCatalog}`, and the test kit's `unstable` feature (`MemoryIdempotencyStore`). The
 module in `examples/external-module/bookmarks` tests with the stable contract only.
 
-## What every module covers
+## What a module can cover
 
-A module is finished when it covers each row, or its docs say why it does not need one.
+MCP is required: what an endpoint does has a tool with the same permission (rule `mcp-parity`). The other areas are optional: add one
+when the people who use the module need it.
 
 | Area | Covered when | Extension point |
 | --- | --- | --- |
@@ -1481,27 +1340,26 @@ A module is finished when it covers each row, or its docs say why it does not ne
 | Global search | Records people look for are found, within the caller's permissions | [`FinderSource`](#global-search) |
 | Overview | A few key figures, limited to the caller's permissions and units | [`FigureSource`](#overview-figures) |
 
-The core calls no AI provider: a module outside this repository does the scanning. Covering AI is part of building a
-module; turning it on is each tenant's choice. While it is off, everything else in the module works. Once a tenant turns
-it on with its own provider account, it works at once, existing records included, with no further development. Test both
-states, and a provider failure, which must not break the main operation.
+The core calls no AI provider: a module outside this repository does the scanning, and turning it on is each tenant's
+choice. A module that declares its fields works fully while scanning is off. Test both states, and a provider failure,
+which must not break the main operation.
 
 ## Checklist
 
-- [ ] [Six areas](#what-every-module-covers) covered, or the reason written down
+- [ ] MCP tools for the endpoints; the [optional areas](#what-a-module-can-cover) your users need
 - [ ] Only `pub mod api` and `pub fn module`; registered once
 - [ ] Tables `<module>_…`, UUIDv7 ids, `tenant_id` first in every key and index, indexes for lists and lookups,
       migrations with `down`; event and job tables from `helper_tables`
 - [ ] Every handler and tool requires a declared permission; units: `ScopedPermission`, `principal.scope`,
       `require_write_at` in the transaction
 - [ ] Logic only in the service; each write records its event in the same transaction
-- [ ] Every route documented (summary, permission, every response); MCP tools for what agents should do
+- [ ] Every route documented (summary, permission, every response)
 - [ ] Error codes prefixed and translated
 - [ ] Personal data exported, deleted on `USER_DELETED`, also when dormant; data about people without an account through
       `SubjectData`
 - [ ] Money as integer minor units + currency; balances with `adjust`, locks in id order
 - [ ] Limits reserved before the write, confirmed or released after
 - [ ] Input size and per-request cost bounded ([Input size and cost](#input-size-and-cost))
-- [ ] Every tenant-level table in `Manifest::relocation` ([Splitting and merging tenants](#splitting-and-merging-tenants))
-- [ ] Tests on both databases: concurrency, tenant leak, branch leak, table rules, split and merge
+- [ ] Sealed columns, access tables and unexported tables declared ([how](#what-a-tenants-tables-declare))
+- [ ] Tests on both databases: concurrency, tenant leak, branch leak, table rules
 - [ ] Generated files current (`cargo xtask regen`) and checks green

@@ -13,9 +13,9 @@
 
 use crate::time::Timestamp;
 
-use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::ExprTrait as _;
 use sea_orm::sea_query::{Alias, Expr, Query as SqlQuery};
+use sea_orm::{ConnectionTrait, DatabaseTransaction};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
@@ -148,17 +148,20 @@ impl crate::event::Event for JobFinished {
     const NAME: &'static str = "kernel.job_finished";
 }
 
-/// Emits `kernel.job_finished` for job `id` of tenant `tenant`, if it is a job someone requested.
-pub(crate) async fn announce(tenant: &TenantContext, id: Uuid, failed: bool) -> Result<(), Error> {
+/// Emits `kernel.job_finished` for job `id` of tenant `tenant` in `transaction`, if it is a job someone requested.
+pub(crate) async fn announce(
+    transaction: &DatabaseTransaction,
+    tenant: &TenantContext,
+    id: Uuid,
+    failed: bool,
+) -> Result<(), Error> {
     let select = SqlQuery::select()
         .columns(["kind", "label", "requested_by"])
         .from(Alias::new(TABLE))
         .and_where(Expr::col(Alias::new("id")).eq(id))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .to_owned();
-    // Đọc ngay sau khi ghi kết quả job: `fresh_connection` thấy bản vừa commit; pool đọc có thể là bản sao đọc còn trễ
-    // (không thấy dòng → bỏ lỡ thông báo cho người yêu cầu).
-    let Some(row) = tenant.database().fresh_connection().query_one(&select).await? else {
+    let Some(row) = transaction.query_one(&select).await? else {
         return Ok(());
     };
     let Some(requested_by) = row.try_get::<Option<Uuid>>("", "requested_by")? else {
@@ -173,17 +176,15 @@ pub(crate) async fn announce(tenant: &TenantContext, id: Uuid, failed: bool) -> 
     };
     // Outbox của kernel ghi thẳng vào bảng event của kernel; bộ phát đọc nó ở lượt hỏi kế tiếp.
     let outbox = crate::event::Outbox::of_kernel();
-    let transaction = tenant.database().begin_write().await?;
     outbox
         .record(
-            &crate::db::Raw::of(&transaction),
+            &crate::db::Raw::of(transaction),
             tenant,
             Actor::system(),
             Some(format!("kernel.job:{id}")),
             &event,
         )
         .await?;
-    transaction.commit().await?;
     Ok(())
 }
 

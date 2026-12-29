@@ -1,4 +1,4 @@
-//! The catalog of declared settings, the checks on module declarations, and copying settings to a sandbox.
+//! The catalog of declared settings and the checks on module declarations.
 //! Moved out of `settings.rs` unchanged.
 
 use super::*;
@@ -87,33 +87,4 @@ pub(crate) fn declaration_problems(
         seen.push(setting.name);
     }
     problems
-}
-
-/// Copies every NON-secret setting from `source` to `target` (sandbox): a secret (partner connection
-/// information) never crosses; the sandbox uses fakes. A setting `target` already has is kept. Returns the
-/// number of new rows.
-pub(crate) async fn copy_plain(
-    source: &TenantContext,
-    target: &TenantContext,
-) -> Result<u64, Error> {
-    let rows =
-        source.db().read().find::<SettingRow>().filter(SettingRow::SECRET.eq(false)).all().await?;
-    let write = target.db().begin_write().await?;
-    let mut copied = 0;
-    for row in rows {
-        copied += write
-            .insert(SettingRow {
-                tenant_id: TenantKey::new(target.id()),
-                name: row.name,
-                value: row.value,
-                secret: false,
-                updated_by: None,
-                updated_at: row.updated_at,
-            })
-            .on_conflict_do_nothing([SettingRow::TENANT_ID.key(), SettingRow::NAME.key()])
-            .exec()
-            .await?;
-    }
-    write.commit().await?;
-    Ok(copied)
 }

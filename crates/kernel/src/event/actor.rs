@@ -15,8 +15,8 @@ pub struct Actor {
     /// An anonymous stranger who is not logged in (a sign-up, a contact request, a consent given on a public page)
     /// — different from the system, even though neither has a `user_id`.
     pub public: bool,
-    /// The path through which the actor entered the tenant: directly, delegated from a parent
-    /// tenant, or the platform staff's support access - the tenant's audit shows who came in by which path.
+    /// The path through which the actor entered the tenant: directly, or by the
+    /// platform staff's support access - the tenant's audit shows who came in by which path.
     pub access: crate::access::AccessPath,
     /// Kind of actor; `None`: inferred from `user_id` / `public` as before.
     pub kind: Option<crate::access::ActorKind>,
@@ -76,7 +76,7 @@ impl From<&crate::access::Principal> for Actor {
             api_key_id: principal.api_key_id(),
             public: false,
             // Client OAuth làm thay người dùng: audit ghi grant của nó.
-            // Đường vào khác (uỷ quyền, hỗ trợ, luật tự động — chốt chống lặp của `automations` đọc nó) giữ nguyên.
+            // Đường vào khác (hỗ trợ, luật tự động — chốt chống lặp của `automations` đọc nó) giữ nguyên.
             access: match (principal.oauth(), principal.access()) {
                 (Some(oauth), crate::access::AccessPath::Direct) => {
                     crate::access::AccessPath::OAuthGrant(oauth.grant_id())

@@ -188,7 +188,11 @@ async fn diagnose_local(settings: Settings) -> Vec<Line> {
     // Record của module khớp schema rồi mới khởi động; lỗi nào cũng báo ở `modules`.
     let started = if migrated {
         match modules.check_records(&database).await {
-            Ok(()) => modules.start(&database),
+            // Sổ khách như lúc chạy thật (`runtime.rs`): bước kiểm của module thấy mọi khách.
+            Ok(()) => modules.start_in(&autoxide_host::tenancy::registry(
+                database.clone(),
+                config.tenancy.clone(),
+            )),
             Err(error) => Err(error),
         }
     } else {
@@ -216,7 +220,6 @@ async fn diagnose_local(settings: Settings) -> Vec<Line> {
     } else {
         lines.extend(skipped(["secret_key"]));
     }
-    // Sau khi (thử) khởi động module: lúc đó xem được cả database của từng placement.
     if usable && let Some(finding) = probe_dormant(&modules, &database).await {
         lines.push(line("modules_turned_off", Some(finding)));
     }
@@ -237,10 +240,6 @@ async fn diagnose_local(settings: Settings) -> Vec<Line> {
                 Some(Finding::warning(format!("cannot look for tables of no module: {error}"))),
             )),
         }
-    }
-    // Như `Runtime::close`: `upgrade` gọi `doctor` trong cùng tiến trình, nên pool placement phải đóng thật.
-    if let Some(registry) = modules.tenancy() {
-        autoxide_host::tenancy::close_placements(&registry).await;
     }
     let _ = database.close().await;
     lines

@@ -46,8 +46,6 @@ impl Module for AddressModule {
             "Administrative units of Vietnam (provinces and communes after the 2025 merger) and \
              address checks, shared by every tenant.",
         )
-        // Module nền: không gói nào tắt được.
-        .always_enabled()
         .migrations(migration::all)
         .control_plane_tables([
             "address_dataset",
@@ -66,7 +64,7 @@ impl Module for AddressModule {
         .schedules([import::schedule()])
         .cross_tenant(cross_tenant::ALL)
         .translation("vi", include_str!("../locales/vi.json"))
-        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "Sáu thứ mỗi module phủ đủ").
+        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "MCP bắt buộc, năm thứ làm khi cần").
         .unstable(|unstable| {
             unstable.content(
                 [],

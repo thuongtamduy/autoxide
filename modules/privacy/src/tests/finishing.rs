@@ -11,12 +11,10 @@ use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
 use autoxide_kernel::job::{JobContext, JobHandler as _};
 use autoxide_kernel::module::{Later, Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{PeoplePage, PersonalData, USER_DELETED, deleted_user};
-use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::accounts::AccountPresence;
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
-use autoxide_kernel::unstable::job::Deferred;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -98,55 +96,10 @@ impl Module for ShelfModule {
     }
 }
 
-/// Gói của khách: mọi module, cho tới khi `off` thì không còn module nào.
-#[derive(Default)]
-struct NoModules {
-    off: AtomicBool,
-}
-
-#[autoxide_kernel::async_trait]
-impl Entitlements for NoModules {
-    async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        let plan = TenantEntitlements::default();
-        let on = plan.clone().enable_module("privacy").enable_module("shelf").enable_module("auth");
-        Ok(Arc::new(if self.off.load(Ordering::SeqCst) { plan } else { on }))
-    }
-
-    async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn confirm(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn release(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-}
-
 /// Mỗi người có hai mục ở module kia, một yêu cầu xoá và một yêu cầu hạn chế đang mở; rồi mất tài khoản mà không event nào tới đây.
 async fn start(test: &TestDatabase, shelf: Shelf) -> (TestApp, Arc<Shelf>, Arc<Gate>) {
-    start_with(test, shelf, None).await
-}
-
-async fn start_with(
-    test: &TestDatabase,
-    shelf: Shelf,
-    plan: Option<Arc<NoModules>>,
-) -> (TestApp, Arc<Shelf>, Arc<Gate>) {
     let (gate, shelf) = (Arc::new(Gate::default()), Arc::new(shelf));
-    let mut builder = TestApp::builder(test);
-    if let Some(plan) = plan {
-        let plan: Arc<dyn Entitlements> = plan;
-        builder = builder.provide(plan);
-    }
-    let app = builder
-        // Khách có tên: khách mặc định được miễn mọi gói.
+    let app = TestApp::builder(test)
         .tenant("acme")
         .user_in("acme", "ada", ADA, &[])
         .user_in("acme", "bob", BOB, &[])
@@ -295,46 +248,28 @@ async fn mot_nguoi_loi_khong_chan_nguoi_sau() {
     .unwrap();
 }
 
-/// Gói của khách không còn module này: event xoá vẫn tới, và việc dọn, đóng yêu cầu theo nó cũng không bị gói giữ lại.
-#[tokio::test]
-async fn goi_khong_co_module_van_don_va_dong() {
-    TestDatabase::run(async |test| {
-        let plan = Arc::new(NoModules::default());
-        let (app, shelf, _) = start_with(test, Shelf::default(), Some(plan.clone())).await;
-        plan.off.store(true, Ordering::SeqCst);
-        hours(&app, 48).await;
-        assert_eq!(shelf.items.lock().unwrap()[&Uuid::from_u128(ADA)], 0);
-        assert_eq!(requests(&app, ADA).await[0], is("delete", "completed", json!({})));
-    })
-    .await
-    .unwrap();
-}
-
-/// Không hỏi được ai còn tài khoản (khách đang dời, module tài khoản lỗi): yêu cầu của người đã xoá, không còn job nào của nó, vẫn được lượt
+/// Không hỏi được ai còn tài khoản (module tài khoản lỗi): yêu cầu của người đã xoá, không còn job nào của nó, vẫn được lượt
 /// quét đóng, dù lượt đó đã hỏi và không được trả lời.
 #[tokio::test]
 async fn khong_hoi_duoc_tai_khoan_van_dong_yeu_cau() {
-    for broken in [false, true] {
-        TestDatabase::run(async |test| {
-            let (app, _, gate) = start(test, Shelf::default()).await;
-            // Như module đang tắt lúc event tới: dọn mà không xếp job.
-            let (tenant, ada) = (app.tenant("acme").await.unwrap(), Uuid::from_u128(ADA));
-            let event = Uuid::now_v7();
-            crate::forget::forget_user(None, None, &tenant, ada, event).await.unwrap();
-            assert_eq!(requests(&app, ADA).await[0].1, "received");
-            let held = if broken { &gate.broken } else { &gate.moving };
-            held.store(true, Ordering::SeqCst);
-            // Dòng của Bob phải cũ hơn một ngày thì lượt quét mới hỏi tới; giờ máy đang chạy test không được quyết điều đó.
-            app.clock().advance(Duration::from_hours(25));
-            let asked = gate.questions.load(Ordering::SeqCst);
-            hours(&app, 30).await;
-            assert!(gate.questions.load(Ordering::SeqCst) > asked, "lượt quét đã hỏi");
-            assert_eq!(requests(&app, ADA).await[0].1, "completed", "broken: {broken}");
-            assert_eq!(requests(&app, BOB).await[0].1, "received", "chưa biết Bob còn không");
-        })
-        .await
-        .unwrap();
-    }
+    TestDatabase::run(async |test| {
+        let (app, _, gate) = start(test, Shelf::default()).await;
+        // Như module đang tắt lúc event tới: dọn mà không xếp job.
+        let (tenant, ada) = (app.tenant("acme").await.unwrap(), Uuid::from_u128(ADA));
+        let event = Uuid::now_v7();
+        crate::forget::forget_user(None, None, &tenant, ada, event).await.unwrap();
+        assert_eq!(requests(&app, ADA).await[0].1, "received");
+        gate.broken.store(true, Ordering::SeqCst);
+        // Dòng của Bob phải cũ hơn một ngày thì lượt quét mới hỏi tới; giờ máy đang chạy test không được quyết điều đó.
+        app.clock().advance(Duration::from_hours(25));
+        let asked = gate.questions.load(Ordering::SeqCst);
+        hours(&app, 30).await;
+        assert!(gate.questions.load(Ordering::SeqCst) > asked, "lượt quét đã hỏi");
+        assert_eq!(requests(&app, ADA).await[0].1, "completed");
+        assert_eq!(requests(&app, BOB).await[0].1, "received", "chưa biết Bob còn không");
+    })
+    .await
+    .unwrap();
 }
 
 /// Nhiều người chờ mà bản xuất của ai cũng rất chậm: lượt quét không đợi ai, xếp cho mỗi người một job, và vẫn đi tìm người không còn tài
@@ -432,21 +367,14 @@ async fn luot_quet_xep_lai_mot_job_cho() {
     .unwrap();
 }
 
-/// Chờ lâu thì hỏi thưa dần; lỗi "khách đang dời" nêu lúc bắt đầu thì tính từ lúc đó, lỗi khác không thành hoãn.
+/// Chờ lâu thì hỏi thưa dần.
 #[test]
 fn hoan_thua_dan() {
     let wait = |ago: Duration| {
         let now = Timestamp::now();
-        let at = crate::held::wait(crate::held::MODULES, now - ago).at();
-        at.as_unix_seconds() - now.as_unix_seconds()
+        crate::held::wait(now - ago).at().as_unix_seconds() - now.as_unix_seconds()
     };
     assert!((14..=16).contains(&wait(Duration::ZERO)));
     assert!((599..=601).contains(&wait(Duration::from_hours(2))));
     assert!((3599..=3601).contains(&wait(Duration::from_hours(25))));
-    let since = Timestamp::now() - Duration::from_hours(30);
-    let moving = Error::unavailable(crate::accounts::TENANTS_MOVING, "Moving since {since}.")
-        .with_param("since", format!("{since:?}"));
-    let put_off = Deferred::of(&crate::held::put_off(moving)).unwrap();
-    assert!(put_off.at() > Timestamp::now() + Duration::from_mins(50));
-    assert!(Deferred::of(&crate::held::put_off(Error::internal("down"))).is_none());
 }

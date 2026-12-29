@@ -179,10 +179,6 @@ const FIXES: &[(&str, &str)] = &[
         "Make the advisory ids in osv-scanner.toml (`[[IgnoredVulns]]`) and the `ignore` list in deny.toml identical: add or remove the entry in both files.",
     ),
     (
-        "outside-plan",
-        "Drop `.allowed_outside_plan()`: a job of a module the tenant's plan leaves out waits. Only finishing the deletion of a person's data may run anyway; such a job kind is added to `ALLOWED` in xtask/src/outside_plan.rs, after an independent review. Name the kind by its constant and write `JobRegistration::new(KIND, …).allowed_outside_plan()`, or call it on a variable declared once as `let x = JobRegistration::new(KIND, …)`; one call for each kind.",
-    ),
-    (
         "permission-first",
         "Call `principal.require(&PERMISSION)?` (or the same check the service runs first) before parsing the page request, so a caller without the permission gets 403, not 422; if the order is intended, add `// permission-first: <reason>` above the `fn`.",
     ),

@@ -40,6 +40,21 @@ impl KeyCheck {
     }
 }
 
+/// Which holder of a tenant key a provider's stored copy belongs to: changes every time the key is handed out again by
+/// [`KeyProvider::create_tenant_key`], also when the key itself stays the same. Opaque; not key material.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyVersion(String);
+
+impl KeyVersion {
+    pub fn new(value: impl Into<String>) -> Self {
+        KeyVersion(value.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// Holds the installation key and the tenant keys, and wraps data keys with them. Every method may be called
 /// at the same time from several tasks and several servers.
 ///
@@ -47,6 +62,9 @@ impl KeyCheck {
 ///
 /// - [`create_tenant_key`](Self::create_tenant_key) never replaces a key that exists: it returns the check
 ///   value of the existing one. The key is durable before the method returns.
+/// - Handing out a key that exists gives it a new [`KeyVersion`], and
+///   [`destroy_tenant_key`](Self::destroy_tenant_key) compares the version and destroys in one step. A deletion that was
+///   delayed (a stalled server, a busy store) therefore never destroys a key someone else uses by then.
 /// - Wrapped values carry the id of the key that wrapped them, so a rotated installation key can still open
 ///   older values while [`needs_rewrap`](Self::needs_rewrap) tells which to wrap again.
 /// - Errors never contain key material.
@@ -55,11 +73,16 @@ pub trait KeyProvider: Send + Sync + 'static {
     /// Short name stored with each tenant key (`local`, `aws-kms`…).
     fn name(&self) -> &'static str;
 
-    /// Creates the key of `tenant` if it does not exist; returns its check value.
+    /// Creates the key of `tenant` if it does not exist, else gives the existing one a new version; returns its check
+    /// value.
     async fn create_tenant_key(&self, tenant: TenantId) -> Result<KeyCheck, Error>;
 
     /// The check value of the key of `tenant`, or `None` when this provider holds no key for it.
     async fn tenant_key_check(&self, tenant: TenantId) -> Result<Option<KeyCheck>, Error>;
+
+    /// The version of the key of `tenant`, or `None` when this provider holds no key for it. Works on a key that cannot
+    /// be opened (its installation key is gone).
+    async fn tenant_key_version(&self, tenant: TenantId) -> Result<Option<KeyVersion>, Error>;
 
     /// Wraps `key` (a data key) with `with`, bound to `aad`.
     async fn wrap(&self, with: WrapKey, aad: &[u8], key: &[u8]) -> Result<String, Error>;
@@ -78,8 +101,13 @@ pub trait KeyProvider: Send + Sync + 'static {
     fn needs_rewrap(&self, with: WrapKey, wrapped: &str) -> bool;
 
     /// Destroys the key of `tenant`: every data key it wrapped can no longer be opened, also in backups of the
-    /// database. Nothing to do when there is no key.
-    async fn destroy_tenant_key(&self, tenant: TenantId) -> Result<(), Error>;
+    /// database. Only while it still has `version`: `false`, and nothing destroyed, when it has another one. `true` when
+    /// there is no key any more.
+    async fn destroy_tenant_key(
+        &self,
+        tenant: TenantId,
+        version: &KeyVersion,
+    ) -> Result<bool, Error>;
 
     /// After the installation key was rotated: wraps every tenant key this provider keeps with the new
     /// installation key; returns how many were wrapped again. A provider whose tenant keys live in a KMS

@@ -1,6 +1,6 @@
 //! `RequestDomain`: request (nhất là route công khai) tới qua tên miền riêng nào của khách và tên miền đó gắn nút tổ
 //! chức nào. Tên miền có / không gắn nút, địa chỉ chung, header chọn khách, khách khác cùng máy chủ, gắn / gỡ nút và
-//! thu hồi khi tên miền đã nằm trong cache, bản sao đọc bị trễ, proxy tin cậy / lạ, HTTP/2, GraphQL, nhân sự nền tảng
+//! thu hồi khi tên miền đã nằm trong cache, bản sao đọc bị trễ, proxy tin cậy / lạ, HTTP/2, nhân sự nền tảng
 //! vào khách khác, chế độ một khách.
 
 use autoxide_kernel::tenancy::RequestDomain;
@@ -325,26 +325,6 @@ async fn http2_doc_ten_mien_tu_authority() {
         let body = axum::body::to_bytes(answer.into_body(), usize::MAX).await.unwrap();
         let body: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(body["data"], json!({"tenant": "a", "domain": "store-a.test", "org": store_a}));
-    })
-    .await
-    .unwrap();
-}
-
-/// GraphQL chạy handler REST bên trong: cùng website như request bên ngoài.
-#[tokio::test]
-async fn graphql_thay_cung_ten_mien() {
-    TestDatabase::run(async |test| {
-        let (store_a, store_b) = (Uuid::now_v7(), Uuid::now_v7());
-        let app = builder(test, store_a, store_b).build().await.unwrap();
-        put_on(&app, "admin-a", "store-a.test", Some(store_a)).await;
-        let query = json!({"query": "{ site_site { tenant domain org } }"});
-        let ask = app.post("/api/v1/graphql").host("store-a.test").token("admin-a").json(query);
-        let answer = ask.send().await.unwrap().json();
-        assert_eq!(
-            answer["data"]["site_site"],
-            json!({"tenant": "a", "domain": "store-a.test", "org": store_a}),
-            "{answer}"
-        );
     })
     .await
     .unwrap();

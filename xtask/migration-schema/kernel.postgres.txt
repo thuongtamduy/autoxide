@@ -883,3 +883,38 @@
     column body text NOT NULL
     UNIQUE index (auto) (tenant_id, id)
     index kernel_inbound_deliveries_sweep_idx (received_at)
+
+## m0014_tenant_limits
++ table kernel_tenant_limits
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column limits text NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index kernel_tenant_limits_tenant_unique (tenant_id)
+- table kernel_plans
+- table kernel_tenant_plans
+
+## m0015_flat_tenants
+~ table kernel_tenants
+    column id uuid NOT NULL
+    column slug character varying(63) NOT NULL
+    column name character varying(200) NOT NULL
+    column status character varying(16) NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column read_only boolean NOT NULL DEFAULT false
+    column lease_holder uuid NULL
+    column lease_until bigint NULL
+    column child_until timestamp with time zone NULL
+    column data_shared_until timestamp with time zone NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index kernel_tenants_slug_unique (slug)
+- table kernel_migration_runs
+- table kernel_placements
+- table kernel_relocation_merges
+- table kernel_relocations
+- table kernel_sandbox_links
+- table kernel_sandbox_messages
+- table kernel_tenant_moves

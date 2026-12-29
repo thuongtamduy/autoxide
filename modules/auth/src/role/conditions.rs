@@ -53,7 +53,7 @@ pub(crate) struct WorkingHours {
     #[schema(example = "18:00")]
     pub to: String,
     // Múi giờ ghi ngay trong điều kiện, không đọc `organizations.timezone` của nút: xác thực mỗi request không đọc
-    // cài đặt nút (thêm một câu mỗi request), và điều kiện giữ nguyên nghĩa khi nút bị dời / gộp sang khách khác.
+    // cài đặt nút (thêm một câu mỗi request), và điều kiện giữ nguyên nghĩa khi nút đổi cha.
     /// IANA time zone the hours are in.
     #[schema(example = "Asia/Ho_Chi_Minh")]
     pub time_zone: String,
@@ -271,7 +271,7 @@ pub(crate) async fn any_unmet<H: Handle<Access = InTenant>>(
 }
 
 /// Điều kiện (cột `conditions`) đang áp cho membership của người dùng `user_id` ở nút `org_id`: mọi dòng ở một
-/// nút mang cùng điều kiện, nên role thêm vào nút đó (lời mời, SCIM, `PUT /users/{id}/roles`) nhận đúng điều kiện
+/// nút mang cùng điều kiện, nên role thêm vào nút đó (lời mời, `PUT /users/{id}/roles`) nhận đúng điều kiện
 /// ấy — thêm role không âm thầm bỏ điều kiện của nút.
 pub(crate) async fn unit_conditions<H: Handle<Access = InTenant>>(
     connection: &H,
@@ -310,22 +310,26 @@ pub(crate) fn self_loosens(
     })
 }
 
-/// Người `user_id` có membership giới hạn (điều kiện, role đủ điều kiện) VÀ đang giữ role `role_id`: người
+/// Người đầu tiên trong `users` có membership giới hạn (điều kiện, role đủ điều kiện) VÀ đang giữ role `role_id`: người
 /// đó không sửa role này — nới nó là giữ lại quyền của lần kích hoạt có hạn sau khi hết hạn, hay ra ngoài điều kiện.
 pub(crate) async fn restricted_holder<H: Handle<Access = InTenant>>(
     connection: &H,
-    user_id: Uuid,
+    users: &[Uuid],
     role_id: Uuid,
-) -> Result<bool, Error> {
-    if !holds_conditions(connection, user_id).await? {
-        return Ok(false);
+) -> Result<Option<Uuid>, Error> {
+    for user_id in users {
+        let holds = holds_conditions(connection, *user_id).await?
+            && connection
+                .find::<UserRoleRow>()
+                .filter(UserRoleRow::USER_ID.eq(*user_id))
+                .filter(UserRoleRow::ROLE_ID.eq(role_id))
+                .exists()
+                .await?;
+        if holds {
+            return Ok(Some(*user_id));
+        }
     }
-    connection
-        .find::<UserRoleRow>()
-        .filter(UserRoleRow::USER_ID.eq(user_id))
-        .filter(UserRoleRow::ROLE_ID.eq(role_id))
-        .exists()
-        .await
+    Ok(None)
 }
 
 #[cfg(test)]

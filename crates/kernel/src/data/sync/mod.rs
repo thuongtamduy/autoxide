@@ -17,8 +17,7 @@
 //!   once through `POST /api/v1/kernel/sync/batch` (the kernel's HTTP layer runs each command like a REST
 //!   request).
 //! - Change rows are kept [`RETENTION_DAYS`] days (a worker deletes old rows); a cursor older than that returns
-//!   `410 sync_cursor_expired`: the app reloads from the start. So does a cursor older than a split or merge of the
-//!   tenant (`relocation`).
+//!   `410 sync_cursor_expired`: the app reloads from the start.
 //!
 //! The cursor is the UUIDv7 of the change row (generated in the application, increasing with time, compared the same
 //! way on SQLite and Postgres) and the keyset position (end time, share id) among the shares that ended (`feed`). It
@@ -27,7 +26,6 @@
 
 mod feed;
 mod migration;
-pub(crate) mod relocation;
 
 #[cfg(test)]
 use feed::{cursor_time, settled_cursor};
@@ -212,8 +210,7 @@ pub(crate) fn logs(modules: &[crate::module::Loaded], keep: SignedDuration) -> V
 #[non_exhaustive]
 pub struct ChangesQuery {
     /// Where you stopped: the `pagination.resume_cursor` of the last page you read, or the `cursor` of the last item
-    /// you applied. Leave it out the first time: you get the changes of the retention period (since the tenant was
-    /// last split or merged, if later), and a deletion mark for every record whose share to you ended in that time
+    /// you applied. Leave it out the first time: you get the changes of the retention period, and a deletion mark for every record whose share to you ended in that time
     /// (load the list endpoint first — changes carry the current record, so applying one you already have is
     /// harmless).
     pub cursor: Option<String>,

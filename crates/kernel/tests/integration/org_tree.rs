@@ -15,7 +15,7 @@ use autoxide_kernel::access::{Grant, OrgTarget, Permission, Principal, Scope, Sc
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{Queries as _, Record, TenantKey};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
-use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT, TenantStatus, nearest};
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, TenantStatus, nearest};
 use autoxide_testkit::register_tenant_tables;
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
@@ -42,7 +42,6 @@ fn default_tenant(database: &Database) -> TenantContext {
         "default".to_owned(),
         "Default".to_owned(),
         TenantStatus::Active,
-        MAIN_PLACEMENT,
         database.clone(),
     )
 }
@@ -723,7 +722,6 @@ async fn trang_nut_va_to_tien_theo_lo() {
             "bare".to_owned(),
             "Bare".to_owned(),
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             app.database().clone(),
         );
         let first = autoxide_kernel::pagination::PageRequest::try_from(

@@ -13,7 +13,7 @@ resolver = "3"
 members = ["crates/*", "modules/*", "xtask"]
 
 [workspace.package]
-version = "0.9.1"
+version = "0.10.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT OR Apache-2.0"
@@ -113,8 +113,6 @@ sea-query-sqlx = { version = "0.9", default-features = false, features = [
 utoipa = { version = "6.0", features = ["axum_extras", "jiff_0_2", "uuid"] }
 utoipa-axum = "0.3"
 utoipa-scalar = { version = "0.4", features = ["axum"] }
-# GraphQL: chỉ API `dynamic` — schema chiếu từ OpenAPI lúc chạy, không macro, không GraphiQL.
-async-graphql = { version = "7.2", default-features = false, features = ["dynamic-schema"] }
 # `serde`, `serde_json`, `jiff`, `syn`: ngoài phần repo cần còn khai feature mà thư viện khác trong binary đã bật, để lệnh
 # `-p <crate>` và `--workspace` dựng cùng một bản (luật `feature-set`; phần còn lại ở `crates/features/Cargo.toml`).
 serde = { version = "1.0", features = ["alloc", "derive", "rc"] }

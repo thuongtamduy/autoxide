@@ -273,28 +273,17 @@ fn pick<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
     )
 }
 
-/// Hướng dẫn cần nhiều khách (`AUTOXIDE_TENANCY_MODE=multi`, tenant `shop` với admin ở đó); các hướng dẫn
-/// khác chạy một khách như trước.
-const MULTI_TENANT_GUIDES: &[&str] = &["sandbox.md"];
-
-/// Ứng dụng của một hướng dẫn: mọi module, tài khoản quản trị đã bật TOTP (ở `shop` khi `multi`); trả cả TOTP.
-async fn app(test: &TestDatabase, multi: bool) -> (TestApp, Totp) {
+/// Ứng dụng của một hướng dẫn: mọi module, tài khoản quản trị đã bật TOTP; trả cả TOTP.
+async fn app(test: &TestDatabase) -> (TestApp, Totp) {
     let dir = std::env::temp_dir().join(format!("autoxide-guides-{}", uuid::Uuid::now_v7()));
     let mut builder = TestApp::builder(test)
         .setting("AUTOXIDE_FILES_DIR", &dir.join("files").display().to_string())
         .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string());
-    if multi {
-        builder = builder.tenant("shop");
-    }
     for module in crate::modules::all() {
         builder = builder.boxed_module(module);
     }
     let app = builder.build().await.unwrap();
-    let tenant = if multi {
-        app.tenant("shop").await.unwrap()
-    } else {
-        TenantContext::default_on(app.database().clone())
-    };
+    let tenant = TenantContext::default_on(app.database().clone());
     let account = NewAccount::new(ADMIN_EMAIL.to_owned(), "Admin".to_owned())
         .password(Some(ADMIN_PASSWORD.to_owned()))
         .admin(true);
@@ -312,10 +301,10 @@ async fn app(test: &TestDatabase, multi: bool) -> (TestApp, Totp) {
     (app, totp)
 }
 
-/// Worker và dispatcher của server chạy giữa các request (job sao cấu hình của sandbox, event làm nó `active`):
+/// Worker và dispatcher của server chạy giữa các request (job, event):
 /// chạy tới khi hết việc, trước mỗi bước.
 async fn settle(app: &TestApp) -> Result<(), String> {
-    let worker = app.modules().worker(8).unwrap().blocked_delay(std::time::Duration::ZERO);
+    let worker = app.modules().worker(8).unwrap();
     let dispatcher = app.modules().dispatcher().unwrap();
     for _ in 0..10 {
         let ran = worker.run_once().await.map_err(|error| error.to_string())?;
@@ -330,7 +319,7 @@ async fn settle(app: &TestApp) -> Result<(), String> {
 async fn run_guide(test: &TestDatabase, path: &Path) -> Result<usize, String> {
     let text = std::fs::read_to_string(path).unwrap();
     let guide = path.file_name().unwrap().to_string_lossy().into_owned();
-    let (app, totp) = app(test, MULTI_TENANT_GUIDES.contains(&guide.as_str())).await;
+    let (app, totp) = app(test).await;
     let mut vars = HashMap::from([
         ("API".to_owned(), String::new()),
         ("TOTP_SECRET".to_owned(), totp.secret().to_owned()),

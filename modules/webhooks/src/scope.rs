@@ -30,6 +30,8 @@ use crate::service::Endpoint;
 pub(crate) const OWNER_UNAVAILABLE: &str = "owner_unavailable";
 pub(crate) const PERMISSION_LOST: &str = "permission_lost";
 pub(crate) const CREDENTIAL_REVOKED: &str = "credential_revoked";
+/// Endpoint cả khách ở một khách từng là khách con (bản 0.9), do người ngoài khách dựng: `m0005_pause_outside_endpoints`.
+pub(crate) const CREATOR_OUTSIDE_TENANT: &str = "creator_outside_tenant";
 
 /// Nút của endpoint (`None`: gốc của khách).
 pub(crate) fn node(tenant: &TenantContext, org: Option<Uuid>) -> OrgId {
@@ -63,10 +65,10 @@ impl Owner {
             // Endpoint cả khách không dừng khi người tạo nghỉ (cấu hình của khách), nhưng giữ API key / grant OAuth
             // đã tạo / trỏ nó: key lộ bị thu hồi thì endpoint nó dựng cũng dừng. Người tạo được ghi làm người nhận
             // trách nhiệm cho event mang dữ liệu cá nhân (`Owners::tenant_verdict`): họ mất quyền đọc không che thì
-            // riêng các event đó ngừng. Người / credential của khách khác (uỷ quyền, hỗ trợ, nhân sự nền tảng vào khách
+            // riêng các event đó ngừng. Người / credential của khách khác (hỗ trợ, nhân sự nền tảng vào khách
             // này) không tra được ở đây: không giữ — event mang dữ liệu cá nhân không giao.
             let outside = principal.operator_from().is_some()
-                || matches!(principal.access(), AccessPath::Delegation(_) | AccessPath::Support(_));
+                || matches!(principal.access(), AccessPath::Support(_));
             let credential =
                 principal.credential_id().filter(|_| principal.operator_from().is_none());
             if outside {
@@ -75,11 +77,11 @@ impl Owner {
             let limit = serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?;
             return Ok(Owner { id: Some(principal.user_id()), credential, limit: Some(limit) });
         }
-        // Chủ endpoint nhánh được kiểm lại mỗi event bằng `principal_of` ở khách này: người vào từ khách khác (uỷ quyền,
-        // quyền hỗ trợ, nhân sự nền tảng) không có tài khoản ở đây, endpoint sẽ tự tạm dừng ngay ở event đầu. Từ chối
+        // Chủ endpoint nhánh được kiểm lại mỗi event bằng `principal_of` ở khách này: người vào từ khách khác (quyền
+        // hỗ trợ, nhân sự nền tảng) không có tài khoản ở đây, endpoint sẽ tự tạm dừng ngay ở event đầu. Từ chối
         // rõ ràng từ lúc tạo / nhận endpoint thay vì để nó chết lặng.
         if principal.operator_from().is_some()
-            || matches!(principal.access(), AccessPath::Delegation(_) | AccessPath::Support(_))
+            || matches!(principal.access(), AccessPath::Support(_))
         {
             return Err(Error::forbidden(
                 "webhooks.owner_outside_tenant",

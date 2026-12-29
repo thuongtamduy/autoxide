@@ -25,6 +25,7 @@ use axum::http::request::Parts;
 use uuid::Uuid;
 
 mod any_of;
+pub(crate) mod behind;
 pub(crate) mod recheck;
 mod snapshot;
 pub use recheck::{ACTOR_REVOKED, CREDENTIAL_REVOKED, PERMISSION_REVOKED, Recheck, Rights};
@@ -52,11 +53,12 @@ mod verification;
 // `autoxide_kernel::unstable::access::…` (feature `unstable`).
 pub(crate) use crate::ops::shares::Shares;
 pub(crate) use authenticator::Authenticator;
+pub(crate) use behind::who_lacks;
 pub(crate) use bound::{covered, within_fence};
 pub(crate) use catalog::{PermissionCatalog, PermissionConflict};
 pub use decision::Decision;
 pub use identity::{IdentityConfirmation, IdentityMethod, IdentityRecorder, IdentityVerification};
-pub(crate) use limits::read_only_access;
+pub(crate) use limits::{ReadsOnly, read_only_access};
 pub(crate) use oauth::{AuthorizationServer, OAuthAccess, canonical_resource};
 pub(crate) use share::SelfShare;
 pub(crate) use share::{ShareKind, ShareRelation, ShareSubject, ShareTarget};
@@ -90,8 +92,7 @@ pub struct Principal {
     /// Kind of actor from the credential (API key `agent`, `service`…).
     kind: ActorKind,
     /// Permissions banned by a role (deny wins over allow): removed from `grants`; the names are
-    /// kept so the error states the reason (`denied_by_role`) rather than "missing". Permissions outside the
-    /// tenant's guardrail are also removed, with the reason `outside_guardrail`.
+    /// kept so the error states the reason (`denied_by_role`) rather than "missing".
     denied: Arc<BTreeMap<String, &'static str>>,
     /// IP ranges allowed to call (the API key declares `allowed_ips`); `None`: any address.
     networks: Option<Arc<Vec<crate::config::IpRange>>>,
@@ -123,9 +124,12 @@ pub struct Principal {
     session: Option<Uuid>,
     /// An agent's command a person approved (approval layer): the approver confirmed it was them, so the command's
     /// own re-confirmation ([`Principal::require_fresh`]) does not refuse the agent's credential.
-    approved: Option<CommandApproval>,
+    approved: Option<Arc<behind::Approved>>,
     /// The call came through the MCP endpoint ([`Principal::via_mcp`]); set by the kernel's MCP layer only.
     via_mcp: bool,
+    /// Permissions whose grants at the tenant's root do not count as held there ([`Principal::holds_at_root`]): what a
+    /// narrowing left of them ([`Principal::bounded_by`]) reaches the records, not what asks for the root.
+    off_root: Arc<BTreeSet<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -211,6 +215,7 @@ impl Principal {
             session: None,
             approved: None,
             via_mcp: false,
+            off_root: Arc::default(),
         }
     }
 
@@ -238,7 +243,7 @@ impl Principal {
         self.fence.filter(|org| *org != root_of(self.tenant))
     }
 
-    /// Marks the route into the current tenant (delegation, support).
+    /// Marks the route into the current tenant (support).
     pub fn with_access(mut self, access: AccessPath) -> Self {
         self.access = access;
         self
@@ -284,16 +289,6 @@ impl Principal {
     ) -> Self {
         let denied: BTreeSet<String> = denied.into_iter().collect();
         self.remove(|name| denied.contains(name), DENIED_BY_ROLE, catalog)
-    }
-
-    /// Keeps only the permissions inside the tenant's guardrail (like AWS SCPs): the parent tenant /
-    /// platform sets the maximum permissions for a child tenant, and no role of the child tenant — including
-    /// `admin` — can exceed it. `allowed`: `None` when the tenant has no guardrail.
-    #[must_use]
-    #[autoxide_macros::unstable_pub]
-    pub fn within(self, allowed: Option<&BTreeSet<String>>, catalog: &PermissionCatalog) -> Self {
-        let Some(allowed) = allowed else { return self };
-        self.remove(|name| !allowed.contains(name), OUTSIDE_GUARDRAIL, catalog)
     }
 
     /// Removes every permission selected by `drop`, recording `reason` for later errors.
@@ -370,22 +365,16 @@ impl Principal {
         ))
     }
 
-    /// The permission `name` is banned by a role or lies outside the tenant's guardrail.
+    /// The permission `name` is banned by a role.
     pub fn is_denied(&self, name: &str) -> bool {
         self.denied.get(name).is_some_and(|reason| *reason != AWAITING_MFA)
-    }
-
-    /// The permission `name` lies outside the tenant's guardrail (and no role of the caller bans it): nobody
-    /// in this tenant can hold it, so lifting a ban on it opens nothing.
-    pub fn outside_guardrail(&self, name: &str) -> bool {
-        self.denied.get(name) == Some(&OUTSIDE_GUARDRAIL)
     }
 
     /// Records that the permissions `pending` come from a role requiring two-step sign-in that the caller has
     /// not set up yet (so the role is held back). Nothing is granted or removed: a missing permission among them
     /// is then refused with 403 `mfa_enrollment_required` instead of `permission_denied`, telling the caller to
     /// turn on two-step sign-in. Apply after `without` and before narrowing to an API key or an
-    /// OAuth grant ([`only`](Self::only), `within_scope`); a ban or the guardrail still wins.
+    /// OAuth grant ([`only`](Self::only), `within_scope`); a ban still wins.
     #[must_use]
     pub fn awaiting_mfa(mut self, pending: impl IntoIterator<Item = String>) -> Self {
         let mut all = (*self.denied).clone();
@@ -413,7 +402,7 @@ impl Principal {
     }
 
     /// Error 403 `permission_denied` for `permission`, with the `reason` `denied_by_role`,
-    /// `outside_guardrail`, `read_only` or `missing`; 403 `mfa_enrollment_required` when the permission waits
+    /// `read_only` or `missing`; 403 `mfa_enrollment_required` when the permission waits
     /// for two-step sign-in ([`awaiting_mfa`](Self::awaiting_mfa)).
     fn refuse(&self, permission: &Permission) -> Error {
         let reason = self.denied.get(permission.name).copied().unwrap_or("missing");
@@ -454,15 +443,30 @@ impl Principal {
     }
 
     /// Whether this caller, narrowed from `other`, lost nothing of it: every grant, the fences, the roles of record shares.
-    pub(super) fn covers_grants_of(&self, other: &Principal) -> bool {
+    pub(crate) fn covers_grants_of(&self, other: &Principal) -> bool {
         let grants = match (&self.grants, &other.grants) {
             (Grants::All, _) => true,
             (Grants::Only(_), Grants::All) => false,
-            (Grants::Only(mine), Grants::Only(theirs)) => theirs.iter().all(|(name, list)| {
-                mine.get(name).is_some_and(|kept| list.iter().all(|grant| kept.contains(grant)))
-            }),
+            (Grants::Only(_), Grants::Only(theirs)) => {
+                theirs.keys().all(|name| self.keeps_permission_of(other, name))
+            }
         };
         grants && self.fence == other.fence && self.keeps_shares_of(other)
+    }
+
+    /// Whether this caller, narrowed from `other`, still holds `permission` as `other` does (or `other` does not hold it).
+    fn keeps_permission_of(&self, other: &Principal, permission: &str) -> bool {
+        let everywhere = [Grant::new(root_of(other.tenant), Scope::Tenant)];
+        let held: &[Grant] = match &other.grants {
+            Grants::All => &everywhere,
+            Grants::Only(theirs) => theirs.get(permission).map_or(&[], Vec::as_slice),
+        };
+        let Grants::Only(mine) = &self.grants else { return true };
+        held.is_empty()
+            || (mine
+                .get(permission)
+                .is_some_and(|kept| held.iter().all(|grant| kept.contains(grant)))
+                && (self.holds_at_root(permission) || !other.holds_at_root(permission)))
     }
 
     /// Whether the caller works at node `org`: any grant (any permission) at depth
@@ -581,7 +585,7 @@ impl Principal {
     /// a resource or a prompt, or work running later from the snapshot of such a call or from the actor of its event
     /// ([`from_actor`](Self::from_actor)). An AI agent or an MCP client
     /// made it, whatever the credential: a person's own session calling a tool is [`ActorKind::Human`] here and
-    /// `via_mcp`. Set by the kernel; a client can neither claim nor drop it. `false` for REST and GraphQL, so an
+    /// `via_mcp`. Set by the kernel; a client can neither claim nor drop it. `false` for REST, so an
     /// agent calling those is told by [`actor_kind`](Self::actor_kind): ask both to know that a person acted
     /// directly.
     pub fn via_mcp(&self) -> bool {
@@ -639,17 +643,17 @@ impl Principal {
     /// [`awaiting_mfa`](Self::awaiting_mfa)). Node-scoped data is checked further with [`require_at`](Self::require_at) or
     /// [`scope`](Self::scope).
     pub fn require(&self, permission: &Permission) -> Result<(), Error> {
-        if self.has(permission) {
-            return self.fresh_for(permission);
-        }
-        Err(self.refuse(permission))
+        self.ask(|who| {
+            if who.has(permission) {
+                return who.fresh_for(permission);
+            }
+            Err(who.refuse(permission))
+        })
     }
 }
 
 /// Reason of `permission_denied`: a role of the caller bans the permission.
 const DENIED_BY_ROLE: &str = "denied_by_role";
-/// Reason of `permission_denied`: the permission lies outside the guardrail the parent tenant set for this tenant.
-const OUTSIDE_GUARDRAIL: &str = "outside_guardrail";
 
 fn permission_denied(permission: &Permission) -> Error {
     Error::forbidden(
@@ -703,7 +707,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Principal {
         let principal =
             Box::pin(crate::tenancy::request::authenticate(&authenticator, parts)).await?;
         // Vào bằng quyền chỉ đọc: mọi lệnh ghi bị từ chối trước handler, kể cả endpoint chỉ đòi quyền đọc.
-        principal.ensure_may_write(&parts.method)?;
+        principal.ensure_may_send(parts)?;
         Ok(principal)
     }
 }

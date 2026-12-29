@@ -142,7 +142,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
         Tool::new(
             "end_user_sessions",
             "Sign a user out everywhere: ends all their sessions and app approvals, and their access tokens stop \
-             working at once. Their API keys and SCIM tokens stay; to cut those too, disable the account. You need \
+             working at once. Their API keys stay; to cut those too, disable the account. You need \
              every permission the user has.",
             move |tenant: TenantContext, principal: Principal, input: IdInput| {
                 let state = sessions.clone();

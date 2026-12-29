@@ -132,7 +132,7 @@ pub struct Tx<A> {
 /// databases that moment is the snapshot's FIRST read, not the call that opened it: a change committed between
 /// opening and the first read is seen. For
 /// checks that compare many rows with each other, such as verifying a hash chain. `begin_snapshot` opens it on the
-/// read connection (`RelocationContext::source_snapshot` on a connection that sees every committed change); end it
+/// read connection; end it
 /// with [`finish`](Snapshot::finish) (dropping it does the same). Reads only: no `insert` / `update` / `delete`, and
 /// a time limit (`within`) is not available on it.
 pub struct Snapshot<A> {
@@ -236,13 +236,6 @@ impl<A: Access> Snapshot<A> {
     /// Ends the snapshot.
     pub async fn finish(self) -> Result<(), Error> {
         Ok(self.transaction.rollback().await?)
-    }
-}
-
-impl Tx<InTenant> {
-    /// The tenant the transaction writes for.
-    pub(crate) fn tenant(&self) -> crate::tenancy::TenantId {
-        crate::tenancy::TenantId::from_uuid(self.access.0)
     }
 }
 
@@ -375,11 +368,6 @@ impl<'a> TenantDb<'a> {
         }
     }
 
-    // Khách ở một database cụ thể, không qua sổ khách: lượt gộp đọc khách đang đóng băng ở đúng database của lượt.
-    pub(crate) fn on(database: &'a Database, tenant: crate::tenancy::TenantId) -> Self {
-        TenantDb { database, tenant: tenant.as_uuid(), control_plane: false }
-    }
-
     /// Reads (read connection).
     pub fn read(&self) -> TenantRead<'a> {
         Read {
@@ -441,7 +429,7 @@ impl<'a> TenantDb<'a> {
 }
 
 /// The control-plane handles of one module, from `StartContext::kernel::<ControlPlane>()` (modules that own global
-/// tables, such as `auth` and `plans`). Global records only; scanning every tenant is
+/// tables, such as `auth`). Global records only; scanning every tenant is
 /// [`sweep_all_tenants`](Self::sweep_all_tenants).
 #[derive(Clone)]
 pub struct ControlPlane {
@@ -531,7 +519,7 @@ impl ControlPlane {
 
 /// Handles across every tenant of one database, from a cross-tenant door that names a declared reason
 /// ([`ControlPlane::sweep_all_tenants`], `JobContext::sweep_all_tenants`, `UpgradeContext::sweep_all_tenants`,
-/// `TenantDirectory::sweep_database_of`, `DatabaseSweep::all_tenants`).
+/// `TenantDirectory::sweep_all_tenants`).
 #[derive(Debug, Clone, Copy)]
 pub struct AllTenants<'a> {
     // `pub(crate)`: bộ dựng cho test kit (`host::testing::all_tenants`) mở handle không qua đếm số đo.
@@ -592,15 +580,6 @@ impl<'a> AllTenants<'a> {
         Work: Future<Output = Result<T, Error>>,
     {
         self.database.write_with_retry(work).await
-    }
-
-    // Snapshot luôn thấy dữ liệu mới nhất (`Database::begin_fresh_snapshot`): việc của kernel cần đọc đúng dữ liệu
-    // vừa commit, như đọc nguồn khi tách / gộp khách.
-    pub(crate) async fn begin_fresh_snapshot(&self) -> Result<AllTenantsSnapshot, Error> {
-        Ok(Snapshot {
-            transaction: self.database.begin_fresh_snapshot().await?,
-            access: EveryTenant,
-        })
     }
 }
 

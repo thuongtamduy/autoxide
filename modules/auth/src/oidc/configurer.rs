@@ -28,7 +28,7 @@ pub(super) async fn lock_configurer(
 
 impl OidcService {
     /// Người cấu hình nhà cung cấp `provider` có mọi quyền của tài khoản `user` không: quyền ở khách này (tính cả role chỉ đủ
-    /// điều kiện, role chờ MFA) và quyền vào khách khác (uỷ quyền theo role đang giữ, lần cấp hỗ trợ còn hạn). Người mua không
+    /// điều kiện, role chờ MFA) và quyền vào khách khác (lần cấp hỗ trợ còn hạn). Người mua không
     /// có permission; tài khoản nhân sự không giữ role nào cho quyền gì thì luôn được.
     pub(super) async fn configurer_covers(
         &self,
@@ -62,8 +62,8 @@ impl OidcService {
                     .map(|id| (root, id)),
             );
         }
-        // Role không cấp gì (kể cả role chỉ cấm) thì không có gì để bao. Xét từng role, không xét tổng: role bị role khác cấm
-        // hết ở khách này vẫn có thể mở quyền ở khách con.
+        // Role không cấp gì (kể cả role chỉ cấm) thì không có gì để bao. Xét từng role, không xét tổng: lệnh cấm của role khác
+        // có thể được gỡ về sau.
         let ids: Vec<Uuid> = held.iter().map(|(_, role)| *role).collect();
         let grants = crate::role::role_grants(tenant, &ids).await?;
         held.retain(|(_, role)| {
@@ -73,39 +73,29 @@ impl OidcService {
             return Ok(true);
         }
         let Some(configured_by) = provider.configured_by else { return Ok(false) };
-        let Some((by, lasting)) = self.configurer(tenant, configured_by).await? else {
+        let Some((by, actor)) = self.configurer(tenant, configured_by).await? else {
             return Ok(false);
         };
         // Người cấu hình phải còn hoạt động, là nhân sự và CÒN `auth.oidc.manage` lúc dùng: mất quyền
-        // quản lý nhà cung cấp thì nhà cung cấp không tự mở tài khoản có quyền nào. Xét trước rào của khách cấp trên: rào thu
-        // cả quyền của tài khoản đích như nhau, và khách bị rào thì không còn ai trong khách xác nhận lại được.
+        // quản lý nhà cung cấp thì nhà cung cấp không tự mở tài khoản có quyền nào.
         if !by.is_active()
             || by.realm != Realm::Staff
-            || !lasting.has(&crate::permissions::OIDC_MANAGE)
+            || !actor.has(&crate::permissions::OIDC_MANAGE)
         {
             return Ok(false);
         }
-        let actor = self.guardrails.apply(lasting).await?;
         // So cả phạm vi (nút, độ sâu) của từng grant, không chỉ tên permission: người có `orders.read` ở một chi nhánh
-        // không "bao" người có nó ở cả khách. Thêm luật "giữ được" của membership như SCIM (`require_creator_covers`):
+        // không "bao" người có nó ở cả khách. Thêm luật "cấp được" của membership:
         // người cấu hình phải cấp được từng (nút, role) tài khoản đang giữ — luật đó còn kiểm role `admin` chỉ người toàn
         // quyền mới cấp được. Lệnh cấm của tài khoản đích chỉ làm nó yếu đi, không cần bao.
         let target = self.roles.principal_on(&latest, tenant, user.id).await?;
-        if !crate::role::covers_all(&latest, tenant, self.roles.catalog(), &actor, &target).await? {
+        if !crate::role::covers_all(&latest, tenant, &actor, &target).await? {
             return Ok(false);
         }
         for (org_id, role_id) in held {
             let roles = std::collections::BTreeSet::from([role_id]);
-            let problems = crate::role::grant_problems(
-                &latest,
-                tenant,
-                self.roles.catalog(),
-                &actor,
-                "",
-                org_id,
-                &roles,
-            )
-            .await?;
+            let problems =
+                crate::role::grant_problems(&latest, tenant, &actor, "", org_id, &roles).await?;
             // Membership ở nút / role không còn (`unknown`) không cho quyền gì: không cản.
             if problems.iter().any(|problem| problem.code != "unknown") {
                 return Ok(false);
@@ -115,13 +105,10 @@ impl OidcService {
     }
 
     /// Người cấu hình `user_id` và quyền LÂU DÀI của họ (bỏ role đủ điều kiện, kể cả đang kích hoạt): nhà cung cấp
-    /// đăng nhập gộp tài khoản và trao role mặc định mãi về sau, nên không dựa trên quyền tạm của người cấu hình
-    /// (như luật nhóm SCIM). Đọc bản vừa commit: quyết định dẫn tới lần ghi (gộp tài khoản, trao role) không dựa trên
+    /// đăng nhập gộp tài khoản và trao role mặc định mãi về sau, nên không dựa trên quyền tạm của người cấu hình.
+    /// Đọc bản vừa commit: quyết định dẫn tới lần ghi (gộp tài khoản, trao role) không dựa trên
     /// bản sao còn thấy người cấu hình giữ quyền vừa bị gỡ hay chưa bị khoá. Phần so phạm vi role ở bên gọi
     /// (`covers_all`, `grant_problems`) cũng đọc `read_latest()`.
-    ///
-    /// Chưa qua rào quyền của khách cấp trên: bên gọi áp rào ở mỗi lần dùng, như với phiên của người cấu hình — rào đặt sau
-    /// khi cấu hình nhà cung cấp vẫn cắt quyền nó trao.
     async fn configurer(
         &self,
         tenant: &TenantContext,
@@ -146,10 +133,9 @@ impl OidcService {
         else {
             return Err(default_role_unavailable());
         };
-        let Some((by, lasting)) = self.configurer(tenant, configured_by).await? else {
+        let Some((by, actor)) = self.configurer(tenant, configured_by).await? else {
             return Err(default_role_unavailable());
         };
-        let actor = self.guardrails.apply(lasting).await?;
         if !by.is_active()
             || by.realm != Realm::Staff
             || !actor.has(&crate::permissions::OIDC_MANAGE)
@@ -161,16 +147,8 @@ impl OidcService {
             .unwrap_or_else(|| autoxide_kernel::tenancy::root_of(tenant.id()).as_uuid());
         let roles = std::collections::BTreeSet::from([role]);
         let latest = tenant.db().read_latest();
-        let problems = crate::role::grant_problems(
-            &latest,
-            tenant,
-            self.roles.catalog(),
-            &actor,
-            "",
-            org,
-            &roles,
-        )
-        .await?;
+        let problems =
+            crate::role::grant_problems(&latest, tenant, &actor, "", org, &roles).await?;
         // Nút mặc định ngừng hoạt động: không tạo membership ở đó, như khi gán tay.
         let unit = autoxide_kernel::tenancy::OrgId::from_uuid(org);
         match OrgTree::ensure_writable_unlocked(&latest, tenant.id(), unit).await {

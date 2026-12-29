@@ -2,7 +2,7 @@
 //! job duyệt danh sách khách theo lô 50, mỗi khách gửi tới mọi quản trị viên (in-app + email). Khoá
 //! chống trùng theo ID thông báo: job chạy lại không gửi trùng ai.
 //!
-//! Khách lỗi tạm (database của khách không trả lời, đang bảo trì hay chuyển database) không chặn khách khác và không bị bỏ:
+//! Khách lỗi tạm (database của khách không trả lời, đang bảo trì) không chặn khách khác và không bị bỏ:
 //! mỗi khách như vậy thành một job riêng ([`TenantNoticeJob`]) ghi cùng transaction với lượt kế, thử lại theo job queue tới
 //! [`TENANT_ATTEMPTS`] lần rồi vào dead-letter cho người vận hành thấy. Khách không gửi được hẳn (đã xoá, tạm khoá) thì bỏ
 //! qua; khách đang dựng cũng vậy, vì chưa có ai ở đó khi thông báo được gửi.
@@ -30,11 +30,11 @@ use crate::service::NotificationsService;
 const BATCH: u32 = 50;
 
 /// Số lần thử của job riêng một khách lỗi tạm: vài ngày (backoff của job queue tới một giờ mỗi lần, như thư của `mail`), vì
-/// database hỏng hay chuyển khách có thể lâu hơn nhiều một lỗi mạng.
+/// database hỏng có thể lâu hơn nhiều một lỗi mạng.
 const TENANT_ATTEMPTS: i32 = 120;
 
 /// Trạng thái khách nhận được thông báo, ngay hay sau khi phục vụ lại.
-const REACHABLE: [&str; 3] = ["active", "maintenance", "moving"];
+const REACHABLE: [&str; 1] = ["active"];
 
 /// Một thông báo của nền tảng cần gửi.
 #[derive(Debug, Clone)]
@@ -180,7 +180,7 @@ impl NotificationsService {
             job.cursor.clone(),
             Some("asc".to_owned()),
         ))?;
-        // Không lọc `active` trong câu: khách đang bảo trì hay chuyển database phải có job riêng, không thì mất tin.
+        // Không lọc `active` trong câu: khách mà database đang nâng cấp phải có job riêng, không thì mất tin.
         let page = tenants.list(&TenantFilter::new(), &request).await?;
         let mut later = Vec::new();
         for tenant in page.data.iter().filter(|row| REACHABLE.contains(&row.status.as_str())) {
@@ -233,7 +233,7 @@ impl NotificationsService {
     async fn notice_to_tenant(&self, id: Uuid, job: &PlatformNoticeJob) -> Result<(), Error> {
         let reason = &crate::cross_tenant::PLATFORM_NOTICE;
         let sent = match self.directory.open_other_tenant(TenantId::from_uuid(id), reason).await {
-            // Khách đang bảo trì / chuyển database: chưa ghi gì vào đó, lỗi tạm `tenant_maintenance`.
+            // Khách đang bảo trì: chưa ghi gì vào đó, lỗi tạm `tenant_maintenance`.
             Ok(tenant) => match ensure_serving(&tenant) {
                 Ok(()) => self.notice_to(&tenant, job).await,
                 Err(error) => Err(error),

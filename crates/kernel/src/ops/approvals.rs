@@ -132,12 +132,12 @@ impl crate::event::Event for ApprovalDecided {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Pending(pub(crate) Uuid);
 
-/// Marker on a refusal of the gate itself: the command did not run, and the same request may well be accepted later
-/// (the approval was still waiting). The idempotency layer does not keep it.
+/// Marker on a refusal of the gate itself, or a 403 or 404 of an approved command: it did nothing, and the same request may well
+/// be accepted later (the approval was still waiting; someone else approves). The idempotency layer does not keep it.
 #[derive(Debug, Clone, Copy)]
 struct Refused;
 
-/// The gate answered `response` without running the command: the idempotency layer keeps nothing for its key.
+/// The gate answered `response` without the command doing anything: the idempotency layer keeps nothing for its key.
 pub(crate) fn did_not_run(response: &Response) -> bool {
     let extensions = response.extensions();
     extensions.get::<Pending>().is_some() || extensions.get::<Refused>().is_some()
@@ -311,14 +311,22 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
                     )
                     .build()
             };
-            operation.responses.responses.entry("409".to_owned()).or_insert_with(|| {
-                problem(
-                    "The `Autoxide-Approval` header names no approved request for exactly this \
-                     command by this credential (`kernel.approval_invalid`): it may be pending, \
-                     rejected, expired, already used, or for another command.",
-                )
-                .into()
-            });
+            // Lệnh tự khai 409 của mình thì nối câu này vào mô tả đó, không bỏ qua.
+            const REFUSED: &str = "The `Autoxide-Approval` header names no approved request for exactly this \
+                command by this credential (`kernel.approval_invalid`): it may be pending, \
+                rejected, expired, already used, or for another command. Or the person who \
+                approved it can no longer approve it (`kernel.approval_approver_revoked`): ask \
+                again without the header.";
+            match operation.responses.responses.entry("409".to_owned()) {
+                std::collections::btree_map::Entry::Vacant(none) => {
+                    none.insert(problem(REFUSED).into());
+                }
+                std::collections::btree_map::Entry::Occupied(mut own) => {
+                    if let utoipa::openapi::RefOr::T(own) = own.get_mut() {
+                        own.description = format!("{} {REFUSED}", own.description.trim_end());
+                    }
+                }
+            }
             if takes.version || takes.absence {
                 operation.responses.responses.entry("412".to_owned()).or_insert_with(|| {
                     problem("The record changed since you read it (`precondition_failed`).").into()
@@ -450,10 +458,15 @@ async fn checked(
     let api_key = principal.credential_id();
     if parts.headers.contains_key(&APPROVAL_HEADER) {
         let used = match named_in(&parts.headers) {
-            Some(id) => command::consume(&tenant, id, principal.user_id(), api_key, &hash).await?,
+            Some(id) => {
+                let authenticator = parts.extensions.get::<Arc<dyn crate::access::Authenticator>>();
+                let authenticator = authenticator.map(Arc::as_ref);
+                let user = principal.user_id();
+                command::consume(&tenant, id, user, api_key, &hash, authenticator, catalog).await?
+            }
             None => None,
         };
-        let Some((requester, approval)) = used else {
+        let Some(command::Used { requester, approval, approver }) = used else {
             return Err(Error::conflict(
                 "kernel.approval_invalid",
                 "The `Autoxide-Approval` header names no approved request for exactly this \
@@ -463,14 +476,20 @@ async fn checked(
                  whether the command took effect; to ask again, send the command without this header.",
             ));
         };
-        // Lệnh chạy trong phạm vi agent có LÚC XIN (người duyệt đã xét đúng phạm vi đó): chủ key được nới quyền trong
-        // lúc chờ duyệt thì lần gửi lại không rộng hơn. Handler đọc `Principal` đã xác thực từ extension của request.
+        // Lệnh chạy trong phạm vi agent có LÚC XIN và không quá quyền của người duyệt: chủ key được nới quyền trong lúc chờ
+        // duyệt thì lần gửi lại không rộng hơn, và thứ người duyệt không tự làm được thì handler từ chối. Handler đọc
+        // `Principal` đã xác thực từ extension của request.
         // Người duyệt đã xác nhận lại lúc duyệt (`decide`): việc đòi xác nhận riêng trong service không chặn key của agent.
-        let bounded = within_requested(&tenant, principal, &requester, &permissions, catalog)
-            .await?
-            .approved_by_person(approval);
+        let bounded =
+            within_approved(&tenant, principal, &requester, approver, approval, catalog).await?;
         parts.extensions.insert(crate::tenancy::request::Authenticated(bounded));
-        let response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
+        let mut response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
+        // Bị từ chối vì quyền (404: có bản ghi, nhưng ngoài tầm của một trong hai người): lượt duyệt đã dùng, và người khác
+        // duyệt thì có thể được, nên không giữ câu này theo `Idempotency-Key` — xin lại cùng key thành một yêu cầu mới.
+        if matches!(response.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND) {
+            response.extensions_mut().insert(Refused);
+            return Ok(response);
+        }
         // Bản ghi đổi sau lúc xin: lượt duyệt là cho phiên bản cũ, nói rõ phải xin lại thay vì "gửi ETag mới".
         if version.seen.is_some() && response.status() == StatusCode::PRECONDITION_FAILED {
             let refused = response.extensions().get::<Arc<Error>>().map(Arc::as_ref);
@@ -486,6 +505,7 @@ async fn checked(
         seen: version.seen.as_ref(),
         body: &bytes,
         permissions: &permissions,
+        requester: requester_snapshot(&principal)?,
         hash: &hash,
     };
     let id = command::ask(&tenant, &principal, asked).await?;
@@ -496,63 +516,27 @@ async fn checked(
     Ok(response)
 }
 
-/// `principal` (the agent resending an approved command) narrowed, for the command's `permissions`, to the reach it
-/// had when it asked (`requester`, see [`requester_snapshot`]); its other permissions stay as they are. A request
-/// recorded before the reach was kept (`requester` empty): unchanged.
-async fn within_requested(
+/// `now` (the agent resending an approved command) narrowed to what it could do when it asked (`requester`, see
+/// [`requester_snapshot`]; empty for a request recorded before that was kept), then also to what `approver` may do.
+async fn within_approved(
     tenant: &TenantContext,
-    principal: Principal,
+    now: Principal,
     requester: &str,
-    permissions: &[String],
+    approver: Principal,
+    approval: crate::access::CommandApproval,
     catalog: Option<&crate::access::PermissionCatalog>,
 ) -> Result<Principal, Error> {
-    if requester.is_empty() || permissions.is_empty() {
-        return Ok(principal);
+    // Lệnh sắp chạy trong phần chung này: cây tổ chức đọc bản vừa commit (đơn vị vừa chuyển nhánh).
+    let latest = tenant.reading_latest();
+    let mut agent = now.clone();
+    if !requester.is_empty() {
+        let asked: crate::access::PrincipalSnapshot =
+            serde_json::from_str(requester).map_err(Error::internal)?;
+        agent = common(&latest, agent, &asked.restore(), catalog).await?;
     }
-    let snapshot: crate::access::PrincipalSnapshot =
-        serde_json::from_str(requester).map_err(Error::internal)?;
-    let asked = snapshot.restore();
-    let Some(asked) = asked.grant_map() else { return Ok(principal) };
-    // Chưa đặt catalog: catalog rỗng — `bounded_by` coi tên lạ là theo phạm vi, tức mọi permission đều bị cắt theo bản
-    // chụp (đúng doc `Extras::permissions`). Người có mọi quyền không liệt kê hết được tên nên chỉ còn các permission
-    // của lệnh (cắt theo bản chụp): thà hẹp còn hơn rộng.
-    let empty;
-    let catalog = match catalog {
-        Some(catalog) => catalog,
-        None => {
-            empty = crate::access::PermissionCatalog::new(Vec::new()).map_err(|problems| {
-                Error::internal(format!("empty permission catalog: {problems:?}"))
-            })?;
-            &empty
-        }
-    };
-    let command = |name: &str| permissions.iter().any(|permission| permission == name);
-    // Giới hạn: permission của lệnh theo bản chụp lúc xin (thiếu trong bản chụp = lúc xin không có = bỏ); mọi permission
-    // khác theo hiện tại (giữ nguyên).
-    let mut limit: Vec<(String, crate::access::Grant)> = asked
-        .iter()
-        .filter(|(name, _)| command(name))
-        .flat_map(|(name, grants)| grants.iter().map(move |grant| (name.clone(), *grant)))
-        .collect();
-    match principal.grant_map() {
-        Some(now) => limit.extend(
-            now.iter()
-                .filter(|(name, _)| !command(name))
-                .flat_map(|(name, grants)| grants.iter().map(move |grant| (name.clone(), *grant))),
-        ),
-        None => {
-            let everywhere = crate::access::Grant::new(
-                crate::tenancy::root_of(principal.tenant_id()),
-                crate::access::Scope::Tenant,
-            );
-            limit.extend(
-                catalog
-                    .iter()
-                    .filter(|permission| !command(permission.name()))
-                    .map(|permission| (permission.name().to_owned(), everywhere)),
-            );
-        }
-    }
-    let limit = Principal::with_grants(principal.user_id(), limit).in_tenant(principal.tenant_id());
-    principal.bounded_by(tenant, &limit, catalog).await
+    let both = common(&latest, agent.clone(), &approver, catalog).await?;
+    Ok(both.approved_between(approval, now, agent, approver))
 }
+
+#[cfg(test)]
+mod rules_tests;

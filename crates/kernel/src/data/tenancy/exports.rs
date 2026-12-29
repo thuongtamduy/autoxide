@@ -1,8 +1,8 @@
 //! Export of a whole tenant's data.
 //!
 //! One export run is one `kernel_tenant_exports` row (control plane) and one `kernel.export_tenant` job of
-//! the control database: the job reads every row of the tenant in every tenant-level table (the same
-//! column-typed reading as a tenant move) and writes it as ONE JSON Lines file to the tenant's store
+//! the control database: the job reads every row of the tenant in every tenant-level table (each column
+//! read by its type) and writes it as ONE JSON Lines file to the tenant's store
 //! (`exports/<id>.jsonl`). The job queue / outbox and secret columns (hashes, secrets) are left out. The
 //! content of files users uploaded is NOT in the export (the export has `files_file` / `media_*` rows
 //! pointing to them; download each file through the module's API).
@@ -14,7 +14,7 @@
 //! - Download with a signed-in request, or with a time-limited link (24 hours) to open in a browser.
 //! - The file is kept `AUTOXIDE_TENANCY_EXPORT_RETENTION_DAYS` days (default 30), then a cleanup job deletes
 //!   it.
-//! - The `plans` module requests an export itself when a subscription is canceled.
+//! - A billing module can request an export itself, for example when a subscription is canceled.
 
 use crate::time::Timestamp;
 use jiff::SignedDuration;
@@ -174,7 +174,7 @@ pub struct TenantExport {
     pub reason: String,
     pub requested_by: Option<Uuid>,
     /// Rows exported per table.
-    pub tables: Vec<super::moves::TenantTableRows>,
+    pub tables: Vec<super::setup::TenantTableRows>,
     /// Size of the file in bytes, once ready.
     pub size: Option<i64>,
     pub error: Option<String>,
@@ -241,7 +241,7 @@ fn event_id(name: &str, export: Uuid, at: Timestamp) -> Uuid {
 /// Tenant data export. Published by the `kernel` module (`context.require::<TenantExports>()`).
 pub struct TenantExports {
     registry: DatabaseRegistry,
-    setup: super::moves::MoveSetup,
+    setup: super::setup::TenantSetup,
     jobs: JobQueue,
     outbox: Outbox,
     retention: SignedDuration,
@@ -256,7 +256,7 @@ impl std::fmt::Debug for TenantExports {
 impl TenantExports {
     pub(crate) fn new(
         registry: DatabaseRegistry,
-        setup: super::moves::MoveSetup,
+        setup: super::setup::TenantSetup,
         jobs: JobQueue,
         outbox: Outbox,
         retention_days: i64,
@@ -293,7 +293,7 @@ impl TenantExports {
         tenant: TenantId,
         reason: &str,
     ) -> Result<TenantExport, Error> {
-        // Khách phải tồn tại và còn phục vụ: sổ khách vẫn trả bia mộ của khách đã xoá / gộp — xuất cho họ sẽ ghi lại
+        // Khách phải tồn tại và còn phục vụ: sổ khách vẫn trả bia mộ của khách đã xoá — xuất cho họ sẽ ghi lại
         // event và file sau khi đã xoá.
         let context = self.registry.tenant(tenant).await?;
         if gone(&context) {
@@ -371,8 +371,7 @@ impl TenantExports {
         export_id: Uuid,
         event: &E,
     ) -> Result<(), Error> {
-        // Khách đang dời: event ghi bây giờ rơi vào nguồn cũ (đã chép xong) và mất — báo `tenant_moving`.
-        let context = self.tenant_not_moving(tenant).await?;
+        let context = self.registry.tenant(tenant).await?;
         let subject = Some(format!("kernel.tenant_export:{export_id}"));
         self.outbox
             .record(
@@ -406,8 +405,6 @@ impl TenantExports {
             self.record_cancelled(tenant, actor, &row).await?;
             return Ok(row.into());
         }
-        // Trước khi đổi trạng thái: event huỷ không ghi được khi khách đang dời (rơi vào nguồn cũ).
-        self.tenant_not_moving(tenant).await?;
         // Đổi trạng thái có điều kiện: job vừa xong (`ready`) giữa lúc đọc và lúc ghi thì không đè lên.
         // `expires_at`: sau một giờ (đủ để lượt đang chạy thấy bị huỷ và dừng), bước dọn xoá file còn sót.
         let write = self.plane().tenant(tenant).begin_write().await?;
@@ -461,8 +458,7 @@ impl TenantExports {
         event: &E,
         id: Uuid,
     ) -> Result<(), Error> {
-        // Khách đang dời: event ghi bây giờ rơi vào nguồn cũ (đã chép xong) và mất — báo `tenant_moving`.
-        let context = self.tenant_not_moving(tenant).await?;
+        let context = self.registry.tenant(tenant).await?;
         let subject = Some(format!("kernel.tenant_export:{export_id}"));
         self.outbox
             .record_once(
@@ -582,8 +578,6 @@ impl TenantExports {
         if row.status != "ready" {
             return Err(export_not_ready(&row.status));
         }
-        // Trước khi đổi link: event `link_created` không ghi được khi khách đang dời.
-        self.tenant_not_moving(tenant).await?;
         // Tải bằng link chỉ chạy khi khách đang phục vụ: không tạo link không dùng được (nhân sự nền tảng vẫn xuất được
         // khách tạm khoá, nhưng tải qua endpoint `content` có đăng nhập).
         super::ensure_serving(&self.registry.tenant(tenant).await?)?;
@@ -643,16 +637,12 @@ impl TenantExports {
         if !valid {
             return Err(missing());
         }
-        // Link không qua lớp chặn khách tạm khoá của request đã đăng nhập: tự kiểm. Khách đã xoá / gộp: như link sai.
+        // Link không qua lớp chặn khách tạm khoá của request đã đăng nhập: tự kiểm. Khách đã xoá: như link sai.
         let context = self.registry.tenant(TenantId::from_uuid(row.tenant_id.as_uuid())).await?;
-        // Chỉ khách đang phục vụ: bảo trì / đang dời như mọi route của khách, chưa khởi tạo xong hay đã xoá / gộp như
-        // link sai.
+        // Chỉ khách đang phục vụ: chưa khởi tạo xong hay đã xoá như link sai.
         match context.status() {
             super::TenantStatus::Active => {}
             super::TenantStatus::Suspended => return Err(errors::tenant_suspended()),
-            super::TenantStatus::Maintenance | super::TenantStatus::Moving => {
-                return Err(errors::tenant_maintenance(60));
-            }
             _ => return Err(missing()),
         }
         let response = self.stream(&row).await?;

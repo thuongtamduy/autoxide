@@ -30,15 +30,16 @@ use uuid::Uuid;
 use crate::api::{
     Evidence, EvidenceStore, FileInfo, Held, OpenedFile, RecordFiles, RecordKey, Which,
 };
-use crate::entity::{AttachmentRow, EvidenceRow, FileRow, SCAN_INFECTED, SCAN_PENDING};
+use crate::entity::{
+    AttachmentRow, EvidenceRow, FileRow, SCAN_FAILED, SCAN_INFECTED, SCAN_PENDING,
+};
 use crate::events;
-use crate::scan::merge::Known;
 use crate::service::{FileService, STORAGE_LIMIT, file_not_found};
 use crate::takedown::missing;
 use crate::uploads::cleanup::{Swept, open_to_sweep};
 
 mod scan;
-pub(crate) use scan::{record_scan, scanned_alone};
+pub(crate) use scan::{await_scan, record_scan, scanned_alone};
 
 /// Số dòng đọc mỗi lượt khi dọn chứng cứ quá ngày.
 const SWEEP_BATCH: u64 = 100;
@@ -129,9 +130,9 @@ impl RecordFiles {
         tenant: &TenantContext,
         record: &RecordKey,
     ) -> Result<std::sync::Arc<crate::api::RunningFiles>, Error> {
-        // Việc nền của cả máy chủ mở khách được cả khi khách đang tách, gộp, dời: ghi lúc đó thì dòng nằm lại chỗ sắp bị xoá mà
-        // module vẫn nhận `Ok`. Khách đã gộp đi hay đã xoá cũng vậy. Khách tạm khoá thì ghi được, như mọi việc nền của nó. Request
-        // và job của khách thì kernel đã chặn trước.
+        // Việc nền của cả máy chủ mở khách được cả khi database của nó đang nâng cấp hay khách đã xoá: không ghi, để module
+        // không nhận `Ok` cho thứ sẽ mất. Khách tạm khoá thì ghi được, như mọi việc nền của nó. Request và job của khách thì
+        // kernel đã chặn trước.
         if let Err(error) = autoxide_kernel::unstable::tenancy::ensure_serving(tenant)
             && error.kind() != ErrorKind::Forbidden
         {
@@ -160,6 +161,7 @@ fn copy_of(tenant: &TenantContext, file: &FileRow, case: &RecordKey) -> Evidence
         size: file.size,
         sha256: file.sha256.clone(),
         scan_status: file.scan_status.clone(),
+        scan_id: file.scan_id,
         file_created_at: file.created_at,
         created_at: Timestamp::now(),
         held_until: None,
@@ -418,16 +420,17 @@ impl FileService {
             .for_update()
             .one()
             .await?;
-        let known = transaction
+        // Khoá mọi bản giữ của file, không chỉ của hồ sơ này: kết quả quét ghi bên dưới sửa cả các bản kia, và mọi lệnh khoá theo ID.
+        let mut known = transaction
             .find::<EvidenceRow>()
-            .filter(EvidenceRow::RECORD.eq(case.as_str().to_owned()))
             .filter(EvidenceRow::FILE_ID.eq(file))
             .order_asc(EvidenceRow::ID)
             .for_update()
             .all()
             .await?;
+        known.retain(|row| row.record == case.as_str());
         // File đã bị báo nhiễm thì bản đã giữ cũng vậy, nếu lần ghi kết quả ấy không tới được nó. Kết quả sạch thì không mở bản còn chờ
-        // quét: xem `scan/merge.rs`.
+        // quét: bản đó có thể đã bị báo nhiễm rồi được yêu cầu quét lại.
         if current.as_ref().is_some_and(|current| current.scan_status == SCAN_INFECTED)
             && known.iter().any(|row| row.scan_status != SCAN_INFECTED)
         {
@@ -437,7 +440,8 @@ impl FileService {
         let mut saved = None;
         let held = if let Some(mut first) = known.first().cloned() {
             unused = copy;
-            if first.held_until != until {
+            // Mọi dòng, không chỉ dòng đầu: dữ liệu từ bản 0.9 có thể có hai dòng của cùng file cho một hồ sơ.
+            if known.iter().any(|row| row.held_until != until) {
                 transaction
                     .update::<EvidenceRow>()
                     .set(EvidenceRow::HELD_UNTIL, until)
@@ -457,16 +461,30 @@ impl FileService {
             true
         } else if let Some(mut row) = copy {
             row.held_until = until;
-            match current {
-                Some(current) => row.scan_status = current.scan_status,
-                // File vừa bị xoá hẳn trong lúc ta chép: không còn biết kết quả quét mới nhất của nó, nên quét bản này.
-                None if self.scanning.is_some() && row.scan_status != SCAN_INFECTED => {
+            if let Some(current) = &current {
+                row.scan_status.clone_from(&current.scan_status);
+                row.scan_id = current.scan_id;
+            } else {
+                // File vừa bị xoá hẳn trong lúc ta chép: không còn biết kết quả quét mới nhất của nó. Bản giữ khác của cùng file nhớ nó nhiễm thì bản
+                // này cũng vậy; không thì quét bản này. Máy chủ không có máy quét chỉ đóng khi có bản khác chưa rõ: file chưa ai quét vẫn mở được.
+                let others =
+                    transaction.find::<EvidenceRow>().filter(EvidenceRow::FILE_ID.eq(file));
+                let others = others.select((EvidenceRow::SCAN_STATUS,)).all().await?;
+                let says = |status: &str| others.iter().any(|(other,)| other == status);
+                if says(SCAN_INFECTED) {
+                    row.scan_status = SCAN_INFECTED.to_owned();
+                } else if row.scan_status != SCAN_INFECTED
+                    && (self.scanning.is_some() || says(SCAN_PENDING) || says(SCAN_FAILED))
+                {
                     row.scan_status = SCAN_PENDING.to_owned();
-                    self.queue_evidence_scan(&transaction, tenant, file).await?;
                 }
-                None => {}
             }
+            let alone = current.is_none() && row.scan_status == SCAN_PENDING;
             transaction.insert(row.clone()).exec().await?;
+            if alone {
+                let this = Cond::all().with(EvidenceRow::ID.eq(row.id));
+                self.scan_evidence(&transaction, tenant, file, this).await?;
+            }
             self.note(&transaction, tenant, actor, file, &events::EvidenceHeld(snapshot(&row)))
                 .await?;
             saved = Some(row.id);
@@ -558,23 +576,22 @@ impl FileService {
         now: Timestamp,
     ) -> Result<Swept, Error> {
         let read = sweep.read_latest();
-        let (mut swept, mut after) = (Swept::default(), None::<Uuid>);
+        let (mut swept, mut after) = (Swept::default(), None);
         loop {
-            let mut page =
-                read.find::<EvidenceRow>().filter(EvidenceRow::HELD_UNTIL.lte(Some(now)));
-            if let Some(after) = after {
-                page = page.filter(EvidenceRow::ID.gt(after));
-            }
             // tenant-scope: job dọn quét chứng cứ quá ngày giữ của mọi khách trên database này.
-            let due: Vec<(TenantKey, Uuid)> = page
+            let due: Vec<(TenantKey, Uuid)> = read
+                .find::<EvidenceRow>()
+                .filter(EvidenceRow::HELD_UNTIL.lte(Some(now)))
+                .filter(past(after))
                 .order_asc(EvidenceRow::ID)
+                .order_asc(EvidenceRow::TENANT_ID)
                 .select((EvidenceRow::TENANT_ID, EvidenceRow::ID))
                 .limit(SWEEP_BATCH)
                 .all()
                 .await?;
             let full = due.len() as u64 == SWEEP_BATCH;
             for (tenant, id) in due {
-                after = Some(id);
+                after = Some((tenant, id));
                 let tenant = TenantId::from_uuid(tenant.as_uuid());
                 // Module vừa gia hạn thì dòng không còn khớp.
                 let which = Cond::all()
@@ -597,34 +614,13 @@ impl FileService {
     }
 }
 
-/// Gộp khách, trong transaction ở khách nhận sau khi mọi dòng đã sang. `came`: chứng cứ của khách bị gộp. Bản hai bên cùng
-/// có (hồ sơ được chép lúc tách) giữ dòng của khách nhận nhưng theo ngày giữ lâu hơn; kết quả quét hai bên khác nhau thì theo `scan/merge.rs`.
-pub(crate) async fn merge(receiving: &TenantTx, came: &[EvidenceRow]) -> Result<(), Error> {
-    if came.is_empty() {
-        return Ok(());
-    }
-    let here = receiving
-        .find::<EvidenceRow>()
-        .filter(EvidenceRow::ID.is_in(came.iter().map(|row| row.id)))
-        .all()
-        .await?;
-    for row in &here {
-        let Some(other) = came.iter().find(|other| other.id == row.id) else { continue };
-        let until = match (row.held_until, other.held_until) {
-            (Some(mine), Some(theirs)) => Some(mine.max(theirs)),
-            _ => None,
-        };
-        if until != row.held_until {
-            receiving
-                .update::<EvidenceRow>()
-                .set(EvidenceRow::HELD_UNTIL, until)
-                .filter(EvidenceRow::ID.eq(row.id))
-                .exec()
-                .await?;
-        }
-    }
-    // Kể cả file khách bị gộp không còn dòng, và dòng chứng cứ của nó vừa thua dòng cùng ID ở đây.
-    crate::scan::merge::agree(receiving, came.iter().map(Known::of_evidence).collect()).await
+/// Các dòng sau dòng `after` khi duyệt chứng cứ của mọi khách trên một database theo ID rồi theo khách. ID một mình chưa đủ:
+/// khoá chính là (khách, ID), và dữ liệu từ bản 0.9 có thể có hai khách giữ cùng một ID, nên ranh giới trang rơi giữa hai dòng cùng ID thì
+/// sót một dòng.
+fn past(after: Option<(TenantKey, Uuid)>) -> Cond<EvidenceRow> {
+    let Some((tenant, id)) = after else { return Cond::all() };
+    let same = Cond::all().with(EvidenceRow::ID.eq(id)).with(EvidenceRow::TENANT_ID.gt(tenant));
+    Cond::any().with(EvidenceRow::ID.gt(id)).with(same)
 }
 
 /// Tài khoản `user_id` bị xoá: xoá chứng cứ của mọi bản ghi mang chính ID người đó, như liên kết tới chúng
@@ -645,11 +641,11 @@ pub(crate) async fn erase_about(
         store.delete(&row.storage_key()).await?;
     }
     let transaction = tenant.db().begin_write().await?;
-    transaction
-        .delete::<EvidenceRow>()
-        .filter(EvidenceRow::ID.is_in(rows.iter().map(|row| row.id)))
-        .exec()
-        .await?;
+    let ids = || EvidenceRow::ID.is_in(rows.iter().map(|row| row.id));
+    // Khoá theo ID như mọi lệnh sửa chứng cứ (`end_evidence`).
+    let gone = transaction.find::<EvidenceRow>().filter(ids());
+    gone.order_asc(EvidenceRow::ID).for_update().all().await?;
+    transaction.delete::<EvidenceRow>().filter(ids()).exec().await?;
     transaction.commit().await?;
     if let Some(entitlements) = entitlements {
         for row in &rows {

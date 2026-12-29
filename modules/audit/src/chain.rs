@@ -25,7 +25,7 @@
 //! [`KEY_PURPOSE`], bọc bằng khoá của bản cài — không bằng khoá của khách, nên xoá khách vẫn kiểm được phần audit
 //! luật buộc giữ). Dòng ghi id khoá đã ký; xoay khoá thì khoá cũ giữ lại để kiểm. Đầu chuỗi cũng được ký (khách, số
 //! thứ tự, mã băm, điểm chuyển `v2_from`) và **mọi** đầu chuỗi đều phải có chữ ký (data upgrade
-//! `u0001_sign_chain_heads` ký đầu chuỗi có sẵn; bộ ghi, tách / gộp và lần chạy lại của data upgrade không bao giờ ký
+//! `u0001_sign_chain_heads` ký đầu chuỗi có sẵn; bộ ghi và lần chạy lại của data upgrade không bao giờ ký
 //! lại đầu chuỗi chưa ký hay ký sai), nên kẻ chỉ có quyền ghi database không sửa, không chèn, không hạ chuỗi về `v1`
 //! mà không bị báo — trừ khi xoá luôn các dòng khoá chuỗi trong `kernel_data_keys` rồi chờ data upgrade chạy lại
 //! (cùng nhóm "dựng lại cả chuỗi", việc của neo ra ngoài). Dòng `v1` (trước `v2_from`) giữ nguyên cách băm cũ. Còn hở (việc của neo ra ngoài —
@@ -47,7 +47,7 @@ use autoxide_kernel::time::{Precision, Timestamp};
 use autoxide_kernel::unstable::doctor::{Finding, Probe};
 use autoxide_kernel::unstable::security::{DataKey, DataKeys, DataKeysOn, KeyKind};
 use autoxide_kernel::unstable::tenancy::TenantStatus;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::entity::{AuditEntry, ChainHead, ChainedEntry};
@@ -352,8 +352,8 @@ pub(crate) fn push(text: &mut String, part: Option<&str>) {
     }
 }
 
-// Các hàm dưới nhận transaction của một khách (`TenantTx`, bộ ghi) hay của mọi khách (`AllTenantsTx`, tách / gộp
-// khách): `Tenant: AcceptedBy<A>` là điều kiện để handle loại `A` đọc / ghi được bảng cấp khách. Mỗi câu vẫn lọc theo
+// Các hàm dưới nhận transaction của một khách (`TenantTx`, bộ ghi) hay của mọi khách (`AllTenantsTx`):
+// `Tenant: AcceptedBy<A>` là điều kiện để handle loại `A` đọc / ghi được bảng cấp khách. Mỗi câu vẫn lọc theo
 // `tenant` truyền vào, nên trên handle mọi khách cũng chỉ chạm chuỗi của đúng khách đó.
 
 /// Khoá đầu chuỗi của khách `tenant` tới hết `transaction` và trả (số thứ tự, mã băm) của dòng

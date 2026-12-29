@@ -10,7 +10,7 @@ use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_kernel::unstable::sync::{ChangesQuery, SyncLog, SyncResource};
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 
@@ -54,7 +54,6 @@ async fn feed_doc_tren_database_chinh_khi_co_ban_sao_doc() {
             "a".to_owned(),
             "Tenant A".to_owned(),
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             database.clone(),
         );
         let log = SyncLog::standalone("notes");
@@ -101,7 +100,6 @@ async fn ban_ghi_doi_nut_nguoi_o_nut_cu_nhan_dau_xoa() {
             "a".to_owned(),
             "Tenant A".to_owned(),
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             database.clone(),
         );
         let (old, new) = (OrgId::from_uuid(Uuid::now_v7()), OrgId::from_uuid(Uuid::now_v7()));
@@ -164,6 +162,43 @@ async fn ban_ghi_doi_nut_nguoi_o_nut_cu_nhan_dau_xoa() {
             seen_new.contains(&(moved, false)) && seen_new.contains(&(plain, false)),
             "{seen_new:?}"
         );
+    })
+    .await
+    .unwrap();
+}
+
+/// Bản 0.9 vừa đưa dòng của khách khác sang (gộp) hay lấy dòng đi (tách): các dòng đó giữ ID và giờ cũ, nên con trỏ có từ trước phải tải lại từ đầu; thiết bị vừa
+/// tải lại thì đọc tiếp được, không bị đòi tải lại nữa.
+#[tokio::test]
+async fn con_tro_truoc_lan_tach_gop_cua_ban_0_9_phai_tai_lai() {
+    TestDatabase::run(async |test| {
+        let database = connect(vec![("DATABASE_URL", test.url().to_owned())]).await;
+        migrator().up(&database).await.unwrap();
+        let tenant = TenantContext::new(
+            TenantId::from_uuid(Uuid::from_u128(0xA)),
+            "a".to_owned(),
+            "Tenant A".to_owned(),
+            TenantStatus::Active,
+            database.clone(),
+        );
+        let principal = Principal::with_all_permissions(Uuid::now_v7());
+        let feed = async |tenant: &TenantContext, cursor: Option<String>| {
+            let mut query = ChangesQuery::default();
+            query.cursor = cursor;
+            SyncLog::standalone("notes")
+                .changes(tenant, &principal, &NOTES, &query, async |ids: Vec<Uuid>| {
+                    Ok(ids.into_iter().map(|id| (id, Timestamp::now(), ())).collect())
+                })
+                .await
+        };
+        let before = feed(&tenant, None).await.unwrap().pagination.resume_cursor;
+        assert!(feed(&tenant, before.clone()).await.is_ok());
+
+        let shared = tenant.with_data_shared_until(Some(Timestamp::now()));
+        assert_eq!(feed(&shared, before).await.err().unwrap().code(), "sync_cursor_expired");
+        let after = feed(&shared, None).await.unwrap().pagination.resume_cursor;
+        assert!(after.is_some());
+        assert!(feed(&shared, after).await.is_ok());
     })
     .await
     .unwrap();

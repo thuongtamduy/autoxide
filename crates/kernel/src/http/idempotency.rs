@@ -46,15 +46,12 @@ pub(super) struct OutcomeUnknown;
 #[derive(Debug, Clone, Copy)]
 pub(super) struct RetryLater;
 
-/// Refusals caused by a state of the tenant's plan that will pass (a subscription locked to read-only, a module not
-/// in the plan yet): once it changes, the same command must run, so the refusal is not kept as the result.
-const PASSING_STATES: [&str; 2] = ["tenant_read_only", "module_not_enabled"];
-
 /// Whether `error` is temporary for the idempotency layer: a server error, a temporary status (429, 408, 425), a
-/// refusal by a passing state of the plan, or a challenge the caller answers and retries (`step_up_required`,
+/// refusal while the tenant is read-only, or a challenge the caller answers and retries (`step_up_required`,
 /// `insufficient_scope`). A run that ended so is not kept.
-pub(super) fn is_retryable(error: &Error) -> bool {
-    PASSING_STATES.contains(&error.code())
+pub(crate) fn is_retryable(error: &Error) -> bool {
+    // Khách chỉ đọc là trạng thái sẽ qua: khi đó cùng lệnh phải chạy, nên không giữ lời từ chối làm kết quả.
+    error.code() == "tenant_read_only"
         || error.challenge().is_some_and(answerable)
         || StatusCode::from_u16(error.kind().status())
             .is_ok_and(|status| status.is_server_error() || is_temporary(status))
@@ -105,9 +102,7 @@ pub(super) async fn idempotency(
     let Some(key) = request.headers().get(&IDEMPOTENCY_KEY).cloned() else {
         return next.run(request).await;
     };
-    // `POST /api/v1/graphql` đọc cũng như ghi: khoá của từng lệnh ghi là đối số `idempotency_key` của field (SDK gắn
-    // header cho mọi `POST`; lưu cả response GraphQL thì gửi lại sau một lỗi tạm thời nhận 409).
-    if !writes || request.uri().path() == super::GRAPHQL_PATH {
+    if !writes {
         return next.run(request).await;
     }
     match run(settings, key, request, next).await {
@@ -274,6 +269,15 @@ async fn run(
             ));
         }
         Begin::Replay(mut stored) => {
+            // Lời từ chối lớp này lưu thay kết quả: dựng lại từ `code`, để lần gửi lại đọc nó bằng ngôn ngữ của mình.
+            // Response của handler thì phát lại y nguyên, kể cả ngôn ngữ của lần đầu.
+            if let Some(refusal) = Refusal::stored(&stored) {
+                let mut response = refusal.error().into_response();
+                response
+                    .headers_mut()
+                    .insert(IDEMPOTENT_REPLAYED, HeaderValue::from_static("true"));
+                return Ok(response);
+            }
             // `/mcp`: câu trả lời mang `id` của request gửi lần này, không phải của lần đầu.
             if let Some(raw) = &raw {
                 stored.body = super::mcp::stored_for_request(parts.uri.path(), raw, stored.body);
@@ -403,14 +407,14 @@ async fn settle(
     if response.extensions().get::<OutcomeUnknown>().is_some() {
         // Hết giờ hay panic: việc có thể đã xong. Không bỏ (chạy lại có thể làm hai lần),
         // không lưu lỗi 5xx như kết quả: lần gửi lại nhận lời giải thích.
-        let outcome = keep(settings, tenant, id, save_by, unknown_result()).await;
+        let outcome = keep(settings, tenant, id, save_by, Refusal::Unknown).await;
         return (response, outcome);
     }
     // Lệnh chờ người duyệt: không giữ 202, để agent gửi lại cùng key khi được duyệt. Lớp duyệt từ chối (chưa ai duyệt, đã
     // dùng rồi…) cũng vậy: lệnh chưa chạy, giữ lại thì lần gửi sau khi được duyệt vẫn nhận lời từ chối cũ.
     let pending = crate::ops::approvals::did_not_run(&response);
     // Mọi lỗi mang chính `Error` trong extensions: lời từ chối vì trạng thái sẽ qua (`tenant_read_only`…) không giữ, dù
-    // lớp gói trả hay handler tự kiểm (`TenantDirectory::ensure_writable`) trả.
+    // kernel trả lúc lấy khách hay handler tự kiểm (`TenantDirectory::ensure_writable`) trả.
     let retry_later = response.extensions().get::<RetryLater>().is_some()
         || response.extensions().get::<Arc<Error>>().is_some_and(|error| is_retryable(error))
         || response
@@ -427,13 +431,7 @@ async fn settle(
     if (status.is_success() || status.is_redirection()) && no_store(response.headers()) {
         // Response chứa secret chỉ trả một lần (API key mới, token, mã khôi phục): không lưu
         // nó vào database. Lần gửi lại nhận lời giải thích thay vì chạy lại việc.
-        let refusal = not_kept(Error::conflict(
-            "idempotency_result_not_kept",
-            "The first request with this `Idempotency-Key` succeeded, but its response held \
-             a secret that the server does not keep. Do not repeat it: look the result up \
-             instead (for example list your API keys), or use a new key to do it again.",
-        ));
-        let outcome = keep(settings, tenant, id, save_by, refusal).await;
+        let outcome = keep(settings, tenant, id, save_by, Refusal::NotKept).await;
         return (response, outcome);
     }
     let (response_parts, body) = response.into_parts();
@@ -447,13 +445,7 @@ async fn settle(
     };
     // Response gốc có thể là lỗi 4xx (không tạm) cũng quá cỡ: câu không được nói "đã thành công".
     let outcome = if body.len() > MAX_STORED_BODY {
-        let refusal = not_kept(Error::conflict(
-            "idempotency_result_too_large",
-            "The first request with this `Idempotency-Key` was already handled (it may have \
-             succeeded or failed), but its response was too large to keep. Do not repeat it: \
-             look the result up instead, or use a new key to send it again.",
-        ));
-        keep(settings, tenant, id, save_by, refusal).await
+        keep(settings, tenant, id, save_by, Refusal::TooLarge).await
     } else {
         let stored = stored(&response_parts, &body);
         match complete(settings, tenant, id, save_by - FALLBACK_BUDGET, stored).await {
@@ -466,7 +458,7 @@ async fn settle(
                     error = %error,
                     "cannot save the idempotent result; keeping it as unknown"
                 );
-                keep(settings, tenant, id, save_by, unknown_result()).await
+                keep(settings, tenant, id, save_by, Refusal::Unknown).await
             }
         }
     };
@@ -481,9 +473,59 @@ fn is_temporary(status: StatusCode) -> bool {
     )
 }
 
-/// The (409) response used in place of a result that could not be stored.
-fn not_kept(error: Error) -> Response {
-    error.into_response()
+/// Why the row of a run holds an explanation (409) instead of what the run answered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Refusal {
+    /// The answer held a secret shown once.
+    NotKept,
+    /// The server cannot tell whether the run took effect.
+    Unknown,
+    /// The answer was larger than [`MAX_STORED_BODY`].
+    TooLarge,
+}
+
+impl Refusal {
+    const ALL: [Refusal; 3] = [Refusal::NotKept, Refusal::Unknown, Refusal::TooLarge];
+
+    fn error(self) -> Error {
+        match self {
+            Refusal::NotKept => Error::conflict(
+                "idempotency_result_not_kept",
+                "The first request with this `Idempotency-Key` succeeded, but its response held \
+                 a secret that the server does not keep. Do not repeat it: look the result up \
+                 instead (for example list your API keys), or use a new key to do it again.",
+            ),
+            Refusal::Unknown => Error::conflict(
+                "idempotency_result_unknown",
+                "The first request with this `Idempotency-Key` did not finish in time (or its result \
+                 could not be saved), so the server cannot tell whether it took effect. Look the result up before \
+                 repeating it, then use a new key.",
+            ),
+            Refusal::TooLarge => Error::conflict(
+                "idempotency_result_too_large",
+                "The first request with this `Idempotency-Key` was already handled (it may have \
+                 succeeded or failed), but its response was too large to keep. Do not repeat it: \
+                 look the result up instead, or use a new key to send it again.",
+            ),
+        }
+    }
+
+    /// The refusal `stored` holds, `None` when it is the answer of the run itself.
+    // Câu trả lời của handler luôn mang `Content-Language` (lớp ngôn ngữ đứng trong lớp này) còn lời từ chối thì không: một
+    // handler dùng trùng mã không bị nhầm. Dạng của dòng không đổi, dòng lưu bởi bản trước cũng đọc được.
+    fn stored(stored: &StoredResponse) -> Option<Refusal> {
+        let is_problem = stored.headers.iter().any(|(name, value)| {
+            name == header::CONTENT_TYPE.as_str() && value == crate::response::PROBLEM_CONTENT_TYPE
+        });
+        let from_handler =
+            stored.headers.iter().any(|(name, _)| name == header::CONTENT_LANGUAGE.as_str());
+        if stored.status != StatusCode::CONFLICT.as_u16() || !is_problem || from_handler {
+            return None;
+        }
+        let body: serde_json::Value = serde_json::from_slice(&stored.body).ok()?;
+        let code = body.get("code")?.as_str()?;
+        Refusal::ALL.into_iter().find(|refusal| refusal.error().code() == code)
+    }
 }
 
 /// Stores `refusal` as the result of the run `id`.
@@ -492,21 +534,11 @@ async fn keep(
     tenant: &crate::tenancy::TenantContext,
     id: uuid::Uuid,
     save_by: tokio::time::Instant,
-    refusal: Response,
+    refusal: Refusal,
 ) -> Result<(), Error> {
-    let (parts, body) = refusal.into_parts();
+    let (parts, body) = refusal.error().into_response().into_parts();
     let body = axum::body::to_bytes(body, usize::MAX).await.map_err(Error::internal)?;
     complete(settings, tenant, id, save_by, stored(&parts, &body)).await
-}
-
-/// The answer kept when the server cannot tell whether the first run took effect.
-fn unknown_result() -> Response {
-    not_kept(Error::conflict(
-        "idempotency_result_unknown",
-        "The first request with this `Idempotency-Key` did not finish in time (or its result \
-         could not be saved), so the server cannot tell whether it took effect. Look the result up before repeating \
-         it, then use a new key.",
-    ))
 }
 
 /// How long the row of a run stays locked after the request timeout: a run that died is taken over after that.

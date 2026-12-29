@@ -69,7 +69,7 @@ async fn fill(app: &TestApp, user: Uuid) {
     assert_eq!(status, StatusCode::CREATED, "{body}");
 }
 
-/// Dữ liệu mồ côi của bản cũ (tài khoản xoá từ lâu, không event nào tới nữa): dọn hết sau một ngày, người khác giữ nguyên; người không có tài
+/// Dữ liệu mồ côi (tài khoản đã xoá, không event nào tới nữa): dọn hết sau một ngày, người khác giữ nguyên; người không có tài
 /// khoản không bao giờ bị dọn; chạy lại không đổi gì thêm.
 #[tokio::test]
 async fn don_dong_mo_coi_cua_ban_cu() {
@@ -159,7 +159,7 @@ async fn don_dong_mo_coi_cua_ban_cu() {
     .unwrap();
 }
 
-/// Module tài khoản không trả lời được thì không dọn ai; tài khoản vừa tạo trong ngày thì chưa hỏi (transaction tạo nó có thể chưa commit).
+/// Module tài khoản không trả lời được thì không dọn ai; trả lời được thì dọn.
 #[tokio::test]
 async fn khong_don_khi_chua_chac() {
     TestDatabase::run(async |test| {
@@ -169,17 +169,8 @@ async fn khong_don_khi_chua_chac() {
         let grant = SubjectConsent::grant("offers", 1, ConsentChannel::Paper).evidence("form 12");
         let consents = app.api::<dyn SubjectConsents>().unwrap();
         gate.gone.store(true, Ordering::SeqCst);
-        // Tới ngay trước lượt quét kế tiếp (02:00 giờ Việt Nam, 19:00 UTC) rồi mới ghi.
-        let now = Timestamp::now().as_unix_seconds().rem_euclid(86_400);
-        app.clock().advance(Duration::from_secs((18 * 3600 - now).rem_euclid(86_400)));
-        let seconds = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
-        let ada = Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, seconds, 0));
+        let ada = Uuid::from_u128(ADA);
         consents.record_subject_consent(&tenant, &Person::User(ada), grant).await.unwrap();
-        for _ in 0..5 {
-            app.clock().advance(Duration::from_hours(1));
-            while app.run_jobs().await.unwrap() > 0 || app.deliver_events().await.unwrap() > 0 {}
-        }
-        assert_eq!(kept(&app, ada).await.0, 1, "tài khoản vừa tạo");
         gate.broken.store(true, Ordering::SeqCst);
         for _ in 0..12 {
             app.clock().advance(Duration::from_hours(4));
@@ -271,7 +262,7 @@ async fn nhan_su_ghi_thay_nguoi_cua_khach_khac() {
     .unwrap();
 }
 
-/// Có khách đang dời hay module tài khoản lỗi: lần rút qua link vẫn được ghi, nhân sự vẫn ghi thay được; hỏi lại được thì người còn tài khoản giữ
+/// Module tài khoản lỗi: lần rút qua link vẫn được ghi, lượt quét không dọn ai; hỏi lại được thì người còn tài khoản giữ
 /// nguyên, người đã mất được dọn.
 #[tokio::test]
 async fn chua_hoi_duoc_thi_van_ghi_roi_hoi_lai() {
@@ -292,24 +283,24 @@ async fn chua_hoi_duoc_thi_van_ghi_roi_hoi_lai() {
             links.push(json!({"token": token["data"]["token"]}));
         }
         gate.elsewhere.lock().unwrap().extend(people);
-        gate.moving.store(true, Ordering::SeqCst);
-        let (status, body) = rest(&app, "POST", "/withdrawals", "dpo", Some(links[0].clone())).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
         gate.broken.store(true, Ordering::SeqCst);
-        let (status, body) = rest(&app, "POST", "/withdrawals", "dpo", Some(links[1].clone())).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
+        for link in links {
+            let (status, body) = rest(&app, "POST", "/withdrawals", "dpo", Some(link)).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+        }
         gate.broken.store(false, Ordering::SeqCst);
         for user in people {
             let body = json!({"user_id": user, "kind": "access", "channel": "paper", "details": "Called."});
             let (status, body) = rest(&app, "POST", "/requests", "dpo", Some(body)).await;
             assert_eq!(status, StatusCode::CREATED, "{body}");
         }
+        gate.broken.store(true, Ordering::SeqCst);
         a_day_later(&app).await;
         for user in people {
             assert_eq!(kept(&app, user).await, (1, vec!["Called.".to_owned()], true, 0));
         }
         gate.deleted.lock().unwrap().insert(people[1]);
-        gate.moving.store(false, Ordering::SeqCst);
+        gate.broken.store(false, Ordering::SeqCst);
         a_day_later(&app).await;
         a_day_later(&app).await;
         assert_eq!(kept(&app, people[0]).await, (1, vec!["Called.".to_owned()], true, 0));

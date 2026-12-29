@@ -16,8 +16,7 @@
 //!   đặt SMTP riêng — người đặt `mail.connection.smtp.url` đọc được người nhận ở log máy chủ của họ. Máy chủ chỉ ghi
 //!   file (không có SMTP): thư đi SMTP riêng của khách như mọi thư (giới hạn ghi ở `docs/DECISIONS.md`).
 //! - **Job ẩn khỏi nhân sự của khách** (`EnqueueOptions::hidden`): job của thư riêng tư không có trong danh sách
-//!   dead-letter, không chạy lại được qua API của khách (404), không có trong hàng đợi khách thấy khi tách / gộp; người
-//!   vận hành vẫn thấy và chạy lại (`autoxide jobs failed` / `retry`, không ghi event vào khách).
+//!   dead-letter, không chạy lại được qua API của khách (404); người vận hành vẫn thấy và chạy lại (`autoxide jobs failed` / `retry`, không ghi event vào khách).
 //! - **Nội dung thư** không nằm trong payload job (bảng job giữ 7 ngày sau khi xong; payload chỉ còn cờ `private`).
 //!   Cột `mail` bị xoá trắng khi job xong (gửi, dội, bỏ qua, lỗi vĩnh viễn) hay bỏ cuộc. Lịch dọn hằng ngày xoá trắng
 //!   thư mà trạng thái đã qua `queued` / `waiting` (job xong mà lần xoá lỗi) hay còn chờ mà không đổi quá
@@ -43,8 +42,6 @@
 //! - **Hạn mức:** qua máy chủ SMTP chung, thư riêng tư không lấy lượt của khách (khách tự hạ được hạn mức rồi xem thư
 //!   của mình có phải chờ là dò ra người nhận).
 //! - Thư riêng tư không có cc / bcc (lỗi kiểm `cc`, `bcc`): header `Cc` sẽ lộ người nhận cho nhau.
-//! - Tách khách: job không đi theo (kernel chỉ chờ job tới hạn chạy xong), bảng này cũng ở lại khách nguồn — job chạy
-//!   tiếp ở đó, đủ địa chỉ. Gộp khách: kernel đưa mọi job chưa xong của khách bị gộp vào dead-letter, như mọi thư.
 
 use autoxide_kernel::db::{AllTenants, Bounds, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;

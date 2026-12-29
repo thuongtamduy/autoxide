@@ -5,6 +5,7 @@ mod account_races;
 mod accounts;
 mod after_deletion;
 mod agent_consent;
+mod agent_erase;
 mod agent_refusals;
 mod answer_order;
 mod birth_date;

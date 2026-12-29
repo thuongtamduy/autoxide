@@ -337,7 +337,7 @@ impl UserService {
                     .await?;
             }
             crate::api_key::revoke_all_in(transaction, tenant, &self.outbox, actor, id).await?;
-            // Uỷ quyền bền tài khoản tạo (token SCIM, vai người cấu hình nhà cung cấp đăng nhập): kẻ
+            // Uỷ quyền bền tài khoản tạo (vai người cấu hình nhà cung cấp đăng nhập): kẻ
             // đã chiếm tài khoản có thể tạo chúng; chủ lấy lại tài khoản thì chúng mất theo.
             let reason = match mode {
                 PasswordWrite::Recovery => "recovered",

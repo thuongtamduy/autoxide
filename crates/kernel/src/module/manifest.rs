@@ -47,7 +47,6 @@ pub struct Manifest {
     pub(crate) description: &'static str,
     pub(crate) stability: Stability,
     pub(crate) essential: bool,
-    pub(crate) always_enabled: bool,
     pub(crate) depends_on: Vec<&'static str>,
     /// Traits this module publishes that others may use "if present" (`Manifest::provides`).
     pub(crate) provides: Vec<super::apis::Contract>,
@@ -62,10 +61,11 @@ pub struct Manifest {
     pub(crate) retained_keys: Vec<&'static str>,
     pub(crate) secret_columns: Vec<(&'static str, &'static str)>,
     pub(crate) unexported_tables: Vec<&'static str>,
+    pub(crate) sealed: Vec<crate::secret::SealedColumn>,
+    pub(crate) access_scoped: Vec<&'static str>,
     pub(crate) retention: Vec<crate::privacy::RetentionPolicy>,
     pub(crate) control_plane_tables: Vec<&'static str>,
     pub(crate) cross_tenant: Vec<crate::tenancy::CrossTenant>,
-    pub(crate) features: Vec<crate::entitlement::Feature>,
     pub(crate) limits: Vec<crate::entitlement::Limit>,
     pub(crate) flags: Vec<crate::ops::flags::Flag>,
     pub(crate) importers: Vec<crate::ops::imports::Importer>,
@@ -79,11 +79,9 @@ pub struct Manifest {
     pub(crate) deprecations: Vec<crate::http::Deprecation>,
     pub(crate) cors_request_headers: Vec<&'static str>,
     pub(crate) cors_response_headers: Vec<&'static str>,
-    pub(crate) graphql: Vec<crate::graphql::Relation>,
     pub(crate) translations: Vec<(&'static str, &'static str)>,
     pub(crate) error_docs: Option<&'static str>,
     pub(crate) navigation: Navigation,
-    pub(crate) relocation: crate::tenancy::Relocation,
     pub(crate) unstable: UnstableManifest,
 }
 
@@ -97,7 +95,6 @@ impl Manifest {
             description,
             stability: Stability::Official,
             essential: false,
-            always_enabled: false,
             depends_on: Vec::new(),
             provides: Vec::new(),
             optional: Vec::new(),
@@ -110,10 +107,11 @@ impl Manifest {
             retained_keys: Vec::new(),
             secret_columns: Vec::new(),
             unexported_tables: Vec::new(),
+            sealed: Vec::new(),
+            access_scoped: Vec::new(),
             retention: Vec::new(),
             control_plane_tables: Vec::new(),
             cross_tenant: Vec::new(),
-            features: Vec::new(),
             limits: Vec::new(),
             flags: Vec::new(),
             importers: Vec::new(),
@@ -127,11 +125,9 @@ impl Manifest {
             deprecations: Vec::new(),
             cors_request_headers: Vec::new(),
             cors_response_headers: Vec::new(),
-            graphql: Vec::new(),
             translations: Vec::new(),
             error_docs: None,
             navigation: Navigation::default(),
-            relocation: crate::tenancy::Relocation::new(),
             unstable: UnstableManifest::default(),
         }
     }
@@ -209,17 +205,9 @@ impl Manifest {
     }
 
     /// The core cannot run without this module (login, idempotency...): always enabled, `-name` in
-    /// `AUTOXIDE_MODULES` is rejected, and so are the modules it depends on. About the whole installation, unlike
-    /// [`always_enabled`](Self::always_enabled).
+    /// `AUTOXIDE_MODULES` is rejected, and so are the modules it depends on.
     pub fn essential(mut self) -> Self {
         self.essential = true;
-        self
-    }
-
-    /// A foundation module that a tenant's plan never blocks (login, files, audit...). Without it the module is
-    /// governed by plans: while not enabled for a tenant, its routes, MCP tools, jobs and events are blocked.
-    pub fn always_enabled(mut self) -> Self {
-        self.always_enabled = true;
         self
     }
 
@@ -346,14 +334,9 @@ impl Manifest {
     }
 
     /// Tables left out of a tenant's data export entirely (no rows, no row count): data the tenant's own
-    /// administrators must not read, such as mail whose sender hid the recipient from them. Each table must be one
-    /// the module's own [`relocation`](Self::relocation) policy declares, or the modules do not start. Splitting and
-    /// merging tenants still follow that policy; the plan platform staff see lists every table with its row count,
-    /// while the tenant's own view of its request leaves these tables out (no row count, conflict or warning). A
-    /// table that `follow`s or is `handled_by` one of them (at any depth) is left out of the export and of that view
-    /// without being listed here; a table `referenced` by one of them is left out of that view only (it is data of its
-    /// own, such as accounts, and stays in the export). The other way round is not followed: an unexported table that
-    /// is `handled_by` a table handled by the module itself (`custom`) leaves that table's own counts as they are.
+    /// administrators must not read, such as mail whose sender hid the recipient from them. Each table must be one of
+    /// the module's own [`records`](Self::records) or helper tables, or the modules do not start. Only the tables
+    /// listed are left out: list the tables that hold details of their rows, or numbers derived from them, too.
     pub fn unexported_tables(mut self, tables: impl IntoIterator<Item = &'static str>) -> Self {
         self.unexported_tables.extend(tables);
         self
@@ -377,7 +360,7 @@ impl Manifest {
     }
 
     /// Why the module reaches data of tenants other than the one it is handed (`<module>.<reason>`): every
-    /// cross-tenant call (`TenantDirectory::open_other_tenant`, `every_database`…) names one of these, and a reason
+    /// cross-tenant call (`TenantDirectory::open_other_tenant`, `sweep_all_tenants`…) names one of these, and a reason
     /// not declared here is refused when the call runs. The list is the module's whole cross-tenant surface, in one
     /// place for review.
     pub fn cross_tenant(
@@ -388,17 +371,7 @@ impl Manifest {
         self
     }
 
-    /// Plan-based on / off features (`<module>.<name>`).
-    #[cfg(feature = "unstable")]
-    pub fn features(
-        mut self,
-        features: impl IntoIterator<Item = crate::entitlement::Feature>,
-    ) -> Self {
-        self.features.extend(features);
-        self
-    }
-
-    /// Plan-based quotas (`<module>.<name>`). A real counter for a quota is registered at start with
+    /// What each tenant may use at most (`<module>.<name>`); the operator sets the levels. A real counter for a limit is registered at start with
     /// [`StartContext::usage_counter`](super::StartContext::usage_counter).
     #[cfg(feature = "unstable")]
     pub fn limits(mut self, limits: impl IntoIterator<Item = crate::entitlement::Limit>) -> Self {
@@ -422,8 +395,8 @@ impl Manifest {
     }
 
     /// Feature flags (`<module>.<name>`): a new feature turned on for a few tenants or a share of users first, then
-    /// widened (`FeatureFlags::enabled`). Asking about a flag no module declares is an error. Not a plan feature:
-    /// what a tenant buys is [`features`](Self::features).
+    /// widened (`FeatureFlags::enabled`). Asking about a flag no module declares is an error. How much a
+    /// tenant may use is a [limit](Self::limits).
     #[autoxide_macros::unstable_pub]
     pub fn flags(mut self, flags: impl IntoIterator<Item = crate::ops::flags::Flag>) -> Self {
         self.flags.extend(flags);
@@ -491,14 +464,14 @@ impl Manifest {
     /// brings the module back in line after events it was not handed: the kernel queues one job of it, with a `null`
     /// payload, for each tenant concerned. For a module that keeps a copy of other modules' state through events.
     ///
-    /// A module gets no event while it is off for a tenant — turned off on the server (`AUTOXIDE_MODULES`), not in the
-    /// tenant's plan, or held read-only by it — and the events are not delivered later.
+    /// A module gets no event while it is turned off on the server (`AUTOXIDE_MODULES`), and the events are not delivered
+    /// later.
     ///
     /// **Promised**: when at least one event was not handed to the module for that reason, the job runs for that tenant
     /// once the module is on again (at least once, like every job), however long it was off. It starts after the changes
     /// behind those events were committed, so reading the current state through the other modules' traits (as of now:
     /// `read_latest()` in the module's own tables) covers them. The job comes soon after a server starts with the
-    /// module, and within `AUTOXIDE_JOBS_BLOCKED_DELAY_SECONDS` (an hour by default) after a plan includes it again.
+    /// module.
     ///
     /// **Not promised**: which events were missed, how many, or the states in between (the outbox deletes them on its
     /// usual schedule); that events recorded from now on wait for the job to finish (compare `occurred_at`, as every
@@ -506,9 +479,7 @@ impl Manifest {
     /// the server, any event of the tenant counts. The first installation of the module on a database is not a return,
     /// and a delivery that failed for good is in the dead-letter queue instead.
     ///
-    /// When a tenant is split, a waiting job goes to both tenants; on a merge, to the receiving one. Say nothing about the
-    /// kind in [`relocation`](Self::relocation). The kind is neither `allowed_while_read_only` nor a retention job of the
-    /// module's dormant part: it would run while the module is off.
+    /// The kind is not a retention job of the module's dormant part: it would run while the module is off.
     pub fn after_missed_events(mut self, kind: &'static str) -> Self {
         self.after_missed_events = Some(kind);
         self
@@ -521,17 +492,6 @@ impl Manifest {
         deprecations: impl IntoIterator<Item = crate::http::Deprecation>,
     ) -> Self {
         self.deprecations.extend(deprecations);
-        self
-    }
-
-    /// GraphQL relations: fields added to the types projected from the module's OpenAPI schemas that
-    /// follow an id to records of a list operation, loaded in batches. Optional: every REST operation is in the
-    /// GraphQL schema without declaring anything.
-    pub fn graphql(
-        mut self,
-        relations: impl IntoIterator<Item = crate::graphql::Relation>,
-    ) -> Self {
-        self.graphql.extend(relations);
         self
     }
 
@@ -580,12 +540,43 @@ impl Manifest {
         self
     }
 
-    /// How each tenant-level table travels when a branch is split off into a tenant of its own or two tenants are
-    /// merged: every table with a `tenant_id`, once. A split or merge is blocked
-    /// (`tenancy.relocation_table_undeclared`) while a module has a table that is neither declared nor known to the
-    /// kernel for certain; see [`Relocation`](crate::tenancy::Relocation).
-    pub fn relocation(mut self, relocation: crate::tenancy::Relocation) -> Self {
-        self.relocation = relocation;
+    /// Column `table.column` holds a secret encrypted per tenant with `purpose`
+    /// ([`Sealer`](crate::secret::Sealer)), rows identified by `row_column` (usually `id`): what
+    /// `autoxide secrets reseal` encrypts again after a rotation of the root key. Declare every sealed column. The
+    /// table is the module's own.
+    pub fn sealed(
+        mut self,
+        table: &'static str,
+        column: &'static str,
+        purpose: &'static str,
+        row_column: &'static str,
+    ) -> Self {
+        let when = None;
+        self.sealed.push(crate::secret::SealedColumn { table, column, purpose, row_column, when });
+        self
+    }
+
+    /// Like [`sealed`](Self::sealed), for a column that holds a sealed value only where the boolean column `when`
+    /// is true (plain values elsewhere).
+    pub fn sealed_when(
+        mut self,
+        table: &'static str,
+        column: &'static str,
+        purpose: &'static str,
+        row_column: &'static str,
+        when: &'static str,
+    ) -> Self {
+        let when = Some(when);
+        self.sealed.push(crate::secret::SealedColumn { table, column, purpose, row_column, when });
+        self
+    }
+
+    /// The organization unit of the rows of `tables` decides what someone may do (a membership, the fence of an API
+    /// key, an invitation, a rule acting on a branch) rather than labelling data. Re-attaching such a
+    /// row to another unit would grant access, so `autoxide tenant stray-units` never lists or re-attaches them: fix
+    /// them through the module's own API. Tables are the module's own.
+    pub fn access_scoped(mut self, tables: impl IntoIterator<Item = &'static str>) -> Self {
+        self.access_scoped.extend(tables);
         self
     }
 

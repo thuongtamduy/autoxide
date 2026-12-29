@@ -15,8 +15,8 @@ pub enum TableKind {
 }
 
 /// The kind of table `name` with `columns`: a queue has the name the kernel gives it in the module that owns it, and the
-/// columns of the queue. The columns alone are not enough: a module's own delivery log may have the same ones, and its
-/// rows would then be treated as work to drain.
+/// columns of the queue. The columns alone are not enough: a module's own delivery log may have the same ones, and it
+/// would then be missing from the tenant's export.
 pub(super) fn of(name: &str, columns: &[Column], modules: &[&str]) -> TableKind {
     let has = |wanted: [&str; 3]| {
         wanted.iter().all(|wanted| columns.iter().any(|column| column.name == *wanted))
@@ -39,7 +39,7 @@ pub(super) fn after_prefix<'a>(table: &'a str, module: &str) -> Option<&'a str> 
 }
 
 /// The module of `modules` that owns `table`: of nested names (`shop`, `shop_extra`), the longest.
-pub(crate) fn owner_of<'a>(table: &str, modules: &[&'a str]) -> Option<&'a str> {
+fn owner_of<'a>(table: &str, modules: &[&'a str]) -> Option<&'a str> {
     let owners = modules.iter().copied().filter(|module| after_prefix(table, module).is_some());
     owners.max_by_key(|module| module.len())
 }
@@ -49,7 +49,7 @@ mod tests {
     use super::super::Kind;
     use super::*;
 
-    // Nhật ký giao hàng của module có đúng các cột của outbox vẫn là dữ liệu: coi là hàng đợi thì lượt tách bỏ nó lại
+    // Nhật ký giao hàng của module có đúng các cột của outbox vẫn là dữ liệu: coi là hàng đợi thì bản xuất của khách bỏ nó
     // mà không ai biết. Tên đúng mà thiếu cột cũng là dữ liệu. Module tên lồng nhau: chủ là tên dài nhất.
     #[test]
     fn hang_doi_nhan_theo_ten_va_cot() {

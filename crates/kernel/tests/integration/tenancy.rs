@@ -1,7 +1,6 @@
 //! Nền đa khách: bảng mặt điều khiển gieo khách mặc định, sổ database ở chế độ
 //! `single` (không truy vấn gì) và `multi` (tra theo ID / slug / tên miền đã xác minh, cache có
-//! TTL, mở placement lười, giới hạn số pool). Chạy trên cả SQLite và Postgres; placement riêng là
-//! file SQLite tạm.
+//! TTL). Chạy trên cả SQLite và Postgres.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -10,19 +9,18 @@ use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::config::{Config, ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::config::{Config, ConfigSource};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::{
-    DEFAULT_TENANT, DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantStatus,
-    ensure_serving,
+    DEFAULT_TENANT, DatabaseRegistry, TenancyConfig, TenancyMode, TenantStatus, ensure_serving,
 };
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{Alias, ExprTrait as _, Query};
 use uuid::Uuid;
 
-/// Database điều khiển đã migrate (module `kernel`), cùng cấu hình của nó.
-pub(crate) async fn control(test: &TestDatabase) -> (Database, DatabaseConfig) {
+/// Database đã migrate (module `kernel`).
+pub(crate) async fn control(test: &TestDatabase) -> Database {
     let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
     let mut reader = ConfigReader::new(&source);
     let config = Config::read(&mut reader);
@@ -31,7 +29,7 @@ pub(crate) async fn control(test: &TestDatabase) -> (Database, DatabaseConfig) {
     let (config, _) = reader.finish(config.and_then(|config| configured.map(|_| config))).unwrap();
     let database = Database::connect(&config.database).await.unwrap();
     modules.migrator().unwrap().up(&database).await.unwrap();
-    (database, config.database)
+    database
 }
 
 async fn insert(database: &Database, table: &str, columns: &[&str], values: Vec<sea_orm::Value>) {
@@ -43,69 +41,18 @@ async fn insert(database: &Database, table: &str, columns: &[&str], values: Vec<
     database.write().execute(&insert).await.unwrap();
 }
 
-/// Placement riêng: một file SQLite tạm.
-async fn placement(database: &Database, name: &str, dir: &std::path::Path) -> Uuid {
-    let id = Uuid::now_v7();
-    let url = format!("sqlite://{}", dir.join(format!("{name}.db")).display());
-    // URL lưu đã niêm phong như `Placements::add` ghi: chữ trơn bị từ chối.
-    let url = autoxide_kernel::secret::SecretKey::new(database.clone(), None)
-        .sealer()
-        .await
-        .unwrap()
-        .seal(
-            autoxide_kernel::unstable::tenancy::NO_TENANT,
-            autoxide_kernel::unstable::tenancy::PLACEMENT_URL,
-            &id.to_string(),
-            url.as_bytes(),
-        )
-        .unwrap();
-    let now = Timestamp::now();
-    insert(
-        database,
-        "kernel_placements",
-        &[
-            "id",
-            "name",
-            "kind",
-            "backend",
-            "url_sealed",
-            "schema_state",
-            "created_at",
-            "updated_at",
-        ],
-        vec![
-            id.into(),
-            name.into(),
-            "dedicated".into(),
-            "sqlite".into(),
-            url.into(),
-            "ready".into(),
-            now.into(),
-            now.into(),
-        ],
-    )
-    .await;
-    id
-}
-
-pub(crate) async fn tenant(
-    database: &Database,
-    slug: &str,
-    status: &str,
-    placement: Uuid,
-) -> TenantId {
+pub(crate) async fn tenant(database: &Database, slug: &str, status: &str) -> TenantId {
     let id = Uuid::now_v7();
     let now = Timestamp::now();
     insert(
         database,
         "kernel_tenants",
-        &["id", "slug", "name", "status", "placement_id", "created_at", "updated_at"],
+        &["id", "slug", "name", "status", "created_at", "updated_at"],
         vec![
             id.into(),
             slug.into(),
             slug.to_uppercase().into(),
             status.into(),
-            placement.into(),
             now.into(),
             now.into(),
         ],
@@ -136,12 +83,12 @@ async fn domain(database: &Database, tenant: TenantId, name: &str, status: &str)
 #[tokio::test]
 async fn migration_gieo_khach_mac_dinh_va_single_khong_truy_van_gi() {
     TestDatabase::run(async |test| {
-        let (database, _) = control(test).await;
+        let database = control(test).await;
         let row = database
             .read()
             .query_one(
                 &Query::select()
-                    .columns(["slug", "status", "placement_id"].map(Alias::new))
+                    .columns(["slug", "status"].map(Alias::new))
                     .from(Alias::new("kernel_tenants"))
                     .to_owned(),
             )
@@ -149,7 +96,7 @@ async fn migration_gieo_khach_mac_dinh_va_single_khong_truy_van_gi() {
             .unwrap()
             .unwrap();
         assert_eq!(row.try_get::<String>("", "slug").unwrap(), "default");
-        assert_eq!(row.try_get::<Uuid>("", "placement_id").unwrap(), MAIN_PLACEMENT.as_uuid());
+        assert_eq!(row.try_get::<String>("", "status").unwrap(), "active");
 
         let registry = DatabaseRegistry::single(database.clone());
         let default = registry.tenant(DEFAULT_TENANT).await.unwrap();
@@ -159,33 +106,20 @@ async fn migration_gieo_khach_mac_dinh_va_single_khong_truy_van_gi() {
         let other = registry.tenant(TenantId::from_uuid(Uuid::now_v7())).await.unwrap_err();
         assert_eq!(other.code(), "tenant_not_found");
         assert!(registry.tenant_by_domain("shop.example").await.unwrap().is_none());
-        assert_eq!(registry.databases().await.unwrap().len(), 1);
     })
     .await
     .unwrap();
 }
 
 #[tokio::test]
-async fn multi_tra_theo_id_slug_ten_mien_va_gioi_han_so_pool() {
+async fn multi_tra_theo_id_slug_ten_mien_va_cache() {
     TestDatabase::run(async |test| {
-        let (database, base) = control(test).await;
-        let dir = std::env::temp_dir().join(format!("autoxide-tenancy-{}", Uuid::now_v7()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let config = TenancyConfig::with_mode(TenancyMode::Multi).with_max_open_databases(2);
-        let registry = autoxide_kernel::host::tenancy::registry(database.clone(), base, config);
-        // Khoá gốc để mở URL nơi đặt đã niêm phong (như `serve` đặt lúc khởi động).
-        let modules = Modules::new(Vec::new()).unwrap();
-        autoxide_kernel::host::tenancy::placements(&modules, &registry).unwrap();
-
-        let places = [
-            placement(&database, "p1", &dir).await,
-            placement(&database, "p2", &dir).await,
-            placement(&database, "p3", &dir).await,
-        ];
-        let a = tenant(&database, "a", "active", places[0]).await;
-        let b = tenant(&database, "b", "suspended", places[1]).await;
-        let c = tenant(&database, "c", "active", places[2]).await;
-        let shared = tenant(&database, "s", "active", MAIN_PLACEMENT.as_uuid()).await;
+        let database = control(test).await;
+        let config = TenancyConfig::with_mode(TenancyMode::Multi);
+        let registry = autoxide_kernel::host::tenancy::registry(database.clone(), config);
+        let a = tenant(&database, "a", "active").await;
+        let b = tenant(&database, "b", "suspended").await;
+        let c = tenant(&database, "c", "active").await;
         domain(&database, a, "shop-a.example", "verified").await;
         domain(&database, c, "shop-c.example", "pending").await;
 
@@ -198,36 +132,18 @@ async fn multi_tra_theo_id_slug_ten_mien_va_gioi_han_so_pool() {
             ensure_serving(&registry.tenant(b).await.unwrap()).unwrap_err().code(),
             "tenant_suspended"
         );
-        // Khách chung database điều khiển dùng chính pool của nó.
-        let on_main = registry.tenant(shared).await.unwrap();
-        assert_eq!(on_main.placement(), MAIN_PLACEMENT);
         // Tên miền: chỉ tên đã xác minh; chữ hoa và dấu chấm cuối không đổi gì.
         assert_eq!(registry.tenant_by_domain("Shop-A.example.").await.unwrap().unwrap().id(), a);
         assert!(registry.tenant_by_domain("shop-c.example").await.unwrap().is_none());
         assert!(registry.tenant_by_slug("nope").await.is_err());
 
-        // Mỗi placement một database riêng; tối đa 2 pool mở cùng lúc.
-        let tenant_c = registry.tenant(c).await.unwrap();
-        tenant_c
-            .database()
-            .write()
-            .execute_unprepared("CREATE TABLE only_c (x INTEGER)")
-            .await
-            .unwrap();
-        assert!(autoxide_kernel::host::tenancy::open_databases(&registry) <= 2);
-        let tenant_a = registry.tenant(a).await.unwrap();
-        assert!(
-            tenant_a.database().read().execute_unprepared("SELECT x FROM only_c").await.is_err(),
-            "placements do not share a database"
-        );
-        assert!(autoxide_kernel::host::tenancy::open_databases(&registry) <= 2);
         // Sửa khách rồi `invalidate`: đọc lại trạng thái mới ngay.
         database
             .write()
             .execute(
                 &Query::update()
                     .table(Alias::new("kernel_tenants"))
-                    .value(Alias::new("status"), "maintenance")
+                    .value(Alias::new("status"), "provisioning")
                     .and_where(sea_orm::sea_query::Expr::col(Alias::new("slug")).eq("a"))
                     .to_owned(),
             )
@@ -236,11 +152,8 @@ async fn multi_tra_theo_id_slug_ten_mien_va_gioi_han_so_pool() {
         assert_eq!(registry.tenant(a).await.unwrap().status(), TenantStatus::Active, "cached");
         registry.invalidate(a);
         let refreshed = registry.tenant(a).await.unwrap();
-        assert_eq!(refreshed.status(), TenantStatus::Maintenance);
+        assert_eq!(refreshed.status(), TenantStatus::Provisioning);
         assert_eq!(ensure_serving(&refreshed).unwrap_err().code(), "tenant_maintenance");
-        // Worker duyệt mọi placement.
-        assert_eq!(registry.databases().await.unwrap().len(), 4);
-        let _ = std::fs::remove_dir_all(&dir);
     })
     .await
     .unwrap();
@@ -260,7 +173,7 @@ mod request {
     use autoxide_kernel::unstable::access::Authenticator;
     use autoxide_kernel::unstable::config::{ConfigSource, HttpConfig};
     use autoxide_kernel::unstable::tenancy::{
-        DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantHint,
+        DatabaseRegistry, TenancyConfig, TenancyMode, TenantHint,
     };
     use autoxide_testkit::TestDatabase;
     use axum::Router;
@@ -360,7 +273,7 @@ mod request {
     #[tokio::test]
     async fn single_bo_qua_host_va_header() {
         TestDatabase::run(async |test| {
-            let (database, _) = control(test).await;
+            let database = control(test).await;
             let tokens = HashMap::from([("a", Principal::new(Uuid::nil(), []))]);
             let app = app(DatabaseRegistry::single(database), tokens);
             for headers in [
@@ -383,11 +296,10 @@ mod request {
     #[tokio::test]
     async fn multi_credential_header_host_va_nhan_su_nen_tang() {
         TestDatabase::run(async |test| {
-            let (database, base) = control(test).await;
-            let main = MAIN_PLACEMENT.as_uuid();
-            let a = tenant(&database, "a", "active", main).await;
-            let b = tenant(&database, "b", "active", main).await;
-            let locked = tenant(&database, "locked", "suspended", main).await;
+            let database = control(test).await;
+            let a = tenant(&database, "a", "active").await;
+            let b = tenant(&database, "b", "active").await;
+            let locked = tenant(&database, "locked", "suspended").await;
             domain(&database, b, "shop-b.example", "verified").await;
             let platform = autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
             let user = |tenant: TenantId, permissions: &[&str]| {
@@ -403,7 +315,7 @@ mod request {
                 ("admin-a", Principal::with_all_permissions(Uuid::now_v7()).in_tenant(a)),
             ]);
             let config = TenancyConfig::with_mode(TenancyMode::Multi);
-            let app = app(autoxide_kernel::host::tenancy::registry(database, base, config), tokens);
+            let app = app(autoxide_kernel::host::tenancy::registry(database, config), tokens);
             let tenant_of = async |headers: &[(&str, &str)]| {
                 let (status, body) = call(&app, headers).await;
                 (

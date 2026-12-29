@@ -1,7 +1,6 @@
 //! Bảng `files_file` (lớp `db` của kernel).
 
 use autoxide_kernel::db::{Record, TenantKey};
-use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
@@ -46,9 +45,6 @@ pub(crate) struct FileRow {
     /// giữ nó đang bị ẩn (`takedown.rs`). `None`: không bị giữ lại. Tính sẵn từ liên kết, dưới khoá dòng file, nên tải
     /// công khai không phải hỏi thêm bảng liên kết.
     pub withheld_at: Option<Timestamp>,
-    /// Các khách (ID, cách nhau bằng dấu phẩy) vẫn giữ bản của mình khi lượt tách chép file này sang (`relocation.rs`): địa
-    /// chỉ công khai khách đó cấp là của bản đó, không bao giờ mở bản này. `None`: không phải bản chép.
-    pub copied_from: Option<String>,
     /// Rộng / cao của ảnh theo pixel, đã xoay theo EXIF (đúng chiều người xem thấy). Job dựng ảnh thu nhỏ ghi
     /// (`variants.rs`), cùng lúc cả hai; `None`: không phải ảnh, hay chưa biết (ảnh lưu trước khi có cột, ảnh hỏng, tắt
     /// ảnh thu nhỏ). Không trả ở API của file nên ghi cột này không đổi `updated_at`.
@@ -60,16 +56,6 @@ pub(crate) struct FileRow {
 }
 
 impl FileRow {
-    /// Dòng này là bản chép, trong khi khách `tenant` giữ bản của mình.
-    pub(crate) fn copy_of(&self, tenant: TenantId) -> bool {
-        self.copied_from().any(|from| from == tenant.as_uuid())
-    }
-
-    /// Các khách trong [`copied_from`](Self::copied_from).
-    pub(crate) fn copied_from(&self) -> impl Iterator<Item = Uuid> {
-        self.copied_from.iter().flat_map(|ids| ids.split(',')).filter_map(|id| id.parse().ok())
-    }
-
     /// Khoá của nội dung ở nơi lưu.
     pub(crate) fn storage_key(&self) -> String {
         storage_key(self.id)
@@ -249,10 +235,6 @@ pub(crate) struct AttachmentRow {
     /// Gắn được chỉ vì file đang công khai, người gắn không có quyền xem file (xem [`Self::is_borrowed`]). `None` là
     /// "không".
     pub borrowed: Option<bool>,
-    /// Lượt tách đưa bản ghi sang khách này mà không có người tải lên, nên nó được giao bản chép của file; ở khách cũ nó chỉ
-    /// mượn. Gộp về nơi file còn người tải lên thì lại là mượn (`relocation.rs`). Còn dấu này trên một liên kết mượn: lúc gộp
-    /// bản ghi đang đọc được file mà file không mở công khai, nên nó đọc tiếp được ([`Self::reads`]) tới khi chủ thôi công khai file. `None` là "không".
-    pub lent_elsewhere: Option<bool>,
     /// Khoá module đặt cho file nó tự lưu vào bản ghi này (`stored.rs`): gọi lại cùng khoá thì trả file này. `None`: file gắn
     /// vào bằng `attach`.
     pub stored_key: Option<String>,
@@ -266,23 +248,16 @@ impl AttachmentRow {
         self.borrowed == Some(true)
     }
 
-    /// Bản ghi đọc được nội dung `file` qua liên kết này. File mượn: chỉ khi ai cũng tải được nó (chủ file thôi công khai, hay
-    /// một bản ghi khác đang giữ nó lại, thì thôi), trừ bản ghi từng được giao bản chép ([`Self::lent_elsewhere`]).
+    /// Bản ghi đọc được nội dung `file` qua liên kết này, và liên kết giữ được `file` khi tài khoản người tải lên bị xoá: được
+    /// giao, hay mượn một file ai cũng tải được (chủ file thôi công khai, hay một bản ghi khác đang giữ nó lại, thì thôi).
     pub(crate) fn reads(&self, file: &FileRow) -> bool {
-        self.lent_elsewhere == Some(true) || self.outlives_owner(file)
-    }
-
-    /// Liên kết giữ được `file` khi tài khoản người tải lên bị xoá: được giao, hay mượn một file ai cũng tải được.
-    pub(crate) fn outlives_owner(&self, file: &FileRow) -> bool {
         !self.is_borrowed() || (file.published_at.is_some() && file.withheld_at.is_none())
     }
 
     /// Chủ `file` chưa rút nó lại: file mượn còn dấu công khai, dù một bản ghi đang giữ nó khỏi mắt người lạ. Đủ để giữ làm
-    /// chứng cứ và để bản chép sang khách mới khi tách thuộc về bản ghi.
+    /// chứng cứ.
     pub(crate) fn still_lent(&self, file: &FileRow) -> bool {
-        !self.is_borrowed()
-            || file.published_at.is_some()
-            || (self.lent_elsewhere == Some(true) && file.deleted_at.is_none())
+        !self.is_borrowed() || file.published_at.is_some()
     }
 }
 
@@ -302,6 +277,9 @@ pub(crate) struct EvidenceRow {
     pub sha256: String,
     /// Kết quả quét của nội dung này: chép từ file gốc, rồi theo kết quả các lần quét sau của file gốc.
     pub scan_status: String,
+    /// Lần quét mà dòng chưa rõ kết quả đang chờ: chỉ kết quả "sạch" của đúng lần đó mở nó (`evidence/scan.rs`). `None`: không biết job nào
+    /// sẽ tới, lượt dọn xếp một lần quét mới.
+    pub scan_id: Option<Uuid>,
     pub file_created_at: Timestamp,
     pub created_at: Timestamp,
     /// Giữ tới lúc này; `None`: tới khi module bỏ giữ.
@@ -309,7 +287,7 @@ pub(crate) struct EvidenceRow {
 }
 
 impl EvidenceRow {
-    /// Khoá nội dung. ID của dòng nằm ngay sau thư mục: tách / gộp khách chép nội dung theo dòng.
+    /// Khoá nội dung. ID của dòng nằm ngay sau thư mục.
     pub(crate) fn storage_key(&self) -> String {
         evidence_key(self.id)
     }

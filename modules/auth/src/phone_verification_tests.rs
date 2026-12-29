@@ -8,7 +8,7 @@ use autoxide_kernel::access::{AccountVerification, PhoneVerification};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_testkit::{FakeSmsSender, TestApp, TestDatabase};
 use uuid::Uuid;
 
@@ -160,7 +160,7 @@ async fn khoa_hay_xoa_tai_khoan_thi_het_xac_thuc() {
         let ada = person(&services, tenant, "ada@example.com").await;
         prove(&phones, &sms, tenant, ada, MOBILE).await;
         let write = tenant.db().begin_write().await.unwrap();
-        services.users.lock_out_in(tenant, &write, Actor::system(), ada).await.unwrap();
+        services.users.lock_out_in(tenant, &write, Actor::system(), ada, false).await.unwrap();
         write.commit().await.unwrap();
         assert_eq!(ask(&phones, tenant, ada).await, None);
 
@@ -183,7 +183,6 @@ async fn khach_khac_khong_thay_xac_thuc() {
             "other",
             "Other",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             services.database.clone(),
         );
         let sms = Arc::new(FakeSmsSender::new());

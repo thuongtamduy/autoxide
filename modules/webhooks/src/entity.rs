@@ -31,7 +31,7 @@ pub(crate) struct EndpointRow {
     /// Bản chụp quyền (JSON `PrincipalSnapshot`) lúc đó: endpoint không bao giờ nhận hơn những gì họ thấy lúc ấy.
     pub owner_limit: Option<String>,
     /// Vì sao máy chủ tự tắt endpoint (`owner_unavailable`, `permission_lost`, `credential_revoked` — credential bị thu
-    /// hồi hay không còn dùng được: gói bỏ API key, key dạng cũ `axk_`; `delivery_failing`; `insecure_url` — địa chỉ `http://` mà máy chủ không còn cho phép; `endpoint_gone` — bên nhận trả 410);
+    /// hồi hay không còn dùng được: key dạng cũ `axk_`; `delivery_failing`; `insecure_url` — địa chỉ `http://` mà máy chủ không còn cho phép; `endpoint_gone` — bên nhận trả 410; `creator_outside_tenant` — người ngoài khách dựng, ở khách từng là khách con);
     /// `None`: người tắt.
     pub paused_reason: Option<String>,
     /// Secret cũ (đã mã hoá) còn ký kèm sau một lần xoay có thời gian chồng; `None`: không có.
@@ -73,7 +73,7 @@ pub(crate) struct DeliveryRow {
     pub delivered_at: Option<Timestamp>,
     /// Mốc bắt đầu cửa sổ thử (tạo, gửi lại, mở lại; `load`); `None` (dòng trước khi có cột): `created_at`.
     pub retry_from: Option<Timestamp>,
-    /// Từ lúc này lần gửi không cần thân nữa (xong, hỏng hẳn, sandbox hay bị bỏ qua): thân (`body`) và phần đầu
+    /// Từ lúc này lần gửi không cần thân nữa (xong, hỏng hẳn hay bị bỏ qua): thân (`body`) và phần đầu
     /// phản hồi bị xoá sau `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` ngày, rồi cột về `NULL`. `NULL`: đang chờ gửi, hay thân
     /// đã bị xoá (khi đó `body` rỗng).
     pub body_kept_since: Option<Timestamp>,

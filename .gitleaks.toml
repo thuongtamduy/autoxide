@@ -32,3 +32,12 @@ regexes = [
 [[allowlists]]
 description = "Bảng AAGUID → tên loại authenticator của passkey: chỉ UUID công khai do hãng công bố và tên sản phẩm, không phải secret"
 paths = ['''^modules/auth/data/passkey-authenticators\.json$''']
+
+[[allowlists]]
+# `targetRules` để `condition` có tác dụng: ngoại lệ chung có `paths` thì bỏ qua cả file.
+description = "Khoá mẫu của bộ test (hằng số ở nhiều file test), đã thay bằng khoá mẫu khác, còn trong lịch sử git — không phải secret"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "secret"
+regexes = ['''^q8Vt0m3nYc2Lw9Rk5Jx1Hb7Df4Gs6Pa0Ze2Ui8Oy$''']
+paths = ['''^crates/kernel/tests/integration/relocation/erased_meanwhile\.rs$''']

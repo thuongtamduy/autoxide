@@ -5,6 +5,8 @@
 //! `/api/v1/webhooks`. Module nhận mọi event qua `StartContext::subscribe`, mỗi lần gửi là
 //! một job trong `webhooks_jobs`.
 
+#[cfg(test)]
+mod agent_tests;
 pub mod api;
 #[cfg(any(test, feature = "bench-seed"))]
 mod bench_seed;
@@ -20,9 +22,6 @@ mod headers;
 mod health;
 mod http;
 mod load;
-mod merge_cap;
-#[cfg(test)]
-mod merge_cap_tests;
 mod migration;
 mod network;
 mod payload;
@@ -47,7 +46,6 @@ use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
-use autoxide_kernel::tenancy::Relocation;
 use autoxide_kernel::unstable::content::ContentField;
 use autoxide_kernel::unstable::module::navigation::{
     MobilePlacement, NavGroup, NavItem, Navigation,
@@ -87,8 +85,6 @@ impl Module for WebhooksModule {
             "Signed webhooks (Standard Webhooks) that send module events to other systems, with \
              retries and delivery history.",
         )
-        // Module nền: không gói nào tắt được.
-        .always_enabled()
         .migrations(migration::all)
         .records([
             RecordInfo::of::<entity::EndpointRow>(),
@@ -102,7 +98,7 @@ impl Module for WebhooksModule {
         .cross_tenant([BENCH_SEED, cleanup::CLEANUP_REASON])
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
-        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "Sáu thứ mỗi module phủ đủ").
+        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "MCP bắt buộc, năm thứ làm khi cần").
         .unstable(|unstable| {
             unstable.content(
                 [],
@@ -128,23 +124,10 @@ impl Module for WebhooksModule {
                     .mobile(MobilePlacement::Hidden, 50),
             ),
         )
-        // Tách / gộp khách.
-        .relocation(
-            Relocation::new()
-                // Điểm nhận webhook là cấu hình của khách nguồn (URL, secret): khách mới tự khai.
-                .stay(&["webhooks_endpoint"])
-                // Bộ đếm giới hạn tần suất (gửi thử / gửi lại hàng loạt) theo endpoint: endpoint ở lại khách nguồn.
-                .ephemeral(&["webhooks_throttle"])
-                // Chỗ gửi đang giữ: chỉ sống trong một lần gửi.
-                .ephemeral(&["webhooks_send_slot"])
-                .follow("webhooks_delivery", "endpoint_id", "webhooks_endpoint")
-                .sealed("webhooks_endpoint", "secret", "webhooks.endpoint_secret", "id")
-                .sealed("webhooks_endpoint", "previous_secret", "webhooks.endpoint_secret", "id")
-                .sealed("webhooks_endpoint", "headers", headers::HEADERS_PURPOSE, "id")
-                .follow("webhooks_attempt", "delivery_id", "webhooks_delivery")
-                // Lần gửi đang chờ thử lại đi cùng dòng của nó; lúc gửi còn xét lại chủ và trạng thái của endpoint.
-                .follow_jobs(SEND_KIND, "delivery_id", "webhooks_delivery"),
-        )
+        // Cột bí mật: đổi khoá gốc của máy chủ thì kernel mã hoá lại.
+        .sealed("webhooks_endpoint", "secret", "webhooks.endpoint_secret", "id")
+        .sealed("webhooks_endpoint", "previous_secret", "webhooks.endpoint_secret", "id")
+        .sealed("webhooks_endpoint", "headers", headers::HEADERS_PURPOSE, "id")
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -203,10 +186,6 @@ impl Module for WebhooksModule {
         context.contribute::<dyn autoxide_kernel::privacy::DataProcessors>(Arc::new(
             processors::WebhookProcessors,
         ))?;
-        // Gộp khách: kiểm trần endpoint của khách nhận trước khi kernel chép gì.
-        context.contribute::<dyn autoxide_kernel::unstable::tenancy::RelocationCheck>(Arc::new(
-            merge_cap::MergeCap { max: config.max_endpoints, entitlements: context.kernel()? },
-        ))?;
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(
             context.kernel::<autoxide_kernel::tenancy::TenantDirectory>()?,
@@ -223,11 +202,6 @@ impl Module for WebhooksModule {
         // Lịch sử gửi (thân event, có thể chứa dữ liệu cá nhân) quá hạn giữ vẫn được xoá khi module tắt, theo lịch
         // `webhooks.cleanup`, chỉ ở database có bảng của `webhooks`. Việc gửi webhook không chạy.
         let config = self.config.clone().unwrap_or_default();
-        // Endpoint vẫn đi theo khi gộp khách lúc module tắt: trần của khách nhận vẫn phải giữ.
-        context.relocation_check(Arc::new(merge_cap::MergeCap {
-            max: config.max_endpoints,
-            entitlements: context.entitlements(),
-        }));
         context.retention_job(JobRegistration::new(
             CLEANUP_KIND,
             Arc::new(Cleanup {

@@ -5,7 +5,7 @@
 //! Căn cứ: quyền của chủ thể dữ liệu được biết và nhận bản dữ liệu cá nhân của mình (Luật Bảo vệ dữ liệu cá nhân
 //! 91/2025/QH15, hiệu lực 01/01/2026 — xem mục "Dữ liệu cá nhân" của `docs/DECISIONS.md`): mọi bảng của `auth` có
 //! dòng gắn với người đó đều có phần ở đây — hồ sơ, role và membership theo nút, phiên (cả quốc gia, cách đăng nhập),
-//! API key, passkey, liên kết ngoài, SCIM, MFA, client OAuth đã duyệt, lời mời đã nhận, lần kích hoạt role, mã đồng ý
+//! API key, passkey, liên kết ngoài, MFA, client OAuth đã duyệt, lời mời đã nhận, lần kích hoạt role, mã đồng ý
 //! "xem như" (chỉ thời điểm), dấu tài khoản khẩn cấp, số điện thoại. Bảng theo người nhỏ (vài chục dòng): đọc hết, không trang.
 
 use std::future::Future;
@@ -37,7 +37,7 @@ pub(crate) struct AuthPersonalData {
 #[autoxide_kernel::async_trait]
 impl PersonalData for AuthPersonalData {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
-        // Người vào khách này bằng tài khoản của khách khác (uỷ quyền, hỗ trợ), hay tài khoản đã xoá: `auth` không giữ gì về họ ở đây, còn
+        // Người vào khách này bằng tài khoản của khách khác (hỗ trợ), hay tài khoản đã xoá: `auth` không giữ gì về họ ở đây, còn
         // các module khác thì có thể — không làm hỏng cả bản xuất.
         let Some(user) = self.users.get(tenant, user_id).await? else {
             return Ok(Value::Null);
@@ -60,7 +60,6 @@ impl PersonalData for AuthPersonalData {
         .await?;
         let mfa = self.mfa.status(tenant, user_id).await?;
         let identities = crate::oidc::identity::for_user(tenant, user_id).await?;
-        let scim = crate::scim::link_of(tenant, user_id).await?;
         let memberships = all_pages(|page| {
             let (roles, tenant) = (self.roles.clone(), tenant.clone());
             async move { roles.memberships_page(&tenant, user_id, &page).await }
@@ -123,15 +122,6 @@ impl PersonalData for AuthPersonalData {
                 "last_login_at": identity.last_login_at,
                 "by_owner": identity.by_owner,
             })).collect::<Vec<_>>(),
-            // Liên kết với hệ thống danh tính của khách (SCIM); `null`: không có.
-            "scim": scim.map(|link| json!({
-                "user_name": link.user_name,
-                "external_id": link.external_id,
-                "given_name": link.given_name,
-                "family_name": link.family_name,
-                "created_at": link.created_at,
-                "updated_at": link.updated_at,
-            })),
             "two_step_sign_in": {
                 "totp_enabled": mfa.totp_enabled,
                 "recovery_codes_remaining": mfa.recovery_codes_remaining,

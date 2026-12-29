@@ -216,6 +216,20 @@ pub struct PeopleFound {
     pub failed: Vec<&'static str>,
 }
 
+impl PeopleFound {
+    /// Whether any module holds data about `user_id`, which the page covers. A module that could not answer may be the one
+    /// that does: `503 kernel.subject_data_failed` when no other names the person.
+    pub fn holds(&self, user_id: Uuid) -> Result<bool, Error> {
+        if self.ids.contains(&user_id) {
+            Ok(true)
+        } else if self.failed.is_empty() {
+            Ok(false)
+        } else {
+            Err(unfinished(&self.failed))
+        }
+    }
+}
+
 /// The registered [`SubjectData`] parts ([`PersonalDataExport::subjects`]).
 #[derive(Clone, Default)]
 pub struct SubjectDataRegistry(Arc<Parts<dyn SubjectData>>);
@@ -298,7 +312,10 @@ fn failed(errors: &[(&'static str, Error)]) -> Error {
             "a module failed to export or erase a data subject"
         );
     }
-    let modules: Vec<&str> = errors.iter().map(|(module, _)| *module).collect();
+    unfinished(&errors.iter().map(|(module, _)| *module).collect::<Vec<_>>())
+}
+
+fn unfinished(modules: &[&'static str]) -> Error {
     Error::unavailable(
         "kernel.subject_data_failed",
         "These modules could not finish with the data they hold about this person: {modules}. Send the request again; \

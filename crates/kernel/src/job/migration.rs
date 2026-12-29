@@ -82,9 +82,9 @@ pub(crate) fn dead_letter_index(table: &str) -> String {
     format!("{table}_dead_letter_idx")
 }
 
-// Sổ (database, bảng job) có cột `hidden`, theo từng database đang mở (`Database::instance`): hai placement cùng bộ
+// Sổ (database, bảng job) có cột `hidden`, theo từng database đang mở (`Database::instance`): hai database cùng bộ
 // migration vẫn có thể khác schema (module bỏ rồi tạo lại bảng job: database cũ nâng lên thì bảng tạo lại có cột,
-// placement mới thì không). Đọc database chính lúc khởi động (`Modules::check_records`), thêm dần khi nơi lọc hỏi lại
+// database mới thì không). Đọc lúc khởi động (`Modules::check_records`), thêm dần khi nơi lọc hỏi lại
 // database; chỉ ghi kết quả dương — "không có trong sổ" luôn hỏi lại, không bao giờ nghĩa là "không có job ẩn".
 static HIDDEN_TABLES: std::sync::OnceLock<
     std::sync::RwLock<std::collections::BTreeSet<(u64, String)>>,
@@ -94,8 +94,8 @@ fn hidden_tables() -> &'static std::sync::RwLock<std::collections::BTreeSet<(u64
     HIDDEN_TABLES.get_or_init(Default::default)
 }
 
-/// Most entries the register holds: a placement closed and opened again (`AUTOXIDE_TENANCY_MAX_OPEN_DATABASES`) comes
-/// back under a new instance; past this the register starts over (it only spares a question to the database).
+/// Most entries the register holds: a database closed and opened again in one process
+/// (tests, tools) comes back under a new instance; past this the register starts over (it only spares a question to the database).
 const REGISTER_MAX: usize = 4096;
 
 fn remember(database: &crate::database::Database, table: &str) {

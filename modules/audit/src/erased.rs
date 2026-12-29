@@ -73,7 +73,7 @@ impl EventHandler for ErasedTenant {
             )));
         }
         let cleared = clear(&tenant, BATCH).await?;
-        // Khách không còn dòng audit nào (đã gộp đi, hay chưa từng có dòng): job dọn không tìm lại nó (chỉ theo đầu chuỗi có
+        // Khách không còn dòng audit nào (bản 0.9 đã gộp nó đi, hay chưa từng có dòng): job dọn không tìm lại nó (chỉ theo đầu chuỗi có
         // dòng), nên bỏ khoá giữ lại và đầu chuỗi ngay.
         finish_if_empty(&tenant, &self.keys.for_tenant(&tenant)).await?;
         tracing::info!(tenant_id = %gone, rows = cleared, "audit entries of an erased tenant cleared");
@@ -82,7 +82,7 @@ impl EventHandler for ErasedTenant {
 }
 
 /// Bỏ `before` / `after` và phần payload trong `details` của mọi dòng của khách `tenant`, theo lô `batch` dòng (keyset
-/// theo id). Chỉ giữ `access` của `details` (đường người làm vào khách: uỷ quyền, hỗ trợ, tự động, OAuth — chỉ loại và ID,
+/// theo id). Chỉ giữ `access` của `details` (đường người làm vào khách: hỗ trợ, tự động, OAuth — chỉ loại và ID,
 /// như khi che cho người không có quyền đọc dữ liệu cá nhân): nó là phần "ai vào khách bằng đường nào" của nhật ký hệ
 /// thống, không phải dữ liệu của bản ghi. Trả số dòng đã đổi. `payload_hash` giữ nguyên như khi xoá một tài khoản.
 pub(crate) async fn clear(tenant: &TenantContext, batch: u64) -> Result<u64, Error> {

@@ -195,7 +195,7 @@ async fn hoi_vong_doc_dot_lon_tung_phan() {
             assert!(count <= POLL_MAX + 2 * PAGE as usize, "one round sent {count}");
             rounds.push(count);
             last_seen = ids.last().copied().or(last_seen);
-            assert!(lock(&hub.0.sources).values().all(|source| source.seen.len() <= SEEN_MAX));
+            assert!(lock(&hub.0.source).iter().all(|source| source.seen.len() <= SEEN_MAX));
             if !more {
                 break;
             }
@@ -279,7 +279,7 @@ async fn event_commit_muon_giua_dot_lon_toi_o_luot_ke() {
         // Đồng hồ giả: lượt hỏi vòng cách nhau 1 giây dù chèn dữ liệu trên máy chậm lâu bao nhiêu.
         let start = Timestamp::now();
         assert!(!hub.poll_at(start).await.unwrap());
-        let broadcast = |id| lock(&hub.0.sources).values().any(|source| source.seen.contains(&id));
+        let broadcast = |id| lock(&hub.0.source).iter().any(|source| source.seen.contains(&id));
         // ID của event muộn có trước cả đợt (ghi trước), nhưng commit sau lượt đầu.
         let late = burst(1);
         let late_id = late[0].1;

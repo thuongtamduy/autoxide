@@ -47,7 +47,7 @@ kinds cannot require consent; plain transactional kinds never ask.
    unit](#sending-to-a-group) or at [any of several](#one-message-about-several-units)), text values, optional link and a **required**
    `dedupe_key`.
 2. Channels = the kind's, minus those the person turned off (security ignores preferences), minus those without an
-   address (account email, phone, push subscriptions), minus those with no provider on the server or in the tenant's plan. Each recipient gets
+   address (account email, phone, push subscriptions), minus those with no provider on the server. Each recipient gets
    at most `AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR` (20) transactional notifications per hour.
 3. One message per channel goes to the send log with a delivery job, in one transaction. The same kind, recipient and `dedupe_key`
    returns the same messages and sends nothing new: retry safely. The same key to another recipient is a new
@@ -59,10 +59,8 @@ kinds cannot require consent; plain transactional kinds never ask.
    mark it `failed` with an `error_code`; `POST /messages/{id}/retry` sends it again.
 5. [Quiet hours and digest](#quiet-hours-and-email-digest) may hold a transactional message; security never.
 
-A tenant whose plan is read-only still gets its notifications on every channel, digests and retries included: this module
-and `mail` are foundation modules, whose jobs no plan holds back. The jobs and event handlers of **your** module do wait
-or are skipped then, unless marked
-[`allowed_while_read_only()`](MODULE_GUIDE.md#work-that-must-run-while-a-tenant-is-read-only).
+A [read-only tenant](OPERATIONS.md#settings-and-state-of-each-tenant) still gets its notifications on every channel, digests
+and retries included.
 
 Skipped channels appear in the result (`skipped`) and the send log with a reason: `preference_off`, `no_address`,
 `channel_disabled`, `throttled`, `no_consent`.
@@ -78,7 +76,7 @@ Skipped channels appear in the result (`skipped`) and the send log with a reason
 | `in_app` | built in | the user's inbox (`GET /me/inbox`) |
 
 - SMS and push providers are your own modules implementing the trait with the provider's keys (FCM / APNs connectors
-  are not in the core; tests use fakes). **No provider, or not in the tenant's plan → channel off**: its message is `skipped` with
+  are not in the core; tests use fakes). **No provider → channel off**: its message is `skipped` with
   `channel_disabled`, not an error, never retried; other channels go as usual.
 - Push secrets (browser `auth` key, device tokens) are stored encrypted; tokens are never returned. A subscription or
   token the push service reports gone is removed at once; a device token the provider rejects, or failing 10 times in a
@@ -253,7 +251,6 @@ Sent on events of the official modules, in the event's tenant only; an event del
 | `auth.role_activation_requested` | `notifications.role_activation_requested` | holders of `auth.roles.manage` through a membership at the unit of the request or above it, except the person asking (once per person asking, role, unit and UTC hour) | in-app, email |
 | `auth.api_key_created` (waiting for approval) | `notifications.api_key_pending` | holders of `auth.api_keys.approve`, except the person who created it (once per owner and UTC hour) | in-app, email |
 | `auth.api_key_expiring` (a service account's key) | `notifications.api_key_expiring` | holders of `auth.service_accounts.manage` through a membership at the key's unit or above it (once per key) | in-app, email |
-| `auth.scim_token_expiring` | `notifications.scim_token_expiring` | holders of `auth.scim.manage` (once per token) | in-app, email |
 | `organizations.unit_created` (waiting for approval) | `notifications.unit_pending` | holders of `organizations.units.manage` at that unit, except the person who created it (once per recipient and UTC hour) | in-app, email |
 | `auth.emergency_sign_in` | `notifications.emergency_sign_in` | every admin of the tenant | in-app, email |
 | `auth.password_changed` | `notifications.password_changed` | the account owner (skipped when the account is deleted) | email |
@@ -274,10 +271,9 @@ Sent on events of the official modules, in the event's tenant only; an event del
 | `kernel.domain_failed` | `notifications.domain_failed` | holders of `kernel.domains.manage` | in-app, email |
 | `audit.chain_broken` | `notifications.audit_chain_broken` | holders of `audit.verify` through a root membership (once per UTC day) | in-app, email |
 
-- `security` (never turned off, limited per hour or held): everything from `auth.*` except `api_key_pending`,
-  `api_key_expiring` and `scim_token_expiring`, every
-  `privacy.*` kind except `privacy_request_assigned`, `file_infected` and `audit_chain_broken`. The others are
-  `transactional`.
+- `security` (never turned off, limited per hour or held): everything from `auth.*` except `api_key_pending` and
+  `api_key_expiring`, every `privacy.*` kind except `privacy_request_assigned`, `file_infected` and
+  `audit_chain_broken`. The others are `transactional`.
 - "Holders of X at a unit" = everyone the permission check at that unit lets through (a grant at a parent unit counts).
   The person who caused the event is left out (nobody approves their own request). When no module lists holders, nobody
   holds the permission or every holder was skipped, every admin gets the notice instead, the person who caused it

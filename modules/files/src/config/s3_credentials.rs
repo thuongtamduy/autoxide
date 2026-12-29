@@ -67,7 +67,7 @@ pub(crate) const AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE: Setting = Setting::new(
 /// Máy chủ của credential container ECS (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` nối vào đây).
 const ECS_ENDPOINT: &str = "http://169.254.170.2";
 
-/// Nguồn credential tạm khi không có khoá tĩnh; dùng cho nơi lưu chung và nơi lưu riêng của placement. `Debug` tự
+/// Nguồn credential tạm khi không có khoá tĩnh; `Debug` tự
 /// viết: không in `token`.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub(crate) enum Ambient {

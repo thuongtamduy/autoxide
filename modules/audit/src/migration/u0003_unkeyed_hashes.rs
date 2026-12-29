@@ -97,8 +97,7 @@ impl Cleared {
                 self.pending.push(tenant);
             }
             // Chuỗi hay khoá chuỗi đã bị sửa (hay không kiểm trọn được: khách đã xoá hẳn mà bước bỏ dữ liệu dừng giữa
-            // chừng — job dọn sẽ bỏ dữ liệu các dòng đó; khách đã gộp mà bước dọn dừng giữa chừng — chạy lại lượt gộp
-            // thì dòng của nó bị xoá): không bỏ dữ liệu, vì bằng chứng sẽ "rửa" chỗ sửa. Để nguyên khách đó, làm tiếp
+            // chừng — job dọn sẽ bỏ dữ liệu các dòng đó): không bỏ dữ liệu, vì bằng chứng sẽ "rửa" chỗ sửa. Để nguyên khách đó, làm tiếp
             // khách khác: một khách không chặn cả bản cài; doctor báo chuỗi hỏng và dòng còn lại.
             Err(reason) => {
                 tracing::warn!(
@@ -241,7 +240,9 @@ pub(super) async fn clear_tenant_with(
                     .filter(AuditEntry::ID.is_in(legacy.iter().copied()))
                     .exec()
                     .await?;
-                let proofs = legacy.iter().copied().map(crate::forgotten::entry_proof);
+                let at = autoxide_kernel::time::Timestamp::now();
+                let proofs =
+                    legacy.iter().copied().map(|id| (crate::forgotten::entry_proof(id), at));
                 crate::forgotten::remember(&transaction, tenant, &key, proofs).await?;
                 rows += legacy.len() as u64;
             }

@@ -11,9 +11,6 @@
 //! under a key of that tenant ([`SecretKey::derive_for`](crate::secret::SecretKey::derive_for)). The raw part of one
 //! tenant put behind the ID of another is looked up in the other tenant and finds nothing, like a wrong token. Expiry
 //! and single use are the module's to check, too.
-//!
-//! After a split or a merge the tenant a token names may no longer have the data: a link meant to outlive that
-//! (unsubscribe) goes through [`TenantDirectory::link_tenants`] instead.
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
@@ -24,7 +21,7 @@ use super::{DEFAULT_TENANT, DatabaseRegistry, TenantContext, TenantId, ensure_se
 use crate::error::{Error, ErrorKind};
 
 /// A token longer than this counts as wrong (nobody issues a token that long; nothing to look up).
-pub(super) const MAX_TOKEN_LEN: usize = 200;
+const MAX_TOKEN_LEN: usize = 200;
 
 /// The token to put in a link for tenant `tenant`, from the raw part `raw`: the default tenant keeps `raw` as is, other
 /// tenants become `t<tenant ID, 32 hex>.<raw>`.
@@ -90,7 +87,7 @@ impl TenantDirectory {
     ///         tenants.resolve_link_token(&CONFIRM_LINK, request, token).await?.ok_or_else(invalid)?;
     ///     let hash = sha256(raw);
     ///     // Find the row with `hash` through `tenant.db()`, not expired and not used, else `invalid()`; then:
-    ///     tenants.ensure_writable(&tenant).await?;
+    ///     tenants.ensure_writable(&tenant)?;
     ///     // …write through `tenant.db()`.
     ///     # let _ = hash;
     ///     Ok(())
@@ -109,23 +106,16 @@ impl TenantDirectory {
     }
 
     /// Checks that `tenant` accepts writes, when it comes from a credential the request carries (the token of a link)
-    /// rather than from the request: read-only by its status or by its plan → `403 tenant_read_only`.
+    /// rather than from the request: read-only → `403 tenant_read_only`.
     ///
     /// The kernel refuses writes to a read-only tenant where it takes the request's tenant (`TenantContext`,
-    /// [`OptionalTenant`], the plan check of each module's routes); a tenant read from a token passes none of those, so
+    /// [`OptionalTenant`]); a tenant read from a token passes neither, so
     /// the endpoint calls this before it writes, and after it has checked the raw part (a made-up token must not
-    /// learn which tenant is read-only). Reads the plan: call it before `begin_write()`. An endpoint that must keep
+    /// learn which tenant is read-only). An endpoint that must keep
     /// working while the tenant is read-only — withdrawing consent — does not call it, and its route is marked with
     /// [`Routes::allowed_while_read_only`](crate::http::Routes::allowed_while_read_only).
-    pub async fn ensure_writable(&self, tenant: &TenantContext) -> Result<(), Error> {
+    pub fn ensure_writable(&self, tenant: &TenantContext) -> Result<(), Error> {
         if tenant.read_only() {
-            return Err(super::errors::tenant_read_only());
-        }
-        let entitlements = self.entitlements();
-        if entitlements.is_enforced()
-            && entitlements.snapshot(tenant.id()).await?.access
-                == crate::entitlement::TenantAccess::ReadOnly
-        {
             return Err(super::errors::tenant_read_only());
         }
         Ok(())
@@ -212,7 +202,7 @@ impl<S: Send + Sync> FromRequestParts<S> for OptionalTenant {
 mod tests {
     use super::*;
     use crate::database::Database;
-    use crate::tenancy::{MAIN_PLACEMENT, TenantStatus};
+    use crate::tenancy::TenantStatus;
 
     fn other() -> TenantContext {
         TenantContext::new(
@@ -220,7 +210,6 @@ mod tests {
             "other",
             "Other",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             Database::detached(),
         )
     }
@@ -287,7 +276,7 @@ mod tests {
     async fn tim_khach_qua_so_cua_module() {
         const LINKS: CrossTenant = CrossTenant::new("notes.links", "Open the tenant a link names.");
         let registry = DatabaseRegistry::single(Database::detached());
-        let directory = TenantDirectory::new(registry, "notes", [LINKS], Default::default());
+        let directory = TenantDirectory::new(registry, "notes", [LINKS]);
         let other = other();
         let (tenant, raw) =
             directory.resolve_link_token(&LINKS, None, " raw ").await.unwrap().unwrap();

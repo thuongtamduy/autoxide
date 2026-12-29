@@ -226,3 +226,44 @@ async fn duyet_roi_gui_lai_thi_gui_that() {
     .await
     .unwrap();
 }
+
+/// Người duyệt không có `notifications.send_external` thì không tự gửi thư tới địa chỉ thô được: duyệt cho agent cũng không.
+#[tokio::test]
+async fn nguoi_thieu_send_external_duyet_thi_thu_khong_di() {
+    TestDatabase::run(async |test| {
+        let fx = email_fixture(test).await;
+        let mut body = request("outside");
+        body["recipient"] = json!({"email": "stranger@example.com"});
+        body["attachments"] = json!([]);
+        let key = Uuid::now_v7().to_string();
+        let send = |who: &'static str, approval: Option<String>| {
+            let key = if who == "robot" { key.clone() } else { Uuid::now_v7().to_string() };
+            let mut request = fx
+                .app
+                .post("/api/v1/notifications/messages/email")
+                .token(who)
+                .header("Idempotency-Key", &key)
+                .json(body.clone());
+            if let Some(id) = approval {
+                request = request.header("Autoxide-Approval", &id);
+            }
+            request.send()
+        };
+        let asked = send("robot", None).await.unwrap();
+        let id = asked.json()["data"]["id"].as_str().unwrap().to_owned();
+        assert_eq!(send("insider", None).await.unwrap().status_code(), StatusCode::FORBIDDEN);
+        let approve = format!("/api/v1/kernel/approvals/{id}/approve");
+        let approved = fx.app.post(&approve).token("insider").send().await.unwrap();
+        assert_eq!(approved.status_code(), StatusCode::OK, "{}", approved.text());
+        let refused = send("robot", Some(id)).await.unwrap();
+        assert_eq!(refused.status_code(), StatusCode::FORBIDDEN, "{}", refused.text());
+        assert_eq!(refused.json()["code"], "kernel.approval_too_narrow");
+        run_jobs(&fx.app).await;
+        assert!(fx.mails.sent().is_empty());
+        // Xin lại cùng `Idempotency-Key`: là một yêu cầu mới, không phải câu từ chối vừa rồi.
+        let again = send("robot", None).await.unwrap();
+        assert_eq!(again.status_code(), StatusCode::ACCEPTED, "{}", again.text());
+    })
+    .await
+    .unwrap();
+}

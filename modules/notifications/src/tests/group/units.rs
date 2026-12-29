@@ -188,7 +188,7 @@ async fn nhieu_trang_dong_thoi_chay_lai_khong_trung_khong_sot() {
         // Hai worker cùng chạy hết hàng đợi.
         let work = async || {
             for _ in 0..4 {
-                let worker = fx.app.modules().worker(16).unwrap().blocked_delay(Duration::ZERO);
+                let worker = fx.app.modules().worker(16).unwrap();
                 worker.run_once().await.unwrap();
             }
         };

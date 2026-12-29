@@ -9,7 +9,34 @@ use uuid::Uuid;
 
 use super::{Actor, Event, table_name};
 use crate::error::Error;
-use crate::tenancy::TenantContext;
+use crate::tenancy::{TenantContext, TenantId};
+
+/// An event ready to be written: checked against its declaration, its id, time and origin taken when it happened.
+#[derive(Debug, Clone)]
+pub(crate) struct PreparedEvent {
+    pub(crate) tenant_id: Uuid,
+    id: Uuid,
+    name: String,
+    actor_user_id: Option<Uuid>,
+    actor_api_key_id: Option<Uuid>,
+    actor_kind: String,
+    actor_access: String,
+    actor_access_id: Option<Uuid>,
+    via_mcp: bool,
+    recipient: Option<Uuid>,
+    subject: Option<String>,
+    payload: String,
+    occurred_at: Timestamp,
+    origin: Option<PreparedOrigin>,
+    traceparent: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct PreparedOrigin {
+    request_id: String,
+    client_ip: Option<String>,
+    client_port: Option<i32>,
+}
 
 /// Where a module records its events. Obtained with `StartContext::kernel::<Outbox>()` at
 /// startup; cheap to clone.
@@ -96,7 +123,7 @@ impl Outbox {
     /// `<kind>:<id>`, if any). Call it with the transaction that writes the change: the event exists only
     /// when the transaction commits.
     ///
-    /// Inside an HTTP request (REST, GraphQL, MCP) the event also records where the request came from
+    /// Inside an HTTP request (REST, MCP) the event also records where the request came from
     /// ([`Delivered::origin`](super::Delivered::origin)): its id, the client's address and source port.
     pub async fn record<C, E>(
         &self,
@@ -148,7 +175,21 @@ impl Outbox {
         C: crate::db::Executor,
         E: Event,
     {
-        let connection = &crate::db::Via::of(connection);
+        let once = fixed.is_some();
+        let event = self.prepare(tenant.id(), actor, subject, event, fixed)?;
+        self.write(connection, event, once).await
+    }
+
+    /// `event` checked against its declaration and ready for [`write`](Self::write), as of now and of the request
+    /// being handled. Touches no database.
+    pub(crate) fn prepare<E: Event>(
+        &self,
+        tenant: TenantId,
+        actor: Actor,
+        subject: Option<String>,
+        event: &E,
+        fixed: Option<Uuid>,
+    ) -> Result<PreparedEvent, Error> {
         // Lỗi của người viết module, không phải của người dùng: báo to để sửa sớm.
         if E::NAME.split_once('.').map(|(module, _)| module) != Some(self.module) {
             return Err(Error::internal(format!(
@@ -197,7 +238,41 @@ impl Outbox {
         } else {
             None
         };
-        let now = Timestamp::now();
+        Ok(PreparedEvent {
+            tenant_id: tenant.as_uuid(),
+            id: fixed.unwrap_or_else(Uuid::now_v7),
+            name: E::NAME.to_owned(),
+            actor_user_id: actor.user_id,
+            actor_api_key_id: actor.api_key_id,
+            actor_kind: actor.kind().to_owned(),
+            actor_access: actor.access.as_str().to_owned(),
+            actor_access_id: actor.access.id(),
+            via_mcp: actor.via_mcp,
+            recipient,
+            subject,
+            payload,
+            occurred_at: Timestamp::now(),
+            // Nguồn request (id, IP, cổng) do lớp HTTP đặt cho request đang xử lý; ngoài request (job, CLI, handler
+            // của event khác) thì bỏ trống.
+            origin: super::origin::current().map(|origin| PreparedOrigin {
+                request_id: origin.request_id,
+                client_ip: origin.client_ip.map(|ip| ip.to_string()),
+                client_port: origin.client_port.map(i32::from),
+            }),
+            // Trace của request ghi event: lần giao nối span vào đó.
+            traceparent: crate::telemetry::current_traceparent(),
+        })
+    }
+
+    /// Writes `event` to the table of the database `connection` is on; `once`: nothing when an event with its id is
+    /// already there.
+    pub(crate) async fn write<C: crate::db::Executor>(
+        &self,
+        connection: &C,
+        event: PreparedEvent,
+        once: bool,
+    ) -> Result<(), Error> {
+        let connection = &crate::db::Via::of(connection);
         let mut columns = vec![
             Alias::new("tenant_id"),
             Alias::new("id"),
@@ -215,39 +290,38 @@ impl Outbox {
             Alias::new("next_attempt_at"),
         ];
         let mut values: Vec<SimpleExpr> = vec![
-            tenant.id().as_uuid().into(),
-            fixed.unwrap_or_else(Uuid::now_v7).into(),
-            E::NAME.into(),
-            actor.user_id.into(),
-            recipient.into(),
-            actor.api_key_id.into(),
-            actor.kind().into(),
-            actor.access.as_str().into(),
-            actor.access.id().into(),
-            subject.into(),
-            payload.into(),
-            now.into(),
+            event.tenant_id.into(),
+            event.id.into(),
+            event.name.into(),
+            event.actor_user_id.into(),
+            event.recipient.into(),
+            event.actor_api_key_id.into(),
+            event.actor_kind.into(),
+            event.actor_access.into(),
+            event.actor_access_id.into(),
+            event.subject.into(),
+            event.payload.into(),
+            event.occurred_at.into(),
             0i32.into(),
-            now.into(),
+            event.occurred_at.into(),
         ];
-        // Nguồn request (id, IP, cổng) do lớp HTTP đặt cho request đang xử lý; ngoài request (job, CLI, handler của
-        // event khác) thì bỏ trống. Bảng chưa có cột (bước nâng cấp `h0002`): bỏ qua.
+        // Bảng chưa có cột nguồn (bước nâng cấp `h0002`): bỏ qua.
         if super::origin::carries_origin(&self.table)
-            && let Some(origin) = super::origin::current()
+            && let Some(origin) = event.origin
         {
             columns.extend(super::migration::ORIGIN_COLUMN_NAMES.map(Alias::new));
             values.push(origin.request_id.into());
-            values.push(origin.client_ip.map(|ip| ip.to_string()).into());
-            values.push(origin.client_port.map(i32::from).into());
+            values.push(origin.client_ip.into());
+            values.push(origin.client_port.into());
         }
         // Chỉ nêu cột khi có dấu (NULL là không), nên lệnh ngoài MCP không tốn thêm gì. Bảng chưa có cột (`h0004`): bỏ qua.
-        if actor.via_mcp && super::origin::carries_via_mcp(&self.table) {
+        if event.via_mcp && super::origin::carries_via_mcp(&self.table) {
             columns.push(Alias::new(super::migration::VIA_MCP));
             values.push(true.into());
         }
-        // Trace của request ghi event: lần giao nối span vào đó. Bảng chưa có cột: bỏ qua.
+        // Bảng chưa có cột trace: bỏ qua.
         if crate::telemetry::carries_trace(&self.table)
-            && let Some(traceparent) = crate::telemetry::current_traceparent()
+            && let Some(traceparent) = event.traceparent
         {
             columns.push(Alias::new(crate::telemetry::TRACEPARENT));
             values.push(traceparent.into());
@@ -258,7 +332,7 @@ impl Outbox {
             .columns(columns)
             .values(values)
             .map_err(|error| Error::internal(format!("event insert: {error}")))?;
-        if fixed.is_some() {
+        if once {
             insert.on_conflict(OnConflict::column(Alias::new("id")).do_nothing().to_owned());
         }
         connection.execute(&insert).await?;

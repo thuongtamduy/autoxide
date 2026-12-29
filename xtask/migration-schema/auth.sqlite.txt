@@ -1132,3 +1132,28 @@
     UNIQUE index (auto) (tenant_id, id)
     UNIQUE index auth_scim_tokens_hash_unique (tenant_id, token_hash)
     index auth_scim_tokens_expiry_sweep_idx (expires_at)
+
+## m0019_flat_tenants
+- table auth_delegation
+- table auth_tenant_guardrails
+
+## m0020_deleted_accounts
++ table auth_deleted_account
+    column tenant_id uuid_text NOT NULL
+    column user_id uuid_text NOT NULL
+    column staff boolean NOT NULL
+    column last_account boolean NOT NULL
+    column account_deleted_at timestamp_with_timezone_text NULL
+    column erasure_requested_at timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (tenant_id, user_id)
+    index auth_deleted_account_user_sweep_idx (user_id)
+
+## m0021_drop_scim
+- table auth_scim_grants
+- table auth_scim_group_mappings
+- table auth_scim_group_members
+- table auth_scim_groups
+- table auth_scim_tokens
+- table auth_scim_users
+
+## m0022_limit_denials (no schema change)

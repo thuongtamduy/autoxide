@@ -16,7 +16,7 @@ Who may do what. Limits of what exists: [Known limits](#6-known-limits). Every e
 - The access token carries identity only: roles, denies, conditions and key limits load per request, so changes apply
   to the next request.
 - Every endpoint declares `x-permissions` or `x-public` in OpenAPI; a gate test checks it (no token → 401, no
-  permission → 403). REST, MCP and GraphQL run the **same service code** with the same `Principal`: an agent can never
+  permission → 403). REST and MCP run the **same service code** with the same `Principal`: an agent can never
   do what the same permission cannot do over REST.
 
 ### How a request is decided
@@ -26,15 +26,13 @@ Who may do what. Limits of what exists: [Known limits](#6-known-limits). Every e
    and of an *eligible* role not activated. The built-in `admin` role requires MFA by default; the tenant setting
    `auth.require_mfa` = `true` treats every role of a staff account as `requires_mfa` (end users and service accounts
    excepted).
-3. Subtract role **denies** (beat every allow, `admin` included). Entering another tenant (delegation, support grant),
-   a person keeps the denies of every role they hold at home.
+3. Subtract role **denies** (beat every allow, `admin` included). Platform staff who enter a tenant (support grant)
+   keep the denies of every role they hold in the platform tenant.
 4. API key: intersect with the key's permissions; apply its unit fence, record fence and IP list.
-5. Subtract what is outside the parent tenants' **guardrail**.
 
-Results: missing → 403 `permission_denied` with `reason` `missing` / `denied_by_role` / `outside_guardrail` /
-`read_only` / `outside_grant_scope`; held back only by `requires_mfa` → 403 `mfa_enrollment_required` (not for
-delegation into a child tenant); record or unit outside scope → 403 `org_out_of_scope` (a module may answer 404 to
-hide existence, as `notes` does). A `POST` to an endpoint with permissions needs `Idempotency-Key` (400
+Results: missing → 403 `permission_denied` with `reason` `missing` / `denied_by_role` / `read_only` /
+`outside_grant_scope`; held back only by `requires_mfa` → 403 `mfa_enrollment_required`; record or unit outside scope →
+403 `org_out_of_scope` (a module may answer 404 to hide existence, as `notes` does). A `POST` to an endpoint with permissions needs `Idempotency-Key` (400
 `idempotency_key_required`).
 
 ## 2. For operators
@@ -48,37 +46,17 @@ Under `/api/v1/auth`: `GET /permissions`, `GET /roles[/{id}]` (`auth.roles.read`
 - A role has `permissions`, `grants` (permission + scope) and `denies`, each permission in one of them. Name:
   lowercase letters, digits, `_`, `-`, starting with a letter.
 - You give only roles whose permissions you hold at least as widely (403 `auth.role_beyond_you`); acting on an account
-  (lock, reset MFA, revoke keys) needs covering all its permissions (403 `auth.target_has_more_permissions`); removing
+  (lock, reset MFA, revoke keys) needs covering all its permissions, and with a key bound to a unit (`org_id`) an account that has
+  a role and holds all its roles in that unit or below it (403 `auth.target_has_more_permissions`); removing
   a deny needs that permission at `tenant`; moving a unit must not widen the mover's access there or below (403
   `organizations.move_widens_access`).
 
 **Conditions** on a membership: `allowed_ips` (IPs / CIDRs, ≤ 50) and `hours` (`days` 1–7, `from`, `to`, IANA
 `time_zone`). All must hold on each request (sessions, the owner's API keys, OAuth); a failure just drops that
 membership's grants (`reason: missing`); an unknown client IP fails. An automation rule running as the user checks
-`hours` at run time, not `allowed_ips`. Checks *about* a user (an inviter, a SCIM token owner) count conditions as
+`hours` at run time, not `allowed_ips`. Checks *about* a user (an inviter) count conditions as
 met. Platform staff on a support grant must meet their own platform memberships' conditions. A user with conditional
 memberships cannot give themselves roles or change their conditions (403 `auth.own_conditions`).
-
-### Guardrails (parent tenant limits, like an AWS SCP)
-
-A parent with `auth.guardrails.manage` sets a child's `max_permissions`: `PUT` / `DELETE
-/api/v1/auth/guardrails/{tenant_id}`, `GET /guardrails`, `GET /guardrails/applied` (what applies to you). The
-effective guardrail is the intersection along the path from the root; nothing outside it can be used in the child,
-`admin` included (`reason: outside_guardrail`). Applies to sessions, API keys, OAuth clients, delegation, support
-access, a view-as viewer, background jobs and automations, and to whatever acts with a person's current permissions: a
-SCIM token (its creator), an invitation being accepted (its inviter), a sign-in provider linking accounts (its
-configurer) — re-checked on each use (a change applies from the next request; other servers see it within 30 s). When
-checking whether someone may give a role, delegate it, edit it, or act on another account (disable, delete, set a
-first password, change email, take a role away…), a permission the guardrail cuts from them counts as theirs only if
-their own lasting roles (eligible roles left out) hold it that widely: a real administrator of a guardrailed tenant
-still manages other administrators, but a role that holds everything inside a narrow guardrail is not an
-administrator, and nobody gives a permission they do not hold to have it wake up when the guardrail is lifted. Callers
-with an API key, an OAuth client, a view-as session, conditional memberships (IP ranges, hours), or who entered
-through a delegation or support access, get no such allowance. Single-tenant installs have none. Granting a delegation
-needs the right to give its role (403 `auth.role_beyond_you`); delegating `admin` needs all permissions (it also
-covers permissions added later). The platform tenant never delegates (422, field code
-`auth.delegation_from_platform`): its staff enter through §3. A child tenant may revoke a delegation it received with
-the same `DELETE /api/v1/auth/delegations/{id}` (`auth.delegations.manage` in the child); events go to both tenants.
 
 ### API keys and scope
 
@@ -96,10 +74,13 @@ Create / use / revoke / rate limits: [`guides/api-keys.md`](guides/api-keys.md).
 - Setting `auth.api_keys.require_approval`: new keys stay `pending` (401 `auth.api_key_pending`) until a person with
   `auth.api_keys.approve` calls `POST /all-api-keys/{id}/approve`; a key cannot approve.
 - `kind` `human` (default) / `service` / `agent`. An `x-approval: agent` endpoint answers an agent key 202 with an
-  approval request ([flow](guides/mcp.md#commands-that-wait-for-a-person)). One approval = one run, valid 24 hours,
-  that credential only (409 `kernel.approval_invalid`), never reaching further than the agent did when it asked, and,
+  approval request ([flow](guides/mcp.md#commands-that-wait-for-a-person)). One approval = one run, valid until 24 hours after the request,
+  that credential only (409 `kernel.approval_invalid`), never reaching further than the agent did when it asked or than
+  the approver does, both as they decided and now (403 `kernel.approval_too_narrow`: the approval is used up, ask again;
+  what the agent itself lacks keeps its own error), and,
   where the endpoint takes `If-Match`, for that version of the record, or for "no record yet" with `If-None-Match: *`
-  where it takes that (412 `kernel.approval_outdated`). MCP
+  where it takes that (412 `kernel.approval_outdated`). The approver must still be able to approve when the agent
+  resends (409 `kernel.approval_approver_revoked`, the approval expires). MCP
   tools marked so answer 403 `approval_required`: call REST.
 
 ### AI agents and MCP
@@ -122,24 +103,24 @@ never asked); settings `auth.step_up`, `auth.step_up_permissions`, `auth.api_key
 connections, `kernel.public_url`, `auth.link.*`, `auth.passkey_rp_id`; another user's first password
 (`PUT /users/{id}/password`), turning off their MFA (`DELETE /users/{id}/mfa`), deleting their account
 (`DELETE /users/{id}`, `DELETE /end-users/{id}`), enabling a disabled account (`PATCH /users/{id}`, `PATCH /end-users/{id}`); creating a webhook endpoint or changing its `url` / `events` (`webhooks.manage` is
-`sensitive_data`); recording that you compared someone's identity documents. An automation rule never does these (403 `step_up_not_automatable`). Protect exports or reads by
+`sensitive_data`); taking a copy of a tenant's data (starting an export, downloading it, making a download link); recording that you compared someone's identity documents.
+API keys and OAuth clients cannot do any of these (403 `step_up_not_delegable`), except an agent's command a person approved. An automation rule never does these (403 `step_up_not_automatable`). Protect exports or reads by
 adding their permissions to `auth.step_up_permissions`.
 
 **Giving high-risk access** asks too (error names `auth.roles.grant`). High-risk role: `admin`, or holding a
 `destructive`, `money`, `sensitive_data` or tenant-marked permission (wider than for use: an accomplice always passes
 step-up in its own new session). Asked when a person gives such a role (`PUT /users/{id}/roles`,
 `PUT /users/{id}/memberships`, also as eligible or changing its conditions / eligibility) or invites with it; adds or
-widens such a permission in a role or lifts a ban on one (`PUT /roles/{id}`, even if nobody holds it: SCIM / OIDC
-rules may point at it); drops `requires_mfa` of such a role; deletes or removes a role banning such a permission; sets
+widens such a permission in a role or lifts a ban on one (`PUT /roles/{id}`, even if nobody holds it: an OIDC
+provider may point at it); drops `requires_mfa` of such a role; deletes or removes a role banning such a permission; sets
 its activation rule; shares a record with a relation carrying such a permission; changes a per-unit setting a module
-declares as loosening a control, or moves a unit while such settings exist. SCIM group mappings and tokens, OIDC
-providers, delegations, platform support grants and guardrails need a `destructive` permission, so always ask; SCIM
-syncs and OIDC sign-ins then follow saved rules. A SCIM group mapping gives its role for good: its author must be able
-to give the role with lasting permissions, not an activated eligible role (403 `auth.role_beyond_you`).
+declares as loosening a control, or moves a unit while such settings exist. OIDC providers and platform support grants
+need a `destructive` permission, so always ask; OIDC sign-ins then follow saved rules.
 
 Tenant settings (`PUT /api/v1/kernel/settings/{name}`, `kernel.settings.manage` at the root): `auth.step_up` =
-`true` (default) / `multi_factor` (needs `acr = mfa`, TOTP or passkey) / `false` (off for every caller, OAuth
-included; while on, OAuth clients cannot do these actions); `auth.step_up_permissions` = extra permissions. **API keys
+`true` (default) / `multi_factor` (needs `acr = mfa`, TOTP or passkey) / `false` (nobody is asked;
+OAuth clients may then use the `destructive`, `money` and tenant-marked permissions, which they cannot while it is on
+except in a command a person approved, but still none of the actions the service asks for explicitly, above); `auth.step_up_permissions` = extra permissions. **API keys
 are never asked**: sensitive agent work goes through approval; keep `kernel.settings.manage` off keys. With
 `auth.api_keys.require_approval` on, a key made by a holder of `auth.api_keys.approve` works at once only if their
 session would pass step-up.
@@ -147,7 +128,7 @@ session would pass step-up.
 ### Field-level access (personal data)
 
 OpenAPI marks fields `x-data-class` (`personal`, `sensitive`, `financial`). Without `<module>.read_personal` the
-**service** masks them (`a•••@example.com`, `090•••567`, `•••`), so REST, MCP and GraphQL agree; your own data is
+**service** masks them (`a•••@example.com`, `090•••567`, `•••`), so REST and MCP agree; your own data is
 never masked; filtering or sorting on such a field needs the permission. Among foundation modules only `auth` declares
 `read_personal`; yours may, also per unit. Held but session too old for a tenant that requires step-up → 401
 `step_up_required`, never a silently masked answer. A masked body has its own `ETag` (`"…-masked"`), valid in
@@ -159,7 +140,7 @@ in a delivery says why); they are never streamed.
 ### Sharing a record (with an expiry)
 
 A shareable kind lets people share one record with a user, role, unit (or a key at creation). A share widens *which
-records* a permission reaches, never adds a permission; deny and guardrail still win; you share only what you hold on
+records* a permission reaches, never adds a permission; deny still wins; you share only what you hold on
 the record (403 `kernel.share_escalation`). Under `/api/v1/kernel`: `GET /shares/kinds`, `GET` / `POST /shares`,
 `DELETE /shares/{id}` (MCP `list_share_kinds`, `list_shares`, `share_record`, `revoke_share`). `expires_at` must be
 in the future; expired shares stop at once. Sharing with yourself, a role you hold or your unit is cut to your
@@ -186,15 +167,20 @@ not count; `reason` follows `Accept-Language`).
 person decides (no key or agent). The decider holds each of the command's permissions the agent holds, at least as
 widely (403 `kernel.approval_out_of_scope`): one grant covering each agent grant, or `unit` / `subtree` grants
 together covering its branch; `subtree` at the root covers the tenant; an agent's `own` grant (its owner's records at
-every unit) is covered only by the same person's `own` at that unit or reach over the whole tree. Module-raised
+every unit) is covered only by the same person's `own` at that unit or reach over the whole tree. A permission the
+agent holds at the root is decided by someone who holds it at the root, scoped or not: to let a branch decide, give the
+agent the permission at that branch or bind its key to it (`org_id`). Whatever else
+the command checks as it runs (what a role it gives holds, a second permission) is checked for what agent and approver
+both hold, and the rules about one's own account count the approver too. Module-raised
 requests (role activation, support access) need a person of the same tenant, entered directly, with step-up, not the
 requester (403 `kernel.approval_self`), checked against the approver's permissions at decision time (that request's
-guardrail and membership conditions applied).
+membership conditions applied).
 
 ## 3. Platform staff entering a tenant's data
 
-Only through a **support grant** (never a delegation, see §2 Guardrails): `basis = support`, or `legal_request` for an authority's order. Mode per tenant
-(table `auth_support_policy`):
+Tenants are equals: an account works in its own tenant only. The one way into another tenant is a **support grant** for
+platform staff: `basis = support`, or `legal_request` for an authority's order. Mode per tenant (table
+`auth_support_policy`):
 
 | Mode | Meaning |
 |---|---|
@@ -213,8 +199,9 @@ Only through a **support grant** (never a delegation, see §2 Guardrails): `basi
   `auth.support_request_closed`).
 - **Approval**: kind `auth.support_access` in `/kernel/approvals`; `auth.support_access.approve` at the root, step-up.
   The grant gets the asked scope and hours; role permissions frozen at grant time.
-- **Scope `read`**: only `read`-risk permissions; any method but `GET` / `HEAD` / `OPTIONS` and any non-`read_only`
-  MCP tool → 403 `read_only_access` before the handler.
+- **Scope `read`**: only `read`-risk permissions; any method but `GET` / `HEAD` / `OPTIONS` (except a `POST` its module
+  declares as only reading, `Routes::reads_only`) and any non-`read_only` MCP tool → 403 `read_only_access` before the
+  handler.
 - **`legal_request`**: `POST /api/v1/auth/support-grants` with required `legal_reference`, any mode; scope `read` when
   `withhold_notice = true` (grant, events and request log hidden from the tenant until
   `POST /support-grants/{id}/disclose`); the tenant cannot revoke it (403 `auth.support_grant_legal_request`).
@@ -234,7 +221,7 @@ For debugging; **never acts for the user**. `POST /api/v1/auth/view-as` `{target
 | End user | their consent code (`POST /api/v1/auth/me/view-as-consent`: 6 digits, 30 minutes, single use, hashed, dead after 5 wrong tries; `DELETE /me/view-as-consent` withdraws it and ends open sessions; 403 `auth.view_as_consent_required` / `_invalid`) |
 | Any, by platform staff | only inside a live `support` grant, not `legal_request` (403 `auth.view_as_legal_request`) |
 
-Refused from an API key, another view-as session, a read-only grant or a delegation (403 `auth.view_as_not_allowed`),
+Refused from an API key, another view-as session or a read-only grant (403 `auth.view_as_not_allowed`),
 and for yourself (403 `auth.view_as_self`). Read-only at the kernel (REST and MCP, 403 `read_only_access`) except
 ending the session. Events `auth.view_as_started`, `auth.view_as_ended`, `auth.view_as_consent_issued`.
 
@@ -257,6 +244,13 @@ Walk-through: [`MODULE_GUIDE.md`](MODULE_GUIDE.md); example: `modules/notes` (`s
 - **Risk**: `Permission::with_risk(Risk::…)` (`read`, `write`, `destructive`, `sensitive_data`, `money`); default from
   the name (`….read` → `read`, else `write`). For a `sensitive_data` action handing out access call
   `principal.require_fresh(&P)?`.
+- **Rules that are not permissions** ("the caller's own", "someone of this tenant", "not for yourself"): ask them of
+  everyone behind an approved agent command, `principal.each_behind(|who| …)?` (the caller alone otherwise); a rule about
+  one account wraps its error in `principal.refusal_about(user_id, error)`. Permissions are already narrowed to both, and
+  `require_on` / `scope_on` ask both.
+- **Your own rules about how much the caller holds** ("you cannot give more than you have"): `principal.ask(|who| …)?`, or
+  `unstable::access::who_lacks` with `principal.alone()` when the rule reads the database. When an approved agent command is
+  refused, the answer then says whether the agent or the approval falls short. `require*` / `scope*` already do.
 - **Field classes**: `#[schema(extensions(("x-data-class" = json!("personal"))))]`; mask in the service (never the
   handler) unless `principal.sees_personal(&READ_PERSONAL)?` (`sees_personal_at` per unit), with
   `autoxide_kernel::privacy` (`mask_email`, `mask_phone`, `mask_url`, `mask_text`; `SensitiveReads::record` for the
@@ -276,7 +270,7 @@ All in [`error-codes.md`](error-codes.md) (English and Vietnamese); each is name
 
 - Not available: role simulation, a "who can access this record" query, an unused-permission report, periodic access
   reviews, OpenID AuthZEN, `on_behalf_of` for agents, a permission-decision cache, the metric `access_denied_total`.
-  `POST /api/v1/me/can` explains only `missing_permission`, module off, plan and quota.
+  `POST /api/v1/me/can` explains only `missing_permission`, module off, read-only and quota.
 - View-as: no `Autoxide-View-As` response header, `secret` fields are not dropped, the viewed user is not notified.
 - Request-log rows are not tied to a support grant or view-as session; there is no
   `GET /support-access/{id}/requests`.

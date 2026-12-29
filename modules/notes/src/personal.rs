@@ -1,7 +1,7 @@
 //! Che dữ liệu cá nhân của ghi chú. Tiêu đề và nội dung do người dùng tự viết nên được phân loại `personal` trong
 //! OpenAPI (`x-data-class`). Ai chỉ tới ghi chú của người khác qua PHẠM VI của `notes.read` mà thiếu
 //! `notes.read_personal` thì thấy hai trường đó đã che. Không bao giờ che với chủ ghi chú, và không che với người
-//! được chia sẻ (chủ chủ động mở cho họ). Service che, nên REST, MCP và GraphQL như nhau.
+//! được chia sẻ (chủ chủ động mở cho họ). Service che, nên REST và MCP như nhau.
 
 use autoxide_kernel::access::{OrgTarget, Principal, Scope};
 use autoxide_kernel::error::Error;

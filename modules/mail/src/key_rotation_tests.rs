@@ -108,7 +108,6 @@ async fn khoa_chong_trung_on_dinh_qua_xoay_khoa() {
             "other",
             "Other",
             autoxide_kernel::unstable::tenancy::TenantStatus::Active,
-            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
             database.clone(),
         );
         let mine = new.dedupe_recipients(&tenant, "bob@example.com").await.unwrap();

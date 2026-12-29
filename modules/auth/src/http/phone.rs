@@ -136,11 +136,11 @@ async fn get_phone(
         (status = 200, description = "A code is on its way; `pending_phone` is the number waiting for it.", body = Data<PhoneResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Called with an API key (code `auth.session_required`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
-        (status = 404, description = "You have no account in this tenant (you work here through a delegation or support access); code `auth.user_not_found`.", body = Problem),
+        (status = 404, description = "You have no account in this tenant (you work here through support access); code `auth.user_not_found`.", body = Problem),
         (status = 409, description = "You already verified this number yourself (code `auth.phone_already_verified`), or the account is a service account (code `auth.not_a_person`).", body = Problem),
         (status = 422, description = "The number is not a phone number, or the SMS provider refused it; `errors` names the field `phone`.", body = Problem),
         (status = 429, description = "Too many codes for this account, to this number (in this tenant or across the server), or from this tenant; code `auth.phone_code_throttled`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
-        (status = 503, description = "SMS cannot be sent for this tenant (no SMS provider installed, or not in its plan; code `auth.sms_unavailable`), or the SMS provider failed (its own code): nothing was kept, try again later.", body = Problem),
+        (status = 503, description = "SMS cannot be sent for this tenant (no SMS provider installed; code `auth.sms_unavailable`), or the SMS provider failed (its own code): nothing was kept, try again later.", body = Problem),
     )
 )]
 async fn start_phone(

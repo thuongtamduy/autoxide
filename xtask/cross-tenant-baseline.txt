@@ -14,12 +14,9 @@ audit.verify_chains
 auth.bench_seed
 auth.cleanup
 auth.credential_tenant
-auth.delegation
-auth.guardrails
 auth.home_tenant
 auth.platform
 auth.role_activations
-auth.sandbox
 auth.support
 files.bench_seed
 files.clean_orphans
@@ -36,8 +33,7 @@ kernel.domain_claims
 kernel.export_cleanup
 kernel.export_rows
 kernel.inbound_webhook
-kernel.plan_upkeep
-kernel.relocation
+kernel.usage_upkeep
 mail.bench_seed
 mail.bounces_retention
 mail.feedback_routing

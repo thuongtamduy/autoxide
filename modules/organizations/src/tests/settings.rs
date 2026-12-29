@@ -632,3 +632,52 @@ async fn doi_nut_va_luu_cai_dat_cung_luc_khong_khoa_cheo() {
     .await
     .unwrap();
 }
+
+/// Cài đặt có permission canh: người duyệt không có nó thì không đổi được, tự làm hay duyệt cho agent.
+#[tokio::test]
+async fn nguoi_thieu_permission_canh_duyet_thi_cai_dat_con_nguyen() {
+    use autoxide_kernel::access::{ActorKind, Principal};
+    TestDatabase::run(async |test| {
+        let mut with_guard: Vec<String> = ALL.map(str::to_owned).to_vec();
+        with_guard.push(GUARD.name().to_owned());
+        let id = Uuid::from_u128;
+        let robot = Principal::new(id(3), with_guard.clone())
+            .via_api_key(id(4))
+            .with_actor_kind(ActorKind::Agent);
+        let app = build(test, |builder| {
+            builder
+                .module(Guarded)
+                .principal("editor", Principal::new(id(2), ALL.map(str::to_owned)))
+                .principal("owner", Principal::new(id(3), with_guard))
+                .principal("robot", robot)
+        })
+        .await;
+        let uri = format!("/api/v1/organizations/units/{}/settings/guarded.threshold", root());
+        let set = app.request(Method::PUT, &uri).token("owner").json(json!({"value": 500}));
+        let set = set.send().await.unwrap();
+        assert_eq!(set.status_code(), StatusCode::OK, "{}", set.text());
+        let tag = set.header("etag").to_owned();
+        let delete = async |who: &str, approval: Option<&str>| {
+            let mut request = app.request(Method::DELETE, &uri).token(who).header("If-Match", &tag);
+            if let Some(id) = approval {
+                request = request.header("Autoxide-Approval", id);
+            }
+            request.send().await.unwrap()
+        };
+        for (who, done) in [("editor", false), ("owner", true)] {
+            let asked = delete("robot", None).await;
+            assert_eq!(asked.status_code(), StatusCode::ACCEPTED, "{}", asked.text());
+            let id = asked.json()["data"]["id"].as_str().unwrap().to_owned();
+            if !done {
+                assert_eq!(delete(who, None).await.status_code(), StatusCode::FORBIDDEN);
+            }
+            let approve = format!("/api/v1/kernel/approvals/{id}/approve");
+            let approved = app.post(&approve).token(who).send().await.unwrap();
+            assert_eq!(approved.status_code(), StatusCode::OK, "{}", approved.text());
+            let ran = delete("robot", Some(&id)).await;
+            assert_eq!(ran.status_code().is_success(), done, "{who}: {}", ran.text());
+        }
+    })
+    .await
+    .unwrap();
+}

@@ -33,13 +33,13 @@ pub trait Authenticator: Send + Sync {
     ) -> Result<Principal, Error>;
 
     /// A user authenticated in the home tenant (`principal.tenant_id()`) asks to enter tenant `target` (header
-    /// `Autoxide-Tenant`): delegation from the parent tenant, or time-limited support access. Returns
+    /// `Autoxide-Tenant`): time-limited support access. Returns
     /// a new `Principal` in tenant `target` (permissions by route of entry, [`Principal::with_access`]) or
     /// `None` when there is no route in. Recomputed on every request: revocation and expiry take effect
     /// on the next request. `hint` is the request's own hint (its caller address decides conditions on the
     /// route in). Default: no route in.
     ///
-    /// When the caller has no grant or delegation naming `target`, read only the home or platform tenant, never
+    /// When the caller has no grant naming `target`, read only the home or platform tenant, never
     /// `target`'s data: the kernel also calls this for a tenant that does not exist (with a fresh ID), and the
     /// result or error must not tell the two apart.
     async fn enter(
@@ -62,7 +62,9 @@ pub trait Authenticator: Send + Sync {
     /// Current permissions of the user `user_id` in tenant `tenant`, without a request: to
     /// check that the person assigned a task has the source's permission, and to list people who can be
     /// granted a permission. `None`: there is no such active user (or the authenticator does not know).
-    /// Default: `None`.
+    /// Default: `None`. The kernel also asks it when an AI agent uses an approval: an authenticator that keeps the
+    /// default has every command that needs a permission, approved by one of the tenant's own people, refused with 409
+    /// `kernel.approval_approver_revoked`.
     async fn principal_of(
         &self,
         tenant: &TenantContext,
@@ -86,8 +88,7 @@ pub trait Authenticator: Send + Sync {
     }
 
     /// Whether credential `credential` of tenant `tenant` (an API key or an OAuth grant, the value of
-    /// [`Principal::credential_id`]) has not been revoked and may still be used: `false` also when the tenant's plan
-    /// no longer allows that kind of credential. Something that later acts with the rights of the caller who set it up
+    /// [`Principal::credential_id`]) has not been revoked. Something that later acts with the rights of the caller who set it up
     /// (an automation rule, a branch webhook) asks before each run and treats `false` as a revocation, so it takes
     /// effect even if its event never reached the module. A credential that merely expired still counts as active:
     /// what it set up keeps the rights it was given (bounded by the snapshot taken then). Default: `false` — an
@@ -122,7 +123,7 @@ pub trait Authenticator: Send + Sync {
     }
 
     /// Whether `role` is a role of tenant `tenant` (not a made-up id, nor another tenant's role): checked before
-    /// something names a role to grant access with, such as a new sandbox's `role_id`, so a wrong id is refused
+    /// something names a role to grant access with, such as an invitation's `role_id`, so a wrong id is refused
     /// with a clear error instead of granting nothing in silence. `None`: the authenticator does not keep roles,
     /// and the caller accepts the id as before. Default: `None`.
     async fn role_exists(&self, tenant: &TenantContext, role: Uuid) -> Result<Option<bool>, Error> {

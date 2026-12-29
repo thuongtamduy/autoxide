@@ -75,7 +75,6 @@ use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
-use autoxide_kernel::tenancy::Relocation;
 use autoxide_kernel::unstable::connections::ConnectionProbe;
 use autoxide_kernel::unstable::content::ContentField;
 
@@ -114,7 +113,6 @@ impl Module for MailModule {
             "mail",
             "Outgoing mail for every module, queued and retried, over SMTP or to files in development.",
         )
-        .always_enabled()
         .migrations(migration::all)
         .records([
             RecordInfo::of::<bounces::entity::MailBounce>(),
@@ -122,21 +120,6 @@ impl Module for MailModule {
             RecordInfo::of::<private::entity::PrivateRecipient>(),
             RecordInfo::of::<private::entity::PrivateBlock>(),
         ])
-        // `mail_private_recipients` ở lại cùng job của nó: tách khách thì job không đi theo (kernel chỉ chờ job tới hạn
-        // chạy xong), chạy tiếp ở khách nguồn; gộp thì kernel đưa job chưa xong vào dead-letter. `mail_private_blocks`
-        // như sổ dội (HMAC theo khoá của khách nguồn).
-        // Nhật ký thư như sổ dội: mã băm người nhận dùng khoá của khách nguồn, gộp sang khách khác thì không tra được nữa —
-        // ở lại khách nguồn khi tách, bỏ khi gộp.
-        .relocation(Relocation::new().ephemeral(&[
-            "mail_bounces",
-            "mail_throttle",
-            "mail_messages",
-            "mail_private_recipients",
-            "mail_private_blocks",
-        ])
-        // Thư chờ gửi lại: địa chỉ bị chặn và nhật ký thư không sang khách nào, nên thư cũng không — gửi từ khách nhận thì
-        // có thể tới người đã từ chối thư.
-        .ephemeral_jobs(&[service::SEND, accept::ACCEPT]))
         // Thư riêng tư (nhật ký riêng, dấu chặn): người quản trị của khách không được biết người nhận — không vào bản
         // xuất dữ liệu khách.
         .unexported_tables(["mail_private_recipients", "mail_private_blocks"])
@@ -220,9 +203,9 @@ impl Module for MailModule {
             rate::TENANT_PER_MINUTE,
             rate::TENANT_PER_HOUR,
         ])
-        .limits([rate::PLAN_PER_MINUTE, rate::PLAN_PER_HOUR])
+        .limits([rate::LIMIT_PER_MINUTE, rate::LIMIT_PER_HOUR])
         .translation("vi", include_str!("../locales/vi.json"))
-        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "Sáu thứ mỗi module phủ đủ").
+        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "MCP bắt buộc, năm thứ làm khi cần").
         .unstable(|unstable| {
             unstable.content(
                 [],
@@ -364,12 +347,10 @@ impl Module for MailModule {
         context.job(JobRegistration::new(accept::ACCEPT, Arc::new(accept)))?;
         context.provide::<dyn Mailer>(service.clone())?;
         // Kiểm trước một thư (cùng luật với `send`) cho module khác báo lỗi ngay lúc nhận yêu cầu.
-        context.provide::<dyn api::MailCheck>(service)?;
+        context.provide::<dyn api::MailCheck>(service.clone())?;
         // Bộ nối nhà cung cấp (module đăng ký sau) báo dội / khiếu nại qua trait này.
         context.provide::<dyn api::MailFeedback>(bounces.clone())?;
-        // Lấy lại `dyn Mailer` từ kernel: bản đã bọc lớp cách ly sandbox, để thư thử của khách sandbox không ra ngoài.
-        let mailer = context.require::<dyn Mailer>()?;
-        let test = Arc::new(test_send::TestMail::new(mailer, context.translations().clone())?);
+        let test = Arc::new(test_send::TestMail::new(service, context.translations().clone())?);
         context.routes(test_send::http::routes(test.clone()))?;
         context.tools(tools::all(&bounces, &test, &messages))
     }

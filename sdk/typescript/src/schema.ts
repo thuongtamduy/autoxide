@@ -280,17 +280,6 @@ export type ApiKeyResponse = {
   status: string;
 };
 
-/** The guardrails that limit this tenant. */
-export type AppliedGuardrailsResponse = {
-  /** Every guardrail on the way from the top tenant to this one. */
-  guardrails: GuardrailResponse[];
-  /**
-   * The most permissions anyone can use in this tenant: what every guardrail allows together,
-   * sorted by name. `null` when no guardrail limits this tenant.
-   */
-  max_permissions?: string[] | null;
-};
-
 /** What the command would do, for the person who decides. */
 export type ApprovalDetails = {
   /**
@@ -342,8 +331,9 @@ export type ApprovalRequest = {
   /** The user whose agent key asked. */
   requested_by: string;
   /**
-   * `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
-   * it did).
+   * `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
+   * not sent again in time, or not before the person who approved it lost the right to) or `used` (approved, then sent
+   * again: it ran, or was refused when it did).
    */
   status: string;
   /**
@@ -355,29 +345,6 @@ export type ApprovalRequest = {
   url: string;
 };
 
-/** Approving a member of a SCIM group. */
-export type ApproveScimMemberRequest = {
-  /**
-   * The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):
-   * you vouch for it. Approving needs `auth.read_personal`, so that you saw it unmasked.
-   */
-  email: string;
-};
-
-/** A group member just approved. */
-export type ApprovedScimMemberResponse = {
-  /** You: the group's rules now judge this member by your rights. */
-  approved_by: string;
-  failure?: ScimSyncFailure | null;
-  group_id: string;
-  /**
-   * `true` when the member's roles were brought in line with the group's rules; `false` when that
-   * failed (see `failure`). The approval stays; the next sync that succeeds gives the roles.
-   */
-  synced: boolean;
-  user_id: string;
-};
-
 /** One attempt to send a delivery. */
 export type AttemptResponse = {
   /** Its number within the delivery: 1 for the first try, then 2, 3… (the delivery's `attempts` after it). */
@@ -385,7 +352,7 @@ export type AttemptResponse = {
   attempted_at: string;
   /**
    * Milliseconds from sending the request to reading the answer (or the failure); `null` when nothing was sent
-   * (the endpoint was off, the address not allowed, a sandbox).
+   * (the endpoint was off, the address not allowed).
    */
   duration_ms?: number | null;
   /** Why it failed, in a few words; `null` when it succeeded. */
@@ -427,7 +394,7 @@ export type AuditEntryResponse = {
   before?: unknown;
   /**
    * Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
-   * the actor reached the tenant: delegation or support; `via: "mcp"` when an agent or client called through MCP) when
+   * the actor reached the tenant, e.g. `support`; `via: "mcp"` when an agent or client called through MCP) when
    * you lack its `personal_permission`.
    */
   details?: unknown;
@@ -691,23 +658,16 @@ export type CanAnswer = {
   org_id?: string | null;
   permission: string;
   /**
-   * Why not: `unknown_permission`, `module_not_enabled` (the tenant's plan does not include the
-   * module), `feature_not_in_plan`, `quota_exceeded` or `missing_permission` (none of your
-   * roles grants it at this unit).
+   * Why not: `unknown_permission`, `missing_permission` (none of your roles grants it at this unit) or
+   * `quota_exceeded`.
    */
   reason?: string | null;
-  /** With `feature_not_in_plan`: the feature the plan must include. */
-  required_feature?: string | null;
-  /** With `module_not_enabled`: the module the plan must include. */
-  required_module?: string | null;
   used?: number | null;
 };
 
 /** One question: may I use `permission` at `org_id`? */
 export type CanCheck = {
-  /** A plan feature the action needs (as a navigation item's `required_feature`), e.g. `shop.pos`. */
-  feature?: string | null;
-  /** A counted limit the action uses one more of, e.g. `kernel.sandboxes`. */
+  /** A counted limit the action uses one more of, e.g. `auth.members`. */
   limit?: string | null;
   /** The organization unit; omitted: the whole tenant. */
   org_id?: string | null;
@@ -757,19 +717,6 @@ export type ChangePasswordRequest = {
    * working.
    */
   revoke_other_credentials?: boolean;
-};
-
-/** A tenant below this one (a child, or a child of a child…). */
-export type ChildTenantResponse = {
-  /** Levels below this tenant: 1 for a child, 2 for a grandchild… */
-  depth: number;
-  id: string;
-  name: string;
-  /** The tenant right above it (this tenant for a direct child). */
-  parent_id: string;
-  slug: string;
-  /** `provisioning`, `active`, `suspended`, `maintenance` or `moving`. */
-  status: string;
 };
 
 /** Who must consent to the processing of a child's personal data, by age in full years on the day (Vietnam time). */
@@ -1131,7 +1078,8 @@ export type CreateApiKeyRequest = {
   name: string;
   /**
    * Bind the key to an organization unit you work in: it then acts only on data of that unit
-   * and the units below it. Omit for the whole tenant.
+   * and the units below it, and manages only accounts whose roles are all there (an account without a role belongs to
+   * the whole tenant). Omit for the whole tenant.
    */
   org_id?: string | null;
   /**
@@ -1222,29 +1170,6 @@ export type CreateGroupRequest = {
   /** Up to 1000 characters. */
   description?: string | null;
   /** 1 to 200 characters, unique in the tenant (accents and case ignored). */
-  name: string;
-};
-
-/** A new mapping rule. */
-export type CreateScimGroupMappingRequest = {
-  /** A SCIM group of the tenant (`GET /api/v1/auth/scim/groups`). */
-  group_id: string;
-  /** The unit where members get the role; the tenant's id for the root unit. */
-  org_id: string;
-  /** The role members get there. */
-  role_id: string;
-};
-
-/** A new SCIM token. */
-export type CreateScimTokenRequest = {
-  /**
-   * Addresses or ranges (`203.0.113.0/24`) the identity provider calls from, at most 50; a call
-   * from elsewhere gets 401. Empty or left out: any address.
-   */
-  allowed_ips?: string[];
-  /** Days until the token stops working, 1 to 365 (default 365). Rotate before then. */
-  expires_in_days?: number | null;
-  /** 1–100 characters, e.g. the identity provider it is for. */
   name: string;
 };
 
@@ -1378,54 +1303,12 @@ export type CreatedEndpointResponse = EndpointResponse & {
   secret: string;
 };
 
-/** A mapping rule just created, with what happened to each member of the group. */
-export type CreatedScimGroupMappingResponse = ScimGroupMappingResponse & {
-  /**
-   * Members who could not be given the role (e.g. the plan's staff limit is reached), with the
-   * error code. The rule stays; they get the role on the next sync that succeeds for them.
-   */
-  failed: ScimSyncFailure[];
-  /**
-   * Members of the group whose roles were brought in line with the rule: they hold the role at
-   * the unit now — through this rule, or because they already had it (by hand, or from another
-   * group).
-   */
-  granted_user_ids: string[];
-  /**
-   * Members waiting for approval: the SCIM token that added them to the group, or the account's
-   * voucher (whoever's SCIM token created it or last changed its email), could not give this role,
-   * so the rule does not give it to them — e.g. accounts or members a low-rights token created or
-   * added. Approve each one you vouch for with
-   * `POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve`.
-   */
-  waiting_user_ids: string[];
-};
-
-/** A SCIM token just created: the only time its secret is shown. */
-export type CreatedScimTokenResponse = ScimTokenResponse & {
-  /**
-   * Path of the SCIM endpoint on this server; put the server's public address in front of it
-   * for the identity provider's "tenant URL" / "base URL".
-   */
-  scim_base_path: string;
-  /**
-   * The token itself (`axscim1_…`). Paste it into the identity provider as the secret token /
-   * API token; it is not shown again.
-   */
-  token_secret: string;
-};
-
 /** ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted. */
 export type Currency = string;
 
 /** The tenant of the caller. */
 export type CurrentTenant = {
   id: string;
-  /**
-   * `production` (a real tenant) or `sandbox` (a test copy: partners are simulated, mail and
-   * webhooks do not leave, nothing done here counts in the real tenant).
-   */
-  kind?: string;
   /** `single` (one tenant) or `multi` (many tenants on one installation). */
   mode: string;
   name: string;
@@ -1437,10 +1320,6 @@ export type CurrentTenant = {
    * Always present.
    */
   read_only: boolean;
-  /** Sandbox only: when it is deleted unless extended. */
-  sandbox_expires_at?: string | null;
-  /** Sandbox only: the real tenant it was made from. */
-  sandbox_of?: string | null;
   slug: string;
   status: string;
 };
@@ -1622,20 +1501,6 @@ export type Data_ApiKeyResponse = {
 };
 
 /** Envelope of a single result. */
-export type Data_AppliedGuardrailsResponse = {
-  /** The guardrails that limit this tenant. */
-  data: {
-    /** Every guardrail on the way from the top tenant to this one. */
-    guardrails: GuardrailResponse[];
-    /**
-     * The most permissions anyone can use in this tenant: what every guardrail allows together,
-     * sorted by name. `null` when no guardrail limits this tenant.
-     */
-    max_permissions?: string[] | null;
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_ApprovalRequest = {
   /** A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person. */
   data: {
@@ -1657,8 +1522,9 @@ export type Data_ApprovalRequest = {
     /** The user whose agent key asked. */
     requested_by: string;
     /**
-     * `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
-     * it did).
+     * `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
+     * not sent again in time, or not before the person who approved it lost the right to) or `used` (approved, then sent
+     * again: it ran, or was refused when it did).
      */
     status: string;
     /**
@@ -1668,23 +1534,6 @@ export type Data_ApprovalRequest = {
     summary: string;
     /** Where to look at it and decide. */
     url: string;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_ApprovedScimMemberResponse = {
-  /** A group member just approved. */
-  data: {
-    /** You: the group's rules now judge this member by your rights. */
-    approved_by: string;
-    failure?: ScimSyncFailure | null;
-    group_id: string;
-    /**
-     * `true` when the member's roles were brought in line with the group's rules; `false` when that
-     * failed (see `failure`). The approval stays; the next sync that succeeds gives the roles.
-     */
-    synced: boolean;
-    user_id: string;
   };
 };
 
@@ -1722,7 +1571,7 @@ export type Data_AuditEntryResponse = {
     before?: unknown;
     /**
      * Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
-     * the actor reached the tenant: delegation or support; `via: "mcp"` when an agent or client called through MCP) when
+     * the actor reached the tenant, e.g. `support`; `via: "mcp"` when an agent or client called through MCP) when
      * you lack its `personal_permission`.
      */
     details?: unknown;
@@ -2010,58 +1859,10 @@ export type Data_CreatedEndpointResponse = {
 };
 
 /** Envelope of a single result. */
-export type Data_CreatedScimGroupMappingResponse = {
-  /** A mapping rule just created, with what happened to each member of the group. */
-  data: ScimGroupMappingResponse & {
-    /**
-     * Members who could not be given the role (e.g. the plan's staff limit is reached), with the
-     * error code. The rule stays; they get the role on the next sync that succeeds for them.
-     */
-    failed: ScimSyncFailure[];
-    /**
-     * Members of the group whose roles were brought in line with the rule: they hold the role at
-     * the unit now — through this rule, or because they already had it (by hand, or from another
-     * group).
-     */
-    granted_user_ids: string[];
-    /**
-     * Members waiting for approval: the SCIM token that added them to the group, or the account's
-     * voucher (whoever's SCIM token created it or last changed its email), could not give this role,
-     * so the rule does not give it to them — e.g. accounts or members a low-rights token created or
-     * added. Approve each one you vouch for with
-     * `POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve`.
-     */
-    waiting_user_ids: string[];
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_CreatedScimTokenResponse = {
-  /** A SCIM token just created: the only time its secret is shown. */
-  data: ScimTokenResponse & {
-    /**
-     * Path of the SCIM endpoint on this server; put the server's public address in front of it
-     * for the identity provider's "tenant URL" / "base URL".
-     */
-    scim_base_path: string;
-    /**
-     * The token itself (`axscim1_…`). Paste it into the identity provider as the secret token /
-     * API token; it is not shown again.
-     */
-    token_secret: string;
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_CurrentTenant = {
   /** The tenant of the caller. */
   data: {
     id: string;
-    /**
-     * `production` (a real tenant) or `sandbox` (a test copy: partners are simulated, mail and
-     * webhooks do not leave, nothing done here counts in the real tenant).
-     */
-    kind?: string;
     /** `single` (one tenant) or `multi` (many tenants on one installation). */
     mode: string;
     name: string;
@@ -2073,10 +1874,6 @@ export type Data_CurrentTenant = {
      * Always present.
      */
     read_only: boolean;
-    /** Sandbox only: when it is deleted unless extended. */
-    sandbox_expires_at?: string | null;
-    /** Sandbox only: the real tenant it was made from. */
-    sandbox_of?: string | null;
     slug: string;
     status: string;
   };
@@ -2103,27 +1900,18 @@ export type Data_DeadDeliveryView = {
 };
 
 /** Envelope of a single result. */
-export type Data_DelegationResponse = {
-  /** A delegation: holders of a role of the parent tenant work in a child tenant with it. */
+export type Data_DefaultLimits = {
+  /** The levels of every tenant that has none of its own for the key. */
   data: {
-    /** The tenant they may enter, with the header `Autoxide-Tenant`. */
-    child_tenant_id: string;
-    created_at: string;
-    /** When it stops working by itself; `null`: until revoked. */
-    expires_at?: string | null;
-    id: string;
-    /** The unit of the child tenant the permissions apply at. */
-    org_id: string;
-    /** The tenant that granted it (owner of the role). */
-    parent_tenant_id: string;
-    reason: string;
-    /** When it was revoked; `null` while in force. */
-    revoked_at?: string | null;
     /**
-     * The role of the parent tenant; its holders (at the parent's root unit) get its
-     * permissions in the child.
+     * Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a
+     * server default, like `kernel.api_rate_per_minute`, keeps that default).
      */
-    role_id: string;
+    limits: {
+      [key: string]: number | null;
+    };
+    /** Version of these levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: none set. */
+    version?: string | null;
   };
 };
 
@@ -2132,7 +1920,7 @@ export type Data_DeliveryDetailResponse = {
   /** One delivery with what was sent and the start of the last answer. */
   data: DeliveryResponse & {
     /**
-     * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and
+     * The exact JSON body sent (the signed event: `type`, `timestamp`, `data`); `null` when `withheld`, and
      * once removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for
      * good or was skipped.
      */
@@ -2169,9 +1957,8 @@ export type Data_DeliveryResponse = {
     /** HTTP status of the last answer; `null` when there was none. */
     response_status?: number | null;
     /**
-     * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
-     * (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-     * message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+     * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up)
+     * or `skipped` (the endpoint was turned off when the event happened: not sent; see
      * `POST /api/v1/webhooks/{id}/replay-skipped`).
      */
     status: string;
@@ -2326,10 +2113,12 @@ export type Data_EndpointResponse = {
      * for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
      * `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
      * is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
-     * receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
+     * receiver answered 410 Gone: turn it on once the address takes deliveries again), `creator_outside_tenant`
+     * (the upgrade from 0.9 stopped it: someone from outside the tenant, such as a person of its former parent tenant or
+     * support, set it up; check the address before turning it on) or `credential_revoked`
      * (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
-     * the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
-     * the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
+     * for example a key with the old `axk_` format — also for an endpoint of
+     * the whole tenant). `null` when a person turned it off, or
      * while it is on. Turning it on again makes you the person who answers for it.
      */
     paused_reason?: string | null;
@@ -2348,7 +2137,7 @@ export type Data_EventExampleResponse = {
   /** An example of the body sent for one kind of event. */
   data: {
     /**
-     * A body exactly as an endpoint receives it for this event (`type`, `timestamp`, `sandbox`, `data`), with
+     * A body exactly as an endpoint receives it for this event (`type`, `timestamp`, `data`), with
      * `data.payload` filled from the event's payload schema (example values, every field present). Not signed.
      */
     body: Record<string, unknown>;
@@ -2544,30 +2333,6 @@ export type Data_GroupResponse = {
 };
 
 /** Envelope of a single result. */
-export type Data_GuardrailResponse = {
-  /** The most permissions a tenant below this one can use. */
-  data: {
-    /**
-     * The permissions roles there may still grant, sorted by name. Any other permission is
-     * refused with `permission_denied` and `reason: outside_guardrail`, even for administrators.
-     */
-    max_permissions: string[];
-    /** The tenant above it that set the guardrail. */
-    set_by_tenant_id: string;
-    /** The tenant limited by the guardrail (and every tenant below it). */
-    tenant_id: string;
-    updated_at: string;
-    /** Who set it last, and when. */
-    updated_by: string;
-    /**
-     * Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or
-     * removing it.
-     */
-    version: string;
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_Health = {
   /** Health of the service. */
   data: {
@@ -2688,6 +2453,7 @@ export type Data_InvitationResponse = {
     email: string;
     expires_at: string;
     id: string;
+    /** Who invited: their permissions count again when it is accepted. For an AI agent's invitation, who approved it. */
     invited_by?: string | null;
     name: string;
     /** The unit the roles apply at. */
@@ -2787,9 +2553,8 @@ export type Data_MeResponse = {
   /** The signed-in user and what they may do. */
   data: {
     /**
-     * How you are in that tenant: `direct` (your own tenant), `delegation` (a parent tenant's
-     * delegation, `GET /api/v1/auth/me/tenants`) or `support` (platform staff with a support
-     * grant).
+     * How you are in that tenant: `direct` (your own tenant) or `support` (platform staff with a
+     * support grant, `GET /api/v1/auth/me/tenants`).
      */
     access: string;
     /**
@@ -2811,7 +2576,7 @@ export type Data_MeResponse = {
      */
     has_password: boolean;
     /**
-     * With `delegation` or `support`: the tenant your account belongs to (the profile fields
+     * With `support`: the tenant your account belongs to (the profile fields
      * above are of that account); `null` when `direct`.
      */
     home_tenant_id?: string | null;
@@ -2824,8 +2589,7 @@ export type Data_MeResponse = {
     /**
      * `true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that
      * role's permissions are left out of `permissions` until you turn on an authenticator app
-     * (`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the
-     * delegated roles and the `auth.require_mfa` setting of your own tenant or of this one.
+     * (`POST /api/v1/auth/me/mfa/totp`) or add a passkey.
      */
     mfa_required: boolean;
     /** Display name. */
@@ -2868,53 +2632,9 @@ export type Data_MfaStatusResponse = {
 };
 
 /** Envelope of a single result. */
-export type Data_MigrationDryRun = {
-  /** The pending migrations a dry run found. */
-  data: {
-    /** Always `true`. */
-    dry_run: boolean;
-    /** Per placement, the migrations that would run (empty: up to date). */
-    pending: PlacementMigrationList[];
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_MigrationRun = {
-  /** A run of the migrations of the tenant databases (placements). */
-  data: {
-    /** Migrations applied, per placement done (also when a later placement failed). */
-    applied: PlacementMigrationList[];
-    created_at: string;
-    /**
-     * Why it failed: the placement and its error. Fix it and start a new run; what is already
-     * applied is skipped.
-     */
-    error?: string | null;
-    /** The release a rollback goes from; `null` for a placement run. */
-    from_version?: string | null;
-    id: string;
-    /** `placements` (migrations of the tenant databases) or `rollback` (`autoxide rollback --to`). */
-    kind: string;
-    /** The placement it runs on; `null`: every placement, by name. */
-    placement?: string | null;
-    requested_by?: string | null;
-    /** `pending`, `running`, `done` or `failed`. */
-    status: string;
-    /** The release a rollback goes to; `null` for a placement run. */
-    to_version?: string | null;
-    updated_at: string;
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_ModuleInfo = {
   /** A module installed in this server, and everything it declares. */
   data: {
-    /**
-     * `true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant
-     * whose plan does not include the module gets `403 module_not_enabled` from its endpoints.
-     */
-    always_enabled: boolean;
     content?: ModuleContent | null;
     /** Endpoints of the module that are deprecated. */
     deprecations: ModuleDeprecation[];
@@ -2922,15 +2642,13 @@ export type Data_ModuleInfo = {
     description: string;
     /** Events the module emits. */
     events: ModuleEvent[];
-    /** Features of the module that a plan turns on or off (`<module>.<name>`). */
-    features: ModuleFeature[];
     /** `true` for the modules the server always installs (`kernel`, `antispam`). */
     internal: boolean;
     /** Kinds of background job the module runs. */
     jobs: string[];
     /** Languages, besides English, the module's error messages are translated to. */
     languages: string[];
-    /** Limits of the module that a plan sets (`<module>.<name>`). */
+    /** Limits of the module that the operator can set per tenant (`<module>.<name>`). */
     limits: ModuleLimit[];
     /** Database migrations of the module, in the order they apply. */
     migrations: ModuleMigration[];
@@ -2945,7 +2663,7 @@ export type Data_ModuleInfo = {
     position: number;
     /** MCP prompts (templates for common jobs) the module offers at `/mcp`. */
     prompts: ModulePrompt[];
-    /** Modules this module uses; a plan that turns this module on must turn them on too. */
+    /** Modules this module uses. */
     requires: string[];
     /** MCP resources (read-only documents) the module offers at `/mcp`. */
     resources: ModuleResource[];
@@ -3351,9 +3069,10 @@ export type Data_OAuthRequest = {
 
 /** Envelope of a single result. */
 export type Data_OpsBacklog = {
-  /** Backlogs of every database this server handles. */
+  /** Backlogs of the installation. */
   data: {
     checked_at: string;
+    /** One entry: the database that holds every tenant. */
     databases: DatabaseBacklog[];
   };
 };
@@ -3418,36 +3137,6 @@ export type Data_PhoneResponse = {
      * the number. `null`: there is no record yet (`If-None-Match: *`).
      */
     version?: string | null;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_Plan = {
-  /** A plan: the modules, features and limit levels a tenant on it may use. */
-  data: {
-    /** Stable code, unique (`basic`, `pro`). */
-    code: string;
-    created_at: string;
-    /** Features switched on; `["*"]`: every feature. */
-    features: string[];
-    id: string;
-    /** The plan of every tenant that has no plan assigned. At most one plan is the default. */
-    is_default: boolean;
-    /**
-     * Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.
-     * A limit the plan does not list does not limit the tenant (a limit with a server default, like
-     * `kernel.sandboxes`, keeps that default).
-     */
-    limits: {
-      [key: string]: number | null;
-    };
-    /**
-     * Modules a tenant on the plan may use; `["*"]`: every module. Foundation modules (`auth`, `files`…) are
-     * always on whatever the plan says.
-     */
-    modules: string[];
-    name: string;
-    updated_at: string;
   };
 };
 
@@ -3559,7 +3248,7 @@ export type Data_PurposeResponse = {
     etag: string;
     id: string;
     /**
-     * The notice in use was published by a tenant that was merged into this one: publish your own notice version
+     * The notice in use was published by another tenant, and names it as the controller: publish your own notice version
      * before asking for consent.
      */
     inherited: boolean;
@@ -3645,43 +3334,6 @@ export type Data_RegistrationResponse = {
      * when it already had one, a notice to sign in or reset the password.
      */
     email: string;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_RelocationPlan = {
-  /** What a split or merge would do (dry run). Nothing is changed. */
-  data: {
-    blocking: RelocationBlocker[];
-    conflicts: RelocationConflict[];
-    kind: RelocationKind;
-    /**
-     * Split: the root unit of the branch. Merge: the unit of the receiving tenant the merged
-     * tenant goes under.
-     */
-    org_id: string;
-    /** Placement (database) of the target. */
-    placement: string;
-    /**
-     * `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
-     * blocking reasons about tables its data export leaves out are replaced by one blocker
-     * `tenancy.relocation_withheld` (no count; `ready` stays as it was).
-     */
-    ready: boolean;
-    /** Rows that move or are copied. */
-    rows: number;
-    source: string;
-    /** Tenant whose rows go. */
-    source_tenant_id: string;
-    /**
-     * Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
-     * out, and `rows` then counts without them).
-     */
-    tables: RelocationTable[];
-    target: string;
-    /** Tenant that receives them (split: the new tenant, its id is the id of the branch unit). */
-    target_tenant_id: string;
-    warnings: RelocationWarning[];
   };
 };
 
@@ -3852,43 +3504,6 @@ export type Data_RoleResponse = {
     /** `true`: the role's permissions work only for accounts with two-step sign-in. */
     requires_mfa: boolean;
     updated_at: string;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_Sandbox = {
-  /**
-   * A sandbox: a test copy of a tenant with its configuration and no personal data. Partners are
-   * always simulated there and mail and webhooks do not leave it.
-   */
-  data: {
-    created_at: string;
-    /** When it is deleted unless extended. */
-    expires_at?: string | null;
-    /** Id of the sandbox tenant: send it in `Autoxide-Tenant` to work inside it. */
-    id: string;
-    name: string;
-    /** Products asked to copy. */
-    products: number;
-    /** Role of the real tenant whose holders may enter the sandbox; `null`: the `admin` role. */
-    role_id?: string | null;
-    /** The real tenant it was made from. */
-    sandbox_of: string;
-    slug: string;
-    /** `provisioning` (being copied), `active`, `suspended` (expired, being deleted) or `deleted`. */
-    status: string;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_SandboxCreated = {
-  /** A new sandbox and the job copying the configuration into it. */
-  data: Sandbox & {
-    /**
-     * The background job copying the configuration; follow it at
-     * `GET /api/v1/kernel/jobs/{id}`. The sandbox becomes `active` when it is done.
-     */
-    job_id?: string | null;
   };
 };
 
@@ -4189,10 +3804,6 @@ export type Data_Tenant = {
     expanded?: TenantExpanded | null;
     id: string;
     name: string;
-    /** Parent tenant, when the tenant belongs to a chain. */
-    parent_id?: string | null;
-    /** Name of the placement (database) that keeps its data. */
-    placement: string;
     /**
      * Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
      * deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
@@ -4202,8 +3813,8 @@ export type Data_Tenant = {
     slug: string;
     /**
      * `provisioning`, `active`, `suspended` (every request is refused with
-     * `403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant
-     * is waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every
+     * `403 tenant_suspended`), `abandoned` (provisioning never finished and the tenant
+     * is waiting to be deleted: it can only be deleted) or `deleted` (its data was deleted; every
      * request answers `404 tenant_not_found`).
      */
     status: string;
@@ -4226,7 +3837,10 @@ export type Data_TenantDomain = {
      */
     failed_checks: number;
     id: string;
-    /** Last time the DNS record was looked up. */
+    /**
+     * Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup
+     * that found the record. Kept when a removed or failed domain is added again.
+     */
     last_checked_at?: string | null;
     /**
      * Node of the tenant's organization tree the domain belongs to (e.g. one store's own
@@ -4251,11 +3865,6 @@ export type Data_TenantDomain = {
 export type Data_TenantErasure = {
   /** What deleting a tenant removed. */
   data: {
-    /**
-     * Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in
-     * `rows` and `files`.
-     */
-    copies: TenantErasedCopy[];
     /** Files deleted. */
     files: number;
     /** Tables kept, as modules require (accounting records must be kept for years). */
@@ -4312,133 +3921,21 @@ export type Data_TenantExportLink = {
 };
 
 /** Envelope of a single result. */
-export type Data_TenantMove = {
-  /** A move of a tenant to another placement. */
+export type Data_TenantLimits = {
+  /** A tenant's limits and how much of each it uses. */
   data: {
-    created_at: string;
-    /** Why the last run stopped, when it did; running the move again resumes it. */
-    error?: string | null;
-    finished_at?: string | null;
-    from: string;
-    /**
-     * `true`: the background job gave up after its last retry (see `error`). The move stays in
-     * `state` (the tenant may still answer `503`) until it is started again (which resumes it)
-     * or aborted.
-     */
-    gave_up: boolean;
-    id: string;
-    /**
-     * The tenant's data is kept at `from` after the move; becomes `false` once that copy is
-     * deleted (`purge`, or a later move away from `from`).
-     */
-    keep_source: boolean;
-    /** Sum of `tables[].rows`. */
-    rows: number;
-    /**
-     * `copying` (the tenant answers `503`), `copied`, `switched` (the tenant works from `to`;
-     * the old placement is being cleaned), `done` or `aborted`.
-     */
-    state: string;
-    /** Rows copied per table (after `copied`). */
-    tables: TenantTableRows[];
-    tenant_id: string;
-    to: string;
-    updated_at: string;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_TenantMovePlan = {
-  /** What a move would do (dry run). Nothing is changed. */
-  data: {
-    /** What must be fixed first; empty when the move can run. */
-    blocking: TenantMoveBlocker[];
-    /**
-     * Files of the tenant that would be copied to the file storage of `to`. `0` in two cases:
-     * both placements keep files in the same storage (nothing to copy), or the tenant has no
-     * files.
-     */
-    files: number;
-    /** Placement that keeps the tenant's data now. */
-    from: string;
-    keep_source: boolean;
-    /** `true` when nothing blocks the move (`blocking` is empty). */
-    ready: boolean;
-    /** An interrupted move to `to` that a real run resumes. */
-    resumes?: string | null;
-    /** Sum of `tables[].rows`. */
-    rows: number;
-    /**
-     * Seconds the tenant answers `503 tenant_maintenance` before copying starts (other servers
-     * see the move and requests in progress finish); copying takes longer for many rows.
-     */
-    settle_seconds: number;
-    /** Rows of the tenant that would be copied, per table, in copy order. */
-    tables: TenantTableRows[];
-    /** Slug of the tenant. */
-    tenant: string;
-    tenant_id: string;
-    /** Placement the data would move to. */
-    to: string;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_TenantPlanStatus = {
-  /** A tenant's plan, what it may use and how much of each limit it uses. */
-  data: {
-    /** Features switched on (`["*"]`: every feature). */
-    features: string[];
-    /** Every limit declared by the installed modules, with the tenant's level and use. */
+    /** Every limit declared by the installed modules, with the level that applies to the tenant and its use. */
     limits: LimitStatus[];
-    /** Modules the tenant may use (`["*"]`: every module); foundation modules are always on. */
-    modules: string[];
-    /** This tenant's own levels replacing the plan's (only with `assigned`). */
-    overrides: {
+    /** The tenant's own levels, replacing the default ones key by key. */
+    own: {
       [key: string]: number | null;
     };
-    plan?: PlanSummary | null;
-    /**
-     * `assigned` (the plan given to this tenant), `default` (no plan assigned: the default plan applies), `none`
-     * (no plan and no default plan: nothing is limited) or `platform` (the platform tenant is never limited).
-     */
-    source: string;
     tenant_id: string;
     /**
-     * Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in
-     * `If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
+     * Version of the tenant's own levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: the
+     * tenant has none of its own.
      */
     version?: string | null;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_TenantRelocation = {
-  /** A split or merge of tenants. */
-  data: {
-    created_at: string;
-    /** Why the last run stopped; running it again resumes it. */
-    error?: string | null;
-    finished_at?: string | null;
-    id: string;
-    kind: RelocationKind;
-    org_id?: string | null;
-    placement?: string | null;
-    plan?: RelocationPlan | null;
-    reason: string;
-    source_tenant_id: string;
-    /**
-     * `requested` (asked by the tenant, waiting for the platform staff), `planned`, `frozen`
-     * (the tenants answer 503), `copied`, `verified`, `switched`, `cleaned`, `done` or `failed`.
-     */
-    state: string;
-    /**
-     * Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was
-     * resumed after a stop.
-     */
-    tables: TenantTableRows[];
-    target_tenant_id?: string | null;
-    updated_at: string;
   };
 };
 
@@ -4722,15 +4219,10 @@ export type Data_Vec_CanAnswer = {
     org_id?: string | null;
     permission: string;
     /**
-     * Why not: `unknown_permission`, `module_not_enabled` (the tenant's plan does not include the
-     * module), `feature_not_in_plan`, `quota_exceeded` or `missing_permission` (none of your
-     * roles grants it at this unit).
+     * Why not: `unknown_permission`, `missing_permission` (none of your roles grants it at this unit) or
+     * `quota_exceeded`.
      */
     reason?: string | null;
-    /** With `feature_not_in_plan`: the feature the plan must include. */
-    required_feature?: string | null;
-    /** With `module_not_enabled`: the module the plan must include. */
-    required_module?: string | null;
     used?: number | null;
   }[];
 };
@@ -4920,9 +4412,9 @@ export type Data_WorkView = {
   };
 };
 
-/** Backlog of one database. */
+/** Backlog of the database. */
 export type DatabaseBacklog = {
-  /** `main`, or the placement of tenants with their own database. */
+  /** `main`. */
   database: string;
   /** When the newest successful scheduled backup of this database finished; `null` when none. */
   last_backup_at?: string | null;
@@ -4969,43 +4461,17 @@ export type DeadJobView = {
   module: string;
 };
 
-/** A new delegation to a child tenant. */
-export type DelegationRequest = {
-  /** A tenant below this one (its child, or a child of a child). */
-  child_tenant_id: string;
-  /** When it stops working by itself; omit for "until revoked". */
-  expires_at?: string | null;
-  /** The unit of the child tenant the permissions apply at; omit for its root unit. */
-  org_id?: string | null;
-  /** Why, 1 to 500 characters; kept in both audit logs. */
-  reason: string;
+/** The levels of every tenant that has none of its own for the key. */
+export type DefaultLimits = {
   /**
-   * A role of this tenant. A role with every permission can only be delegated at the root
-   * unit of the child.
+   * Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a
+   * server default, like `kernel.api_rate_per_minute`, keeps that default).
    */
-  role_id: string;
-};
-
-/** A delegation: holders of a role of the parent tenant work in a child tenant with it. */
-export type DelegationResponse = {
-  /** The tenant they may enter, with the header `Autoxide-Tenant`. */
-  child_tenant_id: string;
-  created_at: string;
-  /** When it stops working by itself; `null`: until revoked. */
-  expires_at?: string | null;
-  id: string;
-  /** The unit of the child tenant the permissions apply at. */
-  org_id: string;
-  /** The tenant that granted it (owner of the role). */
-  parent_tenant_id: string;
-  reason: string;
-  /** When it was revoked; `null` while in force. */
-  revoked_at?: string | null;
-  /**
-   * The role of the parent tenant; its holders (at the parent's root unit) get its
-   * permissions in the child.
-   */
-  role_id: string;
+  limits: {
+    [key: string]: number | null;
+  };
+  /** Version of these levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: none set. */
+  version?: string | null;
 };
 
 /** Confirms deleting your own account. */
@@ -5022,7 +4488,7 @@ export type DeleteAccountRequest = {
 /** One delivery with what was sent and the start of the last answer. */
 export type DeliveryDetailResponse = DeliveryResponse & {
   /**
-   * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and
+   * The exact JSON body sent (the signed event: `type`, `timestamp`, `data`); `null` when `withheld`, and
    * once removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for
    * good or was skipped.
    */
@@ -5056,9 +4522,8 @@ export type DeliveryResponse = {
   /** HTTP status of the last answer; `null` when there was none. */
   response_status?: number | null;
   /**
-   * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
-   * (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-   * message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+   * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up)
+   * or `skipped` (the endpoint was turned off when the event happened: not sent; see
    * `POST /api/v1/webhooks/{id}/replay-skipped`).
    */
   status: string;
@@ -5283,10 +4748,12 @@ export type EndpointResponse = {
    * for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
    * `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
    * is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
-   * receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
+   * receiver answered 410 Gone: turn it on once the address takes deliveries again), `creator_outside_tenant`
+   * (the upgrade from 0.9 stopped it: someone from outside the tenant, such as a person of its former parent tenant or
+   * support, set it up; check the address before turning it on) or `credential_revoked`
    * (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
-   * the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
-   * the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
+   * for example a key with the old `axk_` format — also for an endpoint of
+   * the whole tenant). `null` when a person turned it off, or
    * while it is on. Turning it on again makes you the person who answers for it.
    */
   paused_reason?: string | null;
@@ -5318,7 +4785,7 @@ export type EventDeprecation = {
 /** An example of the body sent for one kind of event. */
 export type EventExampleResponse = {
   /**
-   * A body exactly as an endpoint receives it for this event (`type`, `timestamp`, `sandbox`, `data`), with
+   * A body exactly as an endpoint receives it for this event (`type`, `timestamp`, `data`), with
    * `data.payload` filled from the event's payload schema (example values, every field present). Not signed.
    */
   body: Record<string, unknown>;
@@ -5623,60 +5090,6 @@ export type FoundView = {
   title: string;
 };
 
-/** One error of a GraphQL response. */
-export type GraphqlError = {
-  /**
-   * `code`: the stable code (the REST `code` for a field error); `status`: the REST status; other members of
-   * the REST problem (`errors`, `current`…), `retry_after`, or `approval` for a command waiting for approval.
-   */
-  extensions?: Record<string, unknown> | null;
-  /** Where in the query (line, column). */
-  locations?: GraphqlLocation[];
-  /** What went wrong and what to change, in the language of `Accept-Language` for REST errors. */
-  message: string;
-  /** Which field failed: names and list indexes from the root. */
-  path?: GraphqlPathSegment[];
-};
-
-/** A position in a GraphQL document. */
-export type GraphqlLocation = {
-  column: number;
-  line: number;
-};
-
-/** One step of an error path: a field name (or alias), or an index in a list. */
-export type GraphqlPathSegment = string | number;
-
-/** A GraphQL request (GraphQL over HTTP, `application/json`). */
-export type GraphqlRequest = {
-  /** Protocol extensions some clients send (e.g. persisted query hashes); accepted and ignored. */
-  extensions?: Record<string, unknown> | null;
-  /** Which operation of `query` to run, when it holds several. */
-  operationName?: string | null;
-  /** The query or mutation document. */
-  query: string;
-  /** Values of the variables the operation declares. */
-  variables?: {
-    [key: string]: unknown;
-  } | null;
-};
-
-/**
- * A GraphQL response: `data` with what could be read, `errors` for each field (or the whole request) that
- * failed.
- */
-export type GraphqlResponse = {
-  /** The selected fields; a field that failed is `null`. Absent when the request failed before running. */
-  data?: unknown;
-  /** What failed. */
-  errors?: GraphqlError[];
-  /**
-   * `etags`: the `ETag` of each top-level field whose REST answer has one, by response key (alias or field
-   * name). Send it back in the field's `if_match` to change the record only if nobody changed it since.
-   */
-  extensions?: Record<string, unknown> | null;
-};
-
 /** A unit in a group. */
 export type GroupMemberResponse = {
   added_at: string;
@@ -5714,36 +5127,6 @@ export type GuardianInput = {
   name: string;
   /** `parent`, `guardian` or `court_appointed` (a representative appointed by a court). */
   relation: string;
-};
-
-/** A guardrail to set. */
-export type GuardrailRequest = {
-  /**
-   * The permissions roles of that tenant may grant at most (see
-   * `GET /api/v1/auth/permissions`). `[]` leaves no permission.
-   */
-  max_permissions: string[];
-};
-
-/** The most permissions a tenant below this one can use. */
-export type GuardrailResponse = {
-  /**
-   * The permissions roles there may still grant, sorted by name. Any other permission is
-   * refused with `permission_denied` and `reason: outside_guardrail`, even for administrators.
-   */
-  max_permissions: string[];
-  /** The tenant above it that set the guardrail. */
-  set_by_tenant_id: string;
-  /** The tenant limited by the guardrail (and every tenant below it). */
-  tenant_id: string;
-  updated_at: string;
-  /** Who set it last, and when. */
-  updated_by: string;
-  /**
-   * Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or
-   * removing it.
-   */
-  version: string;
 };
 
 /** Health of the service. */
@@ -5911,6 +5294,7 @@ export type InvitationResponse = {
   email: string;
   expires_at: string;
   id: string;
+  /** Who invited: their permissions count again when it is accepted. For an AI agent's invitation, who approved it. */
   invited_by?: string | null;
   name: string;
   /** The unit the roles apply at. */
@@ -5963,8 +5347,8 @@ export type LastDelivery = {
   /** HTTP status the endpoint answered with, on the last attempt; `null` when it did not answer. */
   response_status?: number | null;
   /**
-   * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
-   * (kept in the sandbox message box) — the same values as a delivery's `status`.
+   * `pending` (sending or waiting for a retry), `succeeded` or `failed` (gave up)
+   * — the same values as a delivery's `status`.
    */
   status: string;
 };
@@ -5998,14 +5382,25 @@ export type LimitStatus = {
   key: string;
   /** `count` (records that exist), `amount` (amount in use, in `unit`) or `metered` (used this month, UTC). */
   kind: string;
-  /** Most allowed; `null`: not limited (unlimited, or the plan does not set it). */
+  /** Most allowed; `null`: not limited. */
   max?: number | null;
   /** Module that declared it. */
   module: string;
   /** Unit of an `amount` limit (e.g. `bytes`); `null` otherwise. */
   unit?: string | null;
-  /** In use (this month for a `metered` limit); `null` when not counted (a tenant with no plan is not counted). */
+  /** In use (this month for a `metered` limit); `null` when not counted (a tenant with no level is not counted). */
   used?: number | null;
+};
+
+/** The levels to set. */
+export type LimitsInput = {
+  /**
+   * Level of each limit by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited. Replaces the
+   * whole map: a key left out has no level afterwards, `{}` removes every level.
+   */
+  limits: {
+    [key: string]: number | null;
+  };
 };
 
 /** Start linking a provider to your account; proves it is you first. */
@@ -6029,16 +5424,16 @@ export type LinkStartRequest = {
 /** One call in the log of the tenant. */
 export type LoggedRequest = {
   /**
-   * How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform
+   * How the caller entered the tenant: `direct` or `support` (platform
    * staff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.
    */
   access: string;
   /**
-   * The delegation or support grant the caller entered through; filter by it to see every call made under
+   * The support grant the caller entered through; filter by it to see every call made under
    * one grant.
    */
   access_id?: string | null;
-  /** `user`, `agent`, `service`, `system`, `support`, `app` or `scim`. */
+  /** `user`, `agent`, `service`, `system`, `support` or `app`. */
   actor_kind: string;
   /** The API key used, when the call came with one; for an OAuth client, its grant. */
   api_key_id?: string | null;
@@ -6181,9 +5576,8 @@ export type ManagedApiKeyResponse = ApiKeyResponse & {
 /** The signed-in user and what they may do. */
 export type MeResponse = {
   /**
-   * How you are in that tenant: `direct` (your own tenant), `delegation` (a parent tenant's
-   * delegation, `GET /api/v1/auth/me/tenants`) or `support` (platform staff with a support
-   * grant).
+   * How you are in that tenant: `direct` (your own tenant) or `support` (platform staff with a
+   * support grant, `GET /api/v1/auth/me/tenants`).
    */
   access: string;
   /**
@@ -6205,7 +5599,7 @@ export type MeResponse = {
    */
   has_password: boolean;
   /**
-   * With `delegation` or `support`: the tenant your account belongs to (the profile fields
+   * With `support`: the tenant your account belongs to (the profile fields
    * above are of that account); `null` when `direct`.
    */
   home_tenant_id?: string | null;
@@ -6218,8 +5612,7 @@ export type MeResponse = {
   /**
    * `true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that
    * role's permissions are left out of `permissions` until you turn on an authenticator app
-   * (`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the
-   * delegated roles and the `auth.require_mfa` setting of your own tenant or of this one.
+   * (`POST /api/v1/auth/me/mfa/totp`) or add a passkey.
    */
   mfa_required: boolean;
   /** Display name. */
@@ -6334,50 +5727,6 @@ export type MfaStatusResponse = {
   totp_enabled: boolean;
 };
 
-/** The pending migrations a dry run found. */
-export type MigrationDryRun = {
-  /** Always `true`. */
-  dry_run: boolean;
-  /** Per placement, the migrations that would run (empty: up to date). */
-  pending: PlacementMigrationList[];
-};
-
-/** A run of the migrations of the tenant databases (placements). */
-export type MigrationRun = {
-  /** Migrations applied, per placement done (also when a later placement failed). */
-  applied: PlacementMigrationList[];
-  created_at: string;
-  /**
-   * Why it failed: the placement and its error. Fix it and start a new run; what is already
-   * applied is skipped.
-   */
-  error?: string | null;
-  /** The release a rollback goes from; `null` for a placement run. */
-  from_version?: string | null;
-  id: string;
-  /** `placements` (migrations of the tenant databases) or `rollback` (`autoxide rollback --to`). */
-  kind: string;
-  /** The placement it runs on; `null`: every placement, by name. */
-  placement?: string | null;
-  requested_by?: string | null;
-  /** `pending`, `running`, `done` or `failed`. */
-  status: string;
-  /** The release a rollback goes to; `null` for a placement run. */
-  to_version?: string | null;
-  updated_at: string;
-};
-
-/** What to migrate. */
-export type MigrationRunRequest = {
-  /** `true`: only list the migrations that would run, change nothing. Default `false`. */
-  dry_run?: boolean;
-  /**
-   * Name of one placement; omitted: every placement (not `main`, which the server migrates
-   * before it starts).
-   */
-  placement?: string | null;
-};
-
 /** Where an item goes on a phone. */
 export type MobileView = {
   /** Order within the placement, smallest first. */
@@ -6473,19 +5822,8 @@ export type ModuleEvent = {
   stream_recipient?: boolean;
 };
 
-/** A feature a plan can turn on or off. */
-export type ModuleFeature = {
-  description: string;
-  key: string;
-};
-
 /** A module installed in this server, and everything it declares. */
 export type ModuleInfo = {
-  /**
-   * `true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant
-   * whose plan does not include the module gets `403 module_not_enabled` from its endpoints.
-   */
-  always_enabled: boolean;
   content?: ModuleContent | null;
   /** Endpoints of the module that are deprecated. */
   deprecations: ModuleDeprecation[];
@@ -6493,15 +5831,13 @@ export type ModuleInfo = {
   description: string;
   /** Events the module emits. */
   events: ModuleEvent[];
-  /** Features of the module that a plan turns on or off (`<module>.<name>`). */
-  features: ModuleFeature[];
   /** `true` for the modules the server always installs (`kernel`, `antispam`). */
   internal: boolean;
   /** Kinds of background job the module runs. */
   jobs: string[];
   /** Languages, besides English, the module's error messages are translated to. */
   languages: string[];
-  /** Limits of the module that a plan sets (`<module>.<name>`). */
+  /** Limits of the module that the operator can set per tenant (`<module>.<name>`). */
   limits: ModuleLimit[];
   /** Database migrations of the module, in the order they apply. */
   migrations: ModuleMigration[];
@@ -6516,7 +5852,7 @@ export type ModuleInfo = {
   position: number;
   /** MCP prompts (templates for common jobs) the module offers at `/mcp`. */
   prompts: ModulePrompt[];
-  /** Modules this module uses; a plan that turns this module on must turn them on too. */
+  /** Modules this module uses. */
   requires: string[];
   /** MCP resources (read-only documents) the module offers at `/mcp`. */
   resources: ModuleResource[];
@@ -6533,7 +5869,7 @@ export type ModuleInfo = {
   tools: ModuleTool[];
 };
 
-/** A limit a plan can set. */
+/** A limit the operator can set per tenant. */
 export type ModuleLimit = {
   description: string;
   key: string;
@@ -6543,7 +5879,7 @@ export type ModuleLimit = {
    */
   kind: string;
   /**
-   * When set, a plan can also cap each part separately with the key `<key>.<part>`; this says
+   * When set, a level can also cap each part separately with the key `<key>.<part>`; this says
    * what a part is (e.g. `unit type`: `organizations.units.store` caps units of type `store`).
    */
   parts?: string | null;
@@ -6591,7 +5927,7 @@ export type ModulePromptArgument = {
   required: boolean;
 };
 
-/** Jobs and events of one module on one database. */
+/** Jobs and events of one module. */
 export type ModuleQueue = {
   /** Events whose delivery failed for good. */
   events_dead: number;
@@ -6692,19 +6028,16 @@ export type MyPermission = {
 
 /** A tenant you can work in. */
 export type MyTenantResponse = {
-  /**
-   * `direct` (your own tenant), `delegation` (a parent tenant let your role in) or
-   * `support` (time-limited platform support access).
-   */
+  /** `direct` (your own tenant) or `support` (time-limited platform support access). */
   access: string;
-  /** The delegation or support grant; `null` for `direct`. */
+  /** The support grant; `null` for `direct`. */
   access_id?: string | null;
   /** Send it in the header `Autoxide-Tenant` to work there. */
   id: string;
   /**
    * `true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a
-   * passkey) before your roles there work: some of them (`direct`, `delegation`) or all of them
-   * (`support`, which cannot be entered until then) are held back.
+   * passkey) before your roles there work: some of them (`direct`) or all of them (`support`,
+   * which cannot be entered until then) are held back.
    */
   mfa_required: boolean;
   name: string;
@@ -6732,14 +6065,8 @@ export type NavItemView = {
   id: string;
   label: string;
   mobile?: MobileView | null;
-  required_feature?: string | null;
   /** Label of the sub-group in the row of tabs, when there is one. */
   section?: string | null;
-  /**
-   * `available`, or `locked` when the tenant's plan lacks `required_feature` (show it with a
-   * lock and a way to upgrade, do not hide it).
-   */
-  state: string;
 };
 
 /** The navigation the caller may use, grouped. */
@@ -6748,42 +6075,10 @@ export type NavigationView = {
   groups: NavGroupView[];
 };
 
-/** A new plan. */
-export type NewPlan = {
-  /** Stable code: 1 to 64 lower-case letters, digits, `_` and `-`; unique. */
-  code: string;
-  /** Features the plan switches on; `["*"]` (the default): every feature. */
-  features?: string[] | null;
-  /** Make it the plan of every tenant with none assigned (the previous default stops being one). */
-  is_default?: boolean;
-  /** Level of each limit by key; `null`: unlimited. Unlisted limits do not limit the tenant. */
-  limits?: {
-    [key: string]: number | null;
-  };
-  /** Modules the plan includes; `["*"]` (the default): every module. */
-  modules?: string[] | null;
-  /** Name shown to people, 1 to 200 characters. */
-  name: string;
-};
-
-/** A new sandbox. */
-export type NewSandbox = {
-  /** 1 to 200 characters. */
-  name: string;
-  /** Products to copy (0 by default), at most `AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS`. */
-  products?: number | null;
-  /** Role of your tenant whose holders may enter the sandbox; the `admin` role when omitted. */
-  role_id?: string | null;
-};
-
 /** A new tenant. */
 export type NewTenant = {
   /** 1 to 200 characters. */
   name: string;
-  /** Parent tenant, for chains. */
-  parent_id?: string | null;
-  /** Name of the placement for its data; `main` (the platform's database) when omitted. */
-  placement?: string | null;
   /** 1 to 63 lower-case letters, digits and `-`, not starting or ending with `-`. */
   slug: string;
 };
@@ -6808,8 +6103,8 @@ export type NoticeRequest = {
    * `true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so
    * consents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier
    * consents keep counting, unless the key changed after the previous version (then the stored `reconsent` is
-   * `true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a
-   * merged tenant, or changes `legal_basis`.
+   * `true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use was published by
+   * another tenant (`inherited`), or changes `legal_basis`.
    */
   reconsent?: boolean | null;
   sensitive?: boolean;
@@ -7555,9 +6850,10 @@ export type OAuthTokenResponse = {
   token_type: string;
 };
 
-/** Backlogs of every database this server handles. */
+/** Backlogs of the installation. */
 export type OpsBacklog = {
   checked_at: string;
+  /** One entry: the database that holds every tenant. */
   databases: DatabaseBacklog[];
 };
 
@@ -7735,8 +7031,9 @@ export type Page_ApprovalRequest = {
     /** The user whose agent key asked. */
     requested_by: string;
     /**
-     * `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
-     * it did).
+     * `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
+     * not sent again in time, or not before the person who approved it lost the right to) or `used` (approved, then sent
+     * again: it ran, or was refused when it did).
      */
     status: string;
     /**
@@ -7759,7 +7056,7 @@ export type Page_AttemptResponse = {
     attempted_at: string;
     /**
      * Milliseconds from sending the request to reading the answer (or the failure); `null` when nothing was sent
-     * (the endpoint was off, the address not allowed, a sandbox).
+     * (the endpoint was off, the address not allowed).
      */
     duration_ms?: number | null;
     /** Why it failed, in a few words; `null` when it succeeded. */
@@ -7805,7 +7102,7 @@ export type Page_AuditEntryResponse = {
     before?: unknown;
     /**
      * Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
-     * the actor reached the tenant: delegation or support; `via: "mcp"` when an agent or client called through MCP) when
+     * the actor reached the tenant, e.g. `support`; `via: "mcp"` when an agent or client called through MCP) when
      * you lack its `personal_permission`.
      */
     details?: unknown;
@@ -7927,23 +7224,6 @@ export type Page_BreachResponse = {
     subjects_notified_at?: string | null;
     title: string;
     updated_at: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_ChildTenantResponse = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** Levels below this tenant: 1 for a child, 2 for a grandchild… */
-    depth: number;
-    id: string;
-    name: string;
-    /** The tenant right above it (this tenant for a direct child). */
-    parent_id: string;
-    slug: string;
-    /** `provisioning`, `active`, `suspended`, `maintenance` or `moving`. */
-    status: string;
   }[];
   pagination: Pagination;
 };
@@ -8089,32 +7369,6 @@ export type Page_DeadJobView = {
 };
 
 /** One page of a list. */
-export type Page_DelegationResponse = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** The tenant they may enter, with the header `Autoxide-Tenant`. */
-    child_tenant_id: string;
-    created_at: string;
-    /** When it stops working by itself; `null`: until revoked. */
-    expires_at?: string | null;
-    id: string;
-    /** The unit of the child tenant the permissions apply at. */
-    org_id: string;
-    /** The tenant that granted it (owner of the role). */
-    parent_tenant_id: string;
-    reason: string;
-    /** When it was revoked; `null` while in force. */
-    revoked_at?: string | null;
-    /**
-     * The role of the parent tenant; its holders (at the parent's root unit) get its
-     * permissions in the child.
-     */
-    role_id: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
 export type Page_DeliveryResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -8136,9 +7390,8 @@ export type Page_DeliveryResponse = {
     /** HTTP status of the last answer; `null` when there was none. */
     response_status?: number | null;
     /**
-     * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
-     * (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-     * message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+     * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up)
+     * or `skipped` (the endpoint was turned off when the event happened: not sent; see
      * `POST /api/v1/webhooks/{id}/replay-skipped`).
      */
     status: string;
@@ -8251,10 +7504,12 @@ export type Page_EndpointResponse = {
      * for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
      * `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
      * is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
-     * receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
+     * receiver answered 410 Gone: turn it on once the address takes deliveries again), `creator_outside_tenant`
+     * (the upgrade from 0.9 stopped it: someone from outside the tenant, such as a person of its former parent tenant or
+     * support, set it up; check the address before turning it on) or `credential_revoked`
      * (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
-     * the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
-     * the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
+     * for example a key with the old `axk_` format — also for an endpoint of
+     * the whole tenant). `null` when a person turned it off, or
      * while it is on. Turning it on again makes you the person who answers for it.
      */
     paused_reason?: string | null;
@@ -8475,31 +7730,6 @@ export type Page_GroupResponse = {
 };
 
 /** One page of a list. */
-export type Page_GuardrailResponse = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /**
-     * The permissions roles there may still grant, sorted by name. Any other permission is
-     * refused with `permission_denied` and `reason: outside_guardrail`, even for administrators.
-     */
-    max_permissions: string[];
-    /** The tenant above it that set the guardrail. */
-    set_by_tenant_id: string;
-    /** The tenant limited by the guardrail (and every tenant below it). */
-    tenant_id: string;
-    updated_at: string;
-    /** Who set it last, and when. */
-    updated_by: string;
-    /**
-     * Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or
-     * removing it.
-     */
-    version: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
 export type Page_IdentityResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -8616,6 +7846,7 @@ export type Page_InvitationResponse = {
     email: string;
     expires_at: string;
     id: string;
+    /** Who invited: their permissions count again when it is accepted. For an AI agent's invitation, who approved it. */
     invited_by?: string | null;
     name: string;
     /** The unit the roles apply at. */
@@ -8663,16 +7894,16 @@ export type Page_LoggedRequest = {
   /** The items of this page, in the requested order. */
   data: {
     /**
-     * How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform
+     * How the caller entered the tenant: `direct` or `support` (platform
      * staff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.
      */
     access: string;
     /**
-     * The delegation or support grant the caller entered through; filter by it to see every call made under
+     * The support grant the caller entered through; filter by it to see every call made under
      * one grant.
      */
     access_id?: string | null;
-    /** `user`, `agent`, `service`, `system`, `support`, `app` or `scim`. */
+    /** `user`, `agent`, `service`, `system`, `support` or `app`. */
     actor_kind: string;
     /** The API key used, when the call came with one; for an OAuth client, its grant. */
     api_key_id?: string | null;
@@ -8832,43 +8063,9 @@ export type Page_MembershipRowResponse = {
 };
 
 /** One page of a list. */
-export type Page_MigrationRun = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** Migrations applied, per placement done (also when a later placement failed). */
-    applied: PlacementMigrationList[];
-    created_at: string;
-    /**
-     * Why it failed: the placement and its error. Fix it and start a new run; what is already
-     * applied is skipped.
-     */
-    error?: string | null;
-    /** The release a rollback goes from; `null` for a placement run. */
-    from_version?: string | null;
-    id: string;
-    /** `placements` (migrations of the tenant databases) or `rollback` (`autoxide rollback --to`). */
-    kind: string;
-    /** The placement it runs on; `null`: every placement, by name. */
-    placement?: string | null;
-    requested_by?: string | null;
-    /** `pending`, `running`, `done` or `failed`. */
-    status: string;
-    /** The release a rollback goes to; `null` for a placement run. */
-    to_version?: string | null;
-    updated_at: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
 export type Page_ModuleInfo = {
   /** The items of this page, in the requested order. */
   data: {
-    /**
-     * `true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant
-     * whose plan does not include the module gets `403 module_not_enabled` from its endpoints.
-     */
-    always_enabled: boolean;
     content?: ModuleContent | null;
     /** Endpoints of the module that are deprecated. */
     deprecations: ModuleDeprecation[];
@@ -8876,15 +8073,13 @@ export type Page_ModuleInfo = {
     description: string;
     /** Events the module emits. */
     events: ModuleEvent[];
-    /** Features of the module that a plan turns on or off (`<module>.<name>`). */
-    features: ModuleFeature[];
     /** `true` for the modules the server always installs (`kernel`, `antispam`). */
     internal: boolean;
     /** Kinds of background job the module runs. */
     jobs: string[];
     /** Languages, besides English, the module's error messages are translated to. */
     languages: string[];
-    /** Limits of the module that a plan sets (`<module>.<name>`). */
+    /** Limits of the module that the operator can set per tenant (`<module>.<name>`). */
     limits: ModuleLimit[];
     /** Database migrations of the module, in the order they apply. */
     migrations: ModuleMigration[];
@@ -8899,7 +8094,7 @@ export type Page_ModuleInfo = {
     position: number;
     /** MCP prompts (templates for common jobs) the module offers at `/mcp`. */
     prompts: ModulePrompt[];
-    /** Modules this module uses; a plan that turns this module on must turn them on too. */
+    /** Modules this module uses. */
     requires: string[];
     /** MCP resources (read-only documents) the module offers at `/mcp`. */
     resources: ModuleResource[];
@@ -8945,19 +8140,16 @@ export type Page_MyPermission = {
 export type Page_MyTenantResponse = {
   /** The items of this page, in the requested order. */
   data: {
-    /**
-     * `direct` (your own tenant), `delegation` (a parent tenant let your role in) or
-     * `support` (time-limited platform support access).
-     */
+    /** `direct` (your own tenant) or `support` (time-limited platform support access). */
     access: string;
-    /** The delegation or support grant; `null` for `direct`. */
+    /** The support grant; `null` for `direct`. */
     access_id?: string | null;
     /** Send it in the header `Autoxide-Tenant` to work there. */
     id: string;
     /**
      * `true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a
-     * passkey) before your roles there work: some of them (`direct`, `delegation`) or all of them
-     * (`support`, which cannot be entered until then) are held back.
+     * passkey) before your roles there work: some of them (`direct`) or all of them (`support`,
+     * which cannot be entered until then) are held back.
      */
     mfa_required: boolean;
     name: string;
@@ -9229,55 +8421,6 @@ export type Page_PermissionResponse = {
 };
 
 /** One page of a list. */
-export type Page_Placement = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** `sqlite` or `postgres`. */
-    backend: string;
-    created_at: string;
-    id: string;
-    /** `shared` (many tenants) or `dedicated` (one tenant). */
-    kind: string;
-    name: string;
-    /** `ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`. */
-    schema_state: string;
-    storage?: PlacementStorage | null;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_Plan = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** Stable code, unique (`basic`, `pro`). */
-    code: string;
-    created_at: string;
-    /** Features switched on; `["*"]`: every feature. */
-    features: string[];
-    id: string;
-    /** The plan of every tenant that has no plan assigned. At most one plan is the default. */
-    is_default: boolean;
-    /**
-     * Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.
-     * A limit the plan does not list does not limit the tenant (a limit with a server default, like
-     * `kernel.sandboxes`, keeps that default).
-     */
-    limits: {
-      [key: string]: number | null;
-    };
-    /**
-     * Modules a tenant on the plan may use; `["*"]`: every module. Foundation modules (`auth`, `files`…) are
-     * always on whatever the plan says.
-     */
-    modules: string[];
-    name: string;
-    updated_at: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
 export type Page_ProviderResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -9355,7 +8498,7 @@ export type Page_PurposeResponse = {
     etag: string;
     id: string;
     /**
-     * The notice in use was published by a tenant that was merged into this one: publish your own notice version
+     * The notice in use was published by another tenant, and names it as the controller: publish your own notice version
      * before asking for consent.
      */
     inherited: boolean;
@@ -9564,122 +8707,6 @@ export type Page_RuleVersion = {
     };
     /** The legal texts this version follows. */
     sources: string[];
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_Sandbox = {
-  /** The items of this page, in the requested order. */
-  data: {
-    created_at: string;
-    /** When it is deleted unless extended. */
-    expires_at?: string | null;
-    /** Id of the sandbox tenant: send it in `Autoxide-Tenant` to work inside it. */
-    id: string;
-    name: string;
-    /** Products asked to copy. */
-    products: number;
-    /** Role of the real tenant whose holders may enter the sandbox; `null`: the `admin` role. */
-    role_id?: string | null;
-    /** The real tenant it was made from. */
-    sandbox_of: string;
-    slug: string;
-    /** `provisioning` (being copied), `active`, `suspended` (expired, being deleted) or `deleted`. */
-    status: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_SandboxMessage = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** Details of the call (amounts, text, payload). */
-    body: unknown;
-    /** `sms`, `push`, `mail` or `webhook`. */
-    channel: string;
-    created_at: string;
-    id: string;
-    /** The partner or module, e.g. `smtp`, `webhooks`. */
-    provider: string;
-    /**
-     * `simulated` (partners are always simulated in a sandbox), `recipient_not_allowed` (mail
-     * to someone who cannot enter the sandbox) or `url_not_allowed` (webhook URL not listed in
-     * the tenant setting `kernel.sandbox.webhook_urls`).
-     */
-    reason: string;
-    /** Address, phone number or URL it was meant for. */
-    recipient?: string | null;
-    /** Subject or short title. */
-    subject?: string | null;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_ScimGroupMappingResponse = {
-  /** The items of this page, in the requested order. */
-  data: {
-    created_at: string;
-    created_by: string;
-    group_id: string;
-    id: string;
-    /** Organization unit; the tenant's id is the root unit. */
-    org_id: string;
-    role_id: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_ScimGroupSummaryResponse = {
-  /** The items of this page, in the requested order. */
-  data: {
-    display_name: string;
-    external_id?: string | null;
-    id: string;
-    /**
-     * How many mapping rules it has; `0`: its members get no roles from it (also listed in the
-     * work inbox as `auth.scim_unmapped_groups`).
-     */
-    mappings: number;
-    /** How many people are in it. */
-    members: number;
-    updated_at: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_ScimTokenResponse = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** Addresses or ranges the identity provider may call from; empty: any. */
-    allowed_ips: string[];
-    created_at: string;
-    /** The user who created it. */
-    created_by: string;
-    /**
-     * State of the token's creator. A SCIM token can do only what its creator can do now. In every
-     * case other than `active` (`disabled`, `deleted`, `missing_permission`: the creator lost
-     * `auth.scim.manage`), every request with the token is refused with 403, reads included: create a
-     * new token from an account with the needed roles and revoke this one. `active` does not mean the
-     * creator still holds every role your group mappings give.
-     */
-    creator_status: ScimTokenCreatorStatus;
-    /**
-     * When the token stops working; the identity provider then gets 401 until it holds a new
-     * token.
-     */
-    expires_at?: string | null;
-    id: string;
-    /** Last time the identity provider used it (to within 5 minutes); `null`: never. */
-    last_used_at?: string | null;
-    /** Name to recognise the token, e.g. the identity provider it is set up in. */
-    name: string;
-    /** Start and end of the token, to recognise it; never the whole token. */
-    prefix: string;
   }[];
   pagination: Pagination;
 };
@@ -9962,10 +8989,6 @@ export type Page_Tenant = {
     expanded?: TenantExpanded | null;
     id: string;
     name: string;
-    /** Parent tenant, when the tenant belongs to a chain. */
-    parent_id?: string | null;
-    /** Name of the placement (database) that keeps its data. */
-    placement: string;
     /**
      * Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
      * deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
@@ -9975,8 +8998,8 @@ export type Page_Tenant = {
     slug: string;
     /**
      * `provisioning`, `active`, `suspended` (every request is refused with
-     * `403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant
-     * is waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every
+     * `403 tenant_suspended`), `abandoned` (provisioning never finished and the tenant
+     * is waiting to be deleted: it can only be deleted) or `deleted` (its data was deleted; every
      * request answers `404 tenant_not_found`).
      */
     status: string;
@@ -10000,7 +9023,10 @@ export type Page_TenantDomain = {
      */
     failed_checks: number;
     id: string;
-    /** Last time the DNS record was looked up. */
+    /**
+     * Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup
+     * that found the record. Kept when a removed or failed domain is added again.
+     */
     last_checked_at?: string | null;
     /**
      * Node of the tenant's organization tree the domain belongs to (e.g. one store's own
@@ -10442,98 +9468,6 @@ export type PhoneResponse = {
   version?: string | null;
 };
 
-/** Where tenants' data is kept: one database. Connection URLs are never shown. */
-export type Placement = {
-  /** `sqlite` or `postgres`. */
-  backend: string;
-  created_at: string;
-  id: string;
-  /** `shared` (many tenants) or `dedicated` (one tenant). */
-  kind: string;
-  name: string;
-  /** `ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`. */
-  schema_state: string;
-  storage?: PlacementStorage | null;
-};
-
-/** Migrations of one placement. */
-export type PlacementMigrationList = {
-  /** `<module>/<migration>`: pending ones for a dry run, applied ones for a run. */
-  migrations: string[];
-  placement: string;
-};
-
-/** Where a placement keeps its tenants' files. Access keys are never shown. */
-export type PlacementStorage = {
-  /** Bucket (`s3`). */
-  bucket?: string | null;
-  /** Whether an access key is stored (`s3`); its value is never shown. */
-  credentials: boolean;
-  /** Directory on the server (`local`). */
-  dir?: string | null;
-  /** Address of the S3-compatible service (`s3`); `null` for Amazon S3. */
-  endpoint?: string | null;
-  /**
-   * `local` (a directory on the server), `s3` (an S3 or S3-compatible bucket), or
-   * `unreadable` (the stored settings cannot be decrypted with the configured secret key).
-   */
-  kind: string;
-  /** Folder inside the bucket (`s3`). */
-  prefix?: string | null;
-  /** Region of the bucket (`s3`). */
-  region?: string | null;
-};
-
-/** A plan: the modules, features and limit levels a tenant on it may use. */
-export type Plan = {
-  /** Stable code, unique (`basic`, `pro`). */
-  code: string;
-  created_at: string;
-  /** Features switched on; `["*"]`: every feature. */
-  features: string[];
-  id: string;
-  /** The plan of every tenant that has no plan assigned. At most one plan is the default. */
-  is_default: boolean;
-  /**
-   * Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.
-   * A limit the plan does not list does not limit the tenant (a limit with a server default, like
-   * `kernel.sandboxes`, keeps that default).
-   */
-  limits: {
-    [key: string]: number | null;
-  };
-  /**
-   * Modules a tenant on the plan may use; `["*"]`: every module. Foundation modules (`auth`, `files`…) are
-   * always on whatever the plan says.
-   */
-  modules: string[];
-  name: string;
-  updated_at: string;
-};
-
-/** Changes to a plan; a field left out stays as it is. */
-export type PlanChanges = {
-  /** Replaces the list of features (`["*"]`: every feature). */
-  features?: string[] | null;
-  /** `true`: make it the default plan; `false`: there is no default plan afterwards if it was the one. */
-  is_default?: boolean | null;
-  /** Replaces every limit level (send the whole map). */
-  limits?: {
-    [key: string]: number | null;
-  } | null;
-  /** Replaces the list of modules (`["*"]`: every module). */
-  modules?: string[] | null;
-  /** New name shown to people, 1 to 200 characters. */
-  name?: string | null;
-};
-
-/** A plan, in short. */
-export type PlanSummary = {
-  code: string;
-  id: string;
-  name: string;
-};
-
 /** A queued platform notice. */
 export type PlatformNotice = {
   notice_id: string;
@@ -10801,7 +9735,7 @@ export type PurposeResponse = {
   etag: string;
   id: string;
   /**
-   * The notice in use was published by a tenant that was merged into this one: publish your own notice version
+   * The notice in use was published by another tenant, and names it as the controller: publish your own notice version
    * before asking for consent.
    */
   inherited: boolean;
@@ -10982,172 +9916,6 @@ export type RelationInfo = {
    * permission somewhere (a share widens which records a permission reaches, it never adds a permission).
    */
   permissions: string[];
-};
-
-/** What a tenant asks the platform staff to do. */
-export type RelocationAsk = {
-  /** Merge: id or slug of the tenant to join. */
-  into?: string | null;
-  /**
-   * `split`: a branch of your tenant becomes a tenant of its own. `merge`: your tenant joins
-   * `into`.
-   */
-  kind: RelocationKind;
-  /** Split: wished name of the new tenant. */
-  name?: string | null;
-  /** Split: the root unit of the branch. */
-  org_id?: string | null;
-  /** Split: wished placement (database), if the platform offers a choice. */
-  placement?: string | null;
-  /** Why (contract, consent of the people whose data moves). */
-  reason: string;
-  /** Split: wished slug of the new tenant. */
-  slug?: string | null;
-  /** Merge: the unit of `into` to go under. */
-  under_org?: string | null;
-};
-
-/** Something that blocks a split or merge. */
-export type RelocationBlocker = {
-  /** Stable code, the same as the error a real run would answer. */
-  code: string;
-  message: string;
-};
-
-/**
- * Rows that cannot move as they are: a reference across the boundary or a unique value taken in
- * the target.
- */
-export type RelocationConflict = {
-  /**
-   * `reference` (a row that stays points to a row that goes, or the other way), `unique` (the
-   * target tenant, or for a value unique across tenants any row of the target database, already has the value),
-   * `one_per_tenant` (both tenants have their row of a table with one row per tenant, not declared as such),
-   * `taken` (another tenant of the target database holds the primary key) or a code of the module.
-   */
-  code: string;
-  /** Rows in conflict. */
-  count: number;
-  message: string;
-  /** Keys of the first rows in conflict (at most 20). */
-  rows: string[];
-  table: string;
-};
-
-/** Split or merge. */
-export type RelocationKind = "split" | "merge";
-
-/** What a split or merge would do (dry run). Nothing is changed. */
-export type RelocationPlan = {
-  blocking: RelocationBlocker[];
-  conflicts: RelocationConflict[];
-  kind: RelocationKind;
-  /**
-   * Split: the root unit of the branch. Merge: the unit of the receiving tenant the merged
-   * tenant goes under.
-   */
-  org_id: string;
-  /** Placement (database) of the target. */
-  placement: string;
-  /**
-   * `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
-   * blocking reasons about tables its data export leaves out are replaced by one blocker
-   * `tenancy.relocation_withheld` (no count; `ready` stays as it was).
-   */
-  ready: boolean;
-  /** Rows that move or are copied. */
-  rows: number;
-  source: string;
-  /** Tenant whose rows go. */
-  source_tenant_id: string;
-  /**
-   * Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
-   * out, and `rows` then counts without them).
-   */
-  tables: RelocationTable[];
-  target: string;
-  /** Tenant that receives them (split: the new tenant, its id is the id of the branch unit). */
-  target_tenant_id: string;
-  warnings: RelocationWarning[];
-};
-
-/** A split or merge of tenants to run (platform staff). */
-export type RelocationRequest = {
-  /** Only report what would happen, changing nothing. Defaults to `true`: send `false` to run. */
-  dry_run?: boolean;
-  /** Merge: id or slug of the tenant that receives the rows. */
-  into?: string | null;
-  /** Split: the new tenant is a child of the source tenant. Defaults to `true`. */
-  keep_parent?: boolean;
-  /** `split`: a branch of `tenant` becomes a tenant of its own. `merge`: `tenant` joins `into`. */
-  kind: RelocationKind;
-  /** Split: name of the new tenant. */
-  name?: string | null;
-  /** Split: the root unit of the branch. The new tenant gets this id. */
-  org_id?: string | null;
-  /**
-   * Split: placement (database) of the new tenant; it must be another database than the
-   * source tenant's.
-   */
-  placement?: string | null;
-  /**
-   * Why the data moves between tenants (contract, consent); kept with the run and in the audit
-   * log.
-   */
-  reason: string;
-  /**
-   * Carry out this request of a tenant (from `POST /tenant/relocation-requests`); the other
-   * fields still apply.
-   */
-  request_id?: string | null;
-  /** Split: slug of the new tenant. */
-  slug?: string | null;
-  /**
-   * Id or slug of the tenant whose rows go (split: the tenant with the branch; merge: the
-   * tenant that is merged).
-   */
-  tenant: string;
-  /** Merge: the unit of `into` that the root of the merged tenant goes under. */
-  under_org?: string | null;
-};
-
-/** What happens to one table. */
-export type RelocationTable = {
-  /**
-   * `move` (copied to the target, then deleted from the source), `copy` (the source keeps
-   * them too), `stay`, `drain` (due queue rows that must run first), `drop` (merge: the receiving tenant has its
-   * own row of a table with one row per tenant, which stays; the merged tenant's rows are dropped), `combine` (merge:
-   * the module folds the merged tenant's row into the receiving tenant's) or `custom`.
-   */
-  action: string;
-  /**
-   * Merge: rows whose key the target already has, such as the copy made when the tenant was split. They are not
-   * copied: the target's rows stay as they are. For a table with one row per tenant: 1 when the target has its own.
-   */
-  existing: number;
-  /**
-   * Split, action `move`: of `rows`, those the source keeps as well because something that stays uses them (a file two
-   * records share, a category of a unit above the branch): copied, not moved.
-   */
-  kept: number;
-  /**
-   * The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,
-   * `follow_leaving`, `shared_from_above`, `by_record`, `held_by`, `tenant_wide`, `one_per_tenant`, `must_be_empty`,
-   * `handled_by` or `custom`.
-   */
-  policy: string;
-  /** Rows concerned. */
-  rows: number;
-  /** Action `drain`: jobs waiting for a later time that go with their record and run at the target. */
-  scheduled: number;
-  table: string;
-};
-
-/** Something the operator should know; it does not block. */
-export type RelocationWarning = {
-  code: string;
-  message: string;
-  table: string;
 };
 
 /** How long before a deadline the reminder event is sent. */
@@ -11536,208 +10304,6 @@ export type RuleVersion = {
   sources: string[];
 };
 
-/**
- * A sandbox: a test copy of a tenant with its configuration and no personal data. Partners are
- * always simulated there and mail and webhooks do not leave it.
- */
-export type Sandbox = {
-  created_at: string;
-  /** When it is deleted unless extended. */
-  expires_at?: string | null;
-  /** Id of the sandbox tenant: send it in `Autoxide-Tenant` to work inside it. */
-  id: string;
-  name: string;
-  /** Products asked to copy. */
-  products: number;
-  /** Role of the real tenant whose holders may enter the sandbox; `null`: the `admin` role. */
-  role_id?: string | null;
-  /** The real tenant it was made from. */
-  sandbox_of: string;
-  slug: string;
-  /** `provisioning` (being copied), `active`, `suspended` (expired, being deleted) or `deleted`. */
-  status: string;
-};
-
-/** A new sandbox and the job copying the configuration into it. */
-export type SandboxCreated = Sandbox & {
-  /**
-   * The background job copying the configuration; follow it at
-   * `GET /api/v1/kernel/jobs/{id}`. The sandbox becomes `active` when it is done.
-   */
-  job_id?: string | null;
-};
-
-/**
- * Something the sandbox would have sent out and kept instead: an SMS, a push notification, a mail to
- * someone who is not staff of the tenant, or a webhook to a URL not allowed.
- */
-export type SandboxMessage = {
-  /** Details of the call (amounts, text, payload). */
-  body: unknown;
-  /** `sms`, `push`, `mail` or `webhook`. */
-  channel: string;
-  created_at: string;
-  id: string;
-  /** The partner or module, e.g. `smtp`, `webhooks`. */
-  provider: string;
-  /**
-   * `simulated` (partners are always simulated in a sandbox), `recipient_not_allowed` (mail
-   * to someone who cannot enter the sandbox) or `url_not_allowed` (webhook URL not listed in
-   * the tenant setting `kernel.sandbox.webhook_urls`).
-   */
-  reason: string;
-  /** Address, phone number or URL it was meant for. */
-  recipient?: string | null;
-  /** Subject or short title. */
-  subject?: string | null;
-};
-
-/** A SCIM error (`urn:ietf:params:scim:api:messages:2.0:Error`, RFC 7644 §3.12). */
-export type ScimErrorBody = {
-  /** What went wrong, for people. */
-  detail: string;
-  schemas: string[];
-  /**
-   * `invalidFilter`, `uniqueness`, `mutability`, `invalidSyntax`, `invalidPath`, `noTarget`
-   * or `invalidValue`, when one applies.
-   */
-  scimType?: string | null;
-  /** The HTTP status, as a string. */
-  status: string;
-};
-
-/**
- * A SCIM Group (RFC 7643 §4.2): a group of the identity provider. Mapping rules of the tenant
- * (`/api/v1/auth/scim/group-mappings`) turn its members into holders of roles at units.
- */
-export type ScimGroup = {
-  /** Name of the group, unique in the tenant (compared without case). Required. */
-  displayName: string;
-  /** Id of the group at the identity provider; unique in the tenant. */
-  externalId?: string | null;
-  /** Id given by Autoxide; read-only. */
-  id?: string | null;
-  /** Members: `value` is the id of a SCIM User of the tenant. */
-  members?: unknown[] | null;
-  schemas?: string[] | null;
-};
-
-/** A mapping rule: members of the group hold the role at the unit. */
-export type ScimGroupMappingResponse = {
-  created_at: string;
-  created_by: string;
-  group_id: string;
-  id: string;
-  /** Organization unit; the tenant's id is the root unit. */
-  org_id: string;
-  role_id: string;
-};
-
-/** A group pushed by the identity provider, for administrators. */
-export type ScimGroupSummaryResponse = {
-  display_name: string;
-  external_id?: string | null;
-  id: string;
-  /**
-   * How many mapping rules it has; `0`: its members get no roles from it (also listed in the
-   * work inbox as `auth.scim_unmapped_groups`).
-   */
-  mappings: number;
-  /** How many people are in it. */
-  members: number;
-  updated_at: string;
-};
-
-/** A SCIM list (`urn:ietf:params:scim:api:messages:2.0:ListResponse`, RFC 7644 §3.4.2). */
-export type ScimListResponse = {
-  /** The resources of this page. */
-  Resources: unknown[];
-  /** How many resources this page holds. */
-  itemsPerPage: number;
-  schemas: string[];
-  /** 1-based index of the first resource of this page. */
-  startIndex: number;
-  /** How many resources match the filter, on every page. */
-  totalResults: number;
-};
-
-/** A SCIM PATCH request (`urn:ietf:params:scim:api:messages:2.0:PatchOp`, RFC 7644 §3.5.2). */
-export type ScimPatch = {
-  /**
-   * `op` (`add`, `replace`, `remove`, any case), `path` (`attr`, `attr.sub`,
-   * `attr[filter]`, `attr[filter].sub`) and `value`. Without `path`, `value` is an object of
-   * attributes.
-   */
-  Operations: unknown[];
-  schemas: string[];
-};
-
-/** A member a SCIM sync could not update. */
-export type ScimSyncFailure = {
-  /** Stable error code, e.g. `limit_exceeded`. */
-  code: string;
-  /** What went wrong, in English. */
-  message: string;
-  user_id: string;
-};
-
-/** State of the person who created a SCIM token. */
-export type ScimTokenCreatorStatus = "active" | "disabled" | "deleted" | "missing_permission";
-
-/** A SCIM token of the tenant, without its secret. */
-export type ScimTokenResponse = {
-  /** Addresses or ranges the identity provider may call from; empty: any. */
-  allowed_ips: string[];
-  created_at: string;
-  /** The user who created it. */
-  created_by: string;
-  /**
-   * State of the token's creator. A SCIM token can do only what its creator can do now. In every
-   * case other than `active` (`disabled`, `deleted`, `missing_permission`: the creator lost
-   * `auth.scim.manage`), every request with the token is refused with 403, reads included: create a
-   * new token from an account with the needed roles and revoke this one. `active` does not mean the
-   * creator still holds every role your group mappings give.
-   */
-  creator_status: ScimTokenCreatorStatus;
-  /**
-   * When the token stops working; the identity provider then gets 401 until it holds a new
-   * token.
-   */
-  expires_at?: string | null;
-  id: string;
-  /** Last time the identity provider used it (to within 5 minutes); `null`: never. */
-  last_used_at?: string | null;
-  /** Name to recognise the token, e.g. the identity provider it is set up in. */
-  name: string;
-  /** Start and end of the token, to recognise it; never the whole token. */
-  prefix: string;
-};
-
-/** A SCIM User (RFC 7643 §4.1), as Autoxide stores it: the staff account of the tenant. */
-export type ScimUser = {
-  /**
-   * `false` disables the account at once: its sessions, refresh tokens and API keys are
-   * revoked in the same transaction. `"True"` / `"False"` strings are accepted.
-   */
-  active?: boolean | null;
-  /** Name shown in Autoxide; else `name.formatted`, else given and family name, else `userName`. */
-  displayName?: string | null;
-  /** Work email: the `primary` one, else the first; when absent, `userName` must be an email. */
-  emails?: unknown[] | null;
-  /** Id of the person at the identity provider; unique in the tenant, compared with case. */
-  externalId?: string | null;
-  /** Groups the user is in (read-only; change them through `/Groups`). */
-  groups?: unknown[] | null;
-  /** Id given by Autoxide (the account id); read-only. */
-  id?: string | null;
-  /** `givenName`, `familyName`, `formatted`. */
-  name?: unknown;
-  /** `urn:ietf:params:scim:schemas:core:2.0:User`. */
-  schemas?: string[] | null;
-  /** Unique sign-in name at the identity provider, compared without case. Required. */
-  userName: string;
-};
-
 /** A new signing secret, shown only once. */
 export type SecretResponse = {
   secret: string;
@@ -11985,8 +10551,8 @@ export type SubjectConsentRequest = {
 /** How to find what the other modules hold about a data subject. */
 export type SubjectDataRequest = {
   /**
-   * `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a
-   * subject of a merged tenant). What they hold stays there. No effect for kind `contact`: its id is known, so the
+   * `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (the
+   * secret key it was hashed with was removed). What they hold stays there. No effect for kind `contact`: its id is known, so the
    * modules are always asked.
    */
   skip_modules?: boolean | null;
@@ -12315,10 +10881,6 @@ export type Tenant = {
   expanded?: TenantExpanded | null;
   id: string;
   name: string;
-  /** Parent tenant, when the tenant belongs to a chain. */
-  parent_id?: string | null;
-  /** Name of the placement (database) that keeps its data. */
-  placement: string;
   /**
    * Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
    * deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
@@ -12328,8 +10890,8 @@ export type Tenant = {
   slug: string;
   /**
    * `provisioning`, `active`, `suspended` (every request is refused with
-   * `403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant
-   * is waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every
+   * `403 tenant_suspended`), `abandoned` (provisioning never finished and the tenant
+   * is waiting to be deleted: it can only be deleted) or `deleted` (its data was deleted; every
    * request answers `404 tenant_not_found`).
    */
   status: string;
@@ -12367,7 +10929,10 @@ export type TenantDomain = {
    */
   failed_checks: number;
   id: string;
-  /** Last time the DNS record was looked up. */
+  /**
+   * Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup
+   * that found the record. Kept when a removed or failed domain is added again.
+   */
   last_checked_at?: string | null;
   /**
    * Node of the tenant's organization tree the domain belongs to (e.g. one store's own
@@ -12406,26 +10971,8 @@ export type TenantDomainRecord = {
   value: string;
 };
 
-/**
- * A copy of the tenant's data deleted at a placement other than its own (left by a move with `keep_source`, or
- * by an aborted move).
- */
-export type TenantErasedCopy = {
-  /** Files deleted from the placement's own file storage. */
-  files: number;
-  /** Name of the placement that kept the copy. */
-  placement: string;
-  /** Rows deleted there. */
-  rows: number;
-};
-
 /** What deleting a tenant removed. */
 export type TenantErasure = {
-  /**
-   * Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in
-   * `rows` and `files`.
-   */
-  copies: TenantErasedCopy[];
   /** Files deleted. */
   files: number;
   /** Tables kept, as modules require (accounting records must be kept for years). */
@@ -12442,21 +10989,13 @@ export type TenantErasure = {
 };
 
 /**
- * Related records of a tenant, asked for with `expand`. All three fields are always present
+ * Related records of a tenant, asked for with `expand`. Both fields are always present
  * (`null` when not asked for or when there is nothing).
  */
 export type TenantExpanded = {
-  placement: Placement | null;
   /**
-   * The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,
-   * `default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own
-   * describes its subscription its own way. `null` when not asked for.
-   */
-  subscription: Record<string, unknown> | null;
-  /**
-   * The tenant's use of every limit (`expand=usage`): with the built-in plans, the list of limits
-   * with `key`, `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/plan` gives it. `null` when not
-   * asked for.
+   * The tenant's use of every limit (`expand=usage`): the list of limits with `key`,
+   * `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/limits` gives it. `null` when not asked for.
    */
   usage: Record<string, unknown>[] | null;
 };
@@ -12500,156 +11039,20 @@ export type TenantFeatureFlagInput = {
   enabled: boolean;
 };
 
-/** A move of a tenant to another placement. */
-export type TenantMove = {
-  created_at: string;
-  /** Why the last run stopped, when it did; running the move again resumes it. */
-  error?: string | null;
-  finished_at?: string | null;
-  from: string;
-  /**
-   * `true`: the background job gave up after its last retry (see `error`). The move stays in
-   * `state` (the tenant may still answer `503`) until it is started again (which resumes it)
-   * or aborted.
-   */
-  gave_up: boolean;
-  id: string;
-  /**
-   * The tenant's data is kept at `from` after the move; becomes `false` once that copy is
-   * deleted (`purge`, or a later move away from `from`).
-   */
-  keep_source: boolean;
-  /** Sum of `tables[].rows`. */
-  rows: number;
-  /**
-   * `copying` (the tenant answers `503`), `copied`, `switched` (the tenant works from `to`;
-   * the old placement is being cleaned), `done` or `aborted`.
-   */
-  state: string;
-  /** Rows copied per table (after `copied`). */
-  tables: TenantTableRows[];
-  tenant_id: string;
-  to: string;
-  updated_at: string;
-};
-
-/** Why the move cannot run now. */
-export type TenantMoveBlocker = {
-  /** Stable code, the same as the error a real run would answer. */
-  code: string;
-  message: string;
-};
-
-/** What a move would do (dry run). Nothing is changed. */
-export type TenantMovePlan = {
-  /** What must be fixed first; empty when the move can run. */
-  blocking: TenantMoveBlocker[];
-  /**
-   * Files of the tenant that would be copied to the file storage of `to`. `0` in two cases:
-   * both placements keep files in the same storage (nothing to copy), or the tenant has no
-   * files.
-   */
-  files: number;
-  /** Placement that keeps the tenant's data now. */
-  from: string;
-  keep_source: boolean;
-  /** `true` when nothing blocks the move (`blocking` is empty). */
-  ready: boolean;
-  /** An interrupted move to `to` that a real run resumes. */
-  resumes?: string | null;
-  /** Sum of `tables[].rows`. */
-  rows: number;
-  /**
-   * Seconds the tenant answers `503 tenant_maintenance` before copying starts (other servers
-   * see the move and requests in progress finish); copying takes longer for many rows.
-   */
-  settle_seconds: number;
-  /** Rows of the tenant that would be copied, per table, in copy order. */
-  tables: TenantTableRows[];
-  /** Slug of the tenant. */
-  tenant: string;
-  tenant_id: string;
-  /** Placement the data would move to. */
-  to: string;
-};
-
-/** Where to move the tenant's data. */
-export type TenantMoveRequest = {
-  /**
-   * Only report what the move would do, changing nothing. Defaults to `true`: send `false` to
-   * move.
-   */
-  dry_run?: boolean;
-  /**
-   * Keep the tenant's data at the old placement as a backup copy (its queued jobs and events
-   * are removed there so nothing runs twice). Defaults to `false`: the old copy is deleted.
-   */
-  keep_source?: boolean;
-  /** Name of the placement (database) to move the data to. */
-  to: string;
-};
-
-/** The plan to put a tenant on. */
-export type TenantPlanInput = {
-  /** This tenant's own levels, replacing the plan's for the keys listed; `null`: unlimited. */
-  limits?: {
-    [key: string]: number | null;
-  };
-  /** Id or code of the plan. */
-  plan: string;
-};
-
-/** A tenant's plan, what it may use and how much of each limit it uses. */
-export type TenantPlanStatus = {
-  /** Features switched on (`["*"]`: every feature). */
-  features: string[];
-  /** Every limit declared by the installed modules, with the tenant's level and use. */
+/** A tenant's limits and how much of each it uses. */
+export type TenantLimits = {
+  /** Every limit declared by the installed modules, with the level that applies to the tenant and its use. */
   limits: LimitStatus[];
-  /** Modules the tenant may use (`["*"]`: every module); foundation modules are always on. */
-  modules: string[];
-  /** This tenant's own levels replacing the plan's (only with `assigned`). */
-  overrides: {
+  /** The tenant's own levels, replacing the default ones key by key. */
+  own: {
     [key: string]: number | null;
   };
-  plan?: PlanSummary | null;
-  /**
-   * `assigned` (the plan given to this tenant), `default` (no plan assigned: the default plan applies), `none`
-   * (no plan and no default plan: nothing is limited) or `platform` (the platform tenant is never limited).
-   */
-  source: string;
   tenant_id: string;
   /**
-   * Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in
-   * `If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
+   * Version of the tenant's own levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: the
+   * tenant has none of its own.
    */
   version?: string | null;
-};
-
-/** A split or merge of tenants. */
-export type TenantRelocation = {
-  created_at: string;
-  /** Why the last run stopped; running it again resumes it. */
-  error?: string | null;
-  finished_at?: string | null;
-  id: string;
-  kind: RelocationKind;
-  org_id?: string | null;
-  placement?: string | null;
-  plan?: RelocationPlan | null;
-  reason: string;
-  source_tenant_id: string;
-  /**
-   * `requested` (asked by the tenant, waiting for the platform staff), `planned`, `frozen`
-   * (the tenants answer 503), `copied`, `verified`, `switched`, `cleaned`, `done` or `failed`.
-   */
-  state: string;
-  /**
-   * Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was
-   * resumed after a stop.
-   */
-  tables: TenantTableRows[];
-  target_tenant_id?: string | null;
-  updated_at: string;
 };
 
 /** A setting the installed modules take per tenant, and its state in the current tenant. */
@@ -12989,8 +11392,7 @@ export type UpdatePurposeRequest = {
   /** A label, like `name`. */
   description?: string | null;
   /**
-   * A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before
-   * merging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same
+   * A new key, 1 to 100 lowercase letters, digits, `_` or `.`: only for a purpose turned off (or turned off in the same
    * request). Modules that ask by the old key get `privacy.purpose_not_found` afterwards. Every consent stops
    * counting: publish a new notice version, then ask again.
    */
@@ -13348,17 +11750,12 @@ export type WebhookActor = {
 };
 
 /**
- * One event sent to a webhook endpoint (Standard Webhooks payload: `type`, `timestamp`, `data`, plus `sandbox`). The
+ * One event sent to a webhook endpoint (Standard Webhooks payload: `type`, `timestamp`, `data`). The
  * body is signed: verify `webhook-signature` over `webhook-id.webhook-timestamp.body` with the endpoint's secret
  * before trusting it.
  */
 export type WebhookEvent = {
   data: WebhookEventData;
-  /**
-   * `true` when the event comes from a sandbox (test data, e.g. a trial run): never act on it as real.
-   * Part of the signed body, unlike the `Autoxide-Sandbox` header, so trust this field.
-   */
-  sandbox: boolean;
   /** When the event happened (UTC, RFC 3339). */
   timestamp: string;
   /**
@@ -13783,6 +12180,7 @@ export interface paths {
       responses: {
         204: void;
         401: Problem;
+        403: Problem;
         404: Problem;
         429: Problem;
         default: Problem;
@@ -13801,64 +12199,6 @@ export interface paths {
         403: Problem;
         404: Problem;
         422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/delegations": {
-    /** List the delegations of this tenant. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { direction?: "outgoing" | "incoming"; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_DelegationResponse;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Let holders of a role work in a child tenant. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: DelegationRequest;
-      responses: {
-        201: Data_DelegationResponse;
-        202: Record<string, unknown>;
-        401: Problem;
-        403: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/delegations/tenants": {
-    /** List the tenants below this one, to choose where a delegation goes. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_ChildTenantResponse;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/delegations/{id}": {
-    /** Revoke a delegation. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        200: Data_DelegationResponse;
-        401: Problem;
-        403: Problem;
-        404: Problem;
         429: Problem;
         default: Problem;
       };
@@ -13954,71 +12294,6 @@ export interface paths {
     /** Delete an end-user account and everything it owns. */
     delete: {
       parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        202: Record<string, unknown>;
-        204: void;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        412: Problem;
-        422: Problem;
-        428: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/guardrails": {
-    /** List the guardrails this tenant set for tenants below it. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_GuardrailResponse;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/guardrails/applied": {
-    /** See the guardrails that limit this tenant. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; };
-      responses: {
-        200: Data_AppliedGuardrailsResponse;
-        401: Problem;
-        403: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/guardrails/{tenant_id}": {
-    /** Set the most permissions a tenant below this one can use. */
-    put: {
-      parameters: { header: { "If-Match"?: string | null; "If-None-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { tenant_id: string }; };
-      requestBody: GuardrailRequest;
-      responses: {
-        200: Data_GuardrailResponse;
-        202: Record<string, unknown>;
-        401: Problem;
-        403: Problem;
-        409: Problem;
-        412: Problem;
-        422: Problem;
-        428: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-    /** Remove the guardrail this tenant set for a tenant below it. */
-    delete: {
-      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { tenant_id: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -14860,6 +13135,7 @@ export interface paths {
       responses: {
         201: OAuthClientRegistered;
         400: OAuthErrorResponse;
+        403: Problem;
         404: OAuthErrorResponse;
         429: OAuthErrorResponse;
         default: Problem;
@@ -14918,6 +13194,8 @@ export interface paths {
       responses: {
         200: void;
         400: OAuthErrorResponse;
+        403: Problem;
+        404: OAuthErrorResponse;
         429: Problem;
         default: Problem;
       };
@@ -14931,6 +13209,7 @@ export interface paths {
       responses: {
         200: OAuthTokenResponse;
         400: OAuthErrorResponse;
+        403: Problem;
         404: OAuthErrorResponse;
         429: Problem;
         default: Problem;
@@ -15288,333 +13567,6 @@ export interface paths {
         428: Problem;
         429: Problem;
         503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/group-mappings": {
-    /** List the mapping rules from SCIM groups to roles. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_ScimGroupMappingResponse;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Map a SCIM group to a role at a unit. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: CreateScimGroupMappingRequest;
-      responses: {
-        201: Data_CreatedScimGroupMappingResponse;
-        202: Record<string, unknown>;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/group-mappings/{id}": {
-    /** Remove a mapping rule. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        202: Record<string, unknown>;
-        204: void;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/groups": {
-    /** List the groups the identity provider pushed. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_ScimGroupSummaryResponse;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/groups/{id}/members/{user_id}/approve": {
-    /** Approve a member of a SCIM group. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string; user_id: string }; };
-      requestBody: ApproveScimMemberRequest;
-      responses: {
-        200: Data_ApprovedScimMemberResponse;
-        202: Record<string, unknown>;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/tokens": {
-    /** List the SCIM tokens of the tenant. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_ScimTokenResponse;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Create a SCIM token for the tenant's identity provider. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: CreateScimTokenRequest;
-      responses: {
-        201: Data_CreatedScimTokenResponse;
-        401: Problem;
-        403: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/tokens/{id}": {
-    /** Revoke a SCIM token. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        204: void;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/v2/Groups": {
-    /** List or find SCIM Groups. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { filter?: string; startIndex?: number; count?: number; attributes?: string; excludedAttributes?: string }; };
-      responses: {
-        200: ScimListResponse;
-        400: ScimErrorBody;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Create a SCIM Group. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
-      requestBody: ScimGroup;
-      responses: {
-        201: ScimGroup;
-        400: ScimErrorBody;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        409: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/v2/Groups/{id}": {
-    /** Get a SCIM Group. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { filter?: string; startIndex?: number; count?: number; attributes?: string; excludedAttributes?: string }; };
-      responses: {
-        200: ScimGroup;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        404: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Replace a SCIM Group. */
-    put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      requestBody: ScimGroup;
-      responses: {
-        200: ScimGroup;
-        400: ScimErrorBody;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        404: ScimErrorBody;
-        409: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Change a SCIM Group with PATCH operations. */
-    patch: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      requestBody: ScimPatch;
-      responses: {
-        200: ScimGroup;
-        400: ScimErrorBody;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        404: ScimErrorBody;
-        409: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Delete a SCIM Group. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        204: void;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        404: ScimErrorBody;
-        409: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/v2/ResourceTypes": {
-    /** List the SCIM resource types (`User`, `Group`). */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; };
-      responses: {
-        200: ScimListResponse;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/v2/Schemas": {
-    /** List the SCIM schemas, with the attributes Autoxide keeps. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; };
-      responses: {
-        200: ScimListResponse;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/v2/ServiceProviderConfig": {
-    /** Describe what this SCIM server supports. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; };
-      responses: {
-        200: Record<string, unknown>;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/v2/Users": {
-    /** List or find SCIM Users. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { filter?: string; startIndex?: number; count?: number; attributes?: string; excludedAttributes?: string }; };
-      responses: {
-        200: ScimListResponse;
-        400: ScimErrorBody;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Create a SCIM User (provision a staff account). */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
-      requestBody: ScimUser;
-      responses: {
-        201: ScimUser;
-        400: ScimErrorBody;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        409: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/scim/v2/Users/{id}": {
-    /** Get a SCIM User. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
-      responses: {
-        200: ScimUser;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        404: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Replace a SCIM User. */
-    put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      requestBody: ScimUser;
-      responses: {
-        200: ScimUser;
-        400: ScimErrorBody;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        404: ScimErrorBody;
-        409: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Change a SCIM User with PATCH operations. */
-    patch: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      requestBody: ScimPatch;
-      responses: {
-        200: ScimUser;
-        400: ScimErrorBody;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        404: ScimErrorBody;
-        409: ScimErrorBody;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Delete a SCIM User. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        204: void;
-        401: ScimErrorBody;
-        403: ScimErrorBody;
-        404: ScimErrorBody;
-        409: ScimErrorBody;
-        429: Problem;
         default: Problem;
       };
     };
@@ -16328,6 +14280,7 @@ export interface paths {
       responses: {
         204: void;
         401: Problem;
+        403: Problem;
         429: Problem;
         default: Problem;
       };
@@ -16732,25 +14685,6 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/graphql": {
-    /** Run a GraphQL query or mutation. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
-      requestBody: GraphqlRequest;
-      responses: {
-        200: GraphqlResponse;
-        400: Problem;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        413: Problem;
-        415: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -17356,6 +15290,37 @@ export interface paths {
       };
     };
   };
+  "/api/v1/kernel/limits": {
+    /** Get the default limits. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      responses: {
+        200: Data_DefaultLimits;
+        401: Problem;
+        403: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Set the default limits. */
+    put: {
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      requestBody: LimitsInput;
+      responses: {
+        200: Data_DefaultLimits;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        409: Problem;
+        412: Problem;
+        422: Problem;
+        428: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/kernel/modules": {
     /** List the installed modules. */
     get: {
@@ -17412,7 +15377,7 @@ export interface paths {
     };
   };
   "/api/v1/kernel/ops/backlog": {
-    /** See the job and event backlogs of every database. */
+    /** See the job and event backlogs. */
     get: {
       parameters: { header: { "Accept-Language"?: string }; };
       responses: {
@@ -17420,151 +15385,6 @@ export interface paths {
         401: Problem;
         403: Problem;
         429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/placements": {
-    /** List the placements. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_Placement;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/placements/migrations": {
-    /** List the recent migration runs. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_MigrationRun;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Migrate the tenant databases (placements), or see what would run. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: MigrationRunRequest;
-      responses: {
-        200: Data_MigrationDryRun;
-        201: Data_MigrationRun;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/placements/migrations/{id}": {
-    /** Get a migration run. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
-      responses: {
-        200: Data_MigrationRun;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/plan": {
-    /** Get my tenant's plan and usage. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; };
-      responses: {
-        200: Data_TenantPlanStatus;
-        401: Problem;
-        403: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/plans": {
-    /** List the plans. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_Plan;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Create a plan. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: NewPlan;
-      responses: {
-        201: Data_Plan;
-        401: Problem;
-        403: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/plans/{plan}": {
-    /** Get a plan. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { plan: string }; };
-      responses: {
-        200: Data_Plan;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Change a plan. */
-    patch: {
-      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { plan: string }; };
-      requestBody: PlanChanges;
-      responses: {
-        200: Data_Plan;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        412: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Delete a plan. */
-    delete: {
-      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { plan: string }; };
-      responses: {
-        202: Record<string, unknown>;
-        204: void;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        412: Problem;
-        422: Problem;
-        428: Problem;
-        429: Problem;
-        503: Problem;
         default: Problem;
       };
     };
@@ -17591,87 +15411,6 @@ export interface paths {
         401: Problem;
         404: Problem;
         422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/relocations": {
-    /** Split a tenant or merge tenants. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: RelocationRequest;
-      responses: {
-        200: Data_RelocationPlan;
-        201: Data_TenantRelocation;
-        202: Record<string, unknown>;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/relocations/{id}": {
-    /** Get a split or merge of tenants. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
-      responses: {
-        200: Data_TenantRelocation;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/sandbox/messages": {
-    /** List what this sandbox kept instead of sending out. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { channel?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_SandboxMessage;
-        401: Problem;
-        403: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/sandboxes/{id}": {
-    /** Delete a sandbox. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        202: Record<string, unknown>;
-        204: void;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/sandboxes/{id}/extend": {
-    /** Extend a sandbox. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
-      responses: {
-        200: Data_Sandbox;
-        401: Problem;
-        403: Problem;
-        404: Problem;
         429: Problem;
         default: Problem;
       };
@@ -17836,39 +15575,10 @@ export interface paths {
       };
     };
   };
-  "/api/v1/kernel/tenant/relocation-requests": {
-    /** Ask for a split or merge of your tenant. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: RelocationAsk;
-      responses: {
-        201: Data_TenantRelocation;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/tenant/relocation-requests/{id}": {
-    /** Get a request of your tenant. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
-      responses: {
-        200: Data_TenantRelocation;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/kernel/tenants": {
     /** List the tenants of the platform. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean; status?: string; parent_id?: string; read_only?: boolean; placement_kind?: string; schema_state?: string; subscription_status?: string; near_limit?: boolean; expand?: string }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean; status?: string; read_only?: boolean; near_limit?: boolean; expand?: string }; };
       responses: {
         200: Page_Tenant;
         401: Problem;
@@ -17886,7 +15596,6 @@ export interface paths {
         201: Data_Tenant;
         401: Problem;
         403: Problem;
-        404: Problem;
         409: Problem;
         422: Problem;
         429: Problem;
@@ -18037,46 +15746,12 @@ export interface paths {
       };
     };
   };
-  "/api/v1/kernel/tenants/{id}/move": {
-    /** Move a tenant to another placement. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
-      requestBody: TenantMoveRequest;
-      responses: {
-        200: Data_TenantMovePlan;
-        201: Data_TenantMove;
-        202: Record<string, unknown>;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/tenants/{id}/moves/{move_id}": {
-    /** Get a move of a tenant. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string; move_id: string }; };
-      responses: {
-        200: Data_TenantMove;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/tenants/{id}/plan": {
-    /** Get a tenant's plan and usage. */
+  "/api/v1/kernel/tenants/{id}/limits": {
+    /** Get a tenant's limits and usage. */
     get: {
       parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
       responses: {
-        200: Data_TenantPlanStatus;
+        200: Data_TenantLimits;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -18084,28 +15759,13 @@ export interface paths {
         default: Problem;
       };
     };
-    /** Put a tenant on a plan. */
+    /** Set a tenant's own limits. */
     put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      requestBody: TenantPlanInput;
-      responses: {
-        200: Data_TenantPlanStatus;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        412: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Take a tenant off its plan. */
-    delete: {
       parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: LimitsInput;
       responses: {
+        200: Data_TenantLimits;
         202: Record<string, unknown>;
-        204: void;
         401: Problem;
         403: Problem;
         404: Problem;
@@ -18115,35 +15775,6 @@ export interface paths {
         428: Problem;
         429: Problem;
         503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/tenants/{id}/sandboxes": {
-    /** List the sandboxes of a tenant. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_Sandbox;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Create a sandbox of a tenant. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
-      requestBody: NewSandbox;
-      responses: {
-        201: Data_SandboxCreated;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        422: Problem;
-        429: Problem;
         default: Problem;
       };
     };
@@ -18173,7 +15804,6 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
-        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -18194,6 +15824,19 @@ export interface paths {
         428: Problem;
         429: Problem;
         503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/usage": {
+    /** Get my tenant's limits and usage. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      responses: {
+        200: Data_TenantLimits;
+        401: Problem;
+        403: Problem;
+        429: Problem;
         default: Problem;
       };
     };
@@ -18521,6 +16164,7 @@ export interface paths {
       responses: {
         200: Data_NotificationDeliverySettings;
         401: Problem;
+        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -18546,6 +16190,7 @@ export interface paths {
       responses: {
         201: Data_NotificationDeviceToken;
         401: Problem;
+        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -18559,6 +16204,7 @@ export interface paths {
       responses: {
         204: void;
         401: Problem;
+        403: Problem;
         404: Problem;
         429: Problem;
         default: Problem;
@@ -18585,6 +16231,7 @@ export interface paths {
       responses: {
         200: Data_NotificationReadAll;
         401: Problem;
+        403: Problem;
         429: Problem;
         default: Problem;
       };
@@ -18610,6 +16257,7 @@ export interface paths {
       responses: {
         200: Data_NotificationInboxItem;
         401: Problem;
+        403: Problem;
         404: Problem;
         422: Problem;
         429: Problem;
@@ -18624,6 +16272,7 @@ export interface paths {
       responses: {
         200: Data_NotificationInboxItem;
         401: Problem;
+        403: Problem;
         404: Problem;
         429: Problem;
         default: Problem;
@@ -18664,6 +16313,7 @@ export interface paths {
       responses: {
         201: Data_NotificationPushSubscription;
         401: Problem;
+        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -18677,6 +16327,7 @@ export interface paths {
       responses: {
         204: void;
         401: Problem;
+        403: Problem;
         404: Problem;
         429: Problem;
         default: Problem;
@@ -19621,7 +17272,6 @@ export interface paths {
       responses: {
         200: Page_ConsentStateResponse;
         401: Problem;
-        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -19635,7 +17285,6 @@ export interface paths {
       responses: {
         200: Page_ConsentRecordResponse;
         401: Problem;
-        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -19668,7 +17317,6 @@ export interface paths {
       responses: {
         200: Page_RequestResponse;
         401: Problem;
-        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -19697,7 +17345,6 @@ export interface paths {
       responses: {
         200: Data_RequestResponse;
         401: Problem;
-        403: Problem;
         404: Problem;
         429: Problem;
         default: Problem;
@@ -19710,7 +17357,6 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; path: { key: string }; };
       responses: {
         200: Data_PublicNoticeResponse;
-        403: Problem;
         404: Problem;
         429: Problem;
         default: Problem;
@@ -19724,7 +17370,6 @@ export interface paths {
       responses: {
         200: Page_PurposeResponse;
         401: Problem;
-        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -19754,7 +17399,6 @@ export interface paths {
       responses: {
         200: Data_PurposeResponse;
         401: Problem;
-        403: Problem;
         404: Problem;
         429: Problem;
         default: Problem;
@@ -19784,7 +17428,6 @@ export interface paths {
       responses: {
         200: Page_NoticeResponse;
         401: Problem;
-        403: Problem;
         404: Problem;
         422: Problem;
         429: Problem;
@@ -19818,7 +17461,6 @@ export interface paths {
       responses: {
         200: Data_NoticeResponse;
         401: Problem;
-        403: Problem;
         404: Problem;
         429: Problem;
         default: Problem;
@@ -19833,7 +17475,6 @@ export interface paths {
       responses: {
         200: Data_ContactConfirmed;
         400: Problem;
-        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -20005,7 +17646,6 @@ export interface paths {
       responses: {
         200: Page_RuleVersion;
         401: Problem;
-        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -20020,7 +17660,6 @@ export interface paths {
       responses: {
         201: Data_SubjectRequestReceipt;
         400: Problem;
-        403: Problem;
         404: Problem;
         409: Problem;
         422: Problem;
@@ -20036,7 +17675,6 @@ export interface paths {
       requestBody: RequestLinkBody;
       responses: {
         202: void;
-        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -20051,7 +17689,6 @@ export interface paths {
       responses: {
         200: Page_SubjectRequestStatus;
         400: Problem;
-        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -20290,7 +17927,6 @@ export interface paths {
       responses: {
         200: Data_WithdrawalResponse;
         400: Problem;
-        403: Problem;
         404: Problem;
         422: Problem;
         429: Problem;

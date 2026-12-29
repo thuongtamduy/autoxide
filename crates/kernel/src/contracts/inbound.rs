@@ -15,13 +15,7 @@
 //!   to another server, is not received twice and gets the answer the first one got.
 //! - **The module chooses the answer** ([`InboundAnswer`]), body included: some providers send again until they read
 //!   exactly what they expect.
-//! - **It follows the tenant.** After a split or a merge the provider still calls the address it was given: the kernel offers
-//!   the request to the tenant that issued the address, then to those its data went to, until one accepts it. It never goes on
-//!   to the next before the one it asked has answered: while that one is being split, merged or moved the answer is 503, so that
-//!   the provider sends again. Refused by every tenant after a split or a merge: 503 `inbound.not_accepted` too, because the
-//!   receiving tenant may not have set the provider's secret yet.
-//! - **Plans apply.** A notification of a tenant whose plan leaves the module out gets `403 module_not_enabled`, of a read-only
-//!   tenant `403 tenant_read_only`, of a suspended one `403 tenant_suspended`.
+//! - **The tenant's state applies.** A notification of a read-only tenant gets `403 tenant_read_only`, of a suspended one `403 tenant_suspended`.
 //!
 //! ```
 //! use std::sync::Arc;
@@ -93,7 +87,7 @@ use serde::de::DeserializeOwned;
 use crate::db::TenantTx;
 use crate::error::Error;
 use crate::http::Headers;
-use crate::tenancy::{TenantContext, TenantId};
+use crate::tenancy::TenantContext;
 
 mod addresses;
 mod receive;
@@ -156,7 +150,7 @@ impl InboundWebhook {
     /// `Retry-After`, until a minute has passed. It takes the place of the server's limit per address
     /// (`AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE`), so that a provider that sends for many tenants from one address is not held back
     /// for one by the others. That limit still counts what this one does not: requests whose token is not genuine, those above
-    /// this limit, and those no tenant can take now (under maintenance, deleted).
+    /// this limit, and those the tenant cannot take now (it is still being prepared, or it was deleted).
     #[must_use]
     pub const fn per_minute(mut self, requests: u32) -> Self {
         self.per_minute = requests;
@@ -171,7 +165,7 @@ impl InboundWebhook {
         self
     }
 
-    /// Receives while the tenant is read-only, by its status or its plan. Only for what the law requires at any time (a
+    /// Receives while the tenant is read-only. Only for what the law requires at any time (a
     /// person refuses further mail), as for
     /// [`Routes::allowed_while_read_only`](crate::http::Routes::allowed_while_read_only).
     #[must_use]
@@ -198,44 +192,17 @@ pub struct InboundRequest {
     query: String,
     headers: Headers,
     body: bytes::Bytes,
-    issuer: TenantId,
 }
 
 impl InboundRequest {
-    /// A request, to test an [`InboundReceiver`] without a server. `query`: without the `?`. Its address is one of the default
-    /// tenant, unless [`at_address_of`](Self::at_address_of) says another.
+    /// A request, to test an [`InboundReceiver`] without a server. `query`: without the `?`.
     pub fn new(method: &str, query: &str, headers: Headers, body: impl Into<bytes::Bytes>) -> Self {
         InboundRequest {
             method: method.to_owned(),
             query: query.to_owned(),
             headers,
             body: body.into(),
-            issuer: crate::tenancy::DEFAULT_TENANT,
         }
-    }
-
-    /// The same request, sent to the address of `tenant`: for tests of [`issued_by`](Self::issued_by).
-    #[must_use]
-    pub fn at_address_of(mut self, tenant: TenantId) -> Self {
-        self.issuer = tenant;
-        self
-    }
-
-    /// The tenant whose address was called: the one [`InboundWebhooks`] made it for, whatever happened to that tenant since. It
-    /// is the tenant given to [`check`](InboundReceiver::check) and [`receive`](InboundReceiver::receive), except after a split
-    /// or a merge, when the address leads to the tenant that has the data now.
-    ///
-    /// For a module that keeps several accounts at one provider for a tenant: once two tenants are merged, both addresses lead
-    /// to the same tenant, and each account may number its records alike. Store it with a record, unique together with the
-    /// provider's id. An address keeps its tenant through splits, merges and moves; an account whose webhook is moved to
-    /// another address does not. With one account per tenant, keep the provider's id unique on its own instead, if no
-    /// two accounts of that provider share an id.
-    ///
-    /// Known from the address, not from the sender: it says nothing about whether the request is genuine. It may be a tenant
-    /// that no longer exists, or one the tenant given has no right to see: compare it and store it, never open that tenant
-    /// with it, never show it to people.
-    pub fn issued_by(&self) -> TenantId {
-        self.issuer
     }
 
     /// `POST`, or `GET` when the webhook takes it ([`InboundWebhook::also_get`]).
@@ -319,16 +286,13 @@ impl InboundAnswer {
 #[non_exhaustive]
 pub enum InboundCheck {
     /// Genuine, and about this tenant: a notification with this id, the provider's own (an event or transaction id, the same
-    /// each time the notification is sent). [`receive`](InboundReceiver::receive) is called unless it was received before **at
-    /// the same address**: two addresses may lead to two accounts that number their notifications alike. Where one account may
-    /// send the same notification to two addresses (the tenant pasted a new one meanwhile), also keep the provider's id unique
-    /// in the module's own table.
+    /// each time the notification is sent). [`receive`](InboundReceiver::receive) is called unless the tenant received it before at
+    /// this webhook.
     Delivery(String),
     /// Genuine, with nothing to store (a test ping, a challenge to echo): the answer.
     Answer(InboundAnswer),
     /// Not for this tenant: the signature is wrong under its secret, it has no account at this provider, or the record the
-    /// request is about is not here. The kernel offers the request to the next tenant the address leads to; refused by all:
-    /// `401 inbound.refused`, or [`refusal`](InboundReceiver::refusal); after a split or a merge `503 inbound.not_accepted`.
+    /// request is about is not here. Answered with `401 inbound.refused`, or [`refusal`](InboundReceiver::refusal).
     Refused,
 }
 
@@ -338,11 +302,6 @@ pub trait InboundReceiver: Send + Sync {
     /// Whether `request` is genuine for `tenant`: verify its signature or key, in constant time
     /// ([`constant_time_eq`](crate::secret::constant_time_eq)), over the raw body, with the secret of `tenant`, **before
     /// trusting anything it says**. The address alone proves nothing.
-    ///
-    /// Asked for one tenant after another when the address leads to several (after a split or a merge): answer for the tenant
-    /// given only, with `Refused` when it is not its own. After a split both tenants may hold the same secret: also look for
-    /// the record the request is about, and answer `Refused` where it is not. The settings of a merged tenant do not travel:
-    /// set the provider's secret again at the receiving tenant.
     ///
     /// Changes nothing: it may run again for the same request. An error (`5xx`) makes the provider send again.
     async fn check(
@@ -362,7 +321,7 @@ pub trait InboundReceiver: Send + Sync {
         request: &InboundRequest,
     ) -> Result<InboundAnswer, Error>;
 
-    /// What to answer when every tenant refused the request, for a provider that expects its own wording even then. `None`
+    /// What to answer when the request was refused, for a provider that expects its own wording even then. `None`
     /// (the default): `401 inbound.refused`.
     fn refusal(&self) -> Option<InboundAnswer> {
         None
@@ -378,21 +337,12 @@ fn webhook_unknown() -> Error {
     )
 }
 
-/// `inbound.refused` (401): the module accepted the request for no tenant of the address.
+/// `inbound.refused` (401): the module did not accept the request for the tenant of the address.
 fn refused() -> Error {
     Error::new(
         crate::error::ErrorKind::Unauthenticated,
         "inbound.refused",
         "The webhook was refused: its signature or key does not match the account set for this address.",
-    )
-}
-
-/// `inbound.not_accepted` (503): refused by every tenant the address leads to, after a split or a merge.
-fn not_accepted() -> Error {
-    Error::unavailable(
-        "inbound.not_accepted",
-        "No tenant accepted the webhook. The tenant of this address was split or merged: set the provider's secret again at the \
-         tenant that has its data now. Send the webhook again later.",
     )
 }
 

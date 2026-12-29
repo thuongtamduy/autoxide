@@ -378,17 +378,6 @@ class ApiKeyResponse(TypedDict):
     status: str
 
 
-class AppliedGuardrailsResponse(TypedDict):
-    """The guardrails that limit this tenant."""
-
-    #: Every guardrail on the way from the top tenant to this one.
-    guardrails: list[GuardrailResponse]
-
-    #: The most permissions anyone can use in this tenant: what every guardrail allows together,
-    #: sorted by name. `null` when no guardrail limits this tenant.
-    max_permissions: NotRequired[list[str] | None]
-
-
 class ApprovalDetails(TypedDict):
     """What the command would do, for the person who decides."""
 
@@ -446,8 +435,9 @@ class ApprovalRequest(TypedDict):
     #: The user whose agent key asked.
     requested_by: str
 
-    #: `pending`, `approved`, `rejected`, `expired` or `used` (approved, then sent again: it ran, or was refused when
-    #: it did).
+    #: `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
+    #: not sent again in time, or not before the person who approved it lost the right to) or `used` (approved, then sent
+    #: again: it ran, or was refused when it did).
     status: str
 
     #: The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
@@ -456,31 +446,6 @@ class ApprovalRequest(TypedDict):
 
     #: Where to look at it and decide.
     url: str
-
-
-class ApproveScimMemberRequest(TypedDict):
-    """Approving a member of a SCIM group."""
-
-    #: The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):
-    #: you vouch for it. Approving needs `auth.read_personal`, so that you saw it unmasked.
-    email: str
-
-
-class ApprovedScimMemberResponse(TypedDict):
-    """A group member just approved."""
-
-    #: You: the group's rules now judge this member by your rights.
-    approved_by: str
-
-    failure: NotRequired[ScimSyncFailure | None]
-
-    group_id: str
-
-    #: `true` when the member's roles were brought in line with the group's rules; `false` when that
-    #: failed (see `failure`). The approval stays; the next sync that succeeds gives the roles.
-    synced: bool
-
-    user_id: str
 
 
 class AttemptResponse(TypedDict):
@@ -492,7 +457,7 @@ class AttemptResponse(TypedDict):
     attempted_at: str
 
     #: Milliseconds from sending the request to reading the answer (or the failure); `null` when nothing was sent
-    #: (the endpoint was off, the address not allowed, a sandbox).
+    #: (the endpoint was off, the address not allowed).
     duration_ms: NotRequired[int | None]
 
     #: Why it failed, in a few words; `null` when it succeeded.
@@ -535,7 +500,7 @@ class AuditEntryResponse(TypedDict):
     before: NotRequired[Any]
 
     #: Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
-    #: the actor reached the tenant: delegation or support; `via: "mcp"` when an agent or client called through MCP) when
+    #: the actor reached the tenant, e.g. `support`; `via: "mcp"` when an agent or client called through MCP) when
     #: you lack its `personal_permission`.
     details: NotRequired[Any]
 
@@ -874,16 +839,9 @@ class CanAnswer(TypedDict):
 
     permission: str
 
-    #: Why not: `unknown_permission`, `module_not_enabled` (the tenant's plan does not include the
-    #: module), `feature_not_in_plan`, `quota_exceeded` or `missing_permission` (none of your
-    #: roles grants it at this unit).
+    #: Why not: `unknown_permission`, `missing_permission` (none of your roles grants it at this unit) or
+    #: `quota_exceeded`.
     reason: NotRequired[str | None]
-
-    #: With `feature_not_in_plan`: the feature the plan must include.
-    required_feature: NotRequired[str | None]
-
-    #: With `module_not_enabled`: the module the plan must include.
-    required_module: NotRequired[str | None]
 
     used: NotRequired[int | None]
 
@@ -891,10 +849,7 @@ class CanAnswer(TypedDict):
 class CanCheck(TypedDict):
     """One question: may I use `permission` at `org_id`?"""
 
-    #: A plan feature the action needs (as a navigation item's `required_feature`), e.g. `shop.pos`.
-    feature: NotRequired[str | None]
-
-    #: A counted limit the action uses one more of, e.g. `kernel.sandboxes`.
+    #: A counted limit the action uses one more of, e.g. `auth.members`.
     limit: NotRequired[str | None]
 
     #: The organization unit; omitted: the whole tenant.
@@ -949,25 +904,6 @@ class ChangePasswordRequest(TypedDict):
     #: password recovery does - use it after a suspected compromise. Default `false`: they keep
     #: working.
     revoke_other_credentials: NotRequired[bool]
-
-
-class ChildTenantResponse(TypedDict):
-    """A tenant below this one (a child, or a child of a child…)."""
-
-    #: Levels below this tenant: 1 for a child, 2 for a grandchild…
-    depth: int
-
-    id: str
-
-    name: str
-
-    #: The tenant right above it (this tenant for a direct child).
-    parent_id: str
-
-    slug: str
-
-    #: `provisioning`, `active`, `suspended`, `maintenance` or `moving`.
-    status: str
 
 
 class ChildrenRule(TypedDict):
@@ -1395,7 +1331,8 @@ class CreateApiKeyRequest(TypedDict):
     name: str
 
     #: Bind the key to an organization unit you work in: it then acts only on data of that unit
-    #: and the units below it. Omit for the whole tenant.
+    #: and the units below it, and manages only accounts whose roles are all there (an account without a role belongs to
+    #: the whole tenant). Omit for the whole tenant.
     org_id: NotRequired[str | None]
 
     #: One of your passkeys, instead of the password: start with
@@ -1471,33 +1408,6 @@ class CreateGroupRequest(TypedDict):
     description: NotRequired[str | None]
 
     #: 1 to 200 characters, unique in the tenant (accents and case ignored).
-    name: str
-
-
-class CreateScimGroupMappingRequest(TypedDict):
-    """A new mapping rule."""
-
-    #: A SCIM group of the tenant (`GET /api/v1/auth/scim/groups`).
-    group_id: str
-
-    #: The unit where members get the role; the tenant's id for the root unit.
-    org_id: str
-
-    #: The role members get there.
-    role_id: str
-
-
-class CreateScimTokenRequest(TypedDict):
-    """A new SCIM token."""
-
-    #: Addresses or ranges (`203.0.113.0/24`) the identity provider calls from, at most 50; a call
-    #: from elsewhere gets 401. Empty or left out: any address.
-    allowed_ips: NotRequired[list[str]]
-
-    #: Days until the token stops working, 1 to 365 (default 365). Rotate before then.
-    expires_in_days: NotRequired[int | None]
-
-    #: 1–100 characters, e.g. the identity provider it is for.
     name: str
 
 
@@ -1700,10 +1610,12 @@ class CreatedEndpointResponse(TypedDict):
     #: for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
     #: `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
     #: is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
-    #: receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
+    #: receiver answered 410 Gone: turn it on once the address takes deliveries again), `creator_outside_tenant`
+    #: (the upgrade from 0.9 stopped it: someone from outside the tenant, such as a person of its former parent tenant or
+    #: support, set it up; check the address before turning it on) or `credential_revoked`
     #: (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
-    #: the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
-    #: the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
+    #: for example a key with the old `axk_` format — also for an endpoint of
+    #: the whole tenant). `null` when a person turned it off, or
     #: while it is on. Turning it on again makes you the person who answers for it.
     paused_reason: NotRequired[str | None]
 
@@ -1720,81 +1632,6 @@ class CreatedEndpointResponse(TypedDict):
     secret: str
 
 
-class CreatedScimGroupMappingResponse(TypedDict):
-    """A mapping rule just created, with what happened to each member of the group."""
-
-    created_at: str
-
-    created_by: str
-
-    group_id: str
-
-    id: str
-
-    #: Organization unit; the tenant's id is the root unit.
-    org_id: str
-
-    role_id: str
-
-    #: Members who could not be given the role (e.g. the plan's staff limit is reached), with the
-    #: error code. The rule stays; they get the role on the next sync that succeeds for them.
-    failed: list[ScimSyncFailure]
-
-    #: Members of the group whose roles were brought in line with the rule: they hold the role at
-    #: the unit now — through this rule, or because they already had it (by hand, or from another
-    #: group).
-    granted_user_ids: list[str]
-
-    #: Members waiting for approval: the SCIM token that added them to the group, or the account's
-    #: voucher (whoever's SCIM token created it or last changed its email), could not give this role,
-    #: so the rule does not give it to them — e.g. accounts or members a low-rights token created or
-    #: added. Approve each one you vouch for with
-    #: `POST /api/v1/auth/scim/groups/{group_id}/members/{user_id}/approve`.
-    waiting_user_ids: list[str]
-
-
-class CreatedScimTokenResponse(TypedDict):
-    """A SCIM token just created: the only time its secret is shown."""
-
-    #: Addresses or ranges the identity provider may call from; empty: any.
-    allowed_ips: list[str]
-
-    created_at: str
-
-    #: The user who created it.
-    created_by: str
-
-    #: State of the token's creator. A SCIM token can do only what its creator can do now. In every
-    #: case other than `active` (`disabled`, `deleted`, `missing_permission`: the creator lost
-    #: `auth.scim.manage`), every request with the token is refused with 403, reads included: create a
-    #: new token from an account with the needed roles and revoke this one. `active` does not mean the
-    #: creator still holds every role your group mappings give.
-    creator_status: ScimTokenCreatorStatus
-
-    #: When the token stops working; the identity provider then gets 401 until it holds a new
-    #: token.
-    expires_at: NotRequired[str | None]
-
-    id: str
-
-    #: Last time the identity provider used it (to within 5 minutes); `null`: never.
-    last_used_at: NotRequired[str | None]
-
-    #: Name to recognise the token, e.g. the identity provider it is set up in.
-    name: str
-
-    #: Start and end of the token, to recognise it; never the whole token.
-    prefix: str
-
-    #: Path of the SCIM endpoint on this server; put the server's public address in front of it
-    #: for the identity provider's "tenant URL" / "base URL".
-    scim_base_path: str
-
-    #: The token itself (`axscim1_…`). Paste it into the identity provider as the secret token /
-    #: API token; it is not shown again.
-    token_secret: str
-
-
 # ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.
 Currency: TypeAlias = 'str'
 
@@ -1803,10 +1640,6 @@ class CurrentTenant(TypedDict):
     """The tenant of the caller."""
 
     id: str
-
-    #: `production` (a real tenant) or `sandbox` (a test copy: partners are simulated, mail and
-    #: webhooks do not leave, nothing done here counts in the real tenant).
-    kind: NotRequired[str]
 
     #: `single` (one tenant) or `multi` (many tenants on one installation).
     mode: str
@@ -1820,12 +1653,6 @@ class CurrentTenant(TypedDict):
     #: any time (withdraw consent, refuse mail, have their data deleted).
     #: Always present.
     read_only: bool
-
-    #: Sandbox only: when it is deleted unless extended.
-    sandbox_expires_at: NotRequired[str | None]
-
-    #: Sandbox only: the real tenant it was made from.
-    sandbox_of: NotRequired[str | None]
 
     slug: str
 
@@ -1895,25 +1722,11 @@ class Data_ApiKeyResponse(TypedDict):
     data: ApiKeyResponse
 
 
-class Data_AppliedGuardrailsResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: The guardrails that limit this tenant.
-    data: AppliedGuardrailsResponse
-
-
 class Data_ApprovalRequest(TypedDict):
     """Envelope of a single result."""
 
     #: A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.
     data: ApprovalRequest
-
-
-class Data_ApprovedScimMemberResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: A group member just approved.
-    data: ApprovedScimMemberResponse
 
 
 class Data_AuditEntryResponse(TypedDict):
@@ -2002,20 +1815,6 @@ class Data_CreatedEndpointResponse(TypedDict):
     data: CreatedEndpointResponse
 
 
-class Data_CreatedScimGroupMappingResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: A mapping rule just created, with what happened to each member of the group.
-    data: CreatedScimGroupMappingResponse
-
-
-class Data_CreatedScimTokenResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: A SCIM token just created: the only time its secret is shown.
-    data: CreatedScimTokenResponse
-
-
 class Data_CurrentTenant(TypedDict):
     """Envelope of a single result."""
 
@@ -2030,11 +1829,11 @@ class Data_DeadDeliveryView(TypedDict):
     data: DeadDeliveryView
 
 
-class Data_DelegationResponse(TypedDict):
+class Data_DefaultLimits(TypedDict):
     """Envelope of a single result."""
 
-    #: A delegation: holders of a role of the parent tenant work in a child tenant with it.
-    data: DelegationResponse
+    #: The levels of every tenant that has none of its own for the key.
+    data: DefaultLimits
 
 
 class Data_DeliveryDetailResponse(TypedDict):
@@ -2152,13 +1951,6 @@ class Data_GroupResponse(TypedDict):
     data: GroupResponse
 
 
-class Data_GuardrailResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: The most permissions a tenant below this one can use.
-    data: GuardrailResponse
-
-
 class Data_Health(TypedDict):
     """Envelope of a single result."""
 
@@ -2242,20 +2034,6 @@ class Data_MfaStatusResponse(TypedDict):
 
     #: Your two-step sign-in settings.
     data: MfaStatusResponse
-
-
-class Data_MigrationDryRun(TypedDict):
-    """Envelope of a single result."""
-
-    #: The pending migrations a dry run found.
-    data: MigrationDryRun
-
-
-class Data_MigrationRun(TypedDict):
-    """Envelope of a single result."""
-
-    #: A run of the migrations of the tenant databases (placements).
-    data: MigrationRun
 
 
 class Data_ModuleInfo(TypedDict):
@@ -2424,7 +2202,7 @@ class Data_OAuthRequest(TypedDict):
 class Data_OpsBacklog(TypedDict):
     """Envelope of a single result."""
 
-    #: Backlogs of every database this server handles.
+    #: Backlogs of the installation.
     data: OpsBacklog
 
 
@@ -2448,13 +2226,6 @@ class Data_PhoneResponse(TypedDict):
 
     #: The phone number of an account.
     data: PhoneResponse
-
-
-class Data_Plan(TypedDict):
-    """Envelope of a single result."""
-
-    #: A plan: the modules, features and limit levels a tenant on it may use.
-    data: Plan
 
 
 class Data_PlatformNotice(TypedDict):
@@ -2528,13 +2299,6 @@ class Data_RegistrationResponse(TypedDict):
     data: RegistrationResponse
 
 
-class Data_RelocationPlan(TypedDict):
-    """Envelope of a single result."""
-
-    #: What a split or merge would do (dry run). Nothing is changed.
-    data: RelocationPlan
-
-
 class Data_RequestResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2568,21 +2332,6 @@ class Data_RoleResponse(TypedDict):
 
     #: A role: a named set of permissions given to users.
     data: RoleResponse
-
-
-class Data_Sandbox(TypedDict):
-    """Envelope of a single result."""
-
-    #: A sandbox: a test copy of a tenant with its configuration and no personal data. Partners are
-    #: always simulated there and mail and webhooks do not leave it.
-    data: Sandbox
-
-
-class Data_SandboxCreated(TypedDict):
-    """Envelope of a single result."""
-
-    #: A new sandbox and the job copying the configuration into it.
-    data: SandboxCreated
 
 
 class Data_SecretResponse(TypedDict):
@@ -2714,32 +2463,11 @@ class Data_TenantExportLink(TypedDict):
     data: TenantExportLink
 
 
-class Data_TenantMove(TypedDict):
+class Data_TenantLimits(TypedDict):
     """Envelope of a single result."""
 
-    #: A move of a tenant to another placement.
-    data: TenantMove
-
-
-class Data_TenantMovePlan(TypedDict):
-    """Envelope of a single result."""
-
-    #: What a move would do (dry run). Nothing is changed.
-    data: TenantMovePlan
-
-
-class Data_TenantPlanStatus(TypedDict):
-    """Envelope of a single result."""
-
-    #: A tenant's plan, what it may use and how much of each limit it uses.
-    data: TenantPlanStatus
-
-
-class Data_TenantRelocation(TypedDict):
-    """Envelope of a single result."""
-
-    #: A split or merge of tenants.
-    data: TenantRelocation
+    #: A tenant's limits and how much of each it uses.
+    data: TenantLimits
 
 
 class Data_TenantSettingState(TypedDict):
@@ -2879,9 +2607,9 @@ class Data_WorkView(TypedDict):
 
 
 class DatabaseBacklog(TypedDict):
-    """Backlog of one database."""
+    """Backlog of the database."""
 
-    #: `main`, or the placement of tenants with their own database.
+    #: `main`.
     database: str
 
     #: When the newest successful scheduled backup of this database finished; `null` when none.
@@ -2946,53 +2674,15 @@ class DeadJobView(TypedDict):
     module: str
 
 
-class DelegationRequest(TypedDict):
-    """A new delegation to a child tenant."""
+class DefaultLimits(TypedDict):
+    """The levels of every tenant that has none of its own for the key."""
 
-    #: A tenant below this one (its child, or a child of a child).
-    child_tenant_id: str
+    #: Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a
+    #: server default, like `kernel.api_rate_per_minute`, keeps that default).
+    limits: dict[str, int | None]
 
-    #: When it stops working by itself; omit for "until revoked".
-    expires_at: NotRequired[str | None]
-
-    #: The unit of the child tenant the permissions apply at; omit for its root unit.
-    org_id: NotRequired[str | None]
-
-    #: Why, 1 to 500 characters; kept in both audit logs.
-    reason: str
-
-    #: A role of this tenant. A role with every permission can only be delegated at the root
-    #: unit of the child.
-    role_id: str
-
-
-class DelegationResponse(TypedDict):
-    """A delegation: holders of a role of the parent tenant work in a child tenant with it."""
-
-    #: The tenant they may enter, with the header `Autoxide-Tenant`.
-    child_tenant_id: str
-
-    created_at: str
-
-    #: When it stops working by itself; `null`: until revoked.
-    expires_at: NotRequired[str | None]
-
-    id: str
-
-    #: The unit of the child tenant the permissions apply at.
-    org_id: str
-
-    #: The tenant that granted it (owner of the role).
-    parent_tenant_id: str
-
-    reason: str
-
-    #: When it was revoked; `null` while in force.
-    revoked_at: NotRequired[str | None]
-
-    #: The role of the parent tenant; its holders (at the parent's root unit) get its
-    #: permissions in the child.
-    role_id: str
+    #: Version of these levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: none set.
+    version: NotRequired[str | None]
 
 
 class DeleteAccountRequest(TypedDict):
@@ -3033,13 +2723,12 @@ class DeliveryDetailResponse(TypedDict):
     #: HTTP status of the last answer; `null` when there was none.
     response_status: NotRequired[int | None]
 
-    #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
-    #: (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-    #: message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+    #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up)
+    #: or `skipped` (the endpoint was turned off when the event happened: not sent; see
     #: `POST /api/v1/webhooks/{id}/replay-skipped`).
     status: str
 
-    #: The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and
+    #: The exact JSON body sent (the signed event: `type`, `timestamp`, `data`); `null` when `withheld`, and
     #: once removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for
     #: good or was skipped.
     payload: NotRequired[dict[str, Any] | None]
@@ -3079,9 +2768,8 @@ class DeliveryResponse(TypedDict):
     #: HTTP status of the last answer; `null` when there was none.
     response_status: NotRequired[int | None]
 
-    #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
-    #: (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-    #: message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+    #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up)
+    #: or `skipped` (the endpoint was turned off when the event happened: not sent; see
     #: `POST /api/v1/webhooks/{id}/replay-skipped`).
     status: str
 
@@ -3357,10 +3045,12 @@ class EndpointResponse(TypedDict):
     #: for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
     #: `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
     #: is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
-    #: receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
+    #: receiver answered 410 Gone: turn it on once the address takes deliveries again), `creator_outside_tenant`
+    #: (the upgrade from 0.9 stopped it: someone from outside the tenant, such as a person of its former parent tenant or
+    #: support, set it up; check the address before turning it on) or `credential_revoked`
     #: (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
-    #: the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
-    #: the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
+    #: for example a key with the old `axk_` format — also for an endpoint of
+    #: the whole tenant). `null` when a person turned it off, or
     #: while it is on. Turning it on again makes you the person who answers for it.
     paused_reason: NotRequired[str | None]
 
@@ -3396,7 +3086,7 @@ class EventDeprecation(TypedDict):
 class EventExampleResponse(TypedDict):
     """An example of the body sent for one kind of event."""
 
-    #: A body exactly as an endpoint receives it for this event (`type`, `timestamp`, `sandbox`, `data`), with
+    #: A body exactly as an endpoint receives it for this event (`type`, `timestamp`, `data`), with
     #: `data.payload` filled from the event's payload schema (example values, every field present). Not signed.
     body: dict[str, Any]
 
@@ -3764,67 +3454,6 @@ class FoundView(TypedDict):
     title: str
 
 
-class GraphqlError(TypedDict):
-    """One error of a GraphQL response."""
-
-    #: `code`: the stable code (the REST `code` for a field error); `status`: the REST status; other members of
-    #: the REST problem (`errors`, `current`…), `retry_after`, or `approval` for a command waiting for approval.
-    extensions: NotRequired[dict[str, Any] | None]
-
-    #: Where in the query (line, column).
-    locations: NotRequired[list[GraphqlLocation]]
-
-    #: What went wrong and what to change, in the language of `Accept-Language` for REST errors.
-    message: str
-
-    #: Which field failed: names and list indexes from the root.
-    path: NotRequired[list[GraphqlPathSegment]]
-
-
-class GraphqlLocation(TypedDict):
-    """A position in a GraphQL document."""
-
-    column: int
-
-    line: int
-
-
-# One step of an error path: a field name (or alias), or an index in a list.
-GraphqlPathSegment: TypeAlias = 'str | int'
-
-
-class GraphqlRequest(TypedDict):
-    """A GraphQL request (GraphQL over HTTP, `application/json`)."""
-
-    #: Protocol extensions some clients send (e.g. persisted query hashes); accepted and ignored.
-    extensions: NotRequired[dict[str, Any] | None]
-
-    #: Which operation of `query` to run, when it holds several.
-    operationName: NotRequired[str | None]
-
-    #: The query or mutation document.
-    query: str
-
-    #: Values of the variables the operation declares.
-    variables: NotRequired[dict[str, Any] | None]
-
-
-class GraphqlResponse(TypedDict):
-    """A GraphQL response: `data` with what could be read, `errors` for each field (or the whole request) that
-    failed.
-    """
-
-    #: The selected fields; a field that failed is `null`. Absent when the request failed before running.
-    data: NotRequired[Any]
-
-    #: What failed.
-    errors: NotRequired[list[GraphqlError]]
-
-    #: `etags`: the `ETag` of each top-level field whose REST answer has one, by response key (alias or field
-    #: name). Send it back in the field's `if_match` to change the record only if nobody changed it since.
-    extensions: NotRequired[dict[str, Any] | None]
-
-
 class GroupMemberResponse(TypedDict):
     """A unit in a group."""
 
@@ -3869,37 +3498,6 @@ class GuardianInput(TypedDict):
 
     #: `parent`, `guardian` or `court_appointed` (a representative appointed by a court).
     relation: str
-
-
-class GuardrailRequest(TypedDict):
-    """A guardrail to set."""
-
-    #: The permissions roles of that tenant may grant at most (see
-    #: `GET /api/v1/auth/permissions`). `[]` leaves no permission.
-    max_permissions: list[str]
-
-
-class GuardrailResponse(TypedDict):
-    """The most permissions a tenant below this one can use."""
-
-    #: The permissions roles there may still grant, sorted by name. Any other permission is
-    #: refused with `permission_denied` and `reason: outside_guardrail`, even for administrators.
-    max_permissions: list[str]
-
-    #: The tenant above it that set the guardrail.
-    set_by_tenant_id: str
-
-    #: The tenant limited by the guardrail (and every tenant below it).
-    tenant_id: str
-
-    updated_at: str
-
-    #: Who set it last, and when.
-    updated_by: str
-
-    #: Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or
-    #: removing it.
-    version: str
 
 
 class Health(TypedDict):
@@ -4124,6 +3722,7 @@ class InvitationResponse(TypedDict):
 
     id: str
 
+    #: Who invited: their permissions count again when it is accepted. For an AI agent's invitation, who approved it.
     invited_by: NotRequired[str | None]
 
     name: str
@@ -4198,8 +3797,8 @@ class LastDelivery(TypedDict):
     #: HTTP status the endpoint answered with, on the last attempt; `null` when it did not answer.
     response_status: NotRequired[int | None]
 
-    #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
-    #: (kept in the sandbox message box) — the same values as a delivery's `status`.
+    #: `pending` (sending or waiting for a retry), `succeeded` or `failed` (gave up)
+    #: — the same values as a delivery's `status`.
     status: str
 
 
@@ -4243,7 +3842,7 @@ class LimitStatus(TypedDict):
     #: `count` (records that exist), `amount` (amount in use, in `unit`) or `metered` (used this month, UTC).
     kind: str
 
-    #: Most allowed; `null`: not limited (unlimited, or the plan does not set it).
+    #: Most allowed; `null`: not limited.
     max: NotRequired[int | None]
 
     #: Module that declared it.
@@ -4252,8 +3851,16 @@ class LimitStatus(TypedDict):
     #: Unit of an `amount` limit (e.g. `bytes`); `null` otherwise.
     unit: NotRequired[str | None]
 
-    #: In use (this month for a `metered` limit); `null` when not counted (a tenant with no plan is not counted).
+    #: In use (this month for a `metered` limit); `null` when not counted (a tenant with no level is not counted).
     used: NotRequired[int | None]
+
+
+class LimitsInput(TypedDict):
+    """The levels to set."""
+
+    #: Level of each limit by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited. Replaces the
+    #: whole map: a key left out has no level afterwards, `{}` removes every level.
+    limits: dict[str, int | None]
 
 
 class LinkStartRequest(TypedDict):
@@ -4277,15 +3884,15 @@ class LinkStartRequest(TypedDict):
 class LoggedRequest(TypedDict):
     """One call in the log of the tenant."""
 
-    #: How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform
+    #: How the caller entered the tenant: `direct` or `support` (platform
     #: staff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.
     access: str
 
-    #: The delegation or support grant the caller entered through; filter by it to see every call made under
+    #: The support grant the caller entered through; filter by it to see every call made under
     #: one grant.
     access_id: NotRequired[str | None]
 
-    #: `user`, `agent`, `service`, `system`, `support`, `app` or `scim`.
+    #: `user`, `agent`, `service`, `system`, `support` or `app`.
     actor_kind: str
 
     #: The API key used, when the call came with one; for an OAuth client, its grant.
@@ -4498,9 +4105,8 @@ class ManagedApiKeyResponse(TypedDict):
 class MeResponse(TypedDict):
     """The signed-in user and what they may do."""
 
-    #: How you are in that tenant: `direct` (your own tenant), `delegation` (a parent tenant's
-    #: delegation, `GET /api/v1/auth/me/tenants`) or `support` (platform staff with a support
-    #: grant).
+    #: How you are in that tenant: `direct` (your own tenant) or `support` (platform staff with a
+    #: support grant, `GET /api/v1/auth/me/tenants`).
     access: str
 
     #: `true` when a role grants every permission (the `admin` role); `permissions`
@@ -4520,7 +4126,7 @@ class MeResponse(TypedDict):
     #: password through `POST /api/v1/auth/password-reset`.
     has_password: bool
 
-    #: With `delegation` or `support`: the tenant your account belongs to (the profile fields
+    #: With `support`: the tenant your account belongs to (the profile fields
     #: above are of that account); `null` when `direct`.
     home_tenant_id: NotRequired[str | None]
 
@@ -4532,8 +4138,7 @@ class MeResponse(TypedDict):
 
     #: `true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that
     #: role's permissions are left out of `permissions` until you turn on an authenticator app
-    #: (`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the
-    #: delegated roles and the `auth.require_mfa` setting of your own tenant or of this one.
+    #: (`POST /api/v1/auth/me/mfa/totp`) or add a passkey.
     mfa_required: bool
 
     #: Display name.
@@ -4663,61 +4268,6 @@ class MfaStatusResponse(TypedDict):
     totp_enabled: bool
 
 
-class MigrationDryRun(TypedDict):
-    """The pending migrations a dry run found."""
-
-    #: Always `true`.
-    dry_run: bool
-
-    #: Per placement, the migrations that would run (empty: up to date).
-    pending: list[PlacementMigrationList]
-
-
-class MigrationRun(TypedDict):
-    """A run of the migrations of the tenant databases (placements)."""
-
-    #: Migrations applied, per placement done (also when a later placement failed).
-    applied: list[PlacementMigrationList]
-
-    created_at: str
-
-    #: Why it failed: the placement and its error. Fix it and start a new run; what is already
-    #: applied is skipped.
-    error: NotRequired[str | None]
-
-    #: The release a rollback goes from; `null` for a placement run.
-    from_version: NotRequired[str | None]
-
-    id: str
-
-    #: `placements` (migrations of the tenant databases) or `rollback` (`autoxide rollback --to`).
-    kind: str
-
-    #: The placement it runs on; `null`: every placement, by name.
-    placement: NotRequired[str | None]
-
-    requested_by: NotRequired[str | None]
-
-    #: `pending`, `running`, `done` or `failed`.
-    status: str
-
-    #: The release a rollback goes to; `null` for a placement run.
-    to_version: NotRequired[str | None]
-
-    updated_at: str
-
-
-class MigrationRunRequest(TypedDict):
-    """What to migrate."""
-
-    #: `true`: only list the migrations that would run, change nothing. Default `false`.
-    dry_run: NotRequired[bool]
-
-    #: Name of one placement; omitted: every placement (not `main`, which the server migrates
-    #: before it starts).
-    placement: NotRequired[str | None]
-
-
 class MobileView(TypedDict):
     """Where an item goes on a phone."""
 
@@ -4827,20 +4377,8 @@ class ModuleEvent(TypedDict):
     stream_recipient: NotRequired[bool]
 
 
-class ModuleFeature(TypedDict):
-    """A feature a plan can turn on or off."""
-
-    description: str
-
-    key: str
-
-
 class ModuleInfo(TypedDict):
     """A module installed in this server, and everything it declares."""
-
-    #: `true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant
-    #: whose plan does not include the module gets `403 module_not_enabled` from its endpoints.
-    always_enabled: bool
 
     content: NotRequired[ModuleContent | None]
 
@@ -4853,9 +4391,6 @@ class ModuleInfo(TypedDict):
     #: Events the module emits.
     events: list[ModuleEvent]
 
-    #: Features of the module that a plan turns on or off (`<module>.<name>`).
-    features: list[ModuleFeature]
-
     #: `true` for the modules the server always installs (`kernel`, `antispam`).
     internal: bool
 
@@ -4865,7 +4400,7 @@ class ModuleInfo(TypedDict):
     #: Languages, besides English, the module's error messages are translated to.
     languages: list[str]
 
-    #: Limits of the module that a plan sets (`<module>.<name>`).
+    #: Limits of the module that the operator can set per tenant (`<module>.<name>`).
     limits: list[ModuleLimit]
 
     #: Database migrations of the module, in the order they apply.
@@ -4884,7 +4419,7 @@ class ModuleInfo(TypedDict):
     #: MCP prompts (templates for common jobs) the module offers at `/mcp`.
     prompts: list[ModulePrompt]
 
-    #: Modules this module uses; a plan that turns this module on must turn them on too.
+    #: Modules this module uses.
     requires: list[str]
 
     #: MCP resources (read-only documents) the module offers at `/mcp`.
@@ -4905,7 +4440,7 @@ class ModuleInfo(TypedDict):
 
 
 class ModuleLimit(TypedDict):
-    """A limit a plan can set."""
+    """A limit the operator can set per tenant."""
 
     description: str
 
@@ -4915,7 +4450,7 @@ class ModuleLimit(TypedDict):
     #: (use within a period, back to 0 at its start, see `period`).
     kind: str
 
-    #: When set, a plan can also cap each part separately with the key `<key>.<part>`; this says
+    #: When set, a level can also cap each part separately with the key `<key>.<part>`; this says
     #: what a part is (e.g. `unit type`: `organizations.units.store` caps units of type `store`).
     parts: NotRequired[str | None]
 
@@ -4973,7 +4508,7 @@ class ModulePromptArgument(TypedDict):
 
 
 class ModuleQueue(TypedDict):
-    """Jobs and events of one module on one database."""
+    """Jobs and events of one module."""
 
     #: Events whose delivery failed for good.
     events_dead: int
@@ -5102,19 +4637,18 @@ class MyPermission(TypedDict):
 class MyTenantResponse(TypedDict):
     """A tenant you can work in."""
 
-    #: `direct` (your own tenant), `delegation` (a parent tenant let your role in) or
-    #: `support` (time-limited platform support access).
+    #: `direct` (your own tenant) or `support` (time-limited platform support access).
     access: str
 
-    #: The delegation or support grant; `null` for `direct`.
+    #: The support grant; `null` for `direct`.
     access_id: NotRequired[str | None]
 
     #: Send it in the header `Autoxide-Tenant` to work there.
     id: str
 
     #: `true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a
-    #: passkey) before your roles there work: some of them (`direct`, `delegation`) or all of them
-    #: (`support`, which cannot be entered until then) are held back.
+    #: passkey) before your roles there work: some of them (`direct`) or all of them (`support`,
+    #: which cannot be entered until then) are held back.
     mfa_required: bool
 
     name: str
@@ -5153,14 +4687,8 @@ class NavItemView(TypedDict):
 
     mobile: NotRequired[MobileView | None]
 
-    required_feature: NotRequired[str | None]
-
     #: Label of the sub-group in the row of tabs, when there is one.
     section: NotRequired[str | None]
-
-    #: `available`, or `locked` when the tenant's plan lacks `required_feature` (show it with a
-    #: lock and a way to upgrade, do not hide it).
-    state: str
 
 
 class NavigationView(TypedDict):
@@ -5170,52 +4698,11 @@ class NavigationView(TypedDict):
     groups: list[NavGroupView]
 
 
-class NewPlan(TypedDict):
-    """A new plan."""
-
-    #: Stable code: 1 to 64 lower-case letters, digits, `_` and `-`; unique.
-    code: str
-
-    #: Features the plan switches on; `["*"]` (the default): every feature.
-    features: NotRequired[list[str] | None]
-
-    #: Make it the plan of every tenant with none assigned (the previous default stops being one).
-    is_default: NotRequired[bool]
-
-    #: Level of each limit by key; `null`: unlimited. Unlisted limits do not limit the tenant.
-    limits: NotRequired[dict[str, int | None]]
-
-    #: Modules the plan includes; `["*"]` (the default): every module.
-    modules: NotRequired[list[str] | None]
-
-    #: Name shown to people, 1 to 200 characters.
-    name: str
-
-
-class NewSandbox(TypedDict):
-    """A new sandbox."""
-
-    #: 1 to 200 characters.
-    name: str
-
-    #: Products to copy (0 by default), at most `AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS`.
-    products: NotRequired[int | None]
-
-    #: Role of your tenant whose holders may enter the sandbox; the `admin` role when omitted.
-    role_id: NotRequired[str | None]
-
-
 class NewTenant(TypedDict):
     """A new tenant."""
 
     #: 1 to 200 characters.
     name: str
-
-    #: Parent tenant, for chains.
-    parent_id: NotRequired[str | None]
-
-    #: Name of the placement for its data; `main` (the platform's database) when omitted.
-    placement: NotRequired[str | None]
 
     #: 1 to 63 lower-case letters, digits and `-`, not starting or ending with `-`.
     slug: str
@@ -5243,8 +4730,8 @@ class NoticeRequest(TypedDict):
     #: `true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so
     #: consents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier
     #: consents keep counting, unless the key changed after the previous version (then the stored `reconsent` is
-    #: `true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a
-    #: merged tenant, or changes `legal_basis`.
+    #: `true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use was published by
+    #: another tenant (`inherited`), or changes `legal_basis`.
     reconsent: NotRequired[bool | None]
 
     sensitive: NotRequired[bool]
@@ -6183,10 +5670,11 @@ class OAuthTokenResponse(TypedDict):
 
 
 class OpsBacklog(TypedDict):
-    """Backlogs of every database this server handles."""
+    """Backlogs of the installation."""
 
     checked_at: str
 
+    #: One entry: the database that holds every tenant.
     databases: list[DatabaseBacklog]
 
 
@@ -6238,10 +5726,6 @@ Page_BreachResponse: TypeAlias = 'Page[BreachResponse]'
 
 
 # One page of a list.
-Page_ChildTenantResponse: TypeAlias = 'Page[ChildTenantResponse]'
-
-
-# One page of a list.
 Page_ConnectionWebhook: TypeAlias = 'Page[ConnectionWebhook]'
 
 
@@ -6259,10 +5743,6 @@ Page_DeadDeliveryView: TypeAlias = 'Page[DeadDeliveryView]'
 
 # One page of a list.
 Page_DeadJobView: TypeAlias = 'Page[DeadJobView]'
-
-
-# One page of a list.
-Page_DelegationResponse: TypeAlias = 'Page[DelegationResponse]'
 
 
 # One page of a list.
@@ -6318,10 +5798,6 @@ Page_GroupResponse: TypeAlias = 'Page[GroupResponse]'
 
 
 # One page of a list.
-Page_GuardrailResponse: TypeAlias = 'Page[GuardrailResponse]'
-
-
-# One page of a list.
 Page_IdentityResponse: TypeAlias = 'Page[IdentityResponse]'
 
 
@@ -6367,10 +5843,6 @@ Page_MembershipResponse: TypeAlias = 'Page[MembershipResponse]'
 
 # One page of a list.
 Page_MembershipRowResponse: TypeAlias = 'Page[MembershipRowResponse]'
-
-
-# One page of a list.
-Page_MigrationRun: TypeAlias = 'Page[MigrationRun]'
 
 
 # One page of a list.
@@ -6430,14 +5902,6 @@ Page_PermissionResponse: TypeAlias = 'Page[PermissionResponse]'
 
 
 # One page of a list.
-Page_Placement: TypeAlias = 'Page[Placement]'
-
-
-# One page of a list.
-Page_Plan: TypeAlias = 'Page[Plan]'
-
-
-# One page of a list.
 Page_ProviderResponse: TypeAlias = 'Page[ProviderResponse]'
 
 
@@ -6467,26 +5931,6 @@ Page_RoleResponse: TypeAlias = 'Page[RoleResponse]'
 
 # One page of a list.
 Page_RuleVersion: TypeAlias = 'Page[RuleVersion]'
-
-
-# One page of a list.
-Page_Sandbox: TypeAlias = 'Page[Sandbox]'
-
-
-# One page of a list.
-Page_SandboxMessage: TypeAlias = 'Page[SandboxMessage]'
-
-
-# One page of a list.
-Page_ScimGroupMappingResponse: TypeAlias = 'Page[ScimGroupMappingResponse]'
-
-
-# One page of a list.
-Page_ScimGroupSummaryResponse: TypeAlias = 'Page[ScimGroupSummaryResponse]'
-
-
-# One page of a list.
-Page_ScimTokenResponse: TypeAlias = 'Page[ScimTokenResponse]'
 
 
 # One page of a list.
@@ -6711,121 +6155,6 @@ class PhoneResponse(TypedDict):
     #: Version of the record: an administrator sends it as it is in `If-Match` (MCP: `version`) when changing or removing
     #: the number. `null`: there is no record yet (`If-None-Match: *`).
     version: NotRequired[str | None]
-
-
-class Placement(TypedDict):
-    """Where tenants' data is kept: one database. Connection URLs are never shown."""
-
-    #: `sqlite` or `postgres`.
-    backend: str
-
-    created_at: str
-
-    id: str
-
-    #: `shared` (many tenants) or `dedicated` (one tenant).
-    kind: str
-
-    name: str
-
-    #: `ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`.
-    schema_state: str
-
-    storage: NotRequired[PlacementStorage | None]
-
-
-class PlacementMigrationList(TypedDict):
-    """Migrations of one placement."""
-
-    #: `<module>/<migration>`: pending ones for a dry run, applied ones for a run.
-    migrations: list[str]
-
-    placement: str
-
-
-class PlacementStorage(TypedDict):
-    """Where a placement keeps its tenants' files. Access keys are never shown."""
-
-    #: Bucket (`s3`).
-    bucket: NotRequired[str | None]
-
-    #: Whether an access key is stored (`s3`); its value is never shown.
-    credentials: bool
-
-    #: Directory on the server (`local`).
-    dir: NotRequired[str | None]
-
-    #: Address of the S3-compatible service (`s3`); `null` for Amazon S3.
-    endpoint: NotRequired[str | None]
-
-    #: `local` (a directory on the server), `s3` (an S3 or S3-compatible bucket), or
-    #: `unreadable` (the stored settings cannot be decrypted with the configured secret key).
-    kind: str
-
-    #: Folder inside the bucket (`s3`).
-    prefix: NotRequired[str | None]
-
-    #: Region of the bucket (`s3`).
-    region: NotRequired[str | None]
-
-
-class Plan(TypedDict):
-    """A plan: the modules, features and limit levels a tenant on it may use."""
-
-    #: Stable code, unique (`basic`, `pro`).
-    code: str
-
-    created_at: str
-
-    #: Features switched on; `["*"]`: every feature.
-    features: list[str]
-
-    id: str
-
-    #: The plan of every tenant that has no plan assigned. At most one plan is the default.
-    is_default: bool
-
-    #: Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.
-    #: A limit the plan does not list does not limit the tenant (a limit with a server default, like
-    #: `kernel.sandboxes`, keeps that default).
-    limits: dict[str, int | None]
-
-    #: Modules a tenant on the plan may use; `["*"]`: every module. Foundation modules (`auth`, `files`…) are
-    #: always on whatever the plan says.
-    modules: list[str]
-
-    name: str
-
-    updated_at: str
-
-
-class PlanChanges(TypedDict):
-    """Changes to a plan; a field left out stays as it is."""
-
-    #: Replaces the list of features (`["*"]`: every feature).
-    features: NotRequired[list[str] | None]
-
-    #: `true`: make it the default plan; `false`: there is no default plan afterwards if it was the one.
-    is_default: NotRequired[bool | None]
-
-    #: Replaces every limit level (send the whole map).
-    limits: NotRequired[dict[str, int | None] | None]
-
-    #: Replaces the list of modules (`["*"]`: every module).
-    modules: NotRequired[list[str] | None]
-
-    #: New name shown to people, 1 to 200 characters.
-    name: NotRequired[str | None]
-
-
-class PlanSummary(TypedDict):
-    """A plan, in short."""
-
-    code: str
-
-    id: str
-
-    name: str
 
 
 class PlatformNotice(TypedDict):
@@ -7153,7 +6482,7 @@ class PurposeResponse(TypedDict):
 
     id: str
 
-    #: The notice in use was published by a tenant that was merged into this one: publish your own notice version
+    #: The notice in use was published by another tenant, and names it as the controller: publish your own notice version
     #: before asking for consent.
     inherited: bool
 
@@ -7350,196 +6679,6 @@ class RelationInfo(TypedDict):
     #: The permissions it gives on the shared record. The person receiving the share must still hold each
     #: permission somewhere (a share widens which records a permission reaches, it never adds a permission).
     permissions: list[str]
-
-
-class RelocationAsk(TypedDict):
-    """What a tenant asks the platform staff to do."""
-
-    #: Merge: id or slug of the tenant to join.
-    into: NotRequired[str | None]
-
-    #: `split`: a branch of your tenant becomes a tenant of its own. `merge`: your tenant joins
-    #: `into`.
-    kind: RelocationKind
-
-    #: Split: wished name of the new tenant.
-    name: NotRequired[str | None]
-
-    #: Split: the root unit of the branch.
-    org_id: NotRequired[str | None]
-
-    #: Split: wished placement (database), if the platform offers a choice.
-    placement: NotRequired[str | None]
-
-    #: Why (contract, consent of the people whose data moves).
-    reason: str
-
-    #: Split: wished slug of the new tenant.
-    slug: NotRequired[str | None]
-
-    #: Merge: the unit of `into` to go under.
-    under_org: NotRequired[str | None]
-
-
-class RelocationBlocker(TypedDict):
-    """Something that blocks a split or merge."""
-
-    #: Stable code, the same as the error a real run would answer.
-    code: str
-
-    message: str
-
-
-class RelocationConflict(TypedDict):
-    """Rows that cannot move as they are: a reference across the boundary or a unique value taken in
-    the target.
-    """
-
-    #: `reference` (a row that stays points to a row that goes, or the other way), `unique` (the
-    #: target tenant, or for a value unique across tenants any row of the target database, already has the value),
-    #: `one_per_tenant` (both tenants have their row of a table with one row per tenant, not declared as such),
-    #: `taken` (another tenant of the target database holds the primary key) or a code of the module.
-    code: str
-
-    #: Rows in conflict.
-    count: int
-
-    message: str
-
-    #: Keys of the first rows in conflict (at most 20).
-    rows: list[str]
-
-    table: str
-
-
-# Split or merge.
-RelocationKind: TypeAlias = 'Literal["split", "merge"]'
-
-
-class RelocationPlan(TypedDict):
-    """What a split or merge would do (dry run). Nothing is changed."""
-
-    blocking: list[RelocationBlocker]
-
-    conflicts: list[RelocationConflict]
-
-    kind: RelocationKind
-
-    #: Split: the root unit of the branch. Merge: the unit of the receiving tenant the merged
-    #: tenant goes under.
-    org_id: str
-
-    #: Placement (database) of the target.
-    placement: str
-
-    #: `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
-    #: blocking reasons about tables its data export leaves out are replaced by one blocker
-    #: `tenancy.relocation_withheld` (no count; `ready` stays as it was).
-    ready: bool
-
-    #: Rows that move or are copied.
-    rows: int
-
-    source: str
-
-    #: Tenant whose rows go.
-    source_tenant_id: str
-
-    #: Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
-    #: out, and `rows` then counts without them).
-    tables: list[RelocationTable]
-
-    target: str
-
-    #: Tenant that receives them (split: the new tenant, its id is the id of the branch unit).
-    target_tenant_id: str
-
-    warnings: list[RelocationWarning]
-
-
-class RelocationRequest(TypedDict):
-    """A split or merge of tenants to run (platform staff)."""
-
-    #: Only report what would happen, changing nothing. Defaults to `true`: send `false` to run.
-    dry_run: NotRequired[bool]
-
-    #: Merge: id or slug of the tenant that receives the rows.
-    into: NotRequired[str | None]
-
-    #: Split: the new tenant is a child of the source tenant. Defaults to `true`.
-    keep_parent: NotRequired[bool]
-
-    #: `split`: a branch of `tenant` becomes a tenant of its own. `merge`: `tenant` joins `into`.
-    kind: RelocationKind
-
-    #: Split: name of the new tenant.
-    name: NotRequired[str | None]
-
-    #: Split: the root unit of the branch. The new tenant gets this id.
-    org_id: NotRequired[str | None]
-
-    #: Split: placement (database) of the new tenant; it must be another database than the
-    #: source tenant's.
-    placement: NotRequired[str | None]
-
-    #: Why the data moves between tenants (contract, consent); kept with the run and in the audit
-    #: log.
-    reason: str
-
-    #: Carry out this request of a tenant (from `POST /tenant/relocation-requests`); the other
-    #: fields still apply.
-    request_id: NotRequired[str | None]
-
-    #: Split: slug of the new tenant.
-    slug: NotRequired[str | None]
-
-    #: Id or slug of the tenant whose rows go (split: the tenant with the branch; merge: the
-    #: tenant that is merged).
-    tenant: str
-
-    #: Merge: the unit of `into` that the root of the merged tenant goes under.
-    under_org: NotRequired[str | None]
-
-
-class RelocationTable(TypedDict):
-    """What happens to one table."""
-
-    #: `move` (copied to the target, then deleted from the source), `copy` (the source keeps
-    #: them too), `stay`, `drain` (due queue rows that must run first), `drop` (merge: the receiving tenant has its
-    #: own row of a table with one row per tenant, which stays; the merged tenant's rows are dropped), `combine` (merge:
-    #: the module folds the merged tenant's row into the receiving tenant's) or `custom`.
-    action: str
-
-    #: Merge: rows whose key the target already has, such as the copy made when the tenant was split. They are not
-    #: copied: the target's rows stay as they are. For a table with one row per tenant: 1 when the target has its own.
-    existing: int
-
-    #: Split, action `move`: of `rows`, those the source keeps as well because something that stays uses them (a file two
-    #: records share, a category of a unit above the branch): copied, not moved.
-    kept: int
-
-    #: The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,
-    #: `follow_leaving`, `shared_from_above`, `by_record`, `held_by`, `tenant_wide`, `one_per_tenant`, `must_be_empty`,
-    #: `handled_by` or `custom`.
-    policy: str
-
-    #: Rows concerned.
-    rows: int
-
-    #: Action `drain`: jobs waiting for a later time that go with their record and run at the target.
-    scheduled: int
-
-    table: str
-
-
-class RelocationWarning(TypedDict):
-    """Something the operator should know; it does not block."""
-
-    code: str
-
-    message: str
-
-    table: str
 
 
 class Reminders(TypedDict):
@@ -7952,281 +7091,6 @@ class RuleVersion(TypedDict):
     sources: list[str]
 
 
-class Sandbox(TypedDict):
-    """A sandbox: a test copy of a tenant with its configuration and no personal data. Partners are
-    always simulated there and mail and webhooks do not leave it.
-    """
-
-    created_at: str
-
-    #: When it is deleted unless extended.
-    expires_at: NotRequired[str | None]
-
-    #: Id of the sandbox tenant: send it in `Autoxide-Tenant` to work inside it.
-    id: str
-
-    name: str
-
-    #: Products asked to copy.
-    products: int
-
-    #: Role of the real tenant whose holders may enter the sandbox; `null`: the `admin` role.
-    role_id: NotRequired[str | None]
-
-    #: The real tenant it was made from.
-    sandbox_of: str
-
-    slug: str
-
-    #: `provisioning` (being copied), `active`, `suspended` (expired, being deleted) or `deleted`.
-    status: str
-
-
-class SandboxCreated(TypedDict):
-    """A new sandbox and the job copying the configuration into it."""
-
-    created_at: str
-
-    #: When it is deleted unless extended.
-    expires_at: NotRequired[str | None]
-
-    #: Id of the sandbox tenant: send it in `Autoxide-Tenant` to work inside it.
-    id: str
-
-    name: str
-
-    #: Products asked to copy.
-    products: int
-
-    #: Role of the real tenant whose holders may enter the sandbox; `null`: the `admin` role.
-    role_id: NotRequired[str | None]
-
-    #: The real tenant it was made from.
-    sandbox_of: str
-
-    slug: str
-
-    #: `provisioning` (being copied), `active`, `suspended` (expired, being deleted) or `deleted`.
-    status: str
-
-    #: The background job copying the configuration; follow it at
-    #: `GET /api/v1/kernel/jobs/{id}`. The sandbox becomes `active` when it is done.
-    job_id: NotRequired[str | None]
-
-
-class SandboxMessage(TypedDict):
-    """Something the sandbox would have sent out and kept instead: an SMS, a push notification, a mail to
-    someone who is not staff of the tenant, or a webhook to a URL not allowed.
-    """
-
-    #: Details of the call (amounts, text, payload).
-    body: Any
-
-    #: `sms`, `push`, `mail` or `webhook`.
-    channel: str
-
-    created_at: str
-
-    id: str
-
-    #: The partner or module, e.g. `smtp`, `webhooks`.
-    provider: str
-
-    #: `simulated` (partners are always simulated in a sandbox), `recipient_not_allowed` (mail
-    #: to someone who cannot enter the sandbox) or `url_not_allowed` (webhook URL not listed in
-    #: the tenant setting `kernel.sandbox.webhook_urls`).
-    reason: str
-
-    #: Address, phone number or URL it was meant for.
-    recipient: NotRequired[str | None]
-
-    #: Subject or short title.
-    subject: NotRequired[str | None]
-
-
-class ScimErrorBody(TypedDict):
-    """A SCIM error (`urn:ietf:params:scim:api:messages:2.0:Error`, RFC 7644 §3.12)."""
-
-    #: What went wrong, for people.
-    detail: str
-
-    schemas: list[str]
-
-    #: `invalidFilter`, `uniqueness`, `mutability`, `invalidSyntax`, `invalidPath`, `noTarget`
-    #: or `invalidValue`, when one applies.
-    scimType: NotRequired[str | None]
-
-    #: The HTTP status, as a string.
-    status: str
-
-
-class ScimGroup(TypedDict):
-    """A SCIM Group (RFC 7643 §4.2): a group of the identity provider. Mapping rules of the tenant
-    (`/api/v1/auth/scim/group-mappings`) turn its members into holders of roles at units.
-    """
-
-    #: Name of the group, unique in the tenant (compared without case). Required.
-    displayName: str
-
-    #: Id of the group at the identity provider; unique in the tenant.
-    externalId: NotRequired[str | None]
-
-    #: Id given by Autoxide; read-only.
-    id: NotRequired[str | None]
-
-    #: Members: `value` is the id of a SCIM User of the tenant.
-    members: NotRequired[list[Any] | None]
-
-    schemas: NotRequired[list[str] | None]
-
-
-class ScimGroupMappingResponse(TypedDict):
-    """A mapping rule: members of the group hold the role at the unit."""
-
-    created_at: str
-
-    created_by: str
-
-    group_id: str
-
-    id: str
-
-    #: Organization unit; the tenant's id is the root unit.
-    org_id: str
-
-    role_id: str
-
-
-class ScimGroupSummaryResponse(TypedDict):
-    """A group pushed by the identity provider, for administrators."""
-
-    display_name: str
-
-    external_id: NotRequired[str | None]
-
-    id: str
-
-    #: How many mapping rules it has; `0`: its members get no roles from it (also listed in the
-    #: work inbox as `auth.scim_unmapped_groups`).
-    mappings: int
-
-    #: How many people are in it.
-    members: int
-
-    updated_at: str
-
-
-class ScimListResponse(TypedDict):
-    """A SCIM list (`urn:ietf:params:scim:api:messages:2.0:ListResponse`, RFC 7644 §3.4.2)."""
-
-    #: The resources of this page.
-    Resources: list[Any]
-
-    #: How many resources this page holds.
-    itemsPerPage: int
-
-    schemas: list[str]
-
-    #: 1-based index of the first resource of this page.
-    startIndex: int
-
-    #: How many resources match the filter, on every page.
-    totalResults: int
-
-
-class ScimPatch(TypedDict):
-    """A SCIM PATCH request (`urn:ietf:params:scim:api:messages:2.0:PatchOp`, RFC 7644 §3.5.2)."""
-
-    #: `op` (`add`, `replace`, `remove`, any case), `path` (`attr`, `attr.sub`,
-    #: `attr[filter]`, `attr[filter].sub`) and `value`. Without `path`, `value` is an object of
-    #: attributes.
-    Operations: list[Any]
-
-    schemas: list[str]
-
-
-class ScimSyncFailure(TypedDict):
-    """A member a SCIM sync could not update."""
-
-    #: Stable error code, e.g. `limit_exceeded`.
-    code: str
-
-    #: What went wrong, in English.
-    message: str
-
-    user_id: str
-
-
-# State of the person who created a SCIM token.
-ScimTokenCreatorStatus: TypeAlias = 'Literal["active", "disabled", "deleted", "missing_permission"]'
-
-
-class ScimTokenResponse(TypedDict):
-    """A SCIM token of the tenant, without its secret."""
-
-    #: Addresses or ranges the identity provider may call from; empty: any.
-    allowed_ips: list[str]
-
-    created_at: str
-
-    #: The user who created it.
-    created_by: str
-
-    #: State of the token's creator. A SCIM token can do only what its creator can do now. In every
-    #: case other than `active` (`disabled`, `deleted`, `missing_permission`: the creator lost
-    #: `auth.scim.manage`), every request with the token is refused with 403, reads included: create a
-    #: new token from an account with the needed roles and revoke this one. `active` does not mean the
-    #: creator still holds every role your group mappings give.
-    creator_status: ScimTokenCreatorStatus
-
-    #: When the token stops working; the identity provider then gets 401 until it holds a new
-    #: token.
-    expires_at: NotRequired[str | None]
-
-    id: str
-
-    #: Last time the identity provider used it (to within 5 minutes); `null`: never.
-    last_used_at: NotRequired[str | None]
-
-    #: Name to recognise the token, e.g. the identity provider it is set up in.
-    name: str
-
-    #: Start and end of the token, to recognise it; never the whole token.
-    prefix: str
-
-
-class ScimUser(TypedDict):
-    """A SCIM User (RFC 7643 §4.1), as Autoxide stores it: the staff account of the tenant."""
-
-    #: `false` disables the account at once: its sessions, refresh tokens and API keys are
-    #: revoked in the same transaction. `"True"` / `"False"` strings are accepted.
-    active: NotRequired[bool | None]
-
-    #: Name shown in Autoxide; else `name.formatted`, else given and family name, else `userName`.
-    displayName: NotRequired[str | None]
-
-    #: Work email: the `primary` one, else the first; when absent, `userName` must be an email.
-    emails: NotRequired[list[Any] | None]
-
-    #: Id of the person at the identity provider; unique in the tenant, compared with case.
-    externalId: NotRequired[str | None]
-
-    #: Groups the user is in (read-only; change them through `/Groups`).
-    groups: NotRequired[list[Any] | None]
-
-    #: Id given by Autoxide (the account id); read-only.
-    id: NotRequired[str | None]
-
-    #: `givenName`, `familyName`, `formatted`.
-    name: NotRequired[Any]
-
-    #: `urn:ietf:params:scim:schemas:core:2.0:User`.
-    schemas: NotRequired[list[str] | None]
-
-    #: Unique sign-in name at the identity provider, compared without case. Required.
-    userName: str
-
-
 class SecretResponse(TypedDict):
     """A new signing secret, shown only once."""
 
@@ -8512,8 +7376,8 @@ class SubjectConsentRequest(TypedDict):
 class SubjectDataRequest(TypedDict):
     """How to find what the other modules hold about a data subject."""
 
-    #: `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a
-    #: subject of a merged tenant). What they hold stays there. No effect for kind `contact`: its id is known, so the
+    #: `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (the
+    #: secret key it was hashed with was removed). What they hold stays there. No effect for kind `contact`: its id is known, so the
     #: modules are always asked.
     skip_modules: NotRequired[bool | None]
 
@@ -8911,12 +7775,6 @@ class Tenant(TypedDict):
 
     name: str
 
-    #: Parent tenant, when the tenant belongs to a chain.
-    parent_id: NotRequired[str | None]
-
-    #: Name of the placement (database) that keeps its data.
-    placement: str
-
     #: Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
     #: deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
     read_only: bool
@@ -8925,8 +7783,8 @@ class Tenant(TypedDict):
     slug: str
 
     #: `provisioning`, `active`, `suspended` (every request is refused with
-    #: `403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant
-    #: is waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every
+    #: `403 tenant_suspended`), `abandoned` (provisioning never finished and the tenant
+    #: is waiting to be deleted: it can only be deleted) or `deleted` (its data was deleted; every
     #: request answers `404 tenant_not_found`).
     status: str
 
@@ -8968,7 +7826,8 @@ class TenantDomain(TypedDict):
 
     id: str
 
-    #: Last time the DNS record was looked up.
+    #: Last time the DNS record was looked up; for a `verified` domain, the last daily check or the last lookup
+    #: that found the record. Kept when a removed or failed domain is added again.
     last_checked_at: NotRequired[str | None]
 
     #: Node of the tenant's organization tree the domain belongs to (e.g. one store's own
@@ -9010,27 +7869,8 @@ class TenantDomainRecord(TypedDict):
     value: str
 
 
-class TenantErasedCopy(TypedDict):
-    """A copy of the tenant's data deleted at a placement other than its own (left by a move with `keep_source`, or
-    by an aborted move).
-    """
-
-    #: Files deleted from the placement's own file storage.
-    files: int
-
-    #: Name of the placement that kept the copy.
-    placement: str
-
-    #: Rows deleted there.
-    rows: int
-
-
 class TenantErasure(TypedDict):
     """What deleting a tenant removed."""
-
-    #: Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in
-    #: `rows` and `files`.
-    copies: list[TenantErasedCopy]
 
     #: Files deleted.
     files: int
@@ -9051,20 +7891,12 @@ class TenantErasure(TypedDict):
 
 
 class TenantExpanded(TypedDict):
-    """Related records of a tenant, asked for with `expand`. All three fields are always present
+    """Related records of a tenant, asked for with `expand`. Both fields are always present
     (`null` when not asked for or when there is nothing).
     """
 
-    placement: Placement | None
-
-    #: The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,
-    #: `default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own
-    #: describes its subscription its own way. `null` when not asked for.
-    subscription: dict[str, Any] | None
-
-    #: The tenant's use of every limit (`expand=usage`): with the built-in plans, the list of limits
-    #: with `key`, `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/plan` gives it. `null` when not
-    #: asked for.
+    #: The tenant's use of every limit (`expand=usage`): the list of limits with `key`,
+    #: `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/limits` gives it. `null` when not asked for.
     usage: list[dict[str, Any]] | None
 
 
@@ -9117,167 +7949,20 @@ class TenantFeatureFlagInput(TypedDict):
     enabled: bool
 
 
-# A move of a tenant to another placement.
-TenantMove = TypedDict(
-    'TenantMove',
-    {
-        'created_at': 'str',
-        #: Why the last run stopped, when it did; running the move again resumes it.
-        'error': 'NotRequired[str | None]',
-        'finished_at': 'NotRequired[str | None]',
-        'from': 'str',
-        #: `true`: the background job gave up after its last retry (see `error`). The move stays in
-        #: `state` (the tenant may still answer `503`) until it is started again (which resumes it)
-        #: or aborted.
-        'gave_up': 'bool',
-        'id': 'str',
-        #: The tenant's data is kept at `from` after the move; becomes `false` once that copy is
-        #: deleted (`purge`, or a later move away from `from`).
-        'keep_source': 'bool',
-        #: Sum of `tables[].rows`.
-        'rows': 'int',
-        #: `copying` (the tenant answers `503`), `copied`, `switched` (the tenant works from `to`;
-        #: the old placement is being cleaned), `done` or `aborted`.
-        'state': 'str',
-        #: Rows copied per table (after `copied`).
-        'tables': 'list[TenantTableRows]',
-        'tenant_id': 'str',
-        'to': 'str',
-        'updated_at': 'str',
-    },
-)
+class TenantLimits(TypedDict):
+    """A tenant's limits and how much of each it uses."""
 
-
-class TenantMoveBlocker(TypedDict):
-    """Why the move cannot run now."""
-
-    #: Stable code, the same as the error a real run would answer.
-    code: str
-
-    message: str
-
-
-# What a move would do (dry run). Nothing is changed.
-TenantMovePlan = TypedDict(
-    'TenantMovePlan',
-    {
-        #: What must be fixed first; empty when the move can run.
-        'blocking': 'list[TenantMoveBlocker]',
-        #: Files of the tenant that would be copied to the file storage of `to`. `0` in two cases:
-        #: both placements keep files in the same storage (nothing to copy), or the tenant has no
-        #: files.
-        'files': 'int',
-        #: Placement that keeps the tenant's data now.
-        'from': 'str',
-        'keep_source': 'bool',
-        #: `true` when nothing blocks the move (`blocking` is empty).
-        'ready': 'bool',
-        #: An interrupted move to `to` that a real run resumes.
-        'resumes': 'NotRequired[str | None]',
-        #: Sum of `tables[].rows`.
-        'rows': 'int',
-        #: Seconds the tenant answers `503 tenant_maintenance` before copying starts (other servers
-        #: see the move and requests in progress finish); copying takes longer for many rows.
-        'settle_seconds': 'int',
-        #: Rows of the tenant that would be copied, per table, in copy order.
-        'tables': 'list[TenantTableRows]',
-        #: Slug of the tenant.
-        'tenant': 'str',
-        'tenant_id': 'str',
-        #: Placement the data would move to.
-        'to': 'str',
-    },
-)
-
-
-class TenantMoveRequest(TypedDict):
-    """Where to move the tenant's data."""
-
-    #: Only report what the move would do, changing nothing. Defaults to `true`: send `false` to
-    #: move.
-    dry_run: NotRequired[bool]
-
-    #: Keep the tenant's data at the old placement as a backup copy (its queued jobs and events
-    #: are removed there so nothing runs twice). Defaults to `false`: the old copy is deleted.
-    keep_source: NotRequired[bool]
-
-    #: Name of the placement (database) to move the data to.
-    to: str
-
-
-class TenantPlanInput(TypedDict):
-    """The plan to put a tenant on."""
-
-    #: This tenant's own levels, replacing the plan's for the keys listed; `null`: unlimited.
-    limits: NotRequired[dict[str, int | None]]
-
-    #: Id or code of the plan.
-    plan: str
-
-
-class TenantPlanStatus(TypedDict):
-    """A tenant's plan, what it may use and how much of each limit it uses."""
-
-    #: Features switched on (`["*"]`: every feature).
-    features: list[str]
-
-    #: Every limit declared by the installed modules, with the tenant's level and use.
+    #: Every limit declared by the installed modules, with the level that applies to the tenant and its use.
     limits: list[LimitStatus]
 
-    #: Modules the tenant may use (`["*"]`: every module); foundation modules are always on.
-    modules: list[str]
-
-    #: This tenant's own levels replacing the plan's (only with `assigned`).
-    overrides: dict[str, int | None]
-
-    plan: NotRequired[PlanSummary | None]
-
-    #: `assigned` (the plan given to this tenant), `default` (no plan assigned: the default plan applies), `none`
-    #: (no plan and no default plan: nothing is limited) or `platform` (the platform tenant is never limited).
-    source: str
+    #: The tenant's own levels, replacing the default ones key by key.
+    own: dict[str, int | None]
 
     tenant_id: str
 
-    #: Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in
-    #: `If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
+    #: Version of the tenant's own levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: the
+    #: tenant has none of its own.
     version: NotRequired[str | None]
-
-
-class TenantRelocation(TypedDict):
-    """A split or merge of tenants."""
-
-    created_at: str
-
-    #: Why the last run stopped; running it again resumes it.
-    error: NotRequired[str | None]
-
-    finished_at: NotRequired[str | None]
-
-    id: str
-
-    kind: RelocationKind
-
-    org_id: NotRequired[str | None]
-
-    placement: NotRequired[str | None]
-
-    plan: NotRequired[RelocationPlan | None]
-
-    reason: str
-
-    source_tenant_id: str
-
-    #: `requested` (asked by the tenant, waiting for the platform staff), `planned`, `frozen`
-    #: (the tenants answer 503), `copied`, `verified`, `switched`, `cleaned`, `done` or `failed`.
-    state: str
-
-    #: Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was
-    #: resumed after a stop.
-    tables: list[TenantTableRows]
-
-    target_tenant_id: NotRequired[str | None]
-
-    updated_at: str
 
 
 class TenantSettingState(TypedDict):
@@ -9675,8 +8360,7 @@ class UpdatePurposeRequest(TypedDict):
     #: A label, like `name`.
     description: NotRequired[str | None]
 
-    #: A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before
-    #: merging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same
+    #: A new key, 1 to 100 lowercase letters, digits, `_` or `.`: only for a purpose turned off (or turned off in the same
     #: request). Modules that ask by the old key get `privacy.purpose_not_found` afterwards. Every consent stops
     #: counting: publish a new notice version, then ask again.
     key: NotRequired[str | None]
@@ -10069,16 +8753,12 @@ class WebhookActor(TypedDict):
 
 
 class WebhookEvent(TypedDict):
-    """One event sent to a webhook endpoint (Standard Webhooks payload: `type`, `timestamp`, `data`, plus `sandbox`). The
+    """One event sent to a webhook endpoint (Standard Webhooks payload: `type`, `timestamp`, `data`). The
     body is signed: verify `webhook-signature` over `webhook-id.webhook-timestamp.body` with the endpoint's secret
     before trusting it.
     """
 
     data: WebhookEventData
-
-    #: `true` when the event comes from a sandbox (test data, e.g. a trial run): never act on it as real.
-    #: Part of the signed body, unlike the `Autoxide-Sandbox` header, so trust this field.
-    sandbox: bool
 
     #: When the event happened (UTC, RFC 3339).
     timestamp: str

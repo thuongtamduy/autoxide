@@ -23,7 +23,6 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::access::{OrgTarget, Permission, Principal};
-use crate::entitlement::EntitlementsHandle;
 use crate::error::Error;
 use crate::i18n::{Language, Translations};
 use crate::ops::sources::{Gate, TenantWide};
@@ -133,7 +132,7 @@ impl WorkItem {
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
 pub trait WorkSource: Send + Sync {
-    /// `<module>.<work>`, e.g. `auth.scim_unmapped_groups`; also the `counter` of the menu item.
+    /// `<module>.<work>`, e.g. `invoices.overdue`; also the `counter` of the menu item.
     fn id(&self) -> &'static str;
     /// The caller needs this permission (at the selected node) to see the source.
     fn permission(&self) -> Permission;
@@ -196,9 +195,9 @@ impl WorkSources {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub(crate) struct WorkItemView {
     /// Stable key, `<source>:<record id>`.
-    #[schema(example = "auth.scim_unmapped_groups:0190a1b2-…")]
+    #[schema(example = "kernel.approvals:0190a1b2-…")]
     pub key: String,
-    #[schema(example = "auth.scim_unmapped_groups")]
+    #[schema(example = "kernel.approvals")]
     pub source: String,
     pub severity: Severity,
     /// What to do, in the language of `Accept-Language`.
@@ -246,7 +245,6 @@ pub(crate) struct WorkQuery {
 #[derive(Clone)]
 pub(crate) struct WorkState {
     pub sources: WorkSources,
-    pub entitlements: EntitlementsHandle,
     pub translations: Translations,
     /// Time limit of one source (`AUTOXIDE_SOURCE_TIMEOUT_MS`).
     pub timeout: Duration,
@@ -258,17 +256,12 @@ pub(crate) struct WorkState {
 type CountCache = HashMap<(Uuid, Option<Uuid>, [u8; 32]), (Instant, WorkCounts)>;
 
 impl WorkState {
-    pub(crate) fn new(
-        sources: WorkSources,
-        entitlements: EntitlementsHandle,
-        translations: Translations,
-        timeout: Duration,
-    ) -> Self {
-        WorkState { sources, entitlements, translations, timeout, counts: Arc::default() }
+    pub(crate) fn new(sources: WorkSources, translations: Translations, timeout: Duration) -> Self {
+        WorkState { sources, translations, timeout, counts: Arc::default() }
     }
 
-    /// Sources the caller may ask at unit `org_id` (`None`: wherever they may work): the module is enabled for the
-    /// tenant and the caller has the source's permission.
+    /// Sources the caller may ask at unit `org_id` (`None`: wherever they may work): the caller has the source's
+    /// permission.
     async fn allowed(
         &self,
         tenant: &TenantContext,
@@ -277,16 +270,10 @@ impl WorkState {
     ) -> Result<Vec<Entry>, Error> {
         let units =
             org_id.map_or(UnitScope::Accessible, |unit| UnitScope::Subtree(OrgId::from_uuid(unit)));
-        let mut gate =
-            Gate::new(&self.entitlements, tenant, principal, units, TenantWide::HeldAnywhere);
+        let mut gate = Gate::new(tenant, principal, units, TenantWide::HeldAnywhere);
         let mut allowed = Vec::new();
         for (module, source) in self.sources.all() {
-            let admitted = if source.for_any_signed_in() {
-                gate.includes(module).await?
-            } else {
-                gate.admits(module, source.permission()).await?
-            };
-            if admitted {
+            if source.for_any_signed_in() || gate.admits(source.permission()).await? {
                 allowed.push((module, source));
             }
         }

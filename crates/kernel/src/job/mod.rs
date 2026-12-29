@@ -52,7 +52,6 @@ use crate::tenancy::directory::DeclaredReasons;
 
 pub(crate) use claim::ClaimedJob;
 pub(crate) use claim::{ClaimRequest, claim_for};
-pub(crate) use execute::MERGED;
 pub(crate) use queue::JobRecord;
 pub use queue::{EnqueueOptions, JobQueue, JobStatus};
 pub use schedule::Schedule;
@@ -240,10 +239,9 @@ impl JobContext {
     }
 }
 
-/// The runner of one job kind. Returning an error makes the job run again later (backoff); an error with code
-/// `tenant_moving` (the tenant the job works on is being moved to another placement) puts the job back for later
-/// without counting the run; a `Deferred` (`unstable::job::Deferred`) puts the job back until the time it names, without counting the run
-/// either (a rate limit the job must wait for).
+/// The runner of one job kind. Returning an error makes the job run again later (backoff); a `Deferred`
+/// (`unstable::job::Deferred`) puts the job back until the time it names, without counting the run (a rate limit the
+/// job must wait for).
 #[async_trait::async_trait]
 pub trait JobHandler: Send + Sync {
     async fn run(&self, job: &JobContext) -> Result<(), Error>;
@@ -251,9 +249,10 @@ pub trait JobHandler: Send + Sync {
     /// Called when a job of this kind fails for good and goes to the dead-letter queue: its last attempt
     /// returned an error, timed out or panicked, or the worker stopped during it (found by the worker's frequent pass, after the hold ended).
     /// The place to mark the work the job stands for as failed, so nobody waits for it forever. `error` is what
-    /// the queue recorded. It runs at most once, and not at all if the process stops right before it: keep a
-    /// slower way to end work left behind (e.g. a cleanup schedule). The job has already failed, so this cannot
-    /// fail: log errors. It has a minute. A job re-run from the dead-letter
+    /// the queue recorded. It runs again when the process stopped before it was over (from a worker, about two minutes
+    /// later), so it must be safe to repeat, and to run after someone else took the work on. The job has already failed, so this cannot
+    /// fail: log errors (it is not run again for them: keep a slower way to end work left behind, e.g. a cleanup
+    /// schedule). It has a minute. A job re-run from the dead-letter
     /// queue (`autoxide jobs retry`) runs [`run`](Self::run) again. Does nothing by default.
     async fn gave_up(&self, job: &JobContext, error: &str) {
         let _ = (job, error);
@@ -266,19 +265,11 @@ pub struct JobRegistration {
     kind: &'static str,
     handler: Arc<dyn JobHandler>,
     timeout: Option<Duration>,
-    while_read_only: bool,
-    outside_plan: bool,
 }
 
 impl JobRegistration {
     pub fn new(kind: &'static str, handler: Arc<dyn JobHandler>) -> Self {
-        JobRegistration {
-            kind,
-            handler,
-            timeout: None,
-            while_read_only: false,
-            outside_plan: false,
-        }
+        JobRegistration { kind, handler, timeout: None }
     }
 
     /// Lets jobs of this kind run for at most `limit` (default: 4 minutes 30 seconds, under the worker's 5
@@ -290,38 +281,6 @@ impl JobRegistration {
     pub fn timeout(mut self, limit: Duration) -> Self {
         self.timeout = Some(limit);
         self
-    }
-
-    /// Runs jobs of this kind also while the tenant's plan makes it read-only (a suspended subscription), when the
-    /// other jobs of the module wait. Only for work the law requires at any time — finishing an erasure, a take-down or
-    /// a withdrawal a person asked for — like
-    /// [`Routes::allowed_while_read_only`](crate::http::Routes::allowed_while_read_only). Not needed for a job of the
-    /// whole database (a cleanup schedule: it belongs to no tenant, so no plan holds it back), nor for a tenant an
-    /// operator made read-only (its jobs run). A tenant whose plan does not include the module still holds the job
-    /// back, unless it is [`allowed_outside_plan`](Self::allowed_outside_plan).
-    #[must_use]
-    pub fn allowed_while_read_only(mut self) -> Self {
-        self.while_read_only = true;
-        self
-    }
-
-    /// Runs jobs of this kind whatever the tenant's plan says: the plan does not include the module, or is read-only.
-    /// Only for deleting the data of a person whose account is gone, and for what must be settled after it: no plan holds
-    /// back the event either ([`USER_DELETED`](crate::privacy::USER_DELETED)).
-    // Vượt gói của khách: hạng thử nghiệm, và luật `outside-plan` của `cargo xtask check` liệt kê từng loại job được phép.
-    #[must_use]
-    #[autoxide_macros::unstable_pub]
-    pub fn allowed_outside_plan(mut self) -> Self {
-        self.outside_plan = true;
-        self.allowed_while_read_only()
-    }
-
-    pub(crate) fn runs_outside_plan(&self) -> bool {
-        self.outside_plan
-    }
-
-    pub(crate) fn runs_while_read_only(&self) -> bool {
-        self.while_read_only
     }
 
     pub(crate) fn time_limit(&self) -> Option<Duration> {

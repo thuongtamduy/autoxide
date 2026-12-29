@@ -6,7 +6,7 @@
 //!    là một tag thì lấy tag trước nó); `oldest` là bản cũ nhất `autoxide upgrade` còn nâng được
 //!    (`OLDEST_UPGRADE_FROM` trong `crates/app/src/compatibility.rs`) — ma trận nâng cấp của CI chạy cả hai.
 //!    Từ bản trước thì test còn chạy thêm các kịch bản chỉ hứa cho một bước nâng (`TEST_UPGRADE_PREVIOUS`):
-//!    bản cũ và bản mới chạy song song sau migration mở rộng, nhiều khách có database riêng. Không tìm thấy bản cũ là
+//!    khách ở trạng thái chỉ bản 0.9 có. Không tìm thấy bản cũ là
 //!    lỗi: lệnh được gọi để kiểm nâng cấp, xanh mà không kiểm gì thì không ai biết.
 //! 2. Binary cũ: `--binary`; không có thì `target/release-binaries/<tag>-<commit>/autoxide`, chưa có file đó thì dựng
 //!    từ tag (`git worktree add` → `cargo build --release`) rồi để lại ở đó. Phát hành chỉ là tag, không có gì để tải. Mỗi

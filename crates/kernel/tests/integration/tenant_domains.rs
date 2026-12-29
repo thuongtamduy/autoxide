@@ -1,6 +1,6 @@
 //! Tên miền riêng của khách: thêm → bản ghi TXT phải đặt; xác minh bằng DNS giả;
 //! `GET /domains/allowed` cho Caddy; tên miền sai / của khách khác; thu hồi; request theo `Host`;
-//! job `kernel.verify_domains`; khách khác không đụng được tên miền của mình; gắn tên miền với một
+//! job `kernel.verify_domains` và `kernel.recheck_domains`; khách khác không đụng được tên miền của mình; gắn tên miền với một
 //! nút của cây tổ chức (`PATCH /domains/{id}`). Chạy trên cả SQLite và
 //! Postgres.
 
@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 mod org_nodes;
+mod queue;
 mod request_domain;
 
 const MANAGE: &str = "kernel.domains.manage";
@@ -487,7 +488,7 @@ async fn kiem_lai_hang_ngay_ten_mien_da_xac_minh() {
         assert_eq!(allowed(&app, "daily.test").await, StatusCode::OK);
         backdate_check(&app, "daily.test").await;
         let worker = app.modules().worker(2).unwrap();
-        assert!(worker.run_once().await.unwrap() >= 1);
+        while worker.run_once().await.unwrap() > 0 {}
         let row = domain_of(&app, "daily.test").await;
         assert_eq!(
             (row["status"].as_str(), row["failed_checks"].as_u64()),

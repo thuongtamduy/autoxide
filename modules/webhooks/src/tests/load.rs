@@ -421,7 +421,7 @@ async fn mot_event_nhieu_endpoint_ghi_theo_lo_khong_trung() {
     .unwrap();
 }
 
-/// Trần số endpoint của máy chủ (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`) áp cho khách không có gói; xoá một thì tạo lại được.
+/// Trần số endpoint của máy chủ (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`) áp cho khách không có hạn mức; xoá một thì tạo lại được.
 #[tokio::test]
 async fn tran_so_endpoint_cua_may_chu() {
     TestDatabase::run(async |test| {
@@ -481,7 +481,6 @@ async fn tao_dong_thoi_khong_vuot_tran_cua_may_chu() {
             "other",
             "Other",
             autoxide_kernel::unstable::tenancy::TenantStatus::Active,
-            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
             setup.database.clone(),
         );
         // Người gọi luôn thuộc khách của lệnh (như phiên thật): người quản trị của khách thứ hai.

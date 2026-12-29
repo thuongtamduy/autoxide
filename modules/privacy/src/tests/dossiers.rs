@@ -256,7 +256,7 @@ async fn ho_so_cach_ly_giua_khach() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .tenant("one")
-            .tenant_dedicated("two")
+            .tenant("two")
             .user_in("one", "dpo-one", 0xd1, &ALL)
             .user_in("two", "dpo-two", 0xd2, &ALL)
             .module(crate::module())
@@ -371,7 +371,7 @@ async fn lap_phien_ban_moi_dong_thoi() {
     .unwrap();
 }
 
-/// AI agent gọi REST (hay GraphQL, chạy cùng handler) lập / ghi nộp / bỏ nháp: chờ người duyệt (202), trạng thái không đổi
+/// AI agent gọi REST lập / ghi nộp / bỏ nháp: chờ người duyệt (202), trạng thái không đổi
 /// — như tool MCP cùng việc.
 #[tokio::test]
 async fn agent_goi_rest_phai_cho_duyet() {

@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
-use super::{Grant, Grants, OrgTarget, Permission, Principal, Scope, org_out_of_scope};
+use super::{Grant, Grants, OrgTarget, Permission, Principal, Scope, org_out_of_scope, who_lacks};
 use crate::error::Error;
 use crate::tenancy::{OrgId, OrgTree, TenantId, root_of};
 
@@ -281,6 +281,13 @@ impl Principal {
         })
     }
 
+    /// [`reach`](Self::reach) for a list: the refusal when there is no grant, or the permission needs a recent sign-in.
+    pub(super) fn reach_or_refuse(&self, permission: &Permission) -> Result<Reach, Error> {
+        let reach = self.reach(permission).ok_or_else(|| self.refuse(permission))?;
+        self.fresh_for(permission)?;
+        Ok(reach)
+    }
+
     /// The single decision function for READING one record: whether the caller may use `permission` on `target`.
     /// [`require_at`](Self::require_at) turns the result into an error; lists use
     /// [`scope`](Self::scope), generated from the same rule. A write narrows depth `own` further
@@ -338,8 +345,7 @@ impl Principal {
         org: Expr,
         owner: Option<Expr>,
     ) -> Result<Condition, Error> {
-        let reach = self.reach(permission).ok_or_else(|| self.refuse(permission))?;
-        self.fresh_for(permission)?;
+        let reach = self.ask(|who| who.reach_or_refuse(permission))?;
         if self.fenced_out(permission) {
             // Nhóm "một trong" rỗng: không dòng nào khớp.
             return Ok(Condition::any());
@@ -361,8 +367,7 @@ impl Principal {
         U: crate::db::DbValue,
     {
         let permission = permission.as_ref();
-        let reach = self.reach(permission).ok_or_else(|| self.refuse(permission))?;
-        self.fresh_for(permission)?;
+        let reach = self.ask(|who| who.reach_or_refuse(permission))?;
         if self.fenced_out(permission) {
             return Ok(crate::db::Cond::any());
         }
@@ -427,6 +432,21 @@ impl Principal {
         target: OrgTarget,
         purpose: Purpose,
     ) -> Result<(), Error> {
+        let Err(refused) = self.require_alone(db, permission, target, purpose).await else {
+            return Ok(());
+        };
+        let Some(alone) = self.alone() else { return Err(refused) };
+        Err(who_lacks(refused, alone.require_alone(db, permission, target, purpose).await))
+    }
+
+    // `require_for` cho riêng principal này, không hỏi ai đứng sau nó.
+    async fn require_alone<D: crate::db::Executor>(
+        &self,
+        db: &D,
+        permission: &Permission,
+        target: OrgTarget,
+        purpose: Purpose,
+    ) -> Result<(), Error> {
         match self.decide(db, permission, target, purpose).await? {
             Decision::Allow => Ok(()),
             Decision::Missing => Err(self.refuse(permission)),
@@ -444,26 +464,43 @@ impl Principal {
         permission: &P,
     ) -> Result<(), Error> {
         let permission = permission.as_ref();
-        self.require(permission)?;
-        let root = root_of(self.tenant_id());
-        // Nhân sự nền tảng vào khách bằng `kernel.tenants.operate` giữ grant ở nút gốc của khách nền
-        // tảng (`operating`); uỷ quyền và hỗ trợ dựng grant ở nút của khách đích — không trùng gốc nhà.
-        let home_root = self.operator_from().map(root_of);
-        // Grant ở gốc khách mặc định của `Principal::new` đã được `in_tenant` dời sang gốc của khách đang vào, nên chỉ
-        // so với gốc của chính khách.
+        self.ask(|who| {
+            who.require(permission)?;
+            if who.holds_at_root(permission.name()) {
+                Ok(())
+            } else {
+                Err(org_out_of_scope(root_of(who.tenant_id()), permission))
+            }
+        })
+    }
+
+    /// Whether [`require_at_root`](Self::require_at_root) lets the caller pass for `permission`.
+    pub(crate) fn holds_at_root(&self, permission: &str) -> bool {
+        self.at_root(permission) && self.fence().is_none()
+    }
+
+    /// Like [`holds_at_root`](Self::holds_at_root), whatever the fence.
+    pub(super) fn at_root(&self, permission: &str) -> bool {
         // Grant của permission không `scoped` ở nút nhánh vẫn có độ sâu `tenant`, nên
         // phải xem nút của grant gốc (`grant_map`), không xem `grants()` (đã mở rộng ra cả khách).
-        let at_root = match &self.grants {
+        match &self.grants {
             Grants::All => true,
-            Grants::Only(map) => map.get(permission.name).is_some_and(|grants| {
-                grants.iter().any(|grant| grant.org == root || Some(grant.org) == home_root)
-            }),
-        };
-        if at_root && self.fence().is_none() {
-            Ok(())
-        } else {
-            Err(org_out_of_scope(root, permission))
+            Grants::Only(map) => {
+                !self.off_root.contains(permission)
+                    && map
+                        .get(permission)
+                        .is_some_and(|grants| grants.iter().any(|grant| self.is_root(grant.org)))
+            }
         }
+    }
+
+    /// Whether a grant at `org` is one at the tenant's root node.
+    fn is_root(&self, org: OrgId) -> bool {
+        // Nhân sự nền tảng vào khách bằng `kernel.tenants.operate` giữ grant ở nút gốc của khách nền
+        // tảng (`operating`); hỗ trợ dựng grant ở nút của khách đích — không trùng gốc nhà.
+        // Grant ở gốc khách mặc định của `Principal::new` đã được `in_tenant` dời sang gốc của khách đang vào, nên chỉ
+        // so với gốc của chính khách.
+        org == root_of(self.tenant_id()) || self.operator_from().map(root_of) == Some(org)
     }
 }
 
@@ -561,28 +598,7 @@ mod tests {
     }
 
     #[test]
-    fn ly_do_ngoai_rao_chi_khi_khong_bi_role_cam() {
-        const READ: Permission = Permission::new("notes.read", "Read notes.");
-        const WRITE: Permission = Permission::new("notes.write", "Write notes.");
-        let catalog =
-            super::super::PermissionCatalog::new(vec![("notes", vec![READ, WRITE])]).unwrap();
-        let allowed: std::collections::BTreeSet<String> = [READ.name.to_owned()].into();
-        let admin = Principal::with_all_permissions(Uuid::from_u128(1))
-            .in_tenant(tenant(7))
-            .within(Some(&allowed), &catalog);
-        assert!(admin.outside_guardrail(WRITE.name));
-        assert!(!admin.outside_guardrail(READ.name));
-        // Role cấm thắng: lý do là `denied_by_role`, không phải ngoài rào.
-        let banned = Principal::with_all_permissions(Uuid::from_u128(1))
-            .in_tenant(tenant(7))
-            .without([WRITE.name.to_owned()], &catalog)
-            .within(Some(&allowed), &catalog);
-        assert!(banned.is_denied(WRITE.name));
-        assert!(!banned.outside_guardrail(WRITE.name));
-    }
-
-    #[test]
-    fn quyen_cho_mfa_bao_loi_rieng_cam_va_rao_van_thang() {
+    fn quyen_cho_mfa_bao_loi_rieng_cam_van_thang() {
         const READ: Permission = Permission::new("notes.read", "Read notes.");
         const WRITE: Permission = Permission::new("notes.write", "Write notes.");
         let catalog =
@@ -601,8 +617,6 @@ mod tests {
             .without([WRITE.name.to_owned()], &catalog)
             .awaiting_mfa([WRITE.name.to_owned()]);
         assert_eq!(banned.require(&WRITE).unwrap_err().code(), "permission_denied");
-        let fenced = waiting.within(Some(&[READ.name.to_owned()].into()), &catalog);
-        assert_eq!(fenced.require(&WRITE).unwrap_err().code(), "permission_denied");
     }
 
     #[test]

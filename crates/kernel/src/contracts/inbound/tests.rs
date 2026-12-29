@@ -38,11 +38,3 @@ fn doc_query_da_giai_ma() {
     assert_eq!(pairs, [("a", "1"), ("b", "x y"), ("a", "2")].map(|(n, v)| (n.into(), v.into())));
     assert_eq!((request.query(), request.body()), ("a=1&b=x%20y&a=2", &b""[..]));
 }
-
-#[test]
-fn khach_cap_dia_chi_dat_duoc_trong_test() {
-    let request = InboundRequest::new("POST", "", Headers::new(), "x");
-    assert_eq!(request.issued_by(), crate::tenancy::DEFAULT_TENANT);
-    let other = TenantId::from_uuid(uuid::Uuid::from_u128(7));
-    assert_eq!(request.at_address_of(other).issued_by(), other);
-}

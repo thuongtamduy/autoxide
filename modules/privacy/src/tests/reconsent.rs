@@ -235,7 +235,7 @@ async fn bo_roi_them_lai_loai_du_lieu_van_phai_xin_lai() {
     .unwrap();
 }
 
-/// Đổi khoá (để gỡ trùng khi gộp khách) rồi bật lại: đồng ý cho khoá cũ không tự tính cho khoá mới; phải đăng thông
+/// Đổi khoá rồi bật lại: đồng ý cho khoá cũ không tự tính cho khoá mới; phải đăng thông
 /// báo mới rồi mới xin được đồng ý.
 #[tokio::test]
 async fn doi_khoa_cham_dut_dong_y() {
@@ -347,8 +347,8 @@ async fn dong_y_va_tat_muc_dich_dong_thoi() {
     .unwrap();
 }
 
-/// Quy tắc thuần, không qua database: điều kiện bên kiểm soát (mục đích chuyển sang từ khách đã gộp) và lỗi
-/// `reconsent` khi đổi bên kiểm soát — trường hợp REST chỉ dựng được qua lần gộp khách.
+/// Quy tắc thuần, không qua database: điều kiện bên kiểm soát (mục đích mà bản 0.9 đưa sang từ khách khác) và lỗi
+/// `reconsent` khi đổi bên kiểm soát — REST không dựng được trường hợp này.
 #[test]
 fn quy_tac_ben_kiem_soat() {
     use autoxide_kernel::db::TenantKey;
@@ -417,13 +417,13 @@ fn quy_tac_ben_kiem_soat() {
     );
 }
 
-/// Mục đích có thông báo của bên kiểm soát khác (như sau khi gộp khách): đồng ý không tính ở mọi đường, và không xin
+/// Mục đích có thông báo của bên kiểm soát khác (dữ liệu mà bản 0.9 đưa sang từ khách khác): đồng ý không tính ở mọi đường, và không xin
 /// lại được cho tới khi khách đăng thông báo của mình (bắt buộc `reconsent`).
 #[tokio::test]
 async fn thong_bao_cua_ben_kiem_soat_khac() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
-        let id = purpose(&app, "merged").await["id"].as_str().unwrap().to_owned();
+        let id = purpose(&app, "inherited").await["id"].as_str().unwrap().to_owned();
         grant(&app, &id, 1).await;
         let tx = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         tx.sql("UPDATE privacy_purpose SET controller_id = :other WHERE id = :id")
@@ -435,7 +435,7 @@ async fn thong_bao_cua_ben_kiem_soat_khac() {
         tx.commit().await.unwrap();
         let (_, got) = rest(&app, "GET", &format!("/purposes/{id}"), "ada", None).await;
         assert_eq!(got["data"]["inherited"], true);
-        assert_eq!(answers(&app, "merged", &id).await, (false, false, true));
+        assert_eq!(answers(&app, "inherited", &id).await, (false, false, true));
         let body = json!({"granted": true, "notice_version": 1});
         let (status, problem) =
             rest(&app, "PUT", &format!("/me/consents/{id}"), "ada", Some(body)).await;
@@ -451,9 +451,9 @@ async fn thong_bao_cua_ben_kiem_soat_khac() {
         let (status, own) =
             publish(&app, &id, json!({"text": "Our own notice.", "data_kinds": ["email"]})).await;
         assert_eq!(status, StatusCode::CREATED, "{own}");
-        assert_eq!(answers(&app, "merged", &id).await, (false, false, true));
+        assert_eq!(answers(&app, "inherited", &id).await, (false, false, true));
         grant(&app, &id, 2).await;
-        assert_eq!(answers(&app, "merged", &id).await, (true, true, false));
+        assert_eq!(answers(&app, "inherited", &id).await, (true, true, false));
     })
     .await
     .unwrap();

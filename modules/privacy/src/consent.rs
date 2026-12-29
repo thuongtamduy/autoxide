@@ -159,7 +159,7 @@ impl CurrentConsent {
 }
 
 /// Một lần đồng ý của CHÍNH chủ thể còn tính khi: câu trả lời gần nhất là đồng ý; mục đích đang bật; thông báo đang
-/// dùng do chính khách này đăng (mục đích chuyển sang từ khách đã gộp thì chưa — Luật 91/2025 Điều 9 khoản 2 điểm b);
+/// dùng do chính khách này đăng (`Purpose::controller_id` là khách khác thì chưa — Luật 91/2025 Điều 9 khoản 2 điểm b);
 /// và người đó đồng ý với một phiên bản chưa bị thay bởi thông báo đổi trọng yếu hay lần đổi khoá
 /// (`consent_from_version` — Điều 9 khoản 2: đồng ý chỉ có hiệu lực khi biết rõ loại dữ liệu, mục đích, bên kiểm soát,
 /// quyền).
@@ -307,7 +307,7 @@ impl PrivacyService {
     ) -> Result<CurrentConsent, Error> {
         let agent = by.agent();
         let approval = agent.and_then(Principal::approval).cloned();
-        // Chốt chung cho mọi đường (REST, MCP, GraphQL): agent không tự ghi "đồng ý" cho ai, kể cả cho chủ của nó — sự đồng
+        // Chốt chung cho mọi đường (REST, MCP): agent không tự ghi "đồng ý" cho ai, kể cả cho chủ của nó — sự đồng
         // ý phải là ý chí của chính người đó (Luật 91/2025/QH15 Điều 9 khoản 2), nên một người phải duyệt. RÚT thì không bao giờ chờ.
         if input.granted && agent.is_some() && approval.is_none() {
             return Err(approval_required());
@@ -529,7 +529,7 @@ impl PrivacyService {
                 state.purpose_id,
                 consented_at(&state, requires),
             );
-            // Mục đích đã chuyển sang khách khác (gộp khách) mà trạng thái còn ở lại: không tính, không hỏi lại được.
+            // Trạng thái còn mà mục đích không còn ở khách này (dữ liệu của bản 0.9): không tính, không hỏi lại được.
             data.push(match purposes.get(&state.purpose_id) {
                 Some(purpose) => {
                     CurrentConsent::of(state, purpose, requires).restricted(restricted)
@@ -638,12 +638,12 @@ fn check_grantable(
         )
         .with_param("key", &purpose.key));
     }
-    // Mục đích chuyển sang từ khách đã gộp: thông báo hiện hành nêu bên kiểm soát khác (Luật 91/2025 Điều 9 khoản 2
+    // Mục đích từ khách khác (`Purpose::controller_id`): thông báo hiện hành nêu bên kiểm soát khác (Luật 91/2025 Điều 9 khoản 2
     // điểm b) — khách này phải đăng thông báo của mình trước.
     if purpose.controller_id != tenant.id().as_uuid() {
         return Err(Error::conflict(
             "privacy.notice_of_other_controller",
-            "The notice of `{key}` was published by another tenant that was merged into this one. Publish your own \
+            "The notice of `{key}` was published by another tenant and names it as the controller. Publish your own \
              notice version before asking for consent.",
         )
         .with_param("key", &purpose.key));

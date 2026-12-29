@@ -27,6 +27,8 @@ use crate::service::{EndpointChanges, NewEndpoint};
 
 // Xét lại endpoint đã đổi / lần gửi mở lại bằng tay trước khi gửi.
 mod rechecked;
+// Chủ đổi nút / độ sâu giữ quyền sau khi đặt endpoint.
+mod owner_moved;
 // Bản chụp chủ của người vào từ khách khác: kiểm lại bằng cơ chế chung của kernel.
 mod foreign_owner;
 // Thân lần gửi che theo quyền dữ liệu cá nhân ở nút của event; đường vòng đưa event cá nhân về máy mình.
@@ -446,31 +448,27 @@ async fn loi_mot_endpoint_khong_chan_endpoint_khac_va_duoc_giao_lai() {
     .unwrap();
 }
 
-/// Người vào từ khách khác (uỷ quyền, quyền hỗ trợ) không làm chủ endpoint nhánh được — `principal_of` ở khách này
+/// Người vào từ khách khác (quyền hỗ trợ) không làm chủ endpoint nhánh được — `principal_of` ở khách này
 /// không biết họ, endpoint sẽ tự tạm dừng ở event đầu: từ chối rõ ngay lúc tạo. Endpoint của cả khách vẫn tạo được.
 #[tokio::test]
 async fn nguoi_ngoai_khach_khong_lam_chu_endpoint_nhanh() {
     TestDatabase::run(async |test| {
         let (setup, tree, _) = tree_setup(test).await;
         let service = &setup.service;
-        for access in [
-            autoxide_kernel::access::AccessPath::Delegation(Uuid::now_v7()),
-            autoxide_kernel::access::AccessPath::Support(Uuid::now_v7()),
-        ] {
-            let visitor =
-                staff(0x50, tree.root, Scope::Tenant, &[MANAGE, "demo.read"]).with_access(access);
-            let error = service
-                .create(&setup.tenant, &visitor, new(Some(tree.a), &[DEMO_EVENT]))
-                .await
-                .unwrap_err();
-            assert_eq!(error.code(), "webhooks.owner_outside_tenant", "{access:?}");
-            let whole = service
-                .create(&setup.tenant, &visitor, new(Some(tree.root), &[DEMO_EVENT]))
-                .await
-                .unwrap()
-                .endpoint;
-            assert_eq!((whole.org_id, whole.owner_id), (None, None));
-        }
+        let access = autoxide_kernel::access::AccessPath::Support(Uuid::now_v7());
+        let visitor =
+            staff(0x50, tree.root, Scope::Tenant, &[MANAGE, "demo.read"]).with_access(access);
+        let error = service
+            .create(&setup.tenant, &visitor, new(Some(tree.a), &[DEMO_EVENT]))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "webhooks.owner_outside_tenant");
+        let whole = service
+            .create(&setup.tenant, &visitor, new(Some(tree.root), &[DEMO_EVENT]))
+            .await
+            .unwrap()
+            .endpoint;
+        assert_eq!((whole.org_id, whole.owner_id), (None, None));
     })
     .await
     .unwrap();

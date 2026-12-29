@@ -207,8 +207,7 @@ impl Database {
         &self.read
     }
 
-    /// The most connections the read pool opens (`AUTOXIDE_DATABASE_READ_CONNECTIONS`, or the smaller pool of a
-    /// placement). A module that limits its own concurrent reads (public search) keeps below it, so the rest of the
+    /// The most connections the read pool opens (`AUTOXIDE_DATABASE_READ_CONNECTIONS`). A module that limits its own concurrent reads (public search) keeps below it, so the rest of the
     /// application always finds a free read connection. `0` for a value that holds no pool (never the case for a
     /// database opened with [`Database::connect`]).
     #[autoxide_macros::unstable_pub(feature = "host")]
@@ -247,12 +246,7 @@ impl Database {
     /// instead of waiting.
     #[autoxide_macros::unstable_pub(feature = "host")]
     pub async fn begin_write(&self) -> Result<DatabaseTransaction, DbErr> {
-        let options = TransactionOptions {
-            sqlite_transaction_mode: Some(SqliteTransactionMode::Immediate),
-            // `..Default::default()`: các trường còn lại lấy giá trị mặc định.
-            ..Default::default()
-        };
-        self.write.begin_with_options(options).await
+        begin_immediate(&self.write).await
     }
 
     /// Reruns the write operation `work` on a TRANSIENT conflict, at most `RETRY_ATTEMPTS` times.
@@ -445,6 +439,18 @@ impl Database {
         self.latest.close().await?;
         Ok(self.write.close().await?)
     }
+}
+
+/// Opens a write transaction on `connection` (see [`Database::begin_write`]).
+pub(crate) async fn begin_immediate(
+    connection: &DatabaseConnection,
+) -> Result<DatabaseTransaction, DbErr> {
+    let options = TransactionOptions {
+        sqlite_transaction_mode: Some(SqliteTransactionMode::Immediate),
+        // `..Default::default()`: các trường còn lại lấy giá trị mặc định.
+        ..Default::default()
+    };
+    connection.begin_with_options(options).await
 }
 
 /// Opens a READ-ONLY transaction on `connection` (a read pool) with `isolation` — the one way the kernel opens

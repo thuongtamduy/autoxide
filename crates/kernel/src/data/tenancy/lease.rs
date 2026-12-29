@@ -1,6 +1,5 @@
-//! The tenant lease: at most one process provisions or reseeds a tenant at a time, and an erasure waits until no one
-//! holds it. Kept on the tenant's row of `kernel_tenants`: `lease_holder` (the id of one provisioning run) and
-//! `lease_until` (milliseconds since the Unix epoch, by the clock of the control database).
+//! The tenant lease: at most one process provisions or reseeds a tenant, creates its key or erases it at a time. Kept on the tenant's row of `kernel_tenants`: `lease_holder` (the id of one
+//! such run) and `lease_until` (milliseconds since the Unix epoch, by the clock of the control database).
 //!
 //! Every time is taken and compared by the database inside the statement that writes or checks the lease, never by
 //! the clock of an application server: two servers whose clocks disagree still agree on who holds a tenant.
@@ -11,11 +10,21 @@ use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query};
 use sea_orm::{ConnectionTrait, DbBackend};
 use uuid::Uuid;
 
+use super::TenantStatus;
 use crate::error::Error;
 
 /// How long a lease lasts after it is taken or renewed: longer than several renewals, so a live holder never loses
 /// it; a holder that stopped (crashed, cut off) leaves it to expire.
 pub(crate) const LEASE: Duration = Duration::from_secs(600);
+
+/// For work that does not depend on the status of the tenant (creating its key).
+pub(crate) const ANY_STATUS: [&str; 5] = [
+    TenantStatus::Provisioning.as_str(),
+    TenantStatus::Active.as_str(),
+    TenantStatus::Suspended.as_str(),
+    TenantStatus::Deleted.as_str(),
+    TenantStatus::Abandoned.as_str(),
+];
 
 const TABLE: &str = "kernel_tenants";
 const HOLDER: &str = "lease_holder";
@@ -120,17 +129,19 @@ pub(crate) async fn release(
     Ok(())
 }
 
-/// Whether someone holds the lease of tenant `tenant` now (by the database's clock).
-pub(crate) async fn is_held(
+/// Ends a lease of tenant `tenant` that lapsed: its holder, should it wake up, cannot renew it any more. `false`: someone
+/// holds the tenant now.
+pub(crate) async fn end_lapsed(
     connection: &impl ConnectionTrait,
     tenant: Uuid,
 ) -> Result<bool, Error> {
     let backend = connection.get_database_backend();
-    let select = Query::select()
-        .column(Alias::new("id"))
-        .from(Alias::new(TABLE))
+    let update = Query::update()
+        .table(Alias::new(TABLE))
+        .value(Alias::new(HOLDER), Option::<Uuid>::None)
+        .value(Alias::new(UNTIL), Option::<i64>::None)
         .and_where(Expr::col(Alias::new("id")).eq(tenant))
-        .and_where(free(backend)?.not())
+        .cond_where(Condition::all().add(free(backend)?))
         .to_owned();
-    Ok(connection.query_one(&select).await?.is_some())
+    Ok(connection.execute(&update).await?.rows_affected() > 0)
 }

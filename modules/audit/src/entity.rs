@@ -8,8 +8,8 @@ use uuid::Uuid;
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "audit_entry", scope = tenant)]
 pub(crate) struct AuditEntry {
-    // Khoá chính của bảng là (`tenant_id`, `id`): `id` (ID của event) chỉ duy nhất trong một khách — dòng ghi lại khi
-    // tách / gộp giữ cùng `id` ở khách khác. Mọi câu theo `id` đi qua handle của khách hay lọc `tenant_id`.
+    // Khoá chính của bảng là (`tenant_id`, `id`): `id` (ID của event) chỉ duy nhất trong một khách (bản 0.9
+    // ghi lại dòng ở khách khác với cùng `id` khi tách / gộp khách). Mọi câu theo `id` đi qua handle của khách hay lọc `tenant_id`.
     #[record(primary_key)]
     pub id: Uuid,
     /// Khách của event: mỗi khách một chuỗi băm.
@@ -111,8 +111,7 @@ pub(crate) struct ChainHead {
 
 /// Bảng `audit_forgotten`: bằng chứng tài khoản `subject` (`auth.user:<id>`, subject của event xoá tài khoản) đã bị xoá
 /// ở khách `tenant_id` (với `subject` `audit.entry:<id>`: bằng chứng bỏ dữ liệu riêng dòng đó,
-/// `crate::forgotten::entry_proof`, bản nâng cấp `u0003_unkeyed_hashes`; xoá cùng dòng khi dọn theo thời hạn), ghi lúc dòng xoá tài khoản trong chuỗi bị dọn theo thời hạn lưu (hay lúc dòng đã bỏ dữ liệu
-/// được chép sang khách nhận khi tách / gộp). Giữ mãi, không bị dọn theo thời hạn lưu: event tới rất muộn
+/// `crate::forgotten::entry_proof`, bản nâng cấp `u0003_unkeyed_hashes`; xoá cùng dòng khi dọn theo thời hạn), ghi lúc dòng xoá tài khoản trong chuỗi bị dọn theo thời hạn lưu. Giữ mãi, không bị dọn theo thời hạn lưu: event tới rất muộn
 /// về tài khoản đó vẫn được ghi như đã bỏ dữ liệu, và kiểm chuỗi vẫn nhận các dòng đã bỏ dữ liệu sau khi dòng xoá đã bị
 /// dọn. Ký HMAC (khách, id khoá, subject) bằng khoá chuỗi của khách: kẻ chỉ ghi được database không thêm được bằng
 /// chứng giả để "hợp thức hoá" việc bỏ dữ liệu của dòng khác. Khoá chính là (`tenant_id`, `subject`).

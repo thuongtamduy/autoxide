@@ -17,7 +17,7 @@ async fn app(test: &TestDatabase) -> TestApp {
     TestApp::builder(test)
         .setting("AUTOXIDE_FILES_DIR", dir.to_str().unwrap())
         .tenant("a")
-        .tenant_dedicated("b")
+        .tenant("b")
         .user_in("a", "ada", 0xada, &["files.upload"])
         .user_in("a", "eve", 0xe7e, &["files.upload"])
         .user_in("a", "nobody", 0xb0d, &[])

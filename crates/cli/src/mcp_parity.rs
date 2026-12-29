@@ -2,7 +2,7 @@
 //! hai file trong `docs/` của repo core; `cargo autoxide check` lấy hai tài liệu từ máy chủ của repo module
 //! (`server_documents.rs`). Chung một phần kiểm:
 //!
-//! - mỗi operation REST (không công khai, không phải SCIM của IdP) có tool MCP cùng việc, để agent làm được điều người
+//! - mỗi operation REST (không công khai) có tool MCP cùng việc, để agent làm được điều người
 //!   dùng REST làm được; chưa có thì ghi `rest-only` ở file miễn ([`Names::allow`]) kèm lý do;
 //! - tool và operation cùng việc phải nhận **đúng cùng tập permission**. Cả hai bên đều hiểu tập là "bất kỳ một" trong
 //!   danh sách (`x-permissions` của OpenAPI; `Tool::requires` + `or_requires` của tool), nên so hai tập bằng nhau là so
@@ -25,8 +25,6 @@ use serde_json::Value;
 use crate::boundaries::Violation;
 
 const RULE: &str = "mcp-parity";
-/// IdP gọi bằng token SCIM, không phải agent: đứng ngoài.
-const SCIM_PREFIX: &str = "/api/v1/auth/scim/v2/";
 const METHODS: [&str; 5] = ["get", "post", "put", "patch", "delete"];
 
 /// Nơi lấy hai tài liệu và hai file khai tay, như câu báo gọi chúng.
@@ -111,9 +109,7 @@ pub fn check_documents(
     // 1) Operation REST không có tool.
     let mut used_rest_only = BTreeSet::new();
     for operation in operations.values() {
-        let exempt = operation.public
-            || operation.key.split_once(' ').is_some_and(|(_, path)| path.starts_with(SCIM_PREFIX));
-        if exempt {
+        if operation.public {
             continue;
         }
         if covered.contains(&operation.key) {

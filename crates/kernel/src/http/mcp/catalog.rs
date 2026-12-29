@@ -1,5 +1,5 @@
 //! The resources and prompts of the MCP server: `resources/list`, `resources/read`, `prompts/list`, `prompts/get`,
-//! filtered by permission and by the tenant's plan like the tools.
+//! filtered by permission like the tools.
 
 use serde_json::{Map, Value, json};
 
@@ -12,18 +12,12 @@ use crate::mcp::{McpResource, Prompt, PromptMessage};
 // Khối `impl` thứ hai của cùng kiểu: Rust cho tách phương thức của một kiểu ra nhiều file; file con đọc được trường
 // riêng tư của `McpServer` vì nó là module con của nơi khai kiểu.
 impl McpServer {
-    pub(super) async fn list_resources(&self, caller: &Caller) -> Vec<Value> {
-        let mut listed = Vec::new();
-        for resource in self.resources.iter().filter(|resource| resource.allows(&caller.principal))
-        {
-            if matches!(
-                self.module_allowed(resource.module(), caller.tenant.id()).await,
-                Ok((true, _))
-            ) {
-                listed.push(describe_resource(resource));
-            }
-        }
-        listed
+    pub(super) fn list_resources(&self, caller: &Caller) -> Vec<Value> {
+        self.resources
+            .iter()
+            .filter(|resource| resource.allows(&caller.principal))
+            .map(describe_resource)
+            .collect()
     }
 
     pub(super) async fn read_resource(
@@ -32,7 +26,7 @@ impl McpServer {
         caller: &Caller,
     ) -> Result<Map<String, Value>, RpcError> {
         let uri = params.get("uri").and_then(Value::as_str).unwrap_or_default();
-        // Resource không có, không được đọc, hay thuộc module gói của khách không có: cùng một lỗi.
+        // Resource không có hay không được đọc: cùng một lỗi.
         let unknown = || {
             RpcError::invalid_params(format!(
                 "Unknown resource `{uri}`. Call `resources/list` for the resources you may read."
@@ -43,12 +37,6 @@ impl McpServer {
             .iter()
             .find(|resource| resource.uri() == uri && resource.allows(&caller.principal))
             .ok_or_else(unknown)?;
-        if !matches!(
-            self.module_allowed(resource.module(), caller.tenant.id()).await,
-            Ok((true, _))
-        ) {
-            return Err(unknown());
-        }
         // Như REST và tool: permission nhạy cảm cần xác nhận lại gần đây, không chỉ "có permission".
         resource
             .authorize(&caller.principal)
@@ -66,15 +54,12 @@ impl McpServer {
         })))
     }
 
-    pub(super) async fn list_prompts(&self, caller: &Caller) -> Vec<Value> {
-        let mut listed = Vec::new();
-        for prompt in self.prompts.iter().filter(|prompt| prompt.allows(&caller.principal)) {
-            let module = prompt.name().split('.').next().unwrap_or_default();
-            if matches!(self.module_allowed(module, caller.tenant.id()).await, Ok((true, _))) {
-                listed.push(describe_prompt(prompt));
-            }
-        }
-        listed
+    pub(super) fn list_prompts(&self, caller: &Caller) -> Vec<Value> {
+        self.prompts
+            .iter()
+            .filter(|prompt| prompt.allows(&caller.principal))
+            .map(describe_prompt)
+            .collect()
     }
 
     pub(super) async fn get_prompt(
@@ -94,9 +79,6 @@ impl McpServer {
             .find(|prompt| prompt.name() == name && prompt.allows(&caller.principal))
             .ok_or_else(unknown)?;
         let module = prompt.name().split('.').next().unwrap_or_default();
-        if !matches!(self.module_allowed(module, caller.tenant.id()).await, Ok((true, _))) {
-            return Err(unknown());
-        }
         self.charge(module, caller)
             .await
             .map_err(|error| self.protocol_error(prompt.name(), &error, caller))?;

@@ -49,7 +49,7 @@ test.
 | Command             | When                   | Runs                                                                                     |
 | ------------------- | ---------------------- | ---------------------------------------------------------------------------------------- |
 | `./gate.sh --quick` | Before each commit     | Formatting, lints, boundary checks, dependencies, secrets; tests of changed crates and their dependents, SQLite only, no Docker (a minute or two) |
-| `./gate.sh`         | Before a release       | All of the above, every test on **SQLite and PostgreSQL** (throwaway Docker containers)  |
+| `./gate.sh`         | In CI, in parts        | All of the above, every test on **SQLite and PostgreSQL** (throwaway Docker containers)  |
 
 - A pull request can merge when the `ci-ok` check (sum of every CI job) is green; CI runs PostgreSQL.
 - Every REST endpoint and MCP tool needs a test that calls it successfully. CI checks this after the full test run

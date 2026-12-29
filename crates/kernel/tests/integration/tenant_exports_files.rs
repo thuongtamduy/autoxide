@@ -275,14 +275,6 @@ async fn nhan_su_da_vao_khach_xuat_duoc_khi_khach_tam_khoa() {
             (status, body["code"].as_str()),
             (StatusCode::FORBIDDEN, Some("tenant_suspended"))
         );
-
-        set_status("maintenance").await;
-        let (status, body) = call(&app, Method::POST, &base, "ops", Some("acme")).await;
-        assert_eq!(
-            (status, body["code"].as_str()),
-            (StatusCode::SERVICE_UNAVAILABLE, Some("tenant_maintenance")),
-            "{body}"
-        );
     })
     .await
     .unwrap();

@@ -1,5 +1,4 @@
-//! Ghi chú theo khách: không rò rỉ giữa khách (một khách trên database chung, một khách
-//! trên database riêng), trùng tên ở hai khách được phép, dữ liệu cũ thuộc khách mặc định, event
+//! Ghi chú theo khách: không rò rỉ giữa khách, trùng tên ở hai khách được phép, dữ liệu cũ thuộc khách mặc định, event
 //! ghi và giao đúng khách. Chạy trên cả SQLite và Postgres.
 
 use autoxide_kernel::access::Principal;
@@ -20,7 +19,7 @@ async fn app(test: &TestDatabase) -> TestApp {
     let all = ["notes.read", "notes.write"];
     TestApp::builder(test)
         .tenant("shared")
-        .tenant_dedicated("own")
+        .tenant("own")
         .user_in("shared", "token-shared", ADA, &all)
         .user_in("own", "token-own", ADA, &all)
         .module(crate::module())
@@ -35,10 +34,10 @@ async fn create(app: &TestApp, token: &str, title: &str) -> (StatusCode, Value) 
     (answer.status_code(), answer.json())
 }
 
-/// Tên và ID của event trong bảng `notes_events` của `tenant` (database của khách).
-async fn events(tenant: &TenantContext) -> Vec<(String, Uuid)> {
+/// Tên và ID khách của mọi event trong bảng `notes_events`.
+async fn events(app: &TestApp) -> Vec<(String, Uuid)> {
     let sql = "SELECT name, tenant_id FROM notes_events ORDER BY id";
-    autoxide_testkit::all_tenants(tenant.database()).read().sql(sql).all().await.unwrap()
+    autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap()
 }
 
 #[tokio::test]
@@ -68,8 +67,7 @@ async fn khong_ro_ri_giua_khach() {
     .unwrap();
 }
 
-/// Con trỏ pagination lấy ở khách này gửi bằng người của khách kia (một khách database chung, một
-/// database riêng): chỉ thấy dữ liệu của khách kia, không bao giờ của khách sở hữu con trỏ
+/// Con trỏ pagination lấy ở khách này gửi bằng người của khách kia: chỉ thấy dữ liệu của khách kia, không bao giờ của khách sở hữu con trỏ
 /// (con trỏ chỉ là vị trí trong danh sách đã lọc theo khách).
 #[tokio::test]
 async fn con_tro_cua_khach_khac_khong_lo_du_lieu() {
@@ -134,12 +132,10 @@ async fn event_va_job_chay_dung_khach() {
         create(&app, "token-shared", "A").await;
         create(&app, "token-own", "B").await;
 
-        // Event nằm ở database của đúng khách, mang ID của khách đó.
-        assert_eq!(
-            events(&shared).await,
-            [("notes.note_created".to_owned(), shared.id().as_uuid())]
-        );
-        assert_eq!(events(&own).await, [("notes.note_created".to_owned(), own.id().as_uuid())]);
+        // Mỗi event mang ID của đúng khách đã ghi nó.
+        let created =
+            |tenant: &TenantContext| ("notes.note_created".to_owned(), tenant.id().as_uuid());
+        assert_eq!(events(&app).await, [created(&shared), created(&own)]);
 
         // Tài khoản bị xoá ở khách `own`: chỉ ghi chú của người đó ở `own` bị xoá, cùng ID người
         // dùng ở `shared` không bị đụng.

@@ -103,7 +103,7 @@ async fn lan_gui_moi_nhat_doc_qua_index() {
 #[tokio::test]
 async fn lan_gui_moi_nhat_khong_lo_sang_khach_khac() {
     use autoxide_kernel::tenancy::{TenantContext, TenantId};
-    use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+    use autoxide_kernel::unstable::tenancy::TenantStatus;
 
     TestDatabase::run(async |test| {
         let setup = setup(test, false).await;
@@ -151,7 +151,6 @@ async fn lan_gui_moi_nhat_khong_lo_sang_khach_khac() {
             "other",
             "Other",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             setup.database.clone(),
         );
         let theirs = setup.service.last_deliveries(&other, &[endpoint]).await.unwrap();

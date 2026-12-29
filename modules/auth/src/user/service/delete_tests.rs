@@ -7,7 +7,7 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
@@ -117,7 +117,6 @@ async fn xoa_tai_khoan_don_loi_moi_va_xem_nhu() {
                 "shop-b",
                 "Shop B",
                 TenantStatus::Active,
-                MAIN_PLACEMENT,
                 services.database.clone(),
             );
             let ann = account(&services, tenant, "ann@example.com", end_user).await;

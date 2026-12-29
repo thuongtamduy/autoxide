@@ -90,8 +90,6 @@ your own module.
   `auth.identity_verifications.manage`: `?method=` for one that is wrong, without it for all, when the person withdraws their
   consent. Both work for staff and end users.
 - Removed on its own when the account is deleted, or locked out because someone else may have held it.
-- Follows the account when a tenant is split or merged (Law 91/2025/QH15, Article 17.1.c). The hashed reference then no
-  longer matches.
 - Events `auth.identity_verified` and `auth.identity_verification_removed` (one per method) carry the kept fields, never
   the reference. A webhook receives them only when its creator holds `auth.read_personal`.
 

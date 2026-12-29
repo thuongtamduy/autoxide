@@ -23,8 +23,7 @@ async fn backup_mang_theo_file_da_tai_len() {
         runtime.database.close().await.unwrap();
 
         let backup = scratch.0.join("backup");
-        let report =
-            run_backup(settings(test.url(), &files_a), backup.clone(), false).await.unwrap();
+        let report = run_backup(settings(test.url(), &files_a), backup.clone()).await.unwrap();
         assert!(report.contains(" and 1 files"), "{report}");
         let restored = format!("sqlite://{}?mode=rwc", scratch.0.join("restored.sqlite").display());
         let files_b = scratch.0.join("files-b");

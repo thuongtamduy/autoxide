@@ -32,8 +32,7 @@ Before a service account's key expires, the event `auth.api_key_expiring` is rec
 through the life of a key that lives less than 28 days. Replace the key before `expires_at`. Keys of people get no such event.
 
 - A service account is not a person: no email, password or sign-in; it acts only through its keys, recorded in the
-  audit log as `actor_kind` `service`. At most 50 per tenant (a tenant merged from two may hold more, but cannot create
-  another until it is under the limit); not counted as a plan seat.
+  audit log as `actor_kind` `service`. At most 50 per tenant; not counted in the limit `auth.members`.
 - `POST /api/v1/auth/service-accounts` (`auth.service_accounts.manage`) creates one with no role. Give it roles with
   `PUT /api/v1/auth/users/{id}/memberships` — never `admin` or a role that requires two-step sign-in (`422`).
 - `POST /api/v1/auth/service-accounts/{id}/api-keys` creates its key: from a recent sign-in (step-up), confirmed with

@@ -3,7 +3,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::{Extension, Path, State};
+use axum::extract::{FromRequestParts, Path, State};
+use axum::http::request::Parts;
 use axum::http::{Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use utoipa::openapi::path::Paths;
@@ -11,14 +12,14 @@ use utoipa_axum::router::OpenApiRouter;
 
 use super::{
     InboundAnswer, InboundCheck, InboundReceiver, InboundRequest, InboundWebhook, InboundWebhooks,
-    not_accepted, rate_limited, refused, store,
+    rate_limited, refused, store,
 };
 use crate::error::{Error, ErrorKind};
 use crate::http::raw_body::RawBody;
 use crate::http::{ClientInfo, Headers, Routes};
 use crate::http::{CountedRequest, Exemption};
 use crate::response::Problem;
-use crate::tenancy::TenantContext;
+use crate::tenancy::{TenantContext, TenantId, ensure_serving};
 use crate::throttle::{Outcome, Throttle, address_key};
 
 /// Outcomes of `kernel_inbound_webhooks_total`, beside `received`, `repeated` and `answered`.
@@ -98,23 +99,22 @@ fn documented(
         (status = "2XX", description = "Received, now or before; the body is the one the provider expects.", body = String, content_type = "*/*"),
         (status = 400, description = "The body is not what the provider documents; code `bad_request`.", body = Problem),
         (status = 401, description = "The signature or key is wrong; code `inbound.refused`.", body = Problem),
-        (status = 403, description = "The tenant's plan does not include the module; code `module_not_enabled`. Or the tenant is read-only; code `tenant_read_only`.", body = Problem),
+        (status = 403, description = "The tenant is read-only; code `tenant_read_only`.", body = Problem),
         (status = 404, description = "No tenant has this address; code `inbound.webhook_unknown`.", body = Problem),
         (status = 413, description = "The body is larger than this webhook accepts; code `payload_too_large`.", body = Problem),
         (status = 429, description = "Too many requests from this address; code `inbound.rate_limited`.", body = Problem),
-        (status = 503, description = "The tenant is being moved, split or merged; code `tenant_maintenance`. Or it was split or merged and the tenant that has its data now does not accept the signature yet; code `inbound.not_accepted`. Send again.", body = Problem),
+        (status = 503, description = "The tenant is still being prepared; code `tenant_maintenance`. Send again.", body = Problem),
     )
 )]
 async fn receive_webhook(
     state: State<Arc<Hook>>,
-    token: Path<String>,
-    sender: Sender,
+    admitted: Admitted,
     headers: Headers,
     method: Method,
     uri: Uri,
     body: RawBody,
 ) -> Result<Response, Error> {
-    handle(state, token, sender, headers, method, uri, body).await
+    handle(state, admitted, headers, method, uri, body).await
 }
 
 /// Receive a webhook sent with `GET`.
@@ -129,35 +129,54 @@ async fn receive_webhook(
     responses(
         (status = "2XX", description = "Received, now or before; the body is the one the provider expects.", body = String, content_type = "*/*"),
         (status = 401, description = "The signature or key is wrong; code `inbound.refused`.", body = Problem),
-        (status = 403, description = "The tenant's plan does not include the module; code `module_not_enabled`. Or the tenant is read-only; code `tenant_read_only`.", body = Problem),
+        (status = 403, description = "The tenant is read-only; code `tenant_read_only`.", body = Problem),
         (status = 404, description = "No tenant has this address; code `inbound.webhook_unknown`.", body = Problem),
         (status = 429, description = "Too many requests from this address; code `inbound.rate_limited`.", body = Problem),
-        (status = 503, description = "The tenant is being moved, split or merged; code `tenant_maintenance`. Or it was split or merged and the tenant that has its data now does not accept the signature yet; code `inbound.not_accepted`. Send again.", body = Problem),
+        (status = 503, description = "The tenant is still being prepared; code `tenant_maintenance`. Send again.", body = Problem),
     )
 )]
 async fn receive_webhook_get(
     state: State<Arc<Hook>>,
-    token: Path<String>,
-    sender: Sender,
+    admitted: Admitted,
     headers: Headers,
     method: Method,
     uri: Uri,
     body: RawBody,
 ) -> Result<Response, Error> {
-    // axum trả `HEAD` bằng route `GET`: một lần dò địa chỉ không phải là một thông báo.
-    if method == Method::HEAD {
-        return Ok(StatusCode::NO_CONTENT.into_response());
-    }
-    handle(state, token, sender, headers, method, uri, body).await
+    handle(state, admitted, headers, method, uri, body).await
 }
 
-/// Who sent the request: its address, and its place in the server's limit per address.
-type Sender = (ClientInfo, Option<Extension<CountedRequest>>);
+/// The tenant that gave out a genuine address, once the webhook's own limit counted the request.
+//
+// Extractor đứng TRƯỚC thân (`RawBody`): đọc thân chờ mạng của nhà cung cấp, và trong lúc đó request không được chiếm chỗ của trần
+// chung. Request bị từ chối ở đây thì thân không được đọc.
+// Chỉ giữ ID: khách có thể bị tạm khoá, đặt chỉ đọc hay xoá trong lúc chờ thân, nên `take` mở lại (thường từ bản nhớ).
+struct Admitted(TenantId);
+
+impl FromRequestParts<Arc<Hook>> for Admitted {
+    type Rejection = Response;
+
+    async fn from_request_parts(parts: &mut Parts, hook: &Arc<Hook>) -> Result<Self, Response> {
+        // axum trả `HEAD` bằng route `GET`: một lần dò địa chỉ không phải là một thông báo.
+        if parts.method == Method::HEAD {
+            return Err(StatusCode::NO_CONTENT.into_response());
+        }
+        let Path(token) = Path::<String>::from_request_parts(parts, hook)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        let Ok(client) = ClientInfo::from_request_parts(parts, hook).await;
+        let counted = parts.extensions.get::<CountedRequest>().cloned();
+        let admitted = hook.admit(&token, &client, counted).await;
+        admitted.map_err(|error| {
+            hook.note(&Err(&error));
+            error.into_response()
+        })
+    }
+}
 
 async fn handle(
     State(hook): State<Arc<Hook>>,
-    Path(token): Path<String>,
-    sender: Sender,
+    admitted: Admitted,
     headers: Headers,
     method: Method,
     uri: Uri,
@@ -169,92 +188,92 @@ async fn handle(
         headers,
         body.into_bytes(),
     );
-    let result = hook.take(&token, &sender, request).await;
-    // Chỉ tên webhook và kết cục: không địa chỉ, thân, header hay ID của nhà cung cấp.
-    let outcome = match &result {
-        Ok((outcome, _)) => outcome,
-        Err(error) if error.kind() == ErrorKind::TooManyRequests => LIMITED,
-        Err(error) if error.kind().status() < 500 => REFUSED,
-        Err(_) => FAILED,
-    };
-    metrics::counter!("kernel_inbound_webhooks_total", "module" => hook.module, "outcome" => outcome)
-        .increment(1);
-    if let Err(error) = &result {
-        tracing::warn!(
-            connection = hook.webhook.connection,
-            code = error.code(),
-            "inbound webhook not received"
-        );
-    }
+    let result = hook.take(admitted, &request).await;
+    hook.note(&result.as_ref().map(|(outcome, _)| *outcome));
     result.and_then(|(_, answer)| respond(answer))
 }
 
 impl Hook {
-    async fn take(
+    /// Counts and logs how a request ended.
+    fn note(&self, result: &Result<&'static str, &Error>) {
+        // Chỉ tên webhook và kết cục: không địa chỉ, thân, header hay ID của nhà cung cấp.
+        let outcome = match result {
+            Ok(outcome) => outcome,
+            Err(error) if error.kind() == ErrorKind::TooManyRequests => LIMITED,
+            Err(error) if error.kind().status() < 500 => REFUSED,
+            Err(_) => FAILED,
+        };
+        metrics::counter!("kernel_inbound_webhooks_total", "module" => self.module, "outcome" => outcome)
+            .increment(1);
+        if let Err(error) = result {
+            tracing::warn!(
+                connection = self.webhook.connection,
+                code = error.code(),
+                "inbound webhook not received"
+            );
+        }
+    }
+
+    async fn admit(
         &self,
         token: &str,
-        (client, counted): &Sender,
-        request: InboundRequest,
-    ) -> Result<(&'static str, InboundAnswer), Error> {
+        client: &ClientInfo,
+        counted: Option<CountedRequest>,
+    ) -> Result<Admitted, Error> {
+        // Trần của chính webhook áp dụng cho địa chỉ thật, không phải trần chung theo địa chỉ gọi. Một nhà cung cấp gửi cho mọi
+        // khách từ vài địa chỉ: tính chung thì khách này làm nghẽn thông báo của khách kia. Request mà trần của webhook không nhận
+        // đếm (địa chỉ bịa, vượt trần, khách đang được dựng) thì trần chung đếm lại khi `exemption` bị bỏ: không thì gửi
+        // được không giới hạn.
+        // Bỏ đếm trước mọi bước có thể chờ database (đọc khoá gốc cũ lần đầu, mở khách): cả một đợt thông báo thật cùng chờ thì
+        // đầy trần chung.
+        let mut exemption = counted.map(|counted| counted.uncount());
         // Token đã qua kiểm HMAC ở đây: từ đây khách cấp địa chỉ là thật.
-        let mut link = self.webhooks.tenants_of(self.webhook.path, token).await?;
-        let request = &request.at_address_of(link.issued_by());
-        // Token thật: từ đây trần của chính webhook áp dụng, không phải trần chung theo địa chỉ gọi. Một nhà cung cấp gửi cho
-        // mọi khách từ vài địa chỉ: tính chung thì khách này làm nghẽn thông báo của khách kia. Request mà trần của webhook không
-        // nhận đếm (vượt trần, khách đang bảo trì, không còn khách nào để hỏi) thì trần chung lại đếm: không thì ai có một địa
-        // chỉ thật gửi được không giới hạn.
-        let mut exemption = counted.as_ref().map(|Extension(counted)| counted.uncount());
-        let entitlements = self.webhooks.directory().entitlements().clone();
-        let mut counted = false;
-        // Không bao giờ hỏi khách sau khi chưa biết câu trả lời của khách trước: hai khách sau một lượt tách có thể giữ cùng
-        // secret, nên khách sau sẽ nhận nhầm thông báo của khách trước.
-        while let Some((tenant, state)) = link.next_in_order().await? {
-            // Khách không được nhận lúc này vẫn được hỏi `check` (không ghi gì): thông báo của nó thì trả đúng lý do, không
-            // phải của nó thì mới tới khách sau. Riêng khách đang tách, gộp, dời thì dữ liệu đang đi, không hỏi được: gửi lại.
-            let mut blocked = match state {
-                Err(error) if error.kind().status() >= 500 => return Err(error),
-                state => state.err(),
-            };
-            // Đếm một lần mỗi request, ở khách đầu tiên.
-            if !std::mem::replace(&mut counted, true) {
-                self.count(&tenant, client).await?;
-                exemption.iter_mut().for_each(Exemption::settle);
-            }
-            // Lớp chặn theo gói của route không biết khách (request không nêu): hỏi ở đây.
-            match entitlements.require_module(tenant.id(), self.module).await {
-                Err(error) if error.kind() == ErrorKind::Forbidden => blocked = Some(error),
-                other => other?,
-            }
-            let checked = match self.receiver.check(&tenant, request).await {
-                // Khách này chưa đặt tài khoản ở nhà cung cấp (khách nhận sau một lượt gộp): request không phải của nó.
-                Err(error) if error.code() == "provider.not_configured" => InboundCheck::Refused,
-                checked => checked?,
-            };
-            if checked != InboundCheck::Refused
-                && let Some(error) = blocked
-            {
-                return Err(error);
-            }
-            match checked {
-                InboundCheck::Refused => {}
-                InboundCheck::Answer(answer) => return Ok(("answered", acceptable(answer)?)),
-                InboundCheck::Delivery(id) => {
-                    if !self.webhook.while_read_only {
-                        self.webhooks.directory().ensure_writable(&tenant).await?;
-                    }
-                    return self.store(&tenant, &id, request).await;
+        let issuer = self.webhooks.issuer_of(self.webhook.path, token).await?;
+        let (tenant, _) = self.open(issuer).await?;
+        self.count(&tenant, client).await?;
+        exemption.iter_mut().for_each(Exemption::settle);
+        Ok(Admitted(issuer))
+    }
+
+    /// Opens tenant `id`, with why it may not receive right now.
+    async fn open(&self, id: TenantId) -> Result<(TenantContext, Option<Error>), Error> {
+        let tenant = self.webhooks.open(id).await?;
+        // Khách không được nhận lúc này vẫn được hỏi `check` (không ghi gì): thông báo thật thì trả đúng lý do. Riêng khách
+        // đang được dựng thì chưa đọc được gì: nhà cung cấp gửi lại.
+        match ensure_serving(&tenant) {
+            Err(error) if error.kind().status() >= 500 => Err(error),
+            state => Ok((tenant, state.err())),
+        }
+    }
+
+    async fn take(
+        &self,
+        Admitted(issuer): Admitted,
+        request: &InboundRequest,
+    ) -> Result<(&'static str, InboundAnswer), Error> {
+        let (tenant, blocked) = self.open(issuer).await?;
+        let checked = match self.receiver.check(&tenant, request).await {
+            // Khách chưa đặt tài khoản ở nhà cung cấp: không có secret nào để request này khớp.
+            Err(error) if error.code() == "provider.not_configured" => InboundCheck::Refused,
+            checked => checked?,
+        };
+        if checked != InboundCheck::Refused
+            && let Some(error) = blocked
+        {
+            return Err(error);
+        }
+        match checked {
+            InboundCheck::Refused => match self.receiver.refusal() {
+                Some(answer) => Ok((REFUSED, acceptable(answer)?)),
+                None => Err(refused()),
+            },
+            InboundCheck::Answer(answer) => Ok(("answered", acceptable(answer)?)),
+            InboundCheck::Delivery(id) => {
+                if !self.webhook.while_read_only {
+                    self.webhooks.directory().ensure_writable(&tenant)?;
                 }
+                self.store(&tenant, &id, request).await
             }
-        }
-        // Theo sổ tách / gộp, không theo khách vừa hỏi được: khách giữ dữ liệu có thể đang được gộp tiếp nên không mở được.
-        // Dữ liệu của khách cấp địa chỉ đã sang khách khác, mà secret không đi theo: một thông báo thật bị từ chối cho tới khi
-        // khách nhận đặt secret. Để nhà cung cấp gửi lại; `refusal` của module (có khi là một câu 2xx) sẽ làm mất nó.
-        if link.has_moved() {
-            return Err(not_accepted());
-        }
-        match self.receiver.refusal() {
-            Some(answer) => Ok((REFUSED, acceptable(answer)?)),
-            None => Err(refused()),
         }
     }
 
@@ -281,7 +300,7 @@ impl Hook {
                 self.webhook.connection
             )));
         }
-        let key = store::delivery_key(request.issued_by(), self.webhook.path, id);
+        let key = store::delivery_key(tenant.id(), self.webhook.path, id);
         let transaction = tenant.db().begin_write().await?;
         if !store::claim(&transaction, tenant, key).await? {
             transaction.rollback().await?;

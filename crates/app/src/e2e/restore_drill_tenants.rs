@@ -1,15 +1,12 @@
-//! Diễn tập khôi phục sau sự cố ở chế độ nhiều khách, trên database gate đang chọn: khách `a` ở database riêng (placement `a`) có kho
-//! file riêng, khách `b` ở database chung. `autoxide backup --all`; rồi sự cố — database của `a` trống lại ở đúng địa
-//! chỉ và thư mục file riêng của nó mất hẳn; `autoxide restore --placement a`; rồi đọc lại qua REST: file của `a` khớp
-//! từng byte, `b` không bị chạm suốt thời gian đó. Diễn tập cho database chính có ở `restore_drill.rs`.
+//! Diễn tập khôi phục sau sự cố ở chế độ nhiều khách, trên database gate đang chọn: hai khách `a`, `b` ở chung một database,
+//! mỗi khách một file. `autoxide backup`; rồi sự cố — database trống lại ở đúng địa chỉ và thư mục file mất hẳn; `autoxide
+//! restore`; rồi đọc lại qua REST bằng chính app đang chạy: file của từng khách khớp từng byte, khách này không đọc được
+//! file của khách kia. Diễn tập một khách, khôi phục sang database khác có ở `restore_drill.rs`.
 
 use autoxide_kernel::unstable::config::ConfigSource;
-use autoxide_kernel::unstable::storage::StorageLocation;
-use autoxide_kernel::unstable::tenancy::PlacementId;
 use autoxide_testkit::{TestApp, TestDatabase};
 
-use crate::commands::backup::run_backup;
-use crate::commands::backup_placements::restore_placement;
+use crate::commands::backup::{run_backup, run_restore};
 
 const SECRET: &str = "a-configured-secret-that-is-long-enough-0123";
 const FILE_PERMISSIONS: [&str; 2] = ["files.upload", "files.manage"];
@@ -50,17 +47,17 @@ async fn lose(database: &autoxide_kernel::database::Database) {
 }
 
 #[tokio::test]
-async fn dien_tap_khoi_phuc_khach_co_database_va_kho_file_rieng() {
+async fn dien_tap_khoi_phuc_moi_khach_trong_mot_database() {
     TestDatabase::run(async |test| {
         let root = std::env::temp_dir().join(format!("autoxide-drill-{}", uuid::Uuid::now_v7()));
-        let (shared, own, mail) = (root.join("files"), root.join("a-files"), root.join("mail"));
-        let (shared_text, mail_text) = (shared.display().to_string(), mail.display().to_string());
+        let (files, mail) = (root.join("files"), root.join("mail"));
+        let (files_text, mail_text) = (files.display().to_string(), mail.display().to_string());
         let mut builder = TestApp::builder(test)
-            .setting("AUTOXIDE_FILES_DIR", &shared_text)
+            .setting("AUTOXIDE_FILES_DIR", &files_text)
             .setting("AUTOXIDE_MAIL_FILE_DIR", &mail_text)
             .setting("AUTOXIDE_SECRET_KEY", SECRET)
             .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
-            .tenant_dedicated("a")
+            .tenant("a")
             .tenant("b")
             .user_in("a", "token-a", 2, &FILE_PERMISSIONS)
             .user_in("b", "token-b", 3, &FILE_PERMISSIONS);
@@ -68,10 +65,6 @@ async fn dien_tap_khoi_phuc_khach_co_database_va_kho_file_rieng() {
             builder = builder.boxed_module(module);
         }
         let app = builder.build().await.unwrap();
-        let placements = autoxide_host::tenancy::placements(app.modules(), app.registry()).unwrap();
-        let location = StorageLocation::Local { dir: own.display().to_string() };
-        // `force`: khách `a` chưa có file nào, kho mới không phải giữ gì.
-        placements.set_storage("a", Some(location), true).await.unwrap();
 
         // 1. Dữ liệu thật qua REST: mỗi khách một file.
         let upload = async |token: &str, text: &'static str| {
@@ -93,11 +86,19 @@ async fn dien_tap_khoi_phuc_khach_co_database_va_kho_file_rieng() {
             (answer.status_code().as_u16(), answer.body().to_vec())
         };
 
-        // 2. `autoxide backup --all`: database chính, rồi database và kho file riêng của placement `a`.
+        let both_served = async || {
+            assert_eq!(content("token-a", &file_a).await, (200, b"the data of tenant a".to_vec()));
+            assert_eq!(content("token-b", &file_b).await, (200, b"the data of tenant b".to_vec()));
+            assert_eq!(content("token-a", &file_b).await.0, 404);
+            assert_eq!(content("token-b", &file_a).await.0, 404);
+        };
+        both_served().await;
+
+        // 2. `autoxide backup`: database và file của mọi khách.
         let settings = || {
             let source = ConfigSource::from_pairs([
                 ("DATABASE_URL", test.url()),
-                ("AUTOXIDE_FILES_DIR", shared_text.as_str()),
+                ("AUTOXIDE_FILES_DIR", files_text.as_str()),
                 ("AUTOXIDE_MAIL_FILE_DIR", mail_text.as_str()),
                 ("AUTOXIDE_TENANCY_MODE", "multi"),
                 ("AUTOXIDE_SECRET_KEY", SECRET),
@@ -106,27 +107,21 @@ async fn dien_tap_khoi_phuc_khach_co_database_va_kho_file_rieng() {
             crate::settings::read(&source).unwrap()
         };
         let backup = root.join("backup");
-        let report = run_backup(settings(), backup.clone(), true).await.unwrap();
-        assert!(report.contains("Backed up placement a: "), "{report}");
-        assert!(report.contains(" and 1 files"), "{report}");
+        let report = run_backup(settings(), backup.clone()).await.unwrap();
+        assert!(report.contains("2 files"), "{report}");
+        let tenants = [app.tenant("a").await.unwrap().id(), app.tenant("b").await.unwrap().id()];
 
-        // 3. Sự cố: database của `a` trống lại ở đúng địa chỉ, thư mục file riêng của nó mất hẳn.
-        let id = placements.list().await.unwrap().into_iter().find(|p| p.name == "a").unwrap().id;
-        let database = app.registry().placement_database(PlacementId::from_uuid(id)).await.unwrap();
-        lose(&database).await;
-        std::fs::remove_dir_all(&own).unwrap();
-        // Khách ở database chung vẫn phục vụ bình thường.
-        assert_eq!(content("token-b", &file_b).await, (200, b"the data of tenant b".to_vec()));
+        // 3. Sự cố: database trống lại ở đúng địa chỉ, thư mục file mất hẳn.
+        lose(app.database()).await;
+        std::fs::remove_dir_all(&files).unwrap();
 
-        // 4. `autoxide restore --placement a` rồi đọc lại qua REST.
-        let report = restore_placement(settings(), backup.clone(), "a".to_owned()).await.unwrap();
-        assert!(report.contains("Restored placement a:"), "{report}");
-        let a = app.tenant("a").await.unwrap().id();
-        app.registry().invalidate(a);
-        assert_eq!(content("token-a", &file_a).await, (200, b"the data of tenant a".to_vec()));
-        assert_eq!(content("token-b", &file_b).await, (200, b"the data of tenant b".to_vec()));
-        // File của `a` về đúng kho riêng của nó (thư mục đã mất được dựng lại), không vào kho chung.
-        assert!(own.exists(), "the files of `a` are back in its own storage");
+        // 4. `autoxide restore` rồi đọc lại qua REST.
+        run_restore(settings(), backup).await.unwrap();
+        for tenant in tenants {
+            app.registry().invalidate(tenant);
+        }
+        both_served().await;
+        assert!(files.exists(), "the files are back in the configured storage");
         let _ = std::fs::remove_dir_all(&root);
     })
     .await

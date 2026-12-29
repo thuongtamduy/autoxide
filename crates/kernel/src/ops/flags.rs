@@ -1,7 +1,6 @@
 //! Feature flags: turn a new feature on for a few tenants or a share of users first, then widen it. A flag is an
-//! **experiment**, temporary by design; what a tenant has **bought** is a plan feature
-//! ([`entitlement`](crate::entitlement)) — the two never mix: a flag cannot unlock what the plan withholds, and a
-//! plan never reads a flag.
+//! **experiment**, temporary by design: every registered module is on for every tenant, and how much of it a tenant may
+//! use is a limit ([`entitlement`](crate::entitlement)).
 //!
 //! - **Declared statically**: a module lists its flags in `Manifest::flags` (`<module>.<name>`, an English
 //!   description, a default). Asking about a flag no module declares is an error, so a typo fails a test rather

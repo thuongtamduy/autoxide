@@ -25,7 +25,7 @@ use crate::time::Timestamp;
 pub(crate) struct LoggedRequest {
     pub id: Uuid,
     pub at: Timestamp,
-    /// `user`, `agent`, `service`, `system`, `support`, `app` or `scim`.
+    /// `user`, `agent`, `service`, `system`, `support` or `app`.
     #[schema(example = "agent")]
     pub actor_kind: String,
     pub user_id: Option<Uuid>,
@@ -50,11 +50,11 @@ pub(crate) struct LoggedRequest {
     pub request_id: Option<String>,
     /// OpenTelemetry trace id, when traces are exported.
     pub trace_id: Option<String>,
-    /// How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform
+    /// How the caller entered the tenant: `direct` or `support` (platform
     /// staff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.
     #[schema(example = "support")]
     pub access: String,
-    /// The delegation or support grant the caller entered through; filter by it to see every call made under
+    /// The support grant the caller entered through; filter by it to see every call made under
     /// one grant.
     pub access_id: Option<Uuid>,
     /// The "view as" session the call was made in (`user_id` is then the person viewing); filter by it to see
@@ -95,7 +95,7 @@ pub(crate) struct RequestFilter {
     pub actor_kind: Option<String>,
     /// Only calls made with this API key.
     pub api_key_id: Option<Uuid>,
-    /// Only calls made under this delegation or support grant.
+    /// Only calls made under this support grant.
     pub access_id: Option<Uuid>,
     /// Only calls made in this "view as" session.
     pub view_session_id: Option<Uuid>,
@@ -131,7 +131,7 @@ pub(crate) async fn list(
             None => problems.push(FieldError::new(
                 "actor_kind",
                 "invalid",
-                "must be `user`, `agent`, `service`, `system`, `support`, `app` or `scim`, comma-separated",
+                "must be `user`, `agent`, `service`, `system`, `support` or `app`, comma-separated",
             )),
         }
     }
@@ -192,7 +192,7 @@ pub(crate) async fn list(
 ///
 /// Requires `kernel.devtools.read`. Signed-in REST calls and MCP tool calls (path `mcp:<tool>`),
 /// newest first, kept `AUTOXIDE_REQUEST_LOG_DAYS` days (14 by default). `access_id` lists every
-/// call made under one support grant or delegation, `view_session_id` every call of one "view as"
+/// call made under one support grant, `view_session_id` every call of one "view as"
 /// session. Paths are route templates without real ids; bodies, tokens and query strings are
 /// never logged. Calls are written a moment after they finish.
 #[utoipa::path(
@@ -235,7 +235,7 @@ pub(crate) struct RequestLogInput {
     actor_kind: Option<String>,
     /// Only calls made with this API key.
     api_key_id: Option<Uuid>,
-    /// Only calls made under this delegation or support grant.
+    /// Only calls made under this support grant.
     access_id: Option<Uuid>,
     /// Only calls made in this "view as" session.
     view_session_id: Option<Uuid>,
@@ -263,7 +263,7 @@ pub(crate) fn tools() -> Vec<Tool> {
             "request_log",
             "List the recent API and MCP calls made in this tenant (who, which route or tool, \
              status, error code), newest first. Filter by `actor_kind` (e.g. `agent`), \
-             `api_key_id`, `access_id` (a support grant or delegation), `view_session_id` (a \
+             `api_key_id`, `access_id` (a support grant), `view_session_id` (a \
              \"view as\" session), exact `path` (e.g. `mcp:notes.create_note`), `status` or \
              `status_class` (e.g. `5xx`).",
             |tenant: TenantContext, principal: Principal, input: RequestLogInput| async move {

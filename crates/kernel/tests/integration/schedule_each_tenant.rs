@@ -1,5 +1,4 @@
-//! Lịch chạy theo từng khách (`Schedule::for_each_tenant`): mỗi khách đang hoạt động đúng một job mỗi lượt, trên database
-//! của chính khách, dù mấy worker cùng chạy, chạy lại giữa chừng, khách đang dời, hay máy chủ nghỉ qua giờ hẹn. Giờ
+//! Lịch chạy theo từng khách (`Schedule::for_each_tenant`): mỗi khách đang hoạt động đúng một job mỗi lượt, dù mấy worker cùng chạy, chạy lại giữa chừng, khách đang được dựng, hay máy chủ nghỉ qua giờ hẹn. Giờ
 //! trong ngày và giờ mùa hè kiểm ở `job/schedule.rs`. Chạy trên cả SQLite và Postgres, bằng đồng hồ giả.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
@@ -11,22 +10,16 @@ use std::time::Duration;
 
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler, JobRegistration, Schedule};
 use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
 use autoxide_kernel::module::{DormantContext, Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::{Duration as Span, Timestamp};
-use autoxide_kernel::unstable::entitlement::{
-    Entitlements, Limit, TenantAccess, TenantEntitlements,
-};
-use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, NO_TENANT, TenantMoves};
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, NO_TENANT};
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use uuid::Uuid;
-
-use super::dormant::placement;
 
 const KIND: &str = "shop.close_day";
 const JOBS: &str = "shop_jobs";
@@ -79,17 +72,15 @@ fn midnight() -> Schedule {
 struct Shop {
     ran: Ran,
     schedule: Schedule,
-    while_read_only: bool,
 }
 
 impl Shop {
     fn new(ran: &Ran, schedule: Schedule) -> Self {
-        Shop { ran: ran.clone(), schedule, while_read_only: false }
+        Shop { ran: ran.clone(), schedule }
     }
 
     fn job(&self) -> JobRegistration {
-        let job = JobRegistration::new(KIND, Arc::new(self.ran.clone()));
-        if self.while_read_only { job.allowed_while_read_only() } else { job }
+        JobRegistration::new(KIND, Arc::new(self.ran.clone()))
     }
 }
 
@@ -131,8 +122,7 @@ async fn app(test: &TestDatabase, ran: &Ran, schedule: Schedule) -> TestApp {
         .module(Shop::new(ran, schedule))
         .tenant("a")
         .tenant("b")
-        .tenant_dedicated("far")
-        .placement("spare")
+        .tenant("far")
         .build()
         .await
         .unwrap()
@@ -152,7 +142,7 @@ fn once(tenants: &[TenantId]) -> BTreeMap<TenantId, usize> {
     tenants.iter().map(|tenant| (*tenant, 1)).collect()
 }
 
-/// Sửa thẳng một cột của khách trong sổ khách (thay cho bước của lượt dời / người vận hành).
+/// Sửa thẳng một cột của khách trong sổ khách (thay cho người vận hành).
 async fn change(app: &TestApp, tenant: TenantId, column: &str, value: sea_orm::Value) {
     let update = Query::update()
         .table(Alias::new("kernel_tenants"))
@@ -205,7 +195,7 @@ async fn moi_khach_mot_job_moi_ngay_va_chay_bu_mot_lan() {
         work(&app).await;
         assert_eq!(ran.take(), once(&[]));
 
-        // Đúng 0 giờ Việt Nam: mỗi khách một job, khách có database riêng thì ở database đó.
+        // Đúng 0 giờ Việt Nam: mỗi khách một job.
         test.clock().set(at(NEXT_MIDNIGHT));
         work(&app).await;
         let everyone = once(&[DEFAULT_TENANT, a, b, far]);
@@ -255,12 +245,10 @@ async fn nhieu_worker_cung_luc_van_dung_mot_job() {
 
 /// Khách `active` ghi thẳng vào sổ, tạo lúc `created`.
 async fn add_tenants(app: &TestApp, count: usize, created: Timestamp) {
-    let template = app.tenant("a").await.unwrap();
     let mut insert = Query::insert();
-    insert.into_table(Alias::new("kernel_tenants")).columns(
-        ["id", "slug", "name", "status", "placement_id", "created_at", "updated_at", "path"]
-            .map(Alias::new),
-    );
+    insert
+        .into_table(Alias::new("kernel_tenants"))
+        .columns(["id", "slug", "name", "status", "created_at", "updated_at"].map(Alias::new));
     for _ in 0..count {
         let id = Uuid::now_v7();
         insert.values_panic([
@@ -268,10 +256,8 @@ async fn add_tenants(app: &TestApp, count: usize, created: Timestamp) {
             format!("t{}", id.simple()).into(),
             "T".into(),
             "active".into(),
-            template.placement().as_uuid().into(),
             created.into(),
             created.into(),
-            id.simple().to_string().into(),
         ]);
     }
     app.database().write().execute(&insert).await.unwrap();
@@ -296,7 +282,7 @@ async fn nhieu_khach_xep_theo_trang_va_chay_lai_khong_trung() {
         assert_eq!(counts.len(), 454, "450 tenants, `a`, `b`, `far` and the platform");
         assert!(counts.values().all(|count| *count == 1));
         let (jobs, pages) = queued(app.database()).await;
-        assert_eq!(jobs.len(), 453, "`far` has its own database");
+        assert_eq!(jobs.len(), 454);
         assert_eq!(pages, 3, "pages of 200 tenants");
 
         // Trang đầu chạy lại (tiến trình chết trước khi ghi kết quả): không khách nào có job thứ hai.
@@ -316,50 +302,28 @@ async fn nhieu_khach_xep_theo_trang_va_chay_lai_khong_trung() {
 }
 
 #[tokio::test]
-async fn khach_dang_chuyen_nhan_khi_xong_khach_khoa_thi_bo_qua() {
+async fn khach_dang_dung_nhan_khi_xong_khach_khoa_thi_bo_qua() {
     TestDatabase::run(async |test| {
         let ran = Ran::default();
         let app = app(test, &ran, midnight()).await;
         let (a, b, far) = (id(&app, "a").await, id(&app, "b").await, id(&app, "far").await);
-        let spare = placement(&app, "spare").await;
-        let row = Query::select()
-            .column(Alias::new("id"))
-            .from(Alias::new("kernel_placements"))
-            .and_where(Expr::col(Alias::new("name")).eq("spare"))
-            .to_owned();
-        let row = app.database().write().query_one(&row).await.unwrap().unwrap();
-        let spare_id: Uuid = row.try_get("", "id").unwrap();
-
-        change(&app, a, "status", "moving".into()).await;
+        change(&app, a, "status", "provisioning".into()).await;
         change(&app, b, "status", "suspended".into()).await;
-        // Placement của `far` đang chờ migration.
-        let schema = |state: &'static str| {
-            Query::update()
-                .table(Alias::new("kernel_placements"))
-                .value(Alias::new("schema_state"), state)
-                .and_where(Expr::col(Alias::new("name")).eq("far"))
-                .to_owned()
-        };
-        app.database().write().execute(&schema("behind")).await.unwrap();
         test.clock().set(at(NEXT_MIDNIGHT));
         work(&app).await;
-        assert_eq!(ran.take(), once(&[DEFAULT_TENANT]));
+        assert_eq!(ran.take(), once(&[DEFAULT_TENANT, far]));
 
-        // `a` dời xong sang placement khác, `far` nâng xong: nhận job của chính lượt đó ở lần hỏi lại, một lần.
-        change(&app, a, "placement_id", spare_id.into()).await;
+        // `a` dựng xong: nhận job của chính lượt đó ở lần hỏi lại, một lần.
         change(&app, a, "status", "active".into()).await;
-        app.database().write().execute(&schema("ready")).await.unwrap();
-        app.registry().invalidate(far);
         test.clock().advance(Span::from_mins(6));
         work(&app).await;
-        assert_eq!(ran.take(), once(&[a, far]));
-        assert_eq!(queued(&spare).await.0.len(), 1, "queued where the tenant lives now");
+        assert_eq!(ran.take(), once(&[a]));
         test.clock().advance(Span::from_hours(5));
         work(&app).await;
         assert!(ran.take().is_empty());
 
-        // Dời suốt cả ngày: lượt đó bỏ, lượt sau một job, không phải hai.
-        change(&app, a, "status", "moving".into()).await;
+        // Dựng suốt cả ngày: lượt đó bỏ, lượt sau một job, không phải hai.
+        change(&app, a, "status", "provisioning".into()).await;
         test.clock().set(at(NEXT_MIDNIGHT) + Span::from_hours(24));
         work(&app).await;
         assert_eq!(ran.take(), once(&[DEFAULT_TENANT, far]));
@@ -373,151 +337,23 @@ async fn khach_dang_chuyen_nhan_khi_xong_khach_khoa_thi_bo_qua() {
     .unwrap();
 }
 
-#[tokio::test]
-async fn doi_khach_giua_luot_khong_chay_lai() {
-    TestDatabase::run(async |test| {
-        let ran = Ran::default();
-        let app = app(test, &ran, midnight()).await;
-        let a = id(&app, "a").await;
-        test.clock().set(at(NEXT_MIDNIGHT));
-        work(&app).await;
-        assert_eq!(ran.take().get(&a), Some(&1));
-
-        // Lượt dời thật: dòng job đã xong (giữ khoá của lượt) đi theo khách.
-        let moves = app.api::<TenantMoves>().unwrap();
-        let started = moves.start(Actor::system(), "a", "spare", false, false).await.unwrap();
-        app.skip_move_wait().await.unwrap();
-        let done = moves.run(started.id, "test").await.unwrap();
-        assert_eq!(done.state, "done", "{done:?}");
-        app.registry().invalidate(a);
-
-        // Xếp lại cả lượt từ đầu (như trang của lượt chạy muộn sau khi khách đã dời): không ai có job thứ hai.
-        let delete = Query::delete()
-            .from_table(Alias::new(JOBS))
-            .and_where(Expr::col(Alias::new("tenant_id")).eq(NO_TENANT.as_uuid()))
-            .to_owned();
-        app.database().write().execute(&delete).await.unwrap();
-        work(&app).await;
-        assert!(ran.take().is_empty());
-        assert_eq!(queued(app.database()).await.1, 1, "the turn was walked again");
-    })
-    .await
-    .unwrap();
-}
-
-/// Gói theo từng khách: khách có tên ở đây bị giới hạn, còn lại đủ quyền.
-#[derive(Default)]
-struct Plans(Mutex<HashMap<TenantId, Limited>>);
-
-#[derive(Clone, Copy)]
-enum Limited {
-    WithoutShop,
-    ReadOnly,
-    Unknown,
-}
-
-#[async_trait::async_trait]
-impl Entitlements for Plans {
-    async fn snapshot(&self, tenant: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        let mut plan = TenantEntitlements::default();
-        match self.0.lock().unwrap().get(&tenant) {
-            Some(Limited::WithoutShop) => return Ok(Arc::new(plan)),
-            Some(Limited::ReadOnly) => plan.access = TenantAccess::ReadOnly,
-            Some(Limited::Unknown) => return Err(Error::internal("the plan cannot be read")),
-            None => {}
-        }
-        Ok(Arc::new(plan.enable_module("shop")))
-    }
-
-    async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn confirm(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn release(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-}
-
-async fn app_with_plans(
-    test: &TestDatabase,
-    module: Shop,
-    on: bool,
-) -> (TestApp, Arc<Plans>, [TenantId; 3]) {
-    test.clock().set(at(NOON));
-    let plans = Arc::new(Plans::default());
-    let builder = TestApp::builder(test)
-        .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
-        .provide::<dyn Entitlements>(plans.clone())
-        .tenant("a")
-        .tenant("b")
-        .tenant("c");
-    let builder = if on { builder.module(module) } else { builder.module_turned_off(module) };
-    let app = builder.build().await.unwrap();
-    let ids = [id(&app, "a").await, id(&app, "b").await, id(&app, "c").await];
-    (app, plans, ids)
-}
-
-#[tokio::test]
-async fn khach_ma_module_dang_tat_thi_bo_qua() {
-    TestDatabase::run(async |test| {
-        let ran = Ran::default();
-        let (app, plans, [a, b, c]) = app_with_plans(test, Shop::new(&ran, midnight()), true).await;
-        plans.0.lock().unwrap().insert(a, Limited::WithoutShop);
-        plans.0.lock().unwrap().insert(b, Limited::ReadOnly);
-        plans.0.lock().unwrap().insert(c, Limited::Unknown);
-        test.clock().set(at(NEXT_MIDNIGHT));
-        work(&app).await;
-        assert_eq!(ran.take(), once(&[DEFAULT_TENANT]));
-        let (jobs, _) = queued(app.database()).await;
-        assert_eq!(jobs.len(), 1, "nothing waits for a tenant without the module: {jobs:?}");
-        // Gói của `c` đọc lại được: nhận job của lượt này.
-        plans.0.lock().unwrap().remove(&c);
-        test.clock().advance(Span::from_mins(6));
-        work(&app).await;
-        assert_eq!(ran.take(), once(&[c]));
-        // Lượt sau, có module trở lại.
-        plans.0.lock().unwrap().clear();
-        test.clock().set(at(NEXT_MIDNIGHT) + Span::from_hours(24));
-        work(&app).await;
-        assert_eq!(ran.take(), once(&[DEFAULT_TENANT, a, b, c]));
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
-async fn viec_luat_bat_buoc_van_chay_khi_goi_chi_doc() {
-    TestDatabase::run(async |test| {
-        let ran = Ran::default();
-        let module = Shop { while_read_only: true, ..Shop::new(&ran, midnight()) };
-        let (app, plans, [a, b, c]) = app_with_plans(test, module, true).await;
-        plans.0.lock().unwrap().insert(a, Limited::WithoutShop);
-        plans.0.lock().unwrap().insert(b, Limited::ReadOnly);
-        test.clock().set(at(NEXT_MIDNIGHT));
-        work(&app).await;
-        assert_eq!(ran.take(), once(&[DEFAULT_TENANT, b, c]));
-    })
-    .await
-    .unwrap();
-}
-
-/// Module tắt trên máy chủ: job dọn theo hạn của nó chạy theo từng khách được, và không gói nào giữ lại (module tắt
-/// không nằm trong gói nào).
+/// Module tắt trên máy chủ: job dọn theo hạn của nó chạy theo từng khách được.
 #[tokio::test]
 async fn job_don_theo_han_cua_module_tat_chay_theo_khach() {
     TestDatabase::run(async |test| {
         let ran = Ran::default();
         let module = Shop::new(&ran, midnight());
-        let (app, plans, [a, b, c]) = app_with_plans(test, module, false).await;
-        plans.0.lock().unwrap().insert(a, Limited::WithoutShop);
+        test.clock().set(at(NOON));
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
+            .tenant("a")
+            .tenant("b")
+            .tenant("c")
+            .module_turned_off(module)
+            .build()
+            .await
+            .unwrap();
+        let [a, b, c] = [id(&app, "a").await, id(&app, "b").await, id(&app, "c").await];
         test.clock().set(at(NEXT_MIDNIGHT));
         // Database chưa từng chạy module: không có bảng, không có gì để làm.
         work(&app).await;
@@ -543,7 +379,7 @@ async fn rai_viec_trong_khoang() {
         let (jobs, _) = queued(app.database()).await;
         let end = at(NEXT_MIDNIGHT) + Span::from_hours(1);
         let times: Vec<Timestamp> = jobs.values().flatten().copied().collect();
-        assert_eq!(times.len(), 3);
+        assert_eq!(times.len(), 4);
         assert!(times.iter().all(|time| *time >= at(NEXT_MIDNIGHT) && *time < end), "{times:?}");
         test.clock().set(end);
         work(&app).await;
@@ -564,7 +400,7 @@ async fn viec_chua_chay_cua_luot_truoc_nhuong_cho_luot_sau() {
         test.clock().set(at(NEXT_MIDNIGHT));
         app.modules().worker(50).unwrap().run_once().await.unwrap();
         let (jobs, _) = queued(app.database()).await;
-        assert_eq!(jobs.len(), 3, "queued, not run yet");
+        assert_eq!(jobs.len(), 4, "queued, not run yet");
         // Khách mặc định (đuôi id là 1) có chỗ ngay đầu khoảng: có thể đã chạy, các khách khác thì chưa.
         ran.take();
         test.clock().set(at(NEXT_MIDNIGHT) + Span::from_hours(36));

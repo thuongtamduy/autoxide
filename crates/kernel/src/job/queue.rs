@@ -32,8 +32,7 @@ pub struct EnqueueOptions {
     /// insert; only `unique_key` is written. Not atomic against a concurrent enqueue that writes an alias as its own key
     /// (only while servers run with different keys). An alias longer than 200 characters never matches.
     pub unique_aliases: Vec<String>,
-    /// Left out of what the tenant's own staff see of its queues (the dead-letter list, a split / merge they asked
-    /// for): work whose mere existence would disclose a person to them, such as mail whose sender hid the recipient
+    /// Left out of what the tenant's own staff see of its queues (the dead-letter list): work whose mere existence would disclose a person to them, such as mail whose sender hid the recipient
     /// from the tenant's administrators. Platform operators still see it (`autoxide jobs failed`); retrying it there
     /// records no event in the tenant. Such a job cannot be tracked (`runs::track` fails), and `enqueue` fails when
     /// the module's job table was created again after the kernel added the `hidden` column to it. With

@@ -496,11 +496,6 @@ impl SessionService {
         }
     }
 
-    /// Sổ khách (mở khách khác cho kiểm tra xuyên khách, như uỷ quyền).
-    pub(crate) fn tenants(&self) -> &TenantDirectory {
-        &self.tenants
-    }
-
     /// Kiểm mật khẩu hiện tại của người dùng `user_id` trước một việc nhạy cảm (đổi mật
     /// khẩu, đổi email). Sai thì `auth.wrong_password` và tính vào login throttling.
     ///

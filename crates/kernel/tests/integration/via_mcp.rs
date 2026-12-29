@@ -1,6 +1,6 @@
 //! `Principal::via_mcp`: lệnh tới qua `/mcp` mang dấu, kể cả tool của core và job nhập do tool `kernel.create_import`
-//! tạo; REST và GraphQL thì không. Event ghi bởi lệnh đó (và bởi job của nó) mang dấu tới người nhận (`Actor::via_mcp`). Client không tự khai, không tự bỏ được dấu; job xếp trước khi có dấu vẫn chạy.
-//! Chạy trên cả SQLite và Postgres.
+//! tạo; REST thì không. Event ghi bởi lệnh đó (và bởi job của nó) mang dấu tới người nhận (`Actor::via_mcp`). Client
+//! không tự khai, không tự bỏ được dấu; job xếp trước khi có dấu vẫn chạy. Chạy trên cả SQLite và Postgres.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -131,7 +131,7 @@ const HUMAN: ActorKind = ActorKind::Human;
 async fn chi_loi_goi_qua_mcp_mang_dau() {
     TestDatabase::run(async |test| {
         let (app, seen, _) = app(test).await;
-        // REST và GraphQL: không dấu; header client tự nghĩ ra không làm nó thành có.
+        // REST: không dấu; header client tự nghĩ ra không làm nó thành có.
         let answer = app
             .get("/api/v1/lab/seen")
             .token("ada")
@@ -142,18 +142,9 @@ async fn chi_loi_goi_qua_mcp_mang_dau() {
             .await
             .unwrap();
         assert_eq!(answer.json()["data"]["via_mcp"], false, "{}", answer.text());
-        let answer = app
-            .post("/api/v1/graphql")
-            .token("ada")
-            .json(json!({"query": "{ lab_seen { via_mcp } }"}))
-            .unchecked()
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         assert_eq!(
             seen.lock().unwrap().drain(..).collect::<Vec<_>>(),
-            [(false, HUMAN); 2],
+            [(false, HUMAN)],
             "{}",
             answer.text()
         );

@@ -80,7 +80,6 @@ impl FileService {
             hidden: None,
             kept: None,
             borrowed: borrowed.then_some(true),
-            lent_elsewhere: None,
             stored_key: None,
         };
         let inserted = transaction
@@ -100,18 +99,10 @@ impl FileService {
                 .await?;
             tracing::info!(file_id = %file_id, record = %record, borrowed, "file attached");
         } else if !borrowed {
-            // Đã gắn từ trước, có thể chỉ là mượn: người này xem được file nên từ nay là gắn thật. Cố ý để nguyên
-            // `lent_elsewhere`: ở khách mới sau lượt tách, người này xem được BẢN CHÉP của khách mình, không vì thế mà có quyền
-            // trên file gốc của người tải lên ở khách cũ. Xoá dấu đó thì gộp về bản ghi giữ được file gốc: người tải lên không
-            // xoá, không rút lại được, và file họ đã bỏ vào thùng rác bị khôi phục. Muốn gắn thật vào file gốc thì gắn lại sau
-            // khi gộp, bởi người xem được nó ở đó.
-            let mut update =
-                transaction.update::<AttachmentRow>().set(AttachmentRow::BORROWED, None);
-            if file.owner_id != NO_OWNER {
-                // Đây là file gốc: gắn thật vào nó.
-                update = update.set(AttachmentRow::LENT_ELSEWHERE, None);
-            }
-            update
+            // Đã gắn từ trước, có thể chỉ là mượn: người này xem được file nên từ nay là gắn thật.
+            transaction
+                .update::<AttachmentRow>()
+                .set(AttachmentRow::BORROWED, None)
                 .filter(AttachmentRow::RECORD.eq(record.as_str().to_owned()))
                 .filter(AttachmentRow::FILE_ID.eq(file_id))
                 .filter(AttachmentRow::BORROWED.is_not_null())
@@ -156,11 +147,7 @@ impl FileService {
                 .filter(AttachmentRow::RECORD.eq(record.as_str().to_owned()))
         };
         // Cùng luật với `AttachmentRow::reads`, viết bằng SQL: file mượn chỉ hiện khi còn công khai.
-        let own = linked().filter(
-            Cond::any()
-                .with(AttachmentRow::BORROWED.is_null())
-                .with(AttachmentRow::LENT_ELSEWHERE.eq(Some(true))),
-        );
+        let own = linked().filter(AttachmentRow::BORROWED.is_null());
         let open = Cond::all()
             .with(FileRow::PUBLISHED_AT.is_not_null())
             .with(FileRow::WITHHELD_AT.is_null());
@@ -326,16 +313,13 @@ pub(crate) async fn settle_unowned(
         crate::share::close_public_access(transaction, file.id).await?;
         return Ok(Unowned::Trashed);
     }
-    // Bản chép lúc tách: khách kia có thể còn người tải lên, gộp về thì các bản ghi này lại chỉ là mượn (`relocation.rs`).
-    let lent = file.copied_from.is_some().then_some(true);
     transaction
         .update::<AttachmentRow>()
         .set(AttachmentRow::BORROWED, None)
-        .set(AttachmentRow::LENT_ELSEWHERE, lent)
         .filter(AttachmentRow::FILE_ID.eq(file.id))
         .exec()
         .await?;
-    links.iter_mut().for_each(|link| (link.borrowed, link.lent_elsewhere) = (None, lent));
+    links.iter_mut().for_each(|link| link.borrowed = None);
     let Some(hidden) = after_loss(file, &links, &[]).withhold.map(|link| link.record.clone())
     else {
         return Ok(Unowned::Held);

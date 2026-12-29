@@ -10,7 +10,6 @@ publish.workspace = true
 
 [dependencies]
 async-trait.workspace = true
-async-graphql.workspace = true
 # Không có mã: giữ cùng một bộ feature của thư viện ngoài ở mọi lệnh cargo (xem `crates/features/Cargo.toml`).
 autoxide-features.workspace = true
 autoxide-macros.workspace = true
@@ -65,15 +64,15 @@ zeroize.workspace = true
 # change in a minor release. Off by default; `cargo semver-checks` checks the default features only.
 unstable = []
 # The internal tier: opens `autoxide_kernel::host::…` - parts only the `autoxide` binary drives (backup, transfer,
-# migrations and their lock, placements). Turned on only by `autoxide-host` (and `testing`, for the test kit); modules
+# migrations and their lock). Turned on only by `autoxide-host` (and `testing`, for the test kit); modules
 # must not use it (`cargo xtask check`, rule `host-tier`).
 host = []
 # For tests only: turned on by `autoxide-testkit` to build routes WITHOUT the layer that enforces `x-permissions`, so an
 # audit can compare the documented permissions with what the services accept. Never turn it on in an application.
 permission-audit = []
 # For tests only: turned on by `autoxide-testkit` so tests can read and write any table directly
-# (`autoxide_testkit::all_tenants`, through `host::testing`), and build an app with placements (the internal tier
-# `host`). Never turn it on in an application.
+# (`autoxide_testkit::all_tenants`, through `host::testing`), and drive the parts only the binary uses (the internal
+# tier `host`). Never turn it on in an application.
 testing = ["host"]
 
 [dev-dependencies]

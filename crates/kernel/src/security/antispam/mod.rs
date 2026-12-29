@@ -82,7 +82,7 @@ mod altcha;
 pub(crate) mod config;
 mod errors;
 pub(crate) mod module;
-mod nonce;
+pub(crate) mod nonce;
 mod submission;
 mod token;
 pub(crate) mod verifier;

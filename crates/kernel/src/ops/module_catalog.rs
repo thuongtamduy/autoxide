@@ -103,7 +103,6 @@ impl ModuleCatalog {
                 let set = ModuleMigrations::new(name, migrations).with_upgrades(module.upgrades());
                 let migrator = Migrator::new(vec![set]).ok();
                 let mut info = ModuleInfo::describe(module, position, migration_names);
-                info.always_enabled = entitlements.is_always_enabled(name);
                 info.requires =
                     entitlements.requires(name).into_iter().map(str::to_owned).collect();
                 Entry { info, migrator }
@@ -231,14 +230,9 @@ pub(crate) struct ModuleInfo {
     languages: Vec<String>,
     /// Database migrations of the module, in the order they apply.
     migrations: Vec<ModuleMigration>,
-    /// Features of the module that a plan turns on or off (`<module>.<name>`).
-    features: Vec<ModuleFeature>,
-    /// Limits of the module that a plan sets (`<module>.<name>`).
+    /// Limits of the module that the operator can set per tenant (`<module>.<name>`).
     limits: Vec<ModuleLimit>,
-    /// `true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant
-    /// whose plan does not include the module gets `403 module_not_enabled` from its endpoints.
-    always_enabled: bool,
-    /// Modules this module uses; a plan that turns this module on must turn them on too.
+    /// Modules this module uses.
     requires: Vec<String>,
     /// What a content scanner may read of the module; `null`: the module does not say, so nothing is read.
     content: Option<content::ModuleContent>,
@@ -247,15 +241,7 @@ pub(crate) struct ModuleInfo {
     stability: String,
 }
 
-/// A feature a plan can turn on or off.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
-pub(crate) struct ModuleFeature {
-    #[schema(example = "notes.export")]
-    key: String,
-    description: String,
-}
-
-/// A limit a plan can set.
+/// A limit the operator can set per tenant.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
 pub(crate) struct ModuleLimit {
     #[schema(example = "files.storage_bytes")]
@@ -269,7 +255,7 @@ pub(crate) struct ModuleLimit {
     unit: Option<String>,
     /// Period of a `metered` limit: `month`.
     period: Option<String>,
-    /// When set, a plan can also cap each part separately with the key `<key>.<part>`; this says
+    /// When set, a level can also cap each part separately with the key `<key>.<part>`; this says
     /// what a part is (e.g. `unit type`: `organizations.units.store` caps units of type `store`).
     parts: Option<String>,
 }

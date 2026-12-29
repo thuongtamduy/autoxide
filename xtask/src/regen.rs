@@ -4,7 +4,6 @@
 //! - `docs/openapi.json` ← `autoxide openapi`
 //! - `docs/mcp-tools.json` ← `autoxide mcp-manifest`
 //! - `docs/events.json` ← `autoxide events-manifest`
-//! - `docs/schema.graphql` ← `autoxide graphql-schema`
 //! - `docs/cli.json` ← `autoxide cli-manifest`
 //! - `.env.example` ← `autoxide config --env-example`
 //! - `docs/config.json` ← `autoxide config --json`
@@ -47,7 +46,6 @@ const OUTPUTS: &[(&str, &[&str])] = &[
     ("docs/openapi.json", &["openapi"]),
     ("docs/mcp-tools.json", &["mcp-manifest"]),
     ("docs/events.json", &["events-manifest"]),
-    ("docs/schema.graphql", &["graphql-schema"]),
     ("docs/cli.json", &["cli-manifest"]),
     (".env.example", &["config", "--env-example"]),
     ("docs/config.json", &["config", "--json"]),

@@ -386,7 +386,7 @@ async fn gom_dong_thoi_khong_mat_khong_trung() {
             });
             let digest_runs = async {
                 make_due(&fx.app, "notifications.digest").await;
-                fx.app.modules().worker(4).unwrap().blocked_delay(Duration::ZERO).run_once().await
+                fx.app.modules().worker(4).unwrap().run_once().await
             };
             let (sent, ran) = tokio::join!(futures_util::future::join_all(sends), digest_runs);
             assert!(sent.iter().all(Result::is_ok), "{sent:?}");

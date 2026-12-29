@@ -257,19 +257,11 @@ impl Principal {
         self.fresh_named(name)
     }
 
-    /// Marks an agent's command a person approved (the approval layer, after the approver re-confirmed): the
-    /// command's own [`require_fresh`](Self::require_fresh) lets the agent's credential through.
-    #[must_use]
-    pub(crate) fn approved_by_person(mut self, approval: CommandApproval) -> Self {
-        self.approved = Some(approval);
-        self
-    }
-
     /// The approval this command runs with: an AI agent asked, a person approved it (`x-approval`). `None`: the
     /// command needed none. Keep who approved with the record the command writes.
     #[autoxide_macros::unstable_pub]
     pub fn approval(&self) -> Option<&CommandApproval> {
-        self.approved.as_ref()
+        self.approved.as_deref().map(|approved| &approved.approval)
     }
 
     /// Whether a re-confirmation asked now would pass (recent and strong enough, or not asked at all): kept in a
@@ -425,6 +417,40 @@ mod tests {
                 .require_fresh(&READ)
                 .is_ok()
         );
+    }
+
+    // Client OAuth mang chính sách xác nhận lại của khách: tự gọi thì bị hỏi, lệnh đã có người duyệt thì không ai hỏi nữa —
+    // cả từng người đứng sau lệnh —, còn quyền khách đánh dấu vẫn là quyền nhạy cảm.
+    #[test]
+    fn lenh_da_duyet_cua_client_oauth_khong_bi_hoi_lai() {
+        let policy = StepUp::new(None, Duration::from_mins(15))
+            .requiring_multi_factor(true)
+            .with_marked(["demo.read".to_owned()]);
+        let access =
+            super::super::OAuthAccess::new(Uuid::now_v7(), "client".to_owned(), String::new());
+        let client =
+            Principal::with_all_permissions(Uuid::now_v7()).with_oauth(access).with_step_up(policy);
+        assert_eq!(client.require(&DROP).unwrap_err().code(), "step_up_required");
+        assert_eq!(client.require(&READ).unwrap_err().code(), "step_up_required");
+        let approval = CommandApproval {
+            id: Uuid::from_u128(5),
+            approved_by: Uuid::from_u128(6),
+            requested_at: Timestamp::now(),
+        };
+        let run = client.clone().approved_between(
+            approval,
+            client.clone(),
+            client.clone(),
+            Principal::with_all_permissions(Uuid::from_u128(6)),
+        );
+        let everyone = run.behind().into_iter().chain(run.alone()).chain([&run]);
+        for who in everyone {
+            assert!(who.require(&DROP).is_ok());
+            assert!(who.require(&READ).is_ok());
+            assert!(who.fresh_if_marked(READ.name()).is_ok());
+            assert!(who.require_fresh(&READ).is_ok());
+        }
+        assert!(run.is_sensitive(&READ), "quyền khách đánh dấu vẫn nhạy cảm");
     }
 
     #[test]

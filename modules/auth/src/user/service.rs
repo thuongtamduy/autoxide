@@ -127,6 +127,8 @@ pub(crate) struct UserService {
     shares: Option<std::sync::Arc<autoxide_kernel::unstable::access::Shares>>,
     /// Việc của module khác trong chính transaction khoá tài khoản (`privacy` vô hiệu đồng ý ghi tới lúc đó).
     lock_out: Option<autoxide_kernel::module::Later<dyn AccountLockOut>>,
+    /// Xem [`with_tenants`](Self::with_tenants).
+    tenants: Option<autoxide_kernel::tenancy::TenantDirectory>,
 }
 
 impl UserService {
@@ -137,6 +139,7 @@ impl UserService {
             mfa_policy: Default::default(),
             shares: None,
             lock_out: None,
+            tenants: None,
         }
     }
 
@@ -666,8 +669,8 @@ fn snapshot(row: &UserRow) -> events::UserSnapshot {
         email: row.email.clone(),
         name: row.name.clone(),
         disabled_at: row.disabled_at,
-        locale: Some(row.locale.clone()),
-        time_zone: Some(row.time_zone.clone()),
+        locale: row.locale.clone(),
+        time_zone: row.time_zone.clone(),
     }
 }
 

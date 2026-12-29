@@ -529,18 +529,6 @@ pub(crate) const API_KEY_EXPIRING: NotificationKind = NotificationKind::new(
     ),
 ).server_only();
 
-/// Một token SCIM sắp hết hạn (module `auth`).
-pub(crate) const SCIM_TOKEN_EXPIRING: NotificationKind = NotificationKind::new(
-    Category::Transactional,
-    &[Channel::InApp, Channel::Email],
-    NotificationTemplate::new(
-        "notifications.scim_token_expiring",
-        "A SCIM token expires soon",
-        "The SCIM token \"{name}\" ({prefix}) stops working at {expires_at} (UTC). After that your identity provider can no longer create, change or disable accounts here. Create a new token, enter it at the identity provider, then revoke this one.",
-        "A SCIM token expires soon",
-    ),
-).server_only();
-
 /// Loại tin `privacy` gửi tới địa chỉ thô của người không tài khoản / người giám hộ (kết quả yêu cầu, link yêu cầu, xác
 /// nhận địa chỉ): không ghi dòng nhật ký gửi, đi thẳng sang `mail` dạng người nhận riêng tư (`crate::private_mail`).
 pub(crate) const PRIVATE_ADDRESS_KINDS: [NotificationKind; 8] = [
@@ -562,7 +550,7 @@ pub(crate) fn is_private_address_kind(kind: &str) -> bool {
 /// Mọi loại `notifications` tự khai (`Module::start` khai đúng danh sách này). Mọi loại đều chỉ máy chủ gửi
 /// (`server_only`): câu chữ của chúng nói như hệ thống ("mật khẩu của bạn vừa đổi…", lời nền tảng), nên người giữ
 /// `notifications.send` gửi tay được thì giả được tin hệ thống kèm link lừa đảo tới bất kỳ ai.
-pub(crate) const BUILT_IN: [NotificationKind; 40] = [
+pub(crate) const BUILT_IN: [NotificationKind; 39] = [
     PLATFORM_NOTICE,
     PLATFORM_SECURITY_NOTICE,
     JOB_FINISHED,
@@ -602,7 +590,6 @@ pub(crate) const BUILT_IN: [NotificationKind; 40] = [
     DOMAIN_FAILED,
     AUDIT_CHAIN_BROKEN,
     API_KEY_EXPIRING,
-    SCIM_TOKEN_EXPIRING,
 ];
 
 /// Lỗi trường `kind` khi gửi tay một loại chỉ máy chủ gửi.

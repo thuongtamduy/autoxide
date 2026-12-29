@@ -23,6 +23,7 @@ use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
+use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -610,6 +611,26 @@ async fn cat_sau_khi_job_ghi_ket_qua_khong_dua_lai_hang_doi() {
         let failed = worker.list("reports", JobStatus::Failed, 10).await.unwrap();
         assert_eq!(failed.iter().map(|job| job.id).collect::<Vec<_>>(), [id]);
         assert!(failed[0].last_error.as_deref().unwrap().contains("the mail server is down"));
+
+        // Hết hạn giữ dành cho móc: hai worker cùng dọn, đúng một bên chạy lại móc, với lỗi đã ghi lúc trước.
+        let lapsed = Query::update()
+            .table(Alias::new("reports_jobs"))
+            .value(Alias::new("claimed_until"), Timestamp::now() - SignedDuration::from_secs(1))
+            .and_where(Expr::col(Alias::new("id")).eq(id))
+            .to_owned();
+        assert_eq!(database.write().execute(&lapsed).await.unwrap().rows_affected(), 1);
+        recorder.release.store(true, Ordering::SeqCst);
+        let (one, two) = (modules.worker(1).unwrap(), modules.worker(1).unwrap());
+        let (one, two) = tokio::join!(one.run_once(), two.run_once());
+        assert_eq!(one.unwrap() + two.unwrap(), 0, "the job itself does not run again");
+        assert_eq!(modules.worker(1).unwrap().run_once().await.unwrap(), 0);
+        {
+            let hooks = recorder.gave_up.lock().unwrap();
+            assert_eq!(hooks.len(), 1, "{hooks:?}");
+            assert!(hooks[0].0 == id && hooks[0].1.contains("the mail server is down"));
+        }
+        let again = worker.list("reports", JobStatus::Failed, 10).await.unwrap();
+        assert_eq!(again[0].failed_at, failed[0].failed_at);
     })
     .await
     .unwrap();

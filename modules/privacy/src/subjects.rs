@@ -168,7 +168,7 @@ impl PrivacyService {
     }
 
     /// Chủ thể đã đăng ký với giá trị này, chưa xoá, nếu có (đọc bản vừa commit: dẫn tới quyết định xử lý). Người dùng
-    /// tra theo ID (mã băm theo khoá của khách nguồn không còn đúng sau khi gộp khách).
+    /// tra theo ID (mã băm có thể theo khoá không còn giữ).
     pub(crate) async fn find_subject(
         &self,
         tenant: &TenantContext,
@@ -647,8 +647,8 @@ pub(crate) async fn forget_user(tenant: &TenantContext, user_id: Uuid) -> Result
 pub(crate) fn subject_is_user(id: Uuid) -> Error {
     Error::conflict(
         "privacy.subject_is_user",
-        "Data subject `{id}` is a user account: export or delete its data through the account \
-         (`GET /api/v1/auth/me/export`, account deletion).",
+        "Data subject `{id}` is a user account: export its data through the account (`GET /api/v1/auth/me/export`) or \
+         the export of a request of theirs, and delete it by deleting the account.",
     )
     .with_param("id", id)
 }

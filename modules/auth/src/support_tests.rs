@@ -43,7 +43,7 @@ async fn person(
 
 /// Chạy hết event và job đang chờ (event hỗ trợ tới khách qua bộ chuyển ở outbox khách nền tảng).
 pub(crate) async fn settle(app: &TestApp) {
-    let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+    let worker = app.modules().worker(4).unwrap();
     let dispatcher = app.modules().dispatcher().unwrap();
     for _ in 0..10 {
         let events = dispatcher.run_once().await.unwrap();
@@ -507,6 +507,42 @@ async fn khach_bat_mfa_cho_moi_nhan_su_ap_ca_nguoi_vao_ho_tro() {
             call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;
         assert_eq!(status, StatusCode::OK, "{listed}");
         assert_eq!(support_started(&setup).await, 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Lệnh cấm nhân sự giữ ở khách nền tảng đi theo khi vào khách bằng lần cấp hỗ trợ
+/// (`home_bans`).
+#[tokio::test]
+async fn cam_o_khach_nen_tang_ap_ca_khi_vao_ho_tro() {
+    TestDatabase::run(async |test| {
+        let (setup, services) = setup(test).await;
+        let grant = grant_body(&setup, "support", 2);
+        let mode = Some(json!({"mode": "standing"}));
+        let (status, body) =
+            call(&setup, "PUT", "/support-access/mode", &setup.shop_admin, None, mode).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) =
+            call(&setup, "POST", "/support-grants", &setup.platform_admin, None, Some(grant)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let (status, _) = call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;
+        assert_eq!(status, StatusCode::OK);
+        let ban = RoleInput {
+            denies: vec!["auth.end_users.read".to_owned()],
+            requires_mfa: false,
+            name: "no_customer_reads".to_owned(),
+            description: String::new(),
+            permissions: Vec::new(),
+            grants: Vec::new(),
+        };
+        let platform = &services.tenant;
+        let ban = services.roles.create(platform, Actor::system(), ban).await.unwrap().id;
+        let system = Actor::system();
+        services.roles.set_user_roles(platform, system, setup.agent_id, vec![ban]).await.unwrap();
+        let (status, body) =
+            call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
     })
     .await
     .unwrap();

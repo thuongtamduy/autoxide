@@ -93,7 +93,7 @@ impl Signups {
         match abandoned(&tenant, row.user_id).await? {
             Some(true) => {}
             Some(false) => return Ok(0),
-            // Email đã xác minh theo đường khác (SCIM): dấu cũ, bỏ.
+            // Email đã xác minh theo đường khác: dấu cũ, bỏ.
             None => {
                 let write = sweep.begin_write().await?;
                 write

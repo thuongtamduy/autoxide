@@ -74,7 +74,6 @@ mod tests {
             admin().via_api_key(id()).with_actor_kind(ActorKind::Agent),
             admin().via_api_key(id()).with_actor_kind(ActorKind::Service),
             admin().with_oauth(OAuthAccess::new(id(), "client", "https://a.example/mcp")),
-            admin().with_access(AccessPath::Delegation(id())),
             admin().with_access(AccessPath::Support(id())),
             admin().with_access(AccessPath::Automation(id())),
             admin().viewed_by(id()),

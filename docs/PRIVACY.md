@@ -14,10 +14,10 @@ texts. A request or breach keeps the version in force on the day it was received
    Article 9). New text = new immutable **version** (`POST /purposes/{id}/notices`). By default a new version
    requires consent again (`reconsent: true`): consents to earlier versions stop counting, since the person did not
    know the new content (Article 9, clause 2). `reconsent: false` is for wording fixes only, refused when the version
-   adds data kinds, adds sensitive data, or the notice in use came from a merged tenant.
+   adds data kinds, adds sensitive data, or the notice in use came from another tenant (merged into this one by a 0.9 release).
 2. Anyone can read the notice in use without signing in: `GET /notices/{key}` (the tenant of the request) returns only
    `purpose`, `version`, `text`, `sensitive` and `legal_basis`; a purpose that is off, unknown, or whose notice cannot take consent
-   (published by a merged tenant, or its key changed since) is `404 privacy.purpose_not_found`.
+   (published by such another tenant, or its key changed since) is `404 privacy.purpose_not_found`.
    Other modules read it with `SubjectConsents::current_notice` ([below](#people-without-an-account)) before recording a consent with its version.
 3. A person answers for themselves: `PUT /me/consents/{purpose_id}` with `granted` and the `notice_version` read.
    Consent must name the version in use (else `409 privacy.notice_outdated`); withdrawing always works. Silence is never
@@ -60,9 +60,6 @@ texts. A request or breach keeps the version in force on the day it was received
    `autoxide_privacy::api::withdrawal(&event)` returns the person and purpose (not when only one party's answer was withdrawn
    and the consent still counts, `after.consent_remains`); it also subscribes to
    `privacy.processing_restricted` / `privacy.processing_resumed` (`autoxide_privacy::api::restriction(&event)`).
-   Mark the subscriptions that stop processing with
-   [`allowed_while_read_only()`](MODULE_GUIDE.md#work-that-must-run-while-a-tenant-is-read-only), or they are skipped
-   while the tenant's plan is read-only.
 6. **Legal basis.** Each notice version states what the processing rests on (`legal_basis`): `consent` (the
    default), or a case where the law needs no consent — `vital_interest`, `emergency`, `state_function`, `contract`,
    `legal_obligation` (Law 91/2025, Article 19, clause 1, points a–đ; the list, with citations, is `legal_bases` in
@@ -76,14 +73,14 @@ texts. A request or breach keeps the version in force on the day it was received
    complaints) is the tenant's own organisation; the processing impact dossier is prefilled with each purpose's basis.
 7. Consent must come freely from the person themselves (Law 91/2025, Article 9, clauses 1–2). When the account is
    locked out because someone else may have held it (reason `locked_out` of `auth.access_revoked`: the mailbox owner
-   claimed an account a stranger registered with their address, reported "this was not me", or SCIM changed the
-   email), every consent of the person in force at that moment is **voided** in the same transaction: the history gains a withdrawal
-   with `channel: "voided"` (recorded by the system, `evidence` naming the event), the current answer becomes `false`
-   and `privacy.consent_recorded` is emitted. No history entry is removed. Consents recorded after the lock-out stay, and so
-   does what a guardian answered, which never went through the account. A consent sent with a session, API key or OAuth grant
-   that the lock-out cut is refused (`401`), even when the server had already let the request in; a withdrawal is always
-   recorded. Locking out an account of another tenant (staff of a parent tenant) voids nothing here. Runs while the module is on (a turned-off module only
-   handles account deletion).
+   claimed an account a stranger registered with their address, or reported "this was not me"), every consent of the
+   person in force at that moment is **voided** in the same transaction: the history gains a withdrawal with
+   `channel: "voided"` (recorded by the system, `evidence` naming the event), the current answer becomes `false` and
+   `privacy.consent_recorded` is emitted. No history entry is removed. Consents recorded after the lock-out stay, and
+   so does what a guardian answered, which never went through the account. A consent sent with a session, API key or
+   OAuth grant that the lock-out cut is refused (`401`), even when the server had already let the request in; a
+   withdrawal is always recorded. Locking out an account of another tenant (platform staff) voids nothing
+   here. Runs while the module is on (a turned-off module only handles account deletion).
 
 ## People without an account
 
@@ -145,8 +142,8 @@ entered by staff.
   - Kind `contact` takes no `value`: its id is known, so the modules are always asked, also with `skip_modules`.
   - If a module fails, the answer is `503 kernel.subject_data_failed` naming it, and the subject and their requests stay
     as they were: send the same call again to finish (an AI agent needs a new approval, the first one is used).
-  - When nobody knows the value any more, or it can no longer be checked (a subject of a merged tenant, a root key
-    removed), `{"skip_modules": true}` acts on this module only. For a merged tenant, resolve the value again in this
+  - When nobody knows the value any more, or it can no longer be checked (a root key removed, a subject that came from another tenant in a merge by a 0.9
+    release), `{"skip_modules": true}` acts on this module only. In the second case resolve the value again in this
     tenant and erase that subject too: this reaches the modules.
   - A person can be registered twice, when a root key was rotated without keeping the old one and it was put back later.
     With `value` (and always for kind `contact`) both registrations are covered; with `skip_modules` an `email` or
@@ -157,7 +154,9 @@ entered by staff.
   - An erased id takes no answer any more (`404 privacy.subject_not_found`); the same email registers a new subject.
     Erasing closes the subject's open requests like an account deletion (evidence
     `{"subject_erased": {"by": …, "modules": ["forms"]}}`, `modules: null` when they were left out).
-  - Users are exported and erased through their account instead (`409 privacy.subject_is_user`).
+  - Users are exported and erased through their account instead (`409 privacy.subject_is_user`), except one without an account or
+    access in this tenant, whom `erase` takes ([when](#people-whose-account-is-gone)): send no `value`; export them with a
+    request (`POST /requests/{id}/export`).
 - **Commands of AI agents waiting for a person** (kernel): erasing clears the content of every approval request that
   names the email address, phone number or record, masks the address or number in its summary and reason, and expires it
   if it has not run; who decided what, and when, stays. The export of a command that also names somebody else holds only
@@ -302,19 +301,62 @@ address lingers in event payloads, webhook deliveries or the audit log.
 ### People whose account is gone
 
 The `auth.user_deleted` event cleans up at once, in the tenant that had the account. The daily job `privacy.forget_gone` (each
-tenant, at night Vietnam time) looks for people who have no account in any tenant any more but left data here: they worked
-here from another tenant (their account was deleted there), or something was recorded for an account deleted before. It asks
-**every** module, also a turned-off one, whose data it holds (`PersonalData::people`), so a person who left only a note or a
-file is found too. For each it has the accounts module record the same event in this tenant, and every module here erases its
-part. The job:
+tenant, at night Vietnam time) finishes what the event could not reach: platform staff who worked here (their
+account was deleted in the platform tenant), or a row a module recorded after it had handled the event. It asks **every** module, also a
+turned-off one, whose data it holds (`PersonalData::people`), so a person who left only a note or a file is found too. For each it
+has the accounts module record the same event in this tenant, and every module here erases its part.
 
-- asks each person once a night, however many modules hold their data, in pages by user id;
-- leaves an account created within the last day (read from its id) for the next night, and never touches a person without an
-  account (`email`, `phone`, `contact`);
+A user id is in one of three states, and the job acts only on the second:
+
+| State | What happens |
+| --- | --- |
+| Has an account, in any tenant | Nothing |
+| Its last account **was deleted**, and that deletion counts here | Erased |
+| Unknown: nobody deleted it as far as the server knows | Nothing |
+
+*Unknown* is an id that never was an account (typed by staff, imported) or the account of a tenant that was erased. An account
+that is merely not found is never taken for a deletion.
+
+A deletion is a request to **one** tenant, the controller that received it. It counts:
+
+- in the tenant that carried it out;
+- for platform staff, in every tenant: that is where they may work with that account, under a support grant.
+
+Someone who dropped a spare account here and went on working here with their platform account did not ask to have that later work
+erased: when they leave the platform, it stays.
+
+**Tenants that a 0.9 release split or merged.** There one person may have an account in two tenants, and both may hold data about someone who never worked
+in the other. So, for these tenants only:
+
+- the deletion of an account counts only when it was the person's **last** one, asked of every tenant right after it. When the database does not
+  answer at that moment it stays unknown, and an earlier deletion never counts, also not once the last account is deleted too;
+- when both the tenant that had a staff account and the one the person worked in took part in a split or a merge, the deletion does not count in the
+  second, unless the account was created more than a day after the later of the two runs. They are separate controllers of what each holds: a split transferred
+  data for the new tenant to go on processing it (Law 91/2025, Article 17, clause 1, point c), and each carries out the requests it receives (Article 4, clause 5;
+  Article 14). The law does not make the first tenant pass a later request on: who answers data subjects is settled in the transfer
+  agreement (Decree 356/2025, Article 7, clause 1, point e).
+
+What such a deletion does not reach stays until the person asks.
+
+**When such a person asks this tenant** (or the other tenant passes their request on, as agreed), staff record it with their user id
+and carry it out: `POST /subjects/resolve` `{"kind": "user", "value": "<user id>"}`, `POST /requests` (`kind: delete`), then
+`POST /subjects/{id}/erase`. Every module here erases its part as after an account deletion, within moments, and the request
+closes by itself with its evidence. No other tenant is touched, then or later. Find the id in the module that shows the person. This works for
+someone this tenant holds data about, in any module, who has no account and no access here (`409 privacy.subject_is_user`
+otherwise: delete the account). It covers what this tenant holds now. While the person still has an account in another tenant,
+the request is not kept as the proof of a deletion: if they come back and later delete that account, what is recorded
+here in between stays until they ask here again.
+
+The job:
+
+- asks about each person once a night, however many modules hold their data, in pages by user id;
+- never touches a person without an account (`email`, `phone`, `contact`);
 - does not record the event again for a person while a module still has to handle the previous one;
 - goes on without a module that cannot answer, then fails, so it is retried and shows up among the failed jobs;
-- changes nothing while it cannot be sure: the database of a tenant does not answer, or a tenant is being moved, split or
-  merged (a move whose job gave up holds nothing back).
+- changes nothing while it cannot be sure (the database does not answer).
+
+The proof of a deletion or of such a request is a row with the user id alone (`auth_deleted_account`): no name, no address. It is kept as long as the
+tenant. Deletions carried out before release 0.10.0 have no such row, so what is left about those people counts as unknown.
 
 | Module | Lists a user who |
 | --- | --- |
@@ -325,19 +367,19 @@ part. The job:
 | `privacy` | has a current consent, a request, a birth date, or consent evidence without an end date |
 | the kernel | has interface flags, made a share, started an import or an export, or whose agent's command waits for approval |
 
-Only ids known to be accounts are listed, because everything kept under a listed id without an account is deleted. So these
+Only ids known to be accounts are listed, because everything kept under a listed id is deleted once that account is. So these
 alone do not lead to a person, though they are erased or cleared once something else does: being the receiver of a share, a
 file attached to a record that carries their id (`hr.employee:<id>`), a mention in somebody else's agent command, and the
 audit log, which keeps who did what for its legal retention. `auth` does not take part: when a member of staff from another
 tenant recorded an identity verification here, their id stays in that record.
 
-**After restoring only the main database from an older backup** ([OPERATIONS](OPERATIONS.md#backups-and-recovery)), accounts
-made since that backup are gone while the data of their owners in tenants with a database of their own is not. Leave the
-module out (`AUTOXIDE_MODULES=official,-privacy`) until those accounts are back, or their data is deleted the next night.
+**After restoring a database from an older backup** ([OPERATIONS](OPERATIONS.md#backups-and-recovery)), accounts made since that
+backup are gone; nobody deleted them, so nothing about their owners is erased. Accounts deleted since are back, with their data:
+delete them again.
 
 A deletion
-held for over a day, by a move or by a module that cannot finish its part, logs a warning and counts in the metric
-`privacy_deletions_held_total` (`reason`: `tenants_moving`, `modules`). Meanwhile a withdrawal through a link and what staff record for a person this tenant already holds data under are
+held for over a day by a module that cannot finish its part logs a warning and counts in the metric
+`privacy_deletions_held_total`. Meanwhile a withdrawal through a link and what staff record for a person this tenant already holds data under are
 accepted, and checked again once the answer is known.
 
 Closing a `delete` request stores **evidence** on it (in the `privacy.request_updated` event and the person's export):
@@ -363,11 +405,12 @@ No law names the period: 3 years is the general time limit for civil claims (Civ
 **Tell the person**: whoever asks to be erased must be told what could not be erased and why (Law 91/2025, Article 14,
 clause 5). For example, in the `resolution` of the request or your account deletion page: "We keep the record of the
 consents given, with the proof of who gave them, for 3 years in case of a dispute." For people erased before
-the period existed the 3 years count from the upgrade that brought it, or from the night the daily job finds their account
-[gone](#people-whose-account-is-gone). Staff cannot record an answer, a request, a birth date or a representative for a
-user id that no longer has an account (`404 privacy.subject_not_found`). Someone whose account is in another tenant (staff of
-the parent tenant working here through a delegation, platform staff with a support grant) can be recorded while they may
-enter this tenant, and afterwards as long as this tenant holds data about them. What another module records for
+the period existed the 3 years count from the upgrade that brought it, or from the night the daily job finds their
+[deletion](#people-whose-account-is-gone). Staff cannot record an answer, a request, a birth date or a representative for a
+user id whose account was deleted, nor for one nobody here knows (`404 privacy.subject_not_found`). Someone whose account is not
+in this tenant (platform staff with a support grant, a customer whose data
+came with a split by a 0.9 release) can be recorded while they may enter this tenant, and otherwise as long as a module of this tenant holds data
+about them. What another module records for
 a deleted account is found by the daily job.
 
 ### Restriction and objection
@@ -501,18 +544,10 @@ an answer a guardian gave,
 `contact_email` when someone else made the request or nobody confirmed the address, `contact_confirm_reason`. Ids of staff
 are not given, here or under `/me`.
 
-## Splitting and merging tenants
+## Purposes from a merged tenant
 
-- **Split**: every privacy record (dossiers included) stays with the source tenant; so does the legal-entity profile; the new tenant is another
-  controller and declares its own purposes and asks for consent again.
-- **Merge**: purposes, notices, consent history, requests, breaches and dossiers move to the receiving tenant (open
-  deadlines keep their reminders); current consents do not (consent to one controller is not consent to another). An imported
-  purpose shows `inherited: true` and takes no new consent until the receiver publishes its own notice version. A
-  `key` declared in both is reported by the merge plan: first turn the purpose off and change its key at the tenant
-  being merged (`PATCH /purposes/{id}`). The legal-entity profile does not move: the receiving tenant keeps its own.
-  Subjects move too, so a user's birth date follows them on a merge. On a **split** subjects stay with the source
-  tenant: record the birth date of a child again in the new tenant, or they count as an adult there; an email or phone subject is hashed with the merged tenant's
-  key and is not found again by its value (a new lookup registers a new subject, with no consent).
+A purpose that a merge by a 0.9 release brought from another tenant shows `inherited: true`: consent to one controller is not consent to
+another, so it takes no new consent until this tenant publishes its own notice version.
 
 ## Reminders
 

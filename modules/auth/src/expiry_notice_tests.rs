@@ -1,4 +1,4 @@
-//! Job báo key của tài khoản dịch vụ và token SCIM sắp hết hạn: mỗi cái một event, đúng lúc; key của người và key
+//! Job báo key của tài khoản dịch vụ sắp hết hạn: mỗi cái một event, đúng lúc; key của người và key
 //! mới tạo cho vài ngày thì không. Cả SQLite và Postgres.
 
 use autoxide_kernel::db::TenantKey;
@@ -12,7 +12,6 @@ use uuid::Uuid;
 
 use super::{ExpiryNotices, KIND};
 use crate::api_key::entity::KeyRow;
-use crate::scim::entity::ScimTokenRow;
 use crate::testing::Services;
 use crate::user::NewUser;
 
@@ -41,23 +40,6 @@ fn key(services: &Services, owner: Uuid, name: &str, kind: &str, age: i64, left:
     }
 }
 
-fn token(services: &Services, owner: Uuid, name: &str, age: i64, left: i64) -> ScimTokenRow {
-    let (id, now) = (Uuid::now_v7(), Timestamp::now());
-    ScimTokenRow {
-        tenant_id: TenantKey::new(services.tenant.id()),
-        id,
-        name: name.to_owned(),
-        prefix: "axscim1_…abcd".to_owned(),
-        token_hash: autoxide_kernel::secret::sha256(&id.to_string()),
-        created_by: owner,
-        created_at: now - Duration::from_days(age),
-        last_used_at: None,
-        expires_at: Some(now + Duration::from_days(left)),
-        allowed_ips: None,
-        expiry_noticed_at: None,
-    }
-}
-
 async fn run(services: &Services) {
     let job = ExpiryNotices {
         tenants: autoxide_testkit::tenant_directory(
@@ -74,7 +56,7 @@ async fn run(services: &Services) {
 /// (tên event, `after`) của các event sắp hết hạn, cũ trước.
 async fn noticed(services: &Services) -> Vec<(String, Value)> {
     let sql = "SELECT name, payload FROM auth_events WHERE tenant_id = :tenant \
-               AND name IN ('auth.api_key_expiring', 'auth.scim_token_expiring') ORDER BY id";
+               AND name = 'auth.api_key_expiring' ORDER BY id";
     let read = services.tenant.db().read_latest();
     let rows: Vec<(String, String)> = read.sql(sql).all().await.unwrap();
     rows.into_iter()
@@ -105,11 +87,8 @@ async fn bao_mot_lan_khi_sap_het_han() {
             status: "pending".to_owned(),
             ..key(&services, owner, "waiting", "service", 300, 5)
         });
-        let ending = token(&services, owner, "ending", 300, 5);
-        let tokens = [ending.clone(), token(&services, owner, "far", 300, 60)];
         let write = tenant.db().begin_write().await.unwrap();
         write.insert_many(keys).exec().await.unwrap();
-        write.insert_many(tokens).exec().await.unwrap();
         write.commit().await.unwrap();
 
         // Hai lượt cùng lúc rồi một lượt nữa: vẫn một event mỗi cái.
@@ -118,19 +97,15 @@ async fn bao_mot_lan_khi_sap_het_han() {
         let events = noticed(&services).await;
         let names: Vec<_> =
             events.iter().map(|(name, after)| (name.as_str(), after["name"].clone())).collect();
-        assert_eq!(names.len(), 3, "{names:?}");
-        for expected in [
-            ("auth.api_key_expiring", json!("soon")),
-            ("auth.api_key_expiring", json!("weekly")),
-            ("auth.scim_token_expiring", json!("ending")),
-        ] {
+        assert_eq!(names.len(), 2, "{names:?}");
+        for expected in
+            [("auth.api_key_expiring", json!("soon")), ("auth.api_key_expiring", json!("weekly"))]
+        {
             assert!(names.contains(&expected), "{names:?}");
         }
         let (_, after) = events.iter().find(|(_, after)| after["id"] == json!(soon.id)).unwrap();
         assert_eq!((&after["user_id"], &after["org_id"]), (&json!(owner), &json!(soon.org_id)));
         assert!(after["expires_at"].is_string(), "{after}");
-        let (_, after) = events.iter().find(|(_, after)| after["id"] == json!(ending.id)).unwrap();
-        assert_eq!(after["created_by"], json!(owner), "{after}");
     })
     .await
     .unwrap();

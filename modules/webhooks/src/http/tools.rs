@@ -29,7 +29,7 @@ use crate::service::{DeliveryFilter, WebhookService};
 #[derive(Debug, Default, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DeliveriesInput {
-    /// `pending`, `succeeded`, `failed`, `sandboxed` or `skipped`.
+    /// `pending`, `succeeded`, `failed` or `skipped`.
     status: Option<String>,
     /// Only deliveries to this endpoint.
     endpoint_id: Option<Uuid>,
@@ -394,7 +394,7 @@ pub(crate) fn tools(service: Arc<WebhookService>) -> Vec<Tool> {
         Tool::new(
             "list_deliveries",
             "List webhook deliveries of every endpoint you manage, newest first (`order`: `asc` for oldest \
-             first); filter by `status` (`pending`, `succeeded`, `failed`, `sandboxed`, `skipped`), `endpoint_id`, \
+             first); filter by `status` (`pending`, `succeeded`, `failed`, `skipped`), `endpoint_id`, \
              `event_name` and the creation time (`from` inclusive, `to` exclusive).",
             move |tenant: TenantContext, principal: Principal, input: DeliveriesInput| {
                 let service = list.clone();

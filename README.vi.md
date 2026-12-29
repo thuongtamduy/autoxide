@@ -6,7 +6,7 @@
 
 Lõi backend mã nguồn mở viết bằng Rust: kernel đa khách cùng các module nền (tài khoản và phân quyền, tổ chức, file,
 mail, thông báo, webhook, audit, tuân thủ dữ liệu cá nhân, đơn vị hành chính Việt Nam). Một bộ code chạy trên **cả SQLite
-và PostgreSQL 19**; REST kèm OpenAPI, MCP và GraphQL, dùng được cho AI agent cũng như con người. Không gắn với công ty hay
+và PostgreSQL 19**; REST kèm OpenAPI và MCP, dùng được cho AI agent cũng như con người. Không gắn với công ty hay
 ngành nào: core không có khái niệm nghiệp vụ và không có module nghiệp vụ — bạn tự viết. Danh sách đầy đủ:
 [`docs/MODULES.md`](docs/MODULES.md).
 
@@ -17,7 +17,7 @@ production; dữ liệu mất khi container dừng. Một bản phát hành là 
 build đầu mất từ 20 phút tới hơn một giờ ([yêu cầu](docs/DEPLOY.md#building-from-source)).
 
 ```bash
-TAG=v0.9.1   # bản mới nhất: https://github.com/thuongtamduy/autoxide/releases/latest
+TAG=v0.10.0   # bản mới nhất: https://github.com/thuongtamduy/autoxide/releases/latest
 docker build -t autoxide:local "https://github.com/thuongtamduy/autoxide.git#$TAG"
 docker run --rm -it -p 127.0.0.1:8080:8080 autoxide:local demo
 ```
@@ -30,7 +30,7 @@ Trang xem API ở <http://127.0.0.1:8080/api/docs>. Không dùng Docker, giữ d
 Cài một máy chủ bằng Docker Compose (SQLite trong một volume). Cần Docker có Compose, `git` và `openssl`.
 
 ```bash
-TAG=v0.9.1   # bản mới nhất: https://github.com/thuongtamduy/autoxide/releases/latest
+TAG=v0.10.0   # bản mới nhất: https://github.com/thuongtamduy/autoxide/releases/latest
 git clone --depth 1 --branch "$TAG" https://github.com/thuongtamduy/autoxide.git autoxide && cd autoxide
 docker build -t autoxide:local .
 # Hai secret trong deploy/.env (không commit)
@@ -121,8 +121,8 @@ Tài liệu (trừ file này và tài liệu nội bộ) chỉ có tiếng Anh.
 | Bắt đầu, request đầu tiên, CORS | [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md) |
 | Cài đặt, triển khai, cấu hình, backup | [`docs/DEPLOY.md`](docs/DEPLOY.md), [`docs/OPERATIONS.md`](docs/OPERATIONS.md), [`docs/RUNBOOK.md`](docs/RUNBOOK.md) |
 | Tính năng và module, `AUTOXIDE_MODULES` | [`docs/MODULES.md`](docs/MODULES.md) |
-| Dùng API (curl, TypeScript, MCP, GraphQL) | [`docs/guides/`](docs/guides/README.md) |
-| Hợp đồng | [`docs/openapi.json`](docs/openapi.json), [`docs/mcp-tools.json`](docs/mcp-tools.json), [`docs/schema.graphql`](docs/schema.graphql) |
+| Dùng API (curl, TypeScript, MCP) | [`docs/guides/`](docs/guides/README.md) |
+| Hợp đồng | [`docs/openapi.json`](docs/openapi.json), [`docs/mcp-tools.json`](docs/mcp-tools.json) |
 | Client | [`sdk/typescript/`](sdk/typescript/README.md), [`sdk/python/`](sdk/python/README.md) |
 | Phân quyền, audit, dữ liệu cá nhân, thông báo, địa chỉ | [`ACCESS`](docs/ACCESS.md), [`AUDIT`](docs/AUDIT.md), [`PRIVACY`](docs/PRIVACY.md), [`NOTIFICATIONS`](docs/NOTIFICATIONS.md), [`ADDRESS`](docs/ADDRESS.md) |
 | Viết module | [`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md), [`docs/MODULE_ECOSYSTEM.md`](docs/MODULE_ECOSYSTEM.md), module mẫu [`modules/notes`](modules/notes) |

@@ -165,8 +165,8 @@ pub async fn withdraw<E: crate::db::Executor + ?Sized>(
     Ok(())
 }
 
-/// The person who decided the module's request `id`, with the permissions they held WHEN they decided (the tenant's
-/// guardrail and their membership conditions applied, as in that request): a module checks the decision against these,
+/// The person who decided the module's request `id`, with the permissions they held WHEN they decided (their
+/// membership conditions applied, as in that request): a module checks the decision against these,
 /// not against what the person holds later or outside a request. `None`: not decided, not the module's kind of request
 /// (`kind`), or decided before this was kept.
 pub async fn decider<E: crate::db::Executor + ?Sized>(

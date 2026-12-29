@@ -253,7 +253,7 @@ impl From<ApiKey> for ApiKeyResponse {
     responses(
         (status = 200, description = "The key, now `active`.", body = Data<ApiKeyResponse>),
         (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), the session ended meanwhile (code `auth.session_ended`), or the sign-in is not recent enough: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
-        (status = 403, description = "Missing permission `auth.api_keys.approve` (code `permission_denied`), the plan does not include `auth.api_keys` (code `feature_not_enabled`), or the request used an API key (code `auth.api_key_cannot_approve_keys`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.api_keys.approve` (code `permission_denied`) or the request used an API key (code `auth.api_key_cannot_approve_keys`).", body = Problem),
         (status = 404, description = "No key has this id; code `auth.api_key_not_found`.", body = Problem),
         (status = 409, description = "The key does not wait for approval; code `auth.api_key_not_pending`.", body = Problem),
     )
@@ -298,7 +298,8 @@ pub(crate) struct CreateApiKeyRequest {
     #[schema(example = json!(["auth.users.read"]))]
     permissions: Vec<String>,
     /// Bind the key to an organization unit you work in: it then acts only on data of that unit
-    /// and the units below it. Omit for the whole tenant.
+    /// and the units below it, and manages only accounts whose roles are all there (an account without a role belongs to
+    /// the whole tenant). Omit for the whole tenant.
     org_id: Option<Uuid>,
     /// When the key stops working (RFC 3339, in the future, at most
     /// `AUTOXIDE_AUTH_API_KEY_MAX_DAYS` days ahead — 365 by default). Omit for that longest

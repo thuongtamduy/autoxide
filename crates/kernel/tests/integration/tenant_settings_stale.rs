@@ -1,5 +1,5 @@
 //! Cài đặt khách thừa (module đã gỡ khỏi chương trình): REST không xoá được (`tenant_setting_unknown`);
-//! `StaleTenantSettings` tìm ở mọi khách (một khách database chung, một khách database riêng), giữ cài đặt còn khai và
+//! `StaleTenantSettings` tìm ở mọi khách, giữ cài đặt còn khai và
 //! cài đặt của module đang tắt (`keep`), xoá phần còn lại kèm event `kernel.setting_changed` cho audit. Chạy trên cả
 //! SQLite và Postgres.
 
@@ -72,14 +72,14 @@ async fn don_cai_dat_khong_module_nao_khai() {
         let app = TestApp::builder(test)
             .tenant("a")
             .tenant("c")
-            .tenant_dedicated("b")
+            .tenant("b")
             .user_in("b", "token-b", 1, &["kernel.settings.manage"])
             .module(Demo)
             .build()
             .await
             .unwrap();
         let (a, b) = (app.tenant("a").await.unwrap(), app.tenant("b").await.unwrap());
-        // `c` cùng database với `a`, cùng một cài đặt thừa: mỗi khách xoá đúng dòng của mình, một event của mình.
+        // `c` và `a` có cùng một cài đặt thừa: mỗi khách xoá đúng dòng của mình, một event của mình.
         let c = app.tenant("c").await.unwrap();
         store(&c, "gone.connection.smtp.password", true).await;
         store(&a, "gone.connection.smtp.password", true).await;
@@ -125,7 +125,7 @@ async fn don_cai_dat_khong_module_nao_khai() {
         assert_eq!(removed.settings.len(), 3, "{removed:?}");
         assert_eq!(stored(&a).await, ["demo.greeting", "resting.flag"]);
         assert!(stored(&b).await.is_empty() && stored(&c).await.is_empty());
-        // Mỗi cài đặt bị xoá một event, ở database của chính khách đó (audit nhận từ đây).
+        // Mỗi cài đặt bị xoá một event của chính khách đó (audit nhận từ đây).
         let events =
             async || (changed_events(&a).await, changed_events(&b).await, changed_events(&c).await);
         assert_eq!(events().await, (1, 1, 1));

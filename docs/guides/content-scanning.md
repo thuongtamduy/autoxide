@@ -9,7 +9,8 @@ nothing runs.
 
 ## Declare your fields
 
-Every input field of the module is declared once, named as in the OpenAPI document (`<schema>.<property>`):
+Optional: a module that declares nothing is never read. Once it declares, every input field is declared once, named as
+in the OpenAPI document (`<schema>.<property>`):
 
 | Declaration | Read | Use for |
 | --- | --- | --- |
@@ -84,7 +85,7 @@ start order.
 
 1. Subscribe one handler to each of `contents.events()`; `contents.change(&event)` names the record, or says it is gone.
 2. `contents.load(…)` reads it. The scanner's own tables keep ids and `ContentRecord::stamp()`, never the text.
-3. When a tenant turns scanning on, walk `contents.kinds_for(tenant)` with `ids_after` and `load` in a job, storing the
+3. When a tenant turns scanning on, walk `contents.kinds()` with `ids_after` and `load` in a job, storing the
    last id after each page.
 4. Send an outside service only what `contents.outside(kind, &record)` returns, only when the tenant turned it on, and
    declare that service as a data processor (`DataProcessors`).
@@ -101,8 +102,7 @@ answered `true` for, and walk your own rows on a schedule, dropping those whose 
 `contents.only_declared(kind, draft)?` first.
 
 Walk everything again (step 3) when a module declares its fields another way than the last time (an upgrade changed
-`here` to `outside`): no event tells it. Also use `Manifest::after_missed_events` and the event `kernel.relocation_finished` to scan again after being turned off or
-after tenants were split or merged. A module the tenant's plan leaves out answers `module_not_enabled`.
+`here` to `outside`): no event tells it. Also use `Manifest::after_missed_events` to scan again after being turned off.
 
 ## Test
 

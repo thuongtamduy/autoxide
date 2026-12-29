@@ -34,6 +34,7 @@ mod answers;
 mod api;
 mod contract;
 mod extras;
+mod former_child;
 mod insecure_url;
 mod latest_plan;
 mod load;
@@ -126,7 +127,7 @@ struct Setup {
     service: Arc<WebhookService>,
     fanout: Fanout,
     sender: Sender,
-    /// Cài đặt theo khách mà bộ gửi đọc (`kernel.sandbox.webhook_urls`).
+    /// Cài đặt theo khách mà bộ gửi đọc (`webhooks.pause_after_days`).
     settings: Arc<autoxide_testkit::FakeTenantSettings>,
 }
 
@@ -316,11 +317,8 @@ async fn gui_co_chu_ky_thu_lai_khi_loi_va_khong_gui_trung() {
         let expected = crate::signature::sign(&created.secret, id, timestamp, body).unwrap();
         assert_eq!(headers["webhook-signature"], expected);
         assert_eq!(headers["content-type"], "application/json");
-        // Khách thật: không có header sandbox.
-        assert!(!headers.contains_key("autoxide-sandbox"), "{headers:?}");
         let body: Value = serde_json::from_str(body).unwrap();
         assert_eq!(body["type"], DEMO_EVENT);
-        assert_eq!(body["sandbox"], false, "khách thật: {body}");
         assert_eq!(body["data"]["id"], happened.id.to_string());
         assert_eq!(body["data"]["payload"]["after"]["size"], 3);
     })

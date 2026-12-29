@@ -39,10 +39,9 @@ mod personal_tests;
 #[cfg(test)]
 mod query_tests;
 mod recorder;
-mod relocation;
-#[cfg(test)]
-mod relocation_tests;
 mod retention;
+#[cfg(test)]
+mod revived_tests;
 mod rotation;
 mod scheduled_check;
 #[cfg(test)]
@@ -79,16 +78,10 @@ pub(crate) const BENCH_SEED: autoxide_kernel::tenancy::CrossTenant =
 
 /// Module `audit`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {
-    AuditModule {
-        keys: relocation::KeySlot::default(),
-        anchor_dir: None,
-        retention_months: retention::MINIMUM_MONTHS,
-    }
+    AuditModule { anchor_dir: None, retention_months: retention::MINIMUM_MONTHS }
 }
 
 struct AuditModule {
-    /// Khoá chuỗi của mọi khách: điền ở `start`, chính sách tách / gộp (khai trong manifest) dùng sau đó.
-    keys: relocation::KeySlot,
     /// `AUTOXIDE_AUDIT_ANCHOR_DIR`: thư mục checkpoint; điền ở `configure`.
     anchor_dir: Option<std::path::PathBuf>,
     /// `AUTOXIDE_AUDIT_RETENTION_MONTHS`: thời hạn lưu (tháng, ≥ 12); điền ở `configure`.
@@ -102,8 +95,6 @@ impl Module for AuditModule {
             "audit",
             "Append-only audit log: who changed what, on which record, when, before and after.",
         )
-        // Module nền: không gói nào tắt được.
-        .always_enabled()
         // Nơi lưu checkpoint của module bộ nối, nếu có (`anchor.rs`).
         .optional::<dyn autoxide_kernel::unstable::security::AuditAnchor>()
         .migrations(migration::all)
@@ -121,8 +112,9 @@ impl Module for AuditModule {
         // Khoá chuỗi và khoá ký checkpoint (bọc bằng khoá bản cài) giữ cùng các bảng đó: phần giữ lại vẫn kiểm được sau
         // khi xoá khách; job dọn bỏ chúng khi khách đã xoá hết dòng (`erased.rs`).
         .retained_keys([chain::KEY_PURPOSE, anchor::SIGN_PURPOSE])
-        // Tách / gộp khách: ghi lại dòng vào chuỗi băm của khách nhận, nguồn giữ nguyên.
-        .relocation(relocation::relocation(self.keys.clone()))
+        // `org_id` của dòng quyết định ai thấy dòng trong "hoạt động gần đây": gắn lại dòng vào nút khác là mở quyền xem,
+        // nên công cụ "nút lạc" không liệt kê, không gắn lại.
+        .access_scoped(["audit_entry"])
         // Ký checkpoint neo chuỗi ra ngoài mỗi 15 phút (không có nơi lưu thì job không làm gì); dọn dòng quá hạn
         // lưu mỗi ngày; kiểm chuỗi băm của từng khách mỗi tuần một đêm.
         .schedules([anchor::schedule(), retention::schedule(), scheduled_check::schedule()])
@@ -132,7 +124,7 @@ impl Module for AuditModule {
         // Mọi lý do chạm khách khác khách được trao: một chỗ, xem `cross_tenant.rs`.
         .cross_tenant(cross_tenant::all().into_iter().chain([BENCH_SEED]))
         .translation("vi", include_str!("../locales/vi.json"))
-        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "Sáu thứ mỗi module phủ đủ").
+        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "MCP bắt buộc, năm thứ làm khi cần").
         .unstable(|unstable| {
             unstable.content(
                 [],
@@ -208,7 +200,6 @@ impl Module for AuditModule {
         context.provide::<dyn RecordHistory>(service.clone())?;
         // Gieo đầu chuỗi băm trống (đã ký) cho khách mới.
         context.contribute::<dyn TenantSeed>(Arc::new(HeadSeed { keys: keys.clone() }))?;
-        self.keys.fill(keys.clone());
         // Lệnh gieo dữ liệu đo: chỉ có khi bật feature `bench-seed` (bản phát hành không có).
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(
@@ -232,14 +223,12 @@ impl Module for AuditModule {
             )
             .timeout(chain::VERIFY_TIMEOUT),
         )?;
-        // Nhật ký của khách chỉ đọc vẫn có thể bị sửa: vẫn kiểm.
         context.job(
             autoxide_kernel::job::JobRegistration::new(
                 scheduled_check::SCHEDULED_CHECK,
                 Arc::new(scheduled_check::ScheduledCheck(service.clone())),
             )
-            .timeout(chain::VERIFY_TIMEOUT)
-            .allowed_while_read_only(),
+            .timeout(chain::VERIFY_TIMEOUT),
         )?;
         context.job(autoxide_kernel::job::JobRegistration::new(
             retention::PURGE_JOB,

@@ -23,6 +23,7 @@ use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::{TenantContext, TenantId, root_of};
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::unstable::access::PermissionCatalog;
 use uuid::Uuid;
 
 use crate::events;
@@ -215,12 +216,17 @@ impl SupportService {
         let approved =
             requests::check_role(&platform, principal, input.role_id, &mut problems).await?;
         // Không tự cấp cho mình: người cấp và người được vào là hai người.
-        if input.staff_user_id == principal.user_id() {
-            problems.push(FieldError::new(
+        if crate::role::acts_for(principal, input.staff_user_id) {
+            let own = FieldError::new(
                 "staff_user_id",
                 "self",
                 "must be another staff account than yours",
-            ));
+            );
+            if input.staff_user_id != principal.user_id() {
+                let error = Error::validation(vec![own]);
+                return Err(principal.refusal_about(input.staff_user_id, error));
+            }
+            problems.push(own);
         }
         let target_id = TenantId::from_uuid(input.tenant_id);
         if target_id == platform.id() {
@@ -567,8 +573,8 @@ impl SupportService {
             .in_tenant(platform.id())
             .operating(target.id())
             .without(rules.denies.iter().cloned(), &self.catalog)
-            // Lệnh cấm của các role khác nhân sự giữ ở khách nền tảng cũng đi theo (như uỷ quyền).
-            .without(crate::delegation::home_bans(principal, &self.catalog), &self.catalog);
+            // Lệnh cấm của các role khác nhân sự giữ ở khách nền tảng cũng đi theo.
+            .without(home_bans(principal, &self.catalog), &self.catalog);
         // Chỉ những gì đã cấp / duyệt; lần cấp sinh từ yêu cầu của chính nhân sự còn giao với quyền họ đang có ở khách
         // nền tảng (bị hạ quyền sau khi xin thì mất phần đó).
         let approved: Option<Vec<String>> =
@@ -637,4 +643,15 @@ pub(super) fn describe(row: &SupportGrant) -> events::SupportGrantSnapshot {
 pub(crate) fn not_found(id: Uuid) -> Error {
     Error::not_found("auth.support_grant_not_found", "There is no support access grant `{id}`.")
         .with_param("id", id)
+}
+
+/// Permission mà một role của người `principal` CẤM ở khách nhà của họ. Cấm thắng mọi role cấp ở mọi đường vào: người vào
+/// khách khác mang theo lệnh cấm đó — không thì vào khách khác là đường vòng qua lệnh cấm.
+fn home_bans(principal: &Principal, catalog: &PermissionCatalog) -> Vec<String> {
+    catalog
+        .iter()
+        .map(autoxide_kernel::access::Permission::name)
+        .filter(|name| principal.is_denied(name))
+        .map(str::to_owned)
+        .collect()
 }

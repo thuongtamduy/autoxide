@@ -159,7 +159,7 @@ pub enum RecordAccess {
 pub enum ShareSubject {
     /// One person.
     User(Uuid),
-    /// Everyone holding a role (a group: SCIM groups are roles).
+    /// Everyone holding a role.
     Role(Uuid),
     /// Everyone whose membership is at this organization unit (exactly that unit, not the units below it).
     Org(OrgId),

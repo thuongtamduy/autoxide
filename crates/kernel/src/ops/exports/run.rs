@@ -27,9 +27,6 @@ use crate::stream::ByteStream;
 use crate::tenancy::TenantContext;
 use crate::time::Timestamp;
 
-/// How long a run the tenant's plan blocks waits before it checks again.
-const PLAN_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
-
 /// Pages waiting for the storage: more would only fill the memory.
 const PAGES_AHEAD: usize = 2;
 
@@ -70,13 +67,9 @@ fn refused(error: Error) -> Stop {
 /// What the module's handler answered. When the run has filters (`filtered`) its words are not kept: they may repeat a value
 /// the person filtered by, and the failure is shown to whoever manages the exports, the error of a job to operators.
 fn handler_refused(error: Error, filtered: bool) -> Stop {
-    // Hoãn và "khách đang dời" là tín hiệu cho hàng đợi, không phải lỗi của lượt. Dựng lại từ đầu: bản module trả có thể kèm chữ
-    // của nó.
+    // Hoãn là tín hiệu cho hàng đợi, không phải lỗi của lượt. Dựng lại từ đầu: bản module trả có thể kèm chữ của nó.
     if let Some(deferred) = Deferred::of(&error) {
         return Stop::Retry(deferred.into());
-    }
-    if error.code() == "tenant_moving" {
-        return Stop::Retry(crate::tenancy::errors::tenant_moving());
     }
     if !filtered {
         return refused(error);
@@ -227,7 +220,6 @@ async fn run(
         .get(&row.exporter)?
         .ok_or_else(|| failed(&exporter_not_found(&row.exporter)))?;
     let filters = filters(&found, &row)?;
-    plan_allows(service, tenant, &found).await?;
     // Lấy giờ TRƯỚC khi kiểm: thứ mất đi đúng lúc này vẫn bị thấy ở lần kiểm sau.
     let now = Timestamp::now();
     let person = service.check_again(tenant, &payload.principal, &found).await.map_err(refused)?;
@@ -283,20 +275,6 @@ fn filters(found: &CatalogExporter, row: &ExportRunRow) -> Result<ExportFilters,
     };
     let given = row.given_filters().ok_or_else(changed)?;
     ExportFilters::read(&found.declared, &given).map_err(|_| changed())
-}
-
-/// The tenant's plan still has the exporter's module; a blocked run is put off without counting an attempt.
-async fn plan_allows(
-    service: &ExportService,
-    tenant: &TenantContext,
-    found: &CatalogExporter,
-) -> Result<(), Stop> {
-    match service.entitlements.admit_module(tenant.id(), found.module, false).await {
-        Err(error) if error.code() == "module_not_enabled" => {
-            Err(Stop::Retry(Deferred::by(PLAN_WAIT).into()))
-        }
-        other => other.map_err(Stop::Retry),
-    }
 }
 
 impl Attempt<'_> {
@@ -410,11 +388,10 @@ impl Attempt<'_> {
         }
     }
 
-    /// After each page, before the next is read or the file ends: the plan, the person (account, credential, permission), and that they still reach all the
+    /// After each page, before the next is read or the file ends: the person (account, credential, permission), and that they still reach all the
     /// file may hold — a page read before a unit was taken from them is already in it.
     async fn check_again(&mut self) -> Result<(), Stop> {
         let tenant = self.context.tenant();
-        plan_allows(self.service, tenant, &self.found).await?;
         let now = self
             .service
             .check_again(tenant, &self.payload.principal, &self.found)

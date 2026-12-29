@@ -32,7 +32,7 @@ pub(crate) fn tenant_read_only() -> Error {
 pub(crate) fn tenant_maintenance(seconds: u64) -> Error {
     Error::unavailable(
         "tenant_maintenance",
-        "The data of this tenant is under maintenance. Retry in {seconds} seconds.",
+        "This tenant is still being prepared. Retry in {seconds} seconds.",
     )
     .with_param("seconds", seconds)
     .with_retry_after(seconds)
@@ -70,30 +70,6 @@ pub(crate) fn tenant_single_mode() -> Error {
     )
 }
 
-pub(crate) fn tenant_placement_taken(placement: &str) -> Error {
-    Error::conflict("tenant_placement_taken", "There is already a placement named `{placement}`.")
-        .with_param("placement", placement)
-}
-
-pub(crate) fn tenant_placement_behind(placement: &str) -> Error {
-    Error::conflict(
-        "tenant_placement_behind",
-        "The placement `{placement}` has migrations to apply: run `{program} migrate up --all` \
-         first.",
-    )
-    .with_param("placement", placement)
-}
-
-/// `tenant_too_deep` (409): the change would put a tenant below the deepest level of the tenant tree.
-pub(crate) fn tenant_too_deep(max: usize) -> Error {
-    Error::conflict(
-        "tenant_too_deep",
-        "The tenant tree is at most {max} levels deep, and this change would go deeper. Choose a parent tenant \
-         higher up the tree.",
-    )
-    .with_param("max", max)
-}
-
 pub fn tenant_slug_taken(slug: &str) -> Error {
     Error::conflict("tenant_slug_taken", "Another tenant already uses the slug `{slug}`.")
         .with_param("slug", slug)
@@ -106,22 +82,6 @@ pub(crate) fn tenant_setting_unknown(name: &str) -> Error {
         "No module takes the setting `{name}`. List them with `GET /api/v1/kernel/settings`.",
     )
     .with_param("name", name)
-}
-
-pub(crate) fn tenant_placement_not_found(placement: &str) -> Error {
-    Error::not_found("tenant_placement_not_found", "There is no placement `{placement}`.")
-        .with_param("placement", placement)
-}
-
-pub(crate) fn tenant_placement_storage_in_use(placement: &str, tenants: u64) -> Error {
-    Error::conflict(
-        "tenant_placement_storage_in_use",
-        "{tenants} tenant(s) keep their data on the placement `{placement}`; changing its file \
-         storage would hide their files. Move them to another placement first, or pass \
-         `--force` when the new storage already holds the same files (e.g. a new access key).",
-    )
-    .with_param("placement", placement)
-    .with_param("tenants", tenants)
 }
 
 pub(crate) fn tenant_domain_invalid(domain: &str) -> Error {
@@ -140,6 +100,15 @@ pub(crate) fn tenant_domain_invalid(domain: &str) -> Error {
 pub(crate) fn tenant_domain_taken(domain: &str) -> Error {
     Error::conflict("tenant_domain_taken", "The domain `{domain}` belongs to another tenant.")
         .with_param("domain", domain)
+}
+
+pub(crate) fn tenant_domain_pending_limit(limit: i64) -> Error {
+    Error::conflict(
+        "tenant_domain_pending_limit",
+        "The tenant already has {limit} domains waiting for their DNS record. Verify or remove one of them, then \
+         add this domain again.",
+    )
+    .with_param("limit", limit)
 }
 
 pub(crate) fn tenant_domain_not_found() -> Error {
@@ -162,20 +131,12 @@ pub fn tenant_domain_dns_failed(error: &str) -> Error {
         .with_param("error", error)
 }
 
-pub(crate) fn tenant_moving() -> Error {
-    Error::conflict(
-        "tenant_moving",
-        "The tenant is being moved to another placement. Wait until the move is done, or \
-         abort it with `{program} tenant move <tenant> --abort`.",
-    )
-}
-
-/// Another provisioning (or reseeding) of the tenant holds it now.
+/// A provisioning (or reseeding) of the tenant, or the deletion of its data, holds it now.
 pub(crate) fn tenant_provisioning_busy() -> Error {
     Error::conflict(
         "tenant_provisioning_busy",
-        "Another provisioning of this tenant is running. Try again once it is over; one that \
-         stopped half-way gives the tenant up 10 minutes after it last made progress.",
+        "A provisioning of this tenant, or the deletion of its data, is running. Try again once it is over; \
+         one that stopped half-way gives the tenant up 10 minutes after it last made progress.",
     )
 }
 
@@ -189,147 +150,24 @@ pub(crate) fn tenant_provisioning_lost() -> Error {
     )
 }
 
-/// The tenant is deleted for good, merged into another tenant, or set aside to be deleted (`abandoned`): nothing about
+/// The tenant is deleted for good, or set aside to be deleted (`abandoned`): nothing about
 /// it changes any more.
 pub(crate) fn tenant_status_final(status: &str) -> Error {
     Error::conflict(
         "tenant_status_final",
-        "The tenant is `{status}`: that status is final (its data is deleted, now belongs to another \
-         tenant, or the tenant was set aside to be deleted), so the tenant cannot be changed, reopened or put \
-         on a plan. Create a new tenant instead.",
+        "The tenant is `{status}`: that status is final (its data is deleted, or the tenant was set aside to be deleted), \
+         so the tenant cannot be changed or reopened. Create a new tenant instead.",
     )
     .with_param("status", status)
 }
 
-/// The tenant's status is driven by a process (provisioning, a split / merge) and cannot be set by hand.
+/// The tenant's status is driven by a process (provisioning) and cannot be set by hand.
 pub(crate) fn tenant_status_locked(status: &str, wanted: &str) -> Error {
     Error::conflict(
         "tenant_status_locked",
         "The tenant is `{status}` and cannot be set to `{wanted}` by hand: a provisioning tenant becomes \
-         active only once provisioned (`{program} tenant provision <tenant>`), or can be deleted as it is; a \
-         tenant in maintenance returns to `active` when its split / merge finishes or fails.",
+         active only once provisioned (`{program} tenant provision <tenant>`), or can be deleted as it is.",
     )
     .with_param("status", status)
     .with_param("wanted", wanted)
-}
-
-pub(crate) fn tenant_move_platform() -> Error {
-    Error::conflict(
-        "tenant_move_platform",
-        "The platform tenant always keeps its data on the placement `main`; it cannot be moved.",
-    )
-}
-
-pub(crate) fn tenant_move_same_placement(placement: &str) -> Error {
-    Error::conflict(
-        "tenant_move_same_placement",
-        "The tenant already keeps its data on the placement `{placement}`.",
-    )
-    .with_param("placement", placement)
-}
-
-pub(crate) fn tenant_move_not_active(status: &str) -> Error {
-    Error::conflict(
-        "tenant_move_not_active",
-        "Only an active tenant can be moved; this one is `{status}`.",
-    )
-    .with_param("status", status)
-}
-
-pub(crate) fn tenant_move_running(placement: &str) -> Error {
-    Error::conflict(
-        "tenant_move_running",
-        "A move of this tenant to the placement `{placement}` is running now. Follow it with \
-         the move status (`GET /api/v1/kernel/tenants/<tenant>/moves/<move>`) and try again when it is done.",
-    )
-    .with_param("placement", placement)
-}
-
-pub(crate) fn tenant_move_unfinished(placement: &str) -> Error {
-    Error::conflict(
-        "tenant_move_unfinished",
-        "A move of this tenant to the placement `{placement}` stopped before the end. Resume \
-         it by moving the tenant to `{placement}` again, or abort it with \
-         `{program} tenant move <tenant> --abort`.",
-    )
-    .with_param("placement", placement)
-}
-
-pub(crate) fn tenant_move_not_abortable() -> Error {
-    Error::conflict(
-        "tenant_move_not_abortable",
-        "The tenant already uses its new placement; the move only has to clean the old one. \
-         Resume it instead of aborting: move the tenant to the same placement again.",
-    )
-}
-
-pub(crate) fn tenant_move_schema_differs(placement: &str, pending: usize) -> Error {
-    Error::conflict(
-        "tenant_move_schema_differs",
-        "The placement `{placement}` has {pending} migration(s) not applied: run \
-         `{program} migrate up --all` so both databases have the same schema.",
-    )
-    .with_param("placement", placement)
-    .with_param("pending", pending)
-}
-
-pub(crate) fn tenant_move_same_database(placement: &str) -> Error {
-    Error::conflict(
-        "tenant_move_same_database",
-        "The placement `{placement}` is the same database as the tenant's current one; moving \
-         would delete the tenant's data. Give each placement its own database.",
-    )
-    .with_param("placement", placement)
-}
-
-pub(crate) fn tenant_move_unreachable(placement: &str, error: &str) -> Error {
-    Error::unavailable(
-        "tenant_move_unreachable",
-        "Cannot reach the database of the placement `{placement}`: {error}",
-    )
-    .with_param("placement", placement)
-    .with_param("error", error)
-}
-
-pub(crate) fn tenant_move_storage_unavailable(placement: &str, error: &str) -> Error {
-    Error::unavailable(
-        "tenant_move_storage_unavailable",
-        "Cannot reach the file storage of the placement `{placement}`: {error}",
-    )
-    .with_param("placement", placement)
-    .with_param("error", error)
-}
-
-pub(crate) fn tenant_move_busy(jobs: u64) -> Error {
-    Error::unavailable(
-        "tenant_move_busy",
-        "{jobs} job(s) or event(s) of a tenant being moved, split or merged are still held by a worker. \
-         The run is paused; run it again in a few minutes.",
-    )
-    .with_param("jobs", jobs)
-}
-
-pub(crate) fn tenant_move_count_mismatch(table: &str, source: u64, target: u64) -> Error {
-    Error::conflict(
-        "tenant_move_count_mismatch",
-        "After copying, `{table}` has {target} row(s) of the tenant at the new placement and \
-         {source} at the old one; the tenant keeps its old placement. Run the move again to \
-         copy once more.",
-    )
-    .with_param("table", table)
-    .with_param("source", source)
-    .with_param("target", target)
-}
-
-pub(crate) fn tenant_move_not_found(id: &str) -> Error {
-    Error::not_found("tenant_move_not_found", "The tenant has no move `{id}`.").with_param("id", id)
-}
-
-pub(crate) fn tenant_purge_current(placement: &str) -> Error {
-    Error::conflict(
-        "tenant_purge_current",
-        "The placement `{placement}` keeps the tenant's live data; only a copy left on \
-         another placement (by `--keep-source`) can be deleted.",
-    )
-    .with_param("placement", placement)
 }

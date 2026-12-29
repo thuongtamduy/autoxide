@@ -27,7 +27,6 @@ fn ten_on_dinh_cua_loai_nguoi_goi_doc_lai_duoc() {
         (ActorKind::System, "system"),
         (ActorKind::Support, "support"),
         (ActorKind::App, "app"),
-        (ActorKind::Scim, "scim"),
     ] {
         assert_eq!(kind.as_str(), name);
         assert_eq!(ActorKind::parse(name), Some(kind), "{name}");
@@ -43,7 +42,6 @@ fn duong_vao_khach_co_ten_va_id() {
     let id = Uuid::from_u128(42);
     for (path, name, expected) in [
         (AccessPath::Direct, "direct", None),
-        (AccessPath::Delegation(id), "delegation", Some(id)),
         (AccessPath::Support(id), "support", Some(id)),
         (AccessPath::Automation(id), "automation", Some(id)),
         (AccessPath::OAuthGrant(id), "oauth_grant", Some(id)),

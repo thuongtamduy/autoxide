@@ -1,5 +1,4 @@
-//! Tool đọc chỉ cần permission đọc (`auth.passkeys.read`, `auth.guardrails.read`, `auth.scim.read`,
-//! `auth.delegations.read`): gọi được qua MCP và REST với đúng quyền đọc, không gỡ / sửa được gì, và không thấy dữ
+//! Tool đọc chỉ cần permission đọc (`auth.passkeys.read`): gọi được qua MCP và REST với đúng quyền đọc, không gỡ / sửa được gì, và không thấy dữ
 //! liệu của khách khác. Cả SQLite và Postgres.
 
 use autoxide_kernel::event::Actor;
@@ -14,8 +13,7 @@ use crate::http::test_support::{PASSWORD, app, app_built, bearer, bearer_home, c
 use crate::testing::Services;
 use crate::user::NewUser;
 
-const READ: [&str; 4] =
-    ["auth.passkeys.read", "auth.guardrails.read", "auth.scim.read", "auth.delegations.read"];
+const READ: [&str; 1] = ["auth.passkeys.read"];
 
 /// Tài khoản `email` với một role mới tên `role` chỉ có `permissions` (quản trị viên `admin` tạo và gán qua REST);
 /// trả header `Authorization` của phiên nó.
@@ -85,34 +83,17 @@ async fn tool_doc_chi_can_permission_doc() {
             run(&client, "auth.list_user_passkeys", json!({"id": ada, "count": true})).await;
         assert_eq!(listed["data"][0]["id"], json!(passkey), "{listed}");
         assert_eq!(listed["pagination"]["total"], 1, "{listed}");
-        for name in [
-            "auth.list_guardrails",
-            "auth.list_scim_groups",
-            "auth.list_scim_group_mappings",
-            "auth.list_scim_tokens",
-            "auth.list_child_tenants",
-        ] {
-            let page = run(&client, name, json!({})).await;
-            assert!(page["data"].as_array().unwrap().is_empty(), "{name}: {page}");
-            assert!(page["pagination"].is_object(), "{name}: {page}");
-        }
         // Tham số trang sai: cùng lỗi với REST.
-        let answer =
-            client.call_tool(tool("auth.list_scim_tokens", json!({"limit": 0}))).await.unwrap();
+        let answer = client
+            .call_tool(tool("auth.list_user_passkeys", json!({"id": ada, "limit": 0})))
+            .await
+            .unwrap();
         assert_eq!(refused(&answer), "validation_failed");
 
-        // REST: quyền đọc là đủ cho cùng các danh sách.
-        for path in [
-            format!("/users/{ada}/passkeys"),
-            "/guardrails".to_owned(),
-            "/scim/groups".to_owned(),
-            "/scim/group-mappings".to_owned(),
-            "/scim/tokens".to_owned(),
-            "/delegations/tenants".to_owned(),
-        ] {
-            let (status, _, body) = call(&app, "GET", &path, Some(&reader), None).await;
-            assert_eq!(status, StatusCode::OK, "{path}: {body}");
-        }
+        // REST: quyền đọc là đủ cho cùng danh sách.
+        let path = format!("/users/{ada}/passkeys");
+        let (status, _, body) = call(&app, "GET", &path, Some(&reader), None).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
 
         // Quyền đọc không gỡ được gì: tool quản lý không hiện, REST từ chối.
         let input = json!({"id": ada, "passkey_id": passkey});
@@ -137,20 +118,17 @@ async fn tool_doc_chi_can_permission_doc() {
     .unwrap();
 }
 
-/// Quản trị viên khách khác không thấy passkey, token SCIM của khách nhà qua tool.
+/// Quản trị viên khách khác không thấy passkey của khách nhà qua tool.
 #[tokio::test]
 async fn tool_doc_khong_thay_du_lieu_khach_khac() {
     TestDatabase::run(async |test| {
         let (app, services) = app_built(test, false, |builder| builder.tenant("other")).await;
-        let (admin, client) = boss(&app, &services).await;
+        boss(&app, &services).await;
         let tenant = services.tenant.clone();
         let ada_session = bearer_home(&app, "ada@example.com", PASSWORD).await;
         let ada =
             services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap().id;
         add_passkey(&app, &ada_session, 1).await;
-        crate::scim::tests::scim_token(&app, &admin, None).await;
-        let tokens = run(&client, "auth.list_scim_tokens", json!({})).await;
-        assert_eq!(tokens["data"].as_array().unwrap().len(), 1, "{tokens}");
 
         let other = app.tenant("other").await.unwrap();
         let (_, token) = admin_in(&services, &app, &other, "other").await;
@@ -158,12 +136,6 @@ async fn tool_doc_khong_thay_du_lieu_khach_khac() {
         let answer =
             stranger.call_tool(tool("auth.list_user_passkeys", json!({"id": ada}))).await.unwrap();
         assert_eq!(refused(&answer), "auth.user_not_found");
-        for name in
-            ["auth.list_scim_tokens", "auth.list_scim_groups", "auth.list_scim_group_mappings"]
-        {
-            let page = run(&stranger, name, json!({})).await;
-            assert!(page["data"].as_array().unwrap().is_empty(), "{name}: {page}");
-        }
     })
     .await
     .unwrap();

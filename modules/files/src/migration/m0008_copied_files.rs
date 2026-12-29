@@ -1,4 +1,4 @@
-//! A file copied by a split (`relocation.rs`): `copied_from` on `files_file` names the tenants that kept their own, so
+//! A file copied by a split of version 0.9 (no longer read): `copied_from` on `files_file` names the tenants that kept their own, so
 //! that an address such a tenant gave out never opens this copy once its own file is gone. Read with the row, by primary key: no index.
 
 use autoxide_kernel::migration::prelude::*;

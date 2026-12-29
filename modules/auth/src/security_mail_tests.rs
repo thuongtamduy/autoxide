@@ -24,7 +24,7 @@ const STEP: u64 = 30;
 
 /// Giao hết event đang chờ (và job do chúng sinh ra).
 async fn settle(app: &TestApp) {
-    let worker = app.modules().worker(2).unwrap().blocked_delay(std::time::Duration::ZERO);
+    let worker = app.modules().worker(2).unwrap();
     let dispatcher = app.modules().dispatcher().unwrap();
     for _ in 0..10 {
         let events = dispatcher.run_once().await.unwrap();
@@ -481,7 +481,7 @@ async fn khoa_moi_cua_vao_khong_gui_thu_tat_mfa() {
         let transaction = tenant.db().begin_write().await.unwrap();
         services
             .users
-            .lock_out_keeping_in(tenant, &transaction, Actor::system(), user, false)
+            .lock_out_in(tenant, &transaction, Actor::system(), user, false)
             .await
             .unwrap();
         transaction.commit().await.unwrap();

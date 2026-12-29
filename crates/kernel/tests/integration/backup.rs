@@ -10,9 +10,9 @@ use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::host::backup::{
-    BACKUP_PREFIX, BackupManifest, BackupOf, BackupSink, DATABASE_FILE, MANIFEST, StorageSink,
+    BACKUP_PREFIX, BackupManifest, BackupOptions, BackupSink, DATABASE_FILE, MANIFEST, StorageSink,
     UnownedTables, new_private_dir, open_sqlite, open_sqlite_where, table_rows, write_backup,
-    write_backup_of,
+    write_backup_with,
 };
 use autoxide_kernel::host::transfer::Pace;
 use autoxide_kernel::migration::ModuleMigrations;
@@ -141,7 +141,8 @@ async fn backup_khong_chep_thu_muc_backup() {
         assert_eq!(written, manifest);
 
         // File SQLite của bản backup mở được và có đủ dữ liệu.
-        let file = std::env::temp_dir().join(format!("autoxide-test-{}.sqlite", Uuid::now_v7()));
+        // `%41` là chữ thô trong tên file, không phải mã `%XX` của URL.
+        let file = std::env::temp_dir().join(format!("autoxide-test-%41{}.sqlite", Uuid::now_v7()));
         std::fs::write(&file, read(&storage, &format!("{prefix}{DATABASE_FILE}")).await).unwrap();
         let copy = open_sqlite(&file, &migrator).await.unwrap();
         let count = Query::select()
@@ -287,10 +288,11 @@ async fn backup_bao_bang_khong_thuoc_module_nao() {
         assert!(storage.keys().await.unwrap().is_empty(), "a refused backup writes nothing");
 
         let scratch = std::env::temp_dir().join(format!("autoxide-test-{}", Uuid::now_v7()));
-        let of = BackupOf::default().with_unowned(UnownedTables::LeaveOut);
-        let manifest = write_backup_of(&database, &migrator, &["shop"], None, &sink, &scratch, of)
-            .await
-            .unwrap();
+        let of = BackupOptions::default().with_unowned(UnownedTables::LeaveOut);
+        let manifest =
+            write_backup_with(&database, &migrator, &["shop"], None, &sink, &scratch, of)
+                .await
+                .unwrap();
         assert_eq!(manifest.left_out.len(), 1);
         assert_eq!(
             (manifest.left_out[0].table.as_str(), manifest.left_out[0].rows),
@@ -393,9 +395,9 @@ async fn backup_cham_cho_ban_giong_het_ban_chep_lien() {
             let prefix = format!("{BACKUP_PREFIX}main/{name}/");
             let sink = StorageSink::new(storage.clone(), prefix.clone());
             let scratch = std::env::temp_dir().join(format!("autoxide-test-{}", Uuid::now_v7()));
-            let of = BackupOf::default().with_pace(pace);
+            let of = BackupOptions::default().with_pace(pace);
             let manifest =
-                write_backup_of(&database, &migrator, &["shop"], None, &sink, &scratch, of)
+                write_backup_with(&database, &migrator, &["shop"], None, &sink, &scratch, of)
                     .await
                     .unwrap();
             manifests.push((manifest.tables, manifest.migrations, manifest.source));
@@ -443,11 +445,11 @@ async fn backup_cham_van_nhat_quan_khi_dang_ghi() {
         let prefix = format!("{BACKUP_PREFIX}main/paced/");
         let sink = StorageSink::new(storage.clone(), prefix.clone());
         let scratch = std::env::temp_dir().join(format!("autoxide-test-{}", Uuid::now_v7()));
-        let of = BackupOf::default().with_pace(Pace::percent(10));
+        let of = BackupOptions::default().with_pace(Pace::percent(10));
         let done = std::sync::atomic::AtomicBool::new(false);
         let backup = async {
             let manifest =
-                write_backup_of(&database, &migrator, &["shop"], None, &sink, &scratch, of).await;
+                write_backup_with(&database, &migrator, &["shop"], None, &sink, &scratch, of).await;
             done.store(true, std::sync::atomic::Ordering::Relaxed);
             manifest.unwrap()
         };

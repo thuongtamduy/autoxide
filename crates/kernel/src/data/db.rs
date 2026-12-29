@@ -34,7 +34,7 @@
 //! - **Every record is checked at startup** against the live schema of the control database (table, columns,
 //!   nullability, `tenant_id` against the scope; a global record only on a table the module lists in
 //!   `control_plane_tables`); `cargo xtask check` makes sure every derived record is declared in
-//!   `Manifest::records`. Placements built by the same migrations are not checked again.
+//!   `Manifest::records`.
 //! - **Both databases behave the same**: row locks, bounded `adjust`, integer aggregates, `LIKE` escaping.
 //!
 //! The record must declare its scope and, for a tenant record, a `tenant_id: TenantKey` field:
@@ -137,6 +137,7 @@ mod grouped;
 mod guard;
 mod handle;
 mod newest;
+mod order;
 mod page;
 mod query;
 mod record;
@@ -156,7 +157,6 @@ pub(crate) use check::problems as record_problems;
 pub(crate) use check::register_control_plane;
 pub use grouped::Having;
 pub(crate) use guard::{register_live_tenant_tables, register_tenant_tables};
-pub(crate) use handle::AllTenantsSnapshot;
 #[doc(hidden)]
 pub use handle::Connection;
 #[cfg(feature = "host")]
@@ -172,7 +172,6 @@ pub use query::{Find, HasId, Queries, Sub};
 pub use record::{
     Agg, Col, Cond, Expr, Global, Record, Selection, Tenant, count, count_distinct, max, min, sum,
 };
-pub(crate) use record::{texts_in, uuids_in};
 pub(crate) use sql::SqlQueries;
 pub(crate) use text::rare_matches;
 pub use trash::SoftDelete;

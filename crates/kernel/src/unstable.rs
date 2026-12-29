@@ -81,12 +81,6 @@ pub mod telemetry {
     pub use crate::ops::telemetry::propagate;
 }
 
-/// What the GraphQL endpoint is built from ([`graphql::GraphqlSetup`]): the binary passes it from the module registry
-/// to the HTTP app. Declaring relations stays in [`crate::graphql`].
-pub mod graphql {
-    pub use crate::graphql::setup::GraphqlSetup;
-}
-
 /// Answers whose status is chosen at run time ([`response::WithStatus`]), and the `type` URI of an error code
 /// ([`response::problem_type`]). The fixed-status answers stay in [`crate::response`].
 pub mod response {
@@ -101,7 +95,7 @@ pub mod response {
 
 /// Feature flags: a module declares a [`flags::Flag`] in `Manifest::flags` and asks [`flags::FeatureFlags`] (from
 /// `context.kernel()` in `start`) whether it is on for a caller — a tenant override, then a percentage rollout by user,
-/// then the default. An experiment, not a plan feature ([`entitlement`]).
+/// then the default. An experiment, not a limit ([`entitlement`]).
 pub mod flags {
     pub use crate::ops::flags::{FeatureFlags, Flag, FlagSubject};
 }
@@ -257,6 +251,7 @@ pub mod http {
 pub mod access {
     pub use crate::ops::shares::{KeyShares, Shares};
     pub use crate::security::access::authenticator::Authenticator;
+    pub use crate::security::access::behind::who_lacks;
     pub use crate::security::access::catalog::{PermissionCatalog, PermissionConflict};
     pub use crate::security::access::holders::{
         Holder, HolderKind, HolderQuery, MemberQuery, PermissionHolders, Reach, ReachQuery,
@@ -280,45 +275,25 @@ pub mod mcp {
     pub use crate::mcp::resources::SCHEMA_MIME;
 }
 
-/// The experimental part of multi-tenancy: tenant administration, statuses and placements, the database registry,
-/// moving / splitting / merging tenants, sandboxes, custom domains and organization-tree
-/// settings. The stable part stays in [`crate::tenancy`].
+/// The experimental part of multi-tenancy: tenant administration, statuses, the tenant registry,
+/// custom domains and organization-tree settings. The stable part stays in [`crate::tenancy`].
 pub mod tenancy {
-    pub use crate::data::tenancy::admin::view::{
-        NewTenant, Placement, Tenant, TenantChanges, TenantFilter,
-    };
+    pub use crate::data::tenancy::admin::view::{NewTenant, Tenant, TenantChanges, TenantFilter};
     pub use crate::data::tenancy::admin::{TenantAdmin, require_platform};
     pub use crate::data::tenancy::config::TenancyConfig;
     pub use crate::data::tenancy::country::parse_country;
-    pub use crate::data::tenancy::directory::DatabaseSweep;
     pub use crate::data::tenancy::domains::{
         CHALLENGE_PREFIX, CHALLENGE_VALUE_PREFIX, DOMAINS_MANAGE, DnsTxtLookup, DomainRecord,
         TenantDomain, TenantDomains, normalize_domain,
     };
     pub use crate::data::tenancy::erasure::BeforeTenantErased;
     pub use crate::data::tenancy::exports::TenantExports;
-    pub use crate::data::tenancy::moves::{
-        TENANTS_MOVE, TenantMove, TenantMoveBlocker, TenantMovePlan, TenantMoves,
-    };
     pub use crate::data::tenancy::org_settings::{
         OrgSetting, OrgSettingCatalog, OrgSettingConvert,
     };
     pub use crate::data::tenancy::org_tree::{OrgNodes, nearest, root_immutable};
-    pub use crate::data::tenancy::registry::homes::TenantHomes;
-    pub use crate::data::tenancy::registry::{
-        ChildTenant, DatabaseRegistry, FileStore, PLACEMENT_URL,
-    };
-    pub use crate::data::tenancy::relocate::{
-        MergeRemap, Narrowed, NarrowedValue, OnMerge, RelocateTable, RelocationBlocker,
-        RelocationCheck, RelocationConflict, RelocationContext, RelocationInput, RelocationKind,
-        RelocationPlan, RelocationSwitch, RelocationTable, RelocationWarning, SealedColumn,
-        StrayUnit, SwitchHook, TablePolicy, TableReport, TenantRelocation, TenantRelocations,
-    };
+    pub use crate::data::tenancy::registry::DatabaseRegistry;
     pub use crate::data::tenancy::request::{SignedInTenant, TenantHint};
-    pub use crate::data::tenancy::sandbox::{
-        NewSandbox, SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ, Sandbox, TenantKind,
-        TenantSandboxes,
-    };
     pub use crate::data::tenancy::settings::system::{
         OrgSettingStore, SettingRule, SettingSystem, SettingsView, StoredOrgSetting,
     };
@@ -326,18 +301,13 @@ pub mod tenancy {
         CONNECTION_GROUP, StaleReport, StaleSetting, StaleTenantSettings,
     };
     pub use crate::data::tenancy::status::{
-        DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, PlacementKind, TenancyMode,
-        TenantStatus, ensure_serving,
+        DEFAULT_TENANT, NO_TENANT, TenancyMode, TenantStatus, ensure_serving,
     };
+    pub use crate::data::tenancy::stray_units::StrayUnit;
 
     /// Errors of multi-tenancy that a module or a test raises or compares with.
     pub mod errors {
         pub use crate::data::tenancy::errors::{tenant_domain_dns_failed, tenant_slug_taken};
-    }
-
-    /// Copying a tenant's configuration into a sandbox.
-    pub mod sandbox {
-        pub use crate::data::tenancy::sandbox::*;
     }
 }
 
@@ -351,7 +321,7 @@ pub mod version {
 pub mod security {
     pub use crate::security::keys::{
         ACTIVE_TTL, AuditAnchor, Checkpoint, DataKey, DataKeys, DataKeysOn, KeyCheck, KeyCount,
-        KeyKind, KeyProvider, LocalKeyProvider, TenantKeyState, WrapKey,
+        KeyKind, KeyProvider, KeyVersion, LocalKeyProvider, TenantKeyState, WrapKey,
     };
     pub use crate::security::secret::reseal::{KeyUses, ResealReport};
 }

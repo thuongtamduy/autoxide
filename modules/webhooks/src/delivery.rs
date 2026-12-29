@@ -27,9 +27,6 @@ use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue
 use autoxide_kernel::tenancy::{TenantContext, TenantSettings};
 use autoxide_kernel::unstable::event::PayloadReaders;
 use autoxide_kernel::unstable::job::Deferred;
-use autoxide_kernel::unstable::tenancy::sandbox::{
-    HeldChannel, HeldMessage, HeldReason, hold_back, webhook_allowed,
-};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -86,7 +83,7 @@ pub(crate) async fn enqueue(
     Ok(())
 }
 
-/// Thân request theo dạng khuyến nghị của Standard Webhooks: `type`, `timestamp`, `data`, thêm `sandbox` (kiểu ở
+/// Thân request theo dạng khuyến nghị của Standard Webhooks: `type`, `timestamp`, `data` (kiểu ở
 /// `payload`, cũng là schema khai trong phần `webhooks` của OpenAPI).
 /// Không dựng được (không xảy ra với các kiểu này) thì báo lỗi để event được giao lại, không gửi thân rỗng.
 pub(crate) fn body(event: &Delivered) -> Result<String, Error> {
@@ -96,26 +93,9 @@ pub(crate) fn body(event: &Delivered) -> Result<String, Error> {
         .map_err(Error::internal)
 }
 
-/// Thân lưu trước khi có trường `sandbox` (lần giao cũ đang thử lại, hay được giao lại): thêm trường theo khách của lần
-/// gửi trước khi ký, để mọi thân đã ký đều nói rõ có phải dữ liệu thử không. Thân đã có trường thì giữ nguyên từng byte.
-pub(crate) fn with_sandbox_flag(body: &str, sandbox: bool) -> String {
-    match serde_json::from_str::<serde_json::Value>(body) {
-        Ok(serde_json::Value::Object(mut map)) if !map.contains_key("sandbox") => {
-            map.insert("sandbox".to_owned(), serde_json::Value::Bool(sandbox));
-            serde_json::Value::Object(map).to_string()
-        }
-        _ => body.to_owned(),
-    }
-}
-
 pub(crate) const STATUS_PENDING: &str = "pending";
 pub(crate) const STATUS_SUCCEEDED: &str = "succeeded";
 pub(crate) const STATUS_FAILED: &str = "failed";
-/// Header đánh dấu lần gửi từ một sandbox (giá trị `true`); lần gửi từ khách thật không có header này.
-pub(crate) const SANDBOX_HEADER: &str = "Autoxide-Sandbox";
-
-/// Sandbox: URL không có trong `kernel.sandbox.webhook_urls` — giữ ở hộp thư giả, không gửi.
-pub(crate) const STATUS_SANDBOXED: &str = "sandboxed";
 /// Event xảy ra lúc endpoint đang tắt: không gửi, gửi lại được bằng `replay_skipped`.
 pub(crate) const STATUS_SKIPPED: &str = "skipped";
 
@@ -127,7 +107,7 @@ pub(crate) struct Sender {
     pub allow_private_networks: bool,
     /// `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`: kiểm lại lúc gửi (endpoint `http://` lưu khi còn cho phép).
     pub allow_http: bool,
-    /// Cài đặt theo khách: danh sách URL sandbox được gửi thật (`kernel.sandbox.webhook_urls`).
+    /// Cài đặt theo khách: `webhooks.pause_after_days` (`health`).
     pub settings: Arc<dyn TenantSettings>,
     /// Event `webhooks.endpoint_paused` khi endpoint hỏng liên tục (`health`).
     pub outbox: Outbox,
@@ -255,28 +235,6 @@ impl JobHandler for Sender {
         if !self.allow_private_networks && !public {
             let problem = format!("the address {}", crate::network::PRIVATE_ADDRESS);
             return self.refused(tenant, &row, &Endpoint::from_row(target)?, &problem).await;
-        }
-
-        // Sandbox: chỉ gửi tới URL có tiền tố khách cho phép; còn lại vào hộp thư giả.
-        if !webhook_allowed(self.settings.as_ref(), tenant, &target.url).await? {
-            // Hộp thư giả đọc bằng quyền khác (`kernel.sandboxes.read`): thân có thể mang dữ liệu cá nhân thì chỉ chỉ tới
-            // lần gửi, nơi thân được che theo quyền của người đọc.
-            let open = row.event_name == crate::service::TEST_EVENT
-                || self.owners.catalog.payload_readers(&row.event_name) == PayloadReaders::All;
-            let body = if open {
-                serde_json::from_str(&row.body).unwrap_or(serde_json::Value::Null)
-            } else {
-                serde_json::json!({ "delivery_id": row.id })
-            };
-            let held =
-                HeldMessage::new(HeldChannel::Webhook, "webhooks", HeldReason::UrlNotAllowed)
-                    .recipient(target.url.clone())
-                    .subject(row.event_name.clone())
-                    .body(body);
-            hold_back(tenant, held).await?;
-            let problem = "sandbox: the URL is not listed in kernel.sandbox.webhook_urls";
-            self.finish(tenant, &row, STATUS_SANDBOXED, Answer::default(), Some(problem)).await?;
-            return Ok(());
         }
 
         // Endpoint đang chờ sau chuỗi lỗi, hay hết chỗ gửi: hoãn (không giữ worker, không tính lần thử) — trừ khi lần
@@ -461,8 +419,7 @@ impl Sender {
             secrets.push(open(previous)?);
         }
         let secrets: Vec<&str> = secrets.iter().map(String::as_str).collect();
-        let body = with_sandbox_flag(&row.body, tenant.is_sandbox());
-        let signature = signature::sign_all(&secrets, &message_id, timestamp, &body)?;
+        let signature = signature::sign_all(&secrets, &message_id, timestamp, &row.body)?;
         // Header tuỳ biến của bên nhận trước, header của máy chủ sau: tên đã kiểm không trùng header hệ thống. Giá trị
         // (token) không bao giờ vào log.
         let extra = crate::headers::open(&sealer, tenant, target.id, target.headers.as_deref())?;
@@ -471,19 +428,13 @@ impl Sender {
             request = request.header(name.as_str(), value.as_str());
         }
         // `traceparent` (không nằm trong phần ký của Standard Webhooks): bên nhận nối trace của họ vào lần gửi này.
-        let mut request = autoxide_kernel::unstable::telemetry::propagate(request)
+        let request = autoxide_kernel::unstable::telemetry::propagate(request)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .header("webhook-id", &message_id)
             .header("webhook-timestamp", timestamp.to_string())
             .header("webhook-signature", signature);
-        // Gửi từ sandbox: bên nhận phân biệt được dữ liệu thử (vd thanh toán giả lập) với dữ liệu thật mà không
-        // phải đoán từ URL. Header không nằm trong phần ký — chỉ để tiện lọc; điều đáng tin là trường `sandbox` của
-        // thân (đã ký).
-        if tenant.is_sandbox() {
-            request = request.header(SANDBOX_HEADER, "true");
-        }
         let started = std::time::Instant::now();
-        let sent = request.body(body).send().await;
+        let sent = request.body(row.body.clone()).send().await;
         let last = job.attempt >= MAX_ATTEMPTS;
         let endpoint = Endpoint::from_row(target)?;
         match sent {

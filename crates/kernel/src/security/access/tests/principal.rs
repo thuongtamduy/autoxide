@@ -50,10 +50,8 @@ fn loai_nguoi_goi_theo_duong_vao_va_credential() {
     let service = principal.clone().with_actor_kind(ActorKind::Service);
     assert_eq!(service.actor_kind(), ActorKind::Service);
     // Vào bằng lần cấp hỗ trợ: luôn là `support`, dù credential nói gì.
-    let support = service.clone().with_access(AccessPath::Support(Uuid::from_u128(3)));
+    let support = service.with_access(AccessPath::Support(Uuid::from_u128(3)));
     assert_eq!(support.actor_kind(), ActorKind::Support);
-    let delegated = service.with_access(AccessPath::Delegation(Uuid::from_u128(3)));
-    assert_eq!(delegated.actor_kind(), ActorKind::Service);
 }
 
 #[test]
@@ -242,6 +240,40 @@ fn chu_the_cua_minh_gom_role_va_nut_ca_khi_chua_hieu_luc() {
     // Có mọi quyền: membership ở nút gốc.
     let admin = Principal::with_all_permissions(user()).in_tenant(tenant(7));
     assert!(admin.is_own_subject(&ShareSubject::Org(root_of(tenant(7)))));
+}
+
+// Giới hạn chia sẻ theo một người khác: chỉ role cả hai có, hạn sớm hơn, và "của mình" là hợp của hai bên.
+#[test]
+fn chia_se_sau_khi_gioi_han_theo_phan_chat_hon() {
+    let role = |n: u128| Uuid::from_u128(20 + n);
+    let soon = crate::time::Timestamp::now() + Duration::from_hours(1);
+    let later = soon + Duration::from_hours(1);
+    let temporary = |held: [u128; 2], until, own: [u128; 2]| {
+        holding(&[(SCOPED_READ, unit(1), Scope::Unit)])
+            .with_roles(held.map(role))
+            .with_temporary_access(
+                Some(until),
+                false,
+                own.map(role),
+                own.map(|n| unit(n).as_uuid()),
+            )
+    };
+    let mut both = temporary([1, 2], later, [3, 4]);
+    assert!(!both.keeps_shares_of(&temporary([1, 5], later, [3, 4])));
+    both.narrow_sharing_to(&temporary([1, 5], soon, [4, 6]));
+    assert_eq!(both.roles(), [role(1)]);
+    assert_eq!(both.self_share(), SelfShare::Until(soon));
+    for own in [3, 4, 6] {
+        assert!(both.is_own_subject(&ShareSubject::Role(role(own))), "{own}");
+        assert!(both.is_own_subject(&ShareSubject::Org(unit(own))), "{own}");
+    }
+    assert!(!both.is_own_subject(&ShareSubject::Role(role(7))));
+    // Key chỉ bản ghi đã chọn không giữ mọi chia sẻ của người không bị rào.
+    let plain = holding(&[(SCOPED_READ, unit(1), Scope::Unit)]).with_roles([role(1)]);
+    let selected =
+        plain.clone().via_api_key(user()).with_record_fence([SCOPED_READ.name().to_owned()]);
+    assert!(plain.keeps_shares_of(&plain.clone()));
+    assert!(!selected.keeps_shares_of(&plain));
 }
 
 #[test]

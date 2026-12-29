@@ -15,7 +15,6 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::access::{Permission, Principal};
-use crate::entitlement::EntitlementsHandle;
 use crate::error::{Error, FieldError};
 use crate::ops::sources::{Gate, Sources, TenantWide, ask, units};
 use crate::response::{Data, Problem};
@@ -317,7 +316,6 @@ pub(crate) struct FindQuery {
 #[derive(Clone)]
 pub(crate) struct FindState {
     pub sources: FinderSources,
-    pub entitlements: EntitlementsHandle,
     /// Time limit of one source (`AUTOXIDE_SOURCE_TIMEOUT_MS`).
     pub timeout: std::time::Duration,
 }
@@ -364,12 +362,11 @@ impl FindState {
         units: UnitScope,
         asked: SearchBox,
     ) -> Result<FindView, Error> {
-        let mut gate =
-            Gate::new(&self.entitlements, tenant, principal, units, TenantWide::HeldAnywhere);
+        let mut gate = Gate::new(tenant, principal, units, TenantWide::HeldAnywhere);
         let mut allowed = Vec::new();
         for entry in self.sources.all() {
             let permission = entry.source.permission();
-            if asked.wants(entry.id) && gate.admits(entry.module, permission).await? {
+            if asked.wants(entry.id) && gate.admits(permission).await? {
                 allowed.push((entry, permission));
             }
         }

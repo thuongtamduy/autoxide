@@ -12,7 +12,7 @@ use sea_orm::sea_query::{
 };
 use uuid::Uuid;
 
-use super::provider::WrapKey;
+use super::provider::{KeyCheck, WrapKey};
 use super::schema::DATA_KEYS;
 use super::sealing::{INSTALLATION, Sealing};
 use super::store::{DataKeys, DataKeysOn, KeyKind, lock};
@@ -98,6 +98,36 @@ impl DataKeys {
         }
         Ok(count)
     }
+
+    /// Destroys the key of `tenant` (crypto-shredding): data keys it wrapped cannot be opened any more, also
+    /// in backups of the database. Keys wrapped with the installation key (the audit chain) stay usable. Writes nothing to
+    /// the database: the erasure of the tenant deletes the row of its key together with its other rows.
+    ///
+    /// `allowed` is asked, after the version of the key was read, whether it is still the caller's to destroy. Once
+    /// another party may take the tenant over, that party gets the key with a new version
+    /// ([`KeyProvider::create_tenant_key`](super::KeyProvider::create_tenant_key)), so however late the deletion runs it never
+    /// destroys a key in use.
+    pub async fn destroy_tenant<F: Future<Output = Result<(), Error>> + Send>(
+        &self,
+        tenant: TenantId,
+        allowed: impl Fn() -> F + Send,
+    ) -> Result<(), Error> {
+        let provider = self.provider().await?;
+        // Phiên bản đổi mà vẫn được phép huỷ: `keys rotate-kek` vừa bọc lại khoá. Đọc lại rồi hỏi lại.
+        let mut tries = 0;
+        while let Some(version) = provider.tenant_key_version(tenant).await? {
+            allowed().await?;
+            if provider.destroy_tenant_key(tenant, &version).await? {
+                break;
+            }
+            tries += 1;
+            if tries == 5 {
+                return Err(super::errors::data_key_changed());
+            }
+        }
+        self.forget(tenant);
+        Ok(())
+    }
 }
 
 /// Number of data keys of `tenant` of the purposes in `retained` still wrapped with the tenant key: checked in the
@@ -112,10 +142,7 @@ pub(crate) fn unretained_count(
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
         .and_where(Expr::col(Alias::new("purpose")).is_in(retained.iter().copied()))
         .and_where(Expr::col(Alias::new("wrapped_with")).is_null())
-        .and_where(
-            Expr::col(Alias::new("kind"))
-                .is_in([KeyKind::Data, KeyKind::Lock, KeyKind::Index].map(KeyKind::as_str)),
-        )
+        .and_where(Expr::col(Alias::new("kind")).is_in(KeyKind::OF_TENANT.map(KeyKind::as_str)))
         .to_owned()
 }
 
@@ -134,16 +161,17 @@ pub(crate) fn mark_tenant_key_destroyed(tenant: TenantId) -> UpdateStatement {
         .to_owned()
 }
 
-/// Holds the key row of `tenant` (an update that changes nothing) while it is not destroyed: the first statement of the
+/// Holds the key row of `tenant` (an update that changes nothing) while it records the key `check`, not destroyed: the first statement of the
 /// transaction that creates a data key wrapped with the tenant key, which fails when it changes no row. Same row, same
 /// order as [`mark_tenant_key_destroyed`] in the erasure (Postgres READ COMMITTED: the update waits for the row lock,
 /// then checks its condition on the newest row), so no such key is created after the erasure counted the keys to keep,
 /// and the two cannot deadlock.
-pub(crate) fn hold_tenant_key(tenant: TenantId) -> UpdateStatement {
+pub(super) fn hold_tenant_key(tenant: TenantId, check: &KeyCheck) -> UpdateStatement {
     Query::update()
         .table(Alias::new(super::schema::TENANT_KEYS))
         .value(Alias::new("tenant_id"), Expr::col(Alias::new("tenant_id")))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
+        .and_where(Expr::col(Alias::new("check_value")).eq(check.as_str()))
         .and_where(Expr::col(Alias::new("destroyed_at")).is_null())
         .to_owned()
 }

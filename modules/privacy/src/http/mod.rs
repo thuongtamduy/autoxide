@@ -172,7 +172,7 @@ pub(crate) struct PurposeResponse {
     pub description: String,
     /// `false`: takes no new consent (withdrawing still works).
     pub active: bool,
-    /// The notice in use was published by a tenant that was merged into this one: publish your own notice version
+    /// The notice in use was published by another tenant, and names it as the controller: publish your own notice version
     /// before asking for consent.
     pub inherited: bool,
     /// The notice in use; consent must be given to this version.

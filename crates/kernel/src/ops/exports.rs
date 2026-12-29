@@ -15,7 +15,7 @@
 //! - **Who gets the file**: only the person who started the run, while they still reach everything they reached when it was
 //!   started ([`reach`]). `kernel.exports.manage` lists and deletes the tenant's runs, never downloads them.
 //! - **How long**: `AUTOXIDE_EXPORT_RETENTION_DAYS`, then the run and its file are deleted; sooner when the person deletes
-//!   it, when their account is deleted, or when the tenant is split or merged. Starting, finishing, downloading and
+//!   it or when their account is deleted. Starting, finishing, downloading and
 //!   deleting record events (`kernel.export_*`) the audit log keeps.
 
 use crate::access::Permission;
@@ -28,7 +28,6 @@ mod filter;
 mod handler;
 mod personal;
 mod reach;
-mod relocation;
 mod rest;
 pub(crate) mod rows;
 mod run;
@@ -40,14 +39,11 @@ mod wiring;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use clean::CLEAN_EXPORT_FILES;
 pub use filter::{ExportFilter, ExportFilters, FilterKind};
 pub use handler::{ExportContext, ExportHandler, ExportRow, ExportValue};
 pub(crate) use personal::WithExports;
-pub(crate) use relocation::ExportTable;
 pub(crate) use service::{
-    EXPORT_CREATED, EXPORT_DELETED, EXPORT_DOWNLOADED, EXPORT_FINISHED, EXPORTS_MANAGE, RUN_EXPORT,
-    RUN_FILTERED_EXPORT,
+    EXPORT_CREATED, EXPORT_DELETED, EXPORT_DOWNLOADED, EXPORT_FINISHED, EXPORTS_MANAGE,
 };
 pub(crate) use wiring::{ExportSettings, Wiring};
 

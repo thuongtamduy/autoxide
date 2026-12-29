@@ -37,8 +37,8 @@ pub(crate) const EVERY: Duration = Duration::from_secs(15 * 60);
 /// Dòng audit quá tuổi này mà chưa có checkpoint thì doctor báo (ba chu kỳ: chịu được một lượt trễ, một lượt lỗi).
 pub(crate) const LATE: autoxide_kernel::time::Duration =
     autoxide_kernel::time::Duration::from_mins(45);
-/// Hạn cho khách đang dời / đang khởi tạo (job bỏ qua khách đó cho tới khi xong).
-pub(crate) const LATE_WHILE_MOVING: autoxide_kernel::time::Duration =
+/// Hạn cho khách đang khởi tạo (job bỏ qua khách đó cho tới khi xong).
+pub(crate) const LATE_WHILE_PROVISIONING: autoxide_kernel::time::Duration =
     autoxide_kernel::time::Duration::from_hours(24);
 
 pub(crate) const ANCHOR_DIR: Setting = Setting::new(
@@ -268,7 +268,7 @@ impl JobHandler for AnchorJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let Some(anchor) = self.anchors.get() else { return Ok(()) };
         // Lịch chạy một lần cho cả database, chỉ để biết khách nào có chuỗi; mỗi khách sau đó đọc đầu chuỗi qua
-        // `tenant.db()` (đúng placement hiện tại — bản sao cũ để lại sau khi dời khách bị bỏ qua). Danh sách quyết khách
+        // `tenant.db()`. Danh sách quyết khách
         // nào được ký: đọc bản đã commit mới nhất (bản sao trễ bỏ sót chuỗi vừa có dòng đầu tiên tới lượt sau).
         let tenants: Vec<(TenantKey,)> = job
             .sweep_all_tenants(&crate::cross_tenant::ANCHOR_CHECKPOINTS)?
@@ -288,12 +288,10 @@ impl JobHandler for AnchorJob {
                 .open_other_tenant(id, &crate::cross_tenant::ANCHOR_CHECKPOINTS)
                 .await
             {
-                // Khách đang dời / chưa xong khởi tạo: để lượt sau (khoá ký đầu tiên không được tạo trên bản
-                // sắp bỏ). Khách đã xoá / gộp: không còn chuỗi để neo.
+                // Khách chưa xong khởi tạo: để lượt sau. Khách đã xoá hay chờ xoá: không còn ai neo chuỗi của nó.
                 Ok(tenant) => match tenant.status() {
                     autoxide_kernel::unstable::tenancy::TenantStatus::Active
-                    | autoxide_kernel::unstable::tenancy::TenantStatus::Suspended
-                    | autoxide_kernel::unstable::tenancy::TenantStatus::Maintenance => tenant,
+                    | autoxide_kernel::unstable::tenancy::TenantStatus::Suspended => tenant,
                     _ => continue,
                 },
                 Err(error) => {

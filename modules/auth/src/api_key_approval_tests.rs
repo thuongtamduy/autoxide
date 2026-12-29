@@ -1,14 +1,9 @@
-//! Duyệt và dùng API key: gói bỏ tính năng `auth.api_keys` thì key đang chờ không duyệt được và key đang chạy ngừng
-//! (kiểm gói như lúc tạo); phiên người duyệt kết thúc giữa lúc xác thực và lúc ghi thì không duyệt. Khách riêng `alpha`
-//! (khách mặc định không chịu gói). Cả SQLite và Postgres.
+//! Duyệt API key: số key chờ ở số liệu tổng quan chỉ hiện cho người duyệt được; phiên người duyệt kết thúc giữa lúc xác
+//! thực và lúc ghi thì không duyệt. Cả SQLite và Postgres.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
-use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::TenantId;
-use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -18,38 +13,6 @@ use crate::role::RoleInput;
 use crate::user::NewUser;
 
 const TENANT: &str = "alpha";
-
-/// Gói giả: có `auth.api_keys` khi `api_keys` bật, không hạn số nhân sự.
-struct Plan {
-    api_keys: AtomicBool,
-}
-
-#[autoxide_kernel::async_trait]
-impl Entitlements for Plan {
-    async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        let mut plan = TenantEntitlements::default().set_limit("auth.members", None);
-        if self.api_keys.load(Ordering::SeqCst) {
-            plan = plan.enable_feature("auth.api_keys");
-        }
-        Ok(Arc::new(plan))
-    }
-
-    async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn confirm(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn release(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-}
 
 async fn send(
     app: &TestApp,
@@ -85,7 +48,6 @@ struct Setup {
     app: TestApp,
     services: crate::testing::Services,
     tenant: autoxide_kernel::tenancy::TenantContext,
-    plan: Arc<Plan>,
     boss: uuid::Uuid,
     /// `Authorization` của quản trị viên (người duyệt).
     admin: String,
@@ -96,14 +58,11 @@ struct Setup {
 /// Khách `alpha` bật bước duyệt key; quản trị viên Boss; Eve (chỉ `auth.users.read`) vừa tạo một key đang chờ duyệt.
 async fn setup(test: &TestDatabase) -> Setup {
     let services = crate::testing::services(test).await;
-    let plan = Arc::new(Plan { api_keys: AtomicBool::new(true) });
-    let provider: Arc<dyn Entitlements> = plan.clone();
     let mailer: Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
     let app = TestApp::builder(test)
         .setting("AUTOXIDE_AUTH_TOKEN_SECRET", crate::testing::TOKEN_SECRET)
         .tenant(TENANT)
         .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
-        .provide::<dyn Entitlements>(provider)
         .module(crate::module())
         .build()
         .await
@@ -146,30 +105,18 @@ async fn setup(test: &TestDatabase) -> Setup {
         send(&app, Method::POST, "/api/v1/auth/api-keys", &staff, Some(body)).await;
     assert_eq!(status, StatusCode::CREATED, "{made}");
     assert_eq!(made["data"]["status"], "pending");
-    Setup { app, services, tenant, plan, boss: boss.id, admin, key: made["data"].clone() }
+    Setup { app, services, tenant, boss: boss.id, admin, key: made["data"].clone() }
 }
 
 fn approve_path(key: &Value) -> String {
     format!("/api/v1/auth/all-api-keys/{}/approve", key["id"].as_str().unwrap())
 }
 
+/// Số liệu tổng quan: người duyệt thấy đúng số key chờ; người không duyệt được thì không có con số.
 #[tokio::test]
-async fn goi_bo_tinh_nang_thi_khong_duyet_duoc_key_dang_cho() {
+async fn so_key_cho_chi_hien_cho_nguoi_duyet() {
     TestDatabase::run(async |test| {
-        let Setup { app, plan, admin, key, .. } = setup(test).await;
-        let approve = approve_path(&key);
-        plan.api_keys.store(false, Ordering::SeqCst);
-        let (status, refused) = send(&app, Method::POST, &approve, &admin, None).await;
-        assert_eq!(
-            (status, refused["code"].as_str()),
-            (StatusCode::FORBIDDEN, Some("feature_not_enabled")),
-            "{refused}"
-        );
-        let (status, inbox) =
-            send(&app, Method::GET, "/api/v1/auth/all-api-keys?status=pending", &admin, None).await;
-        assert_eq!(status, StatusCode::OK, "{inbox}");
-        assert_eq!(inbox["data"].as_array().unwrap().len(), 1, "key vẫn chờ: {inbox}");
-        // Số liệu tổng quan: người duyệt thấy đúng số đó; người không duyệt được thì không có con số.
+        let Setup { app, admin, .. } = setup(test).await;
         let figures = "/api/v1/kernel/figures";
         let waiting = |body: &Value| -> Vec<i64> {
             let all = body["data"].as_array().unwrap().iter();
@@ -182,46 +129,6 @@ async fn goi_bo_tinh_nang_thi_khong_duyet_duoc_key_dang_cho() {
         let staff = login(&app, "eve@alpha.example").await;
         let (_, shown) = send(&app, Method::GET, figures, &staff, None).await;
         assert!(waiting(&shown).is_empty(), "{shown}");
-
-        // Gói có lại tính năng: duyệt được.
-        plan.api_keys.store(true, Ordering::SeqCst);
-        let (status, approved) = send(&app, Method::POST, &approve, &admin, None).await;
-        assert_eq!(status, StatusCode::OK, "{approved}");
-    })
-    .await
-    .unwrap();
-}
-
-/// Key đã duyệt đang chạy: gói bỏ tính năng thì key ngừng với lỗi nói rõ lý do, `credential_active` thôi coi key còn
-/// hiệu lực; gói có lại thì key chạy lại.
-#[tokio::test]
-async fn goi_bo_tinh_nang_thi_key_dang_chay_ngung() {
-    TestDatabase::run(async |test| {
-        let Setup { app, tenant, plan, admin, key, .. } = setup(test).await;
-        let (status, approved) = send(&app, Method::POST, &approve_path(&key), &admin, None).await;
-        assert_eq!(status, StatusCode::OK, "{approved}");
-        let bearer = format!("Bearer {}", key["key"].as_str().unwrap());
-        let (status, body) = send(&app, Method::GET, "/api/v1/auth/users", &bearer, None).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-
-        // Thứ chạy thay key (webhook có chủ là key…) hỏi `credential_active`: theo gói như chính key.
-        let authenticator =
-            app.modules().api::<dyn autoxide_kernel::unstable::access::Authenticator>().unwrap();
-        let id = uuid::Uuid::parse_str(key["id"].as_str().unwrap()).unwrap();
-        assert!(authenticator.credential_active(&tenant, id).await.unwrap());
-
-        plan.api_keys.store(false, Ordering::SeqCst);
-        let (status, refused) = send(&app, Method::GET, "/api/v1/auth/users", &bearer, None).await;
-        assert_eq!(
-            (status, refused["code"].as_str()),
-            (StatusCode::FORBIDDEN, Some("feature_not_enabled")),
-            "{refused}"
-        );
-        assert!(!authenticator.credential_active(&tenant, id).await.unwrap(), "gói bỏ tính năng");
-        plan.api_keys.store(true, Ordering::SeqCst);
-        let (status, body) = send(&app, Method::GET, "/api/v1/auth/users", &bearer, None).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert!(authenticator.credential_active(&tenant, id).await.unwrap());
     })
     .await
     .unwrap();

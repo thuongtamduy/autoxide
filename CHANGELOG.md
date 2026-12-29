@@ -8,6 +8,505 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-29
+
+### Upgrade notes
+
+- **In short, in this order.** Details of each step are below and in the
+  [runbook](https://github.com/thuongtamduy/autoxide/blob/main/docs/RUNBOOK.md#upgrading-from-09).
+  1. On a release older than 0.9, upgrade to 0.9.1 first. On 0.9.0, do so when anything in step 3 applies to you.
+  2. Read who gains rights (**becomes a full administrator**, below) and change those roles while the old release runs.
+  3. With the 0.9.1 servers running, finish what this release cannot: moves, splits and merges that are not over, copies left on another
+     placement, tenants on a placement other than `main` (also those that came from a split), sandboxes, guardrails, and plans that leave
+     out a module, a feature or a level. `autoxide upgrade --dry-run` of the new binary names what is left. Turn SCIM provisioning off at the identity
+     provider and wait until `events_pending` is 0.
+  4. **Stop every server and worker of the old release.** This is not a rolling upgrade.
+  5. Run `autoxide upgrade` with the new binary, then start the new servers. When it refuses, the database is unchanged and the 0.9.1
+     servers can start again.
+  6. Tell the tenants whose webhooks the upgrade paused (it logs a warning for each), and remove the settings that are gone.
+- **Stop every server and worker of 0.9 before you upgrade; this is not a rolling upgrade.** 0.9 cannot work on the upgraded
+  database: it answers 500 to tenants within seconds, whether you used the removed features or not. On Kubernetes, scale the
+  `Deployment` to `0` before you apply the upgrade `Job`. On a release older than 0.9, upgrade to 0.9.1 first: this release stops
+  otherwise.
+- **Every tenant now lives in the one database (`DATABASE_URL`), and tenants are equals.** Clean up what the removed features left
+  **before you stop 0.9.1**: this release cannot. `autoxide upgrade` (and `migrate up`) checks first and stops, with the database
+  unchanged, while one of these is left, and names them (guardrails last, once the others are done). You can then start 0.9.1 again, finish, stop it, and upgrade again
+  ([steps](https://github.com/thuongtamduy/autoxide/blob/main/docs/RUNBOOK.md#upgrading-from-09)):
+  - a move of a tenant that is not over: `tenant move <tenant> --to <placement>` resumes it, `tenant move <tenant> --abort` gives it up;
+  - a split or merge that is not over: `tenant split --resume <id>` or `tenant merge --resume <id>`. A request to split or merge that
+    nobody started is dropped;
+  - a copy left behind by `--keep-source` or by a move that was given up: `tenant purge-copy <tenant> --placement <placement>`
+    (when that placement's database is gone for good:
+    [runbook](https://github.com/thuongtamduy/autoxide/blob/main/docs/RUNBOOK.md#a-copy-on-a-placement-whose-database-is-gone));
+  - a half-made tenant of a split that failed: erase it (`POST /api/v1/kernel/tenants/{id}/erase`);
+  - a sandbox: in its tenant, or as platform staff with `kernel.tenants.manage`, `DELETE /api/v1/kernel/sandboxes/{id}`. A sandbox holds mail and webhooks back; turned into an ordinary
+    tenant it would send them for real;
+  - a guardrail: the tenant that set it removes it with `DELETE /api/v1/auth/guardrails/{tenant_id}`. Without it people in the child
+    tenant can do more, so someone who may decide that has to;
+  - a tenant on a placement other than `main`: `tenant move <tenant> --to main`, then `tenant purge-copy` if a copy is left. Resume a
+    suspended tenant, move it, and suspend it again; erase an abandoned one. A tenant that came from a split (or was split) cannot move
+    next to the other one, because both use the same role ids: merge one into the other and erase the merged one, or stay on 0.9.x.
+
+  The databases those tenants had are not touched: delete them yourself once you no longer need them (a tenant erased there
+  left the records the law makes you keep, such as its audit log), and the scheduled backups made of them
+  (`kernel/backups/<placement>/` in the file storage), which nothing prunes any more. Restore one of those backups with the 0.9.1 binary.
+
+  To keep databases per tenant, sandboxes or parent and child tenants, stay on 0.9.x.
+- **Child tenants become independent tenants** and keep all their data. **Delegations end**: people of the former parent tenant can no
+  longer enter the former child tenant. List them on 0.9 (`GET /api/v1/auth/delegations`) and give whoever still needs to get in an account
+  in that tenant. When one of them later deletes the account they have in the former parent tenant, what they left in the former child
+  tenant is erased only when they ask that tenant.
+- **Webhooks that someone from outside set up in a former child tenant are paused** by the upgrade (`paused_reason`
+  `creator_outside_tenant`), so that tenant's events no longer reach an address chosen by someone who lost access. That covers every
+  endpoint of the whole tenant that people of the parent tenant, support or platform staff created, or were the last to change its address or events or to turn it on,
+  also in a tenant a child tenant was merged into. **Tell those tenants**: the upgrade sends them no notice. Someone of the tenant looks at the address
+  (`GET /api/v1/webhooks?status=disabled`), turns on those it wants (`PATCH` with `"disabled": false`) and sends what was missed, within
+  `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` (`POST /api/v1/webhooks/{id}/recover` and `…/replay-skipped`). **Two kinds are not marked**, so check
+  their address too: one whose events someone of the tenant changed, or that they turned on again, after the outsider set it up stays on, and one that was off
+  before the upgrade keeps the reason it had.
+  Links such a person handed out before (shared files, a finished data export) work until they expire or are revoked.
+- An AI agent's command that someone from outside the tenant approved (a former parent
+  tenant, platform support), and the agent did not run yet, has to be approved again by someone of the tenant.
+- **Remove the settings that are gone** from your configuration: `AUTOXIDE_TENANCY_MAX_OPEN_DATABASES`,
+  `AUTOXIDE_TENANCY_WRITE_CONNECTIONS`, `AUTOXIDE_TENANCY_READ_CONNECTIONS`, `AUTOXIDE_TENANCY_SQLITE_DIR`,
+  `AUTOXIDE_WORKER_PLACEMENTS`, `AUTOXIDE_UNCHECKED_PLACEMENTS`, `AUTOXIDE_METRICS_MAX_DATABASE_LABELS`,
+  `AUTOXIDE_TENANCY_SANDBOX_DAYS`, `AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS`, `AUTOXIDE_RELOCATION_DRAIN_SECONDS`.
+- **Scripts**: drop `--all` from `migrate up`, `migrate status` and `backup`, `--placement` from `restore` and `tenant create`, and
+  `--parallel` from `upgrade`. `upgrade` no longer exits with `3` or reports `partial`, and `upgrade --json` has a new shape.
+- **Roles and API keys that list a removed permission** (`kernel.tenants.move`, `kernel.tenants.relocate`, `kernel.relocations.request`,
+  `kernel.placements.read`, `kernel.sandboxes.*`, `auth.delegations.*`, `auth.guardrails.*`) keep working; the name grants nothing. Leave it
+  out when you next save one, or the save answers 422 `unknown`; until then only a full administrator can give such a role to someone.
+- **Someone who had every permission except some of those becomes a full administrator:** no permission is added, but nothing is held
+  back any more, so they can give the role `admin` and act on other administrators. Before the upgrade look for roles whose `denies`
+  name only those (`GET /api/v1/auth/roles`), held together with a role that has every permission. If the person must not be a full
+  administrator, deny something else too, or take the wide role away.
+- **Webhook receivers** that read `sandbox` in the body, and clients that read the header `Autoxide-Sandbox`: neither is sent any more.
+- `rollback --to` brings the removed tables and columns back empty: sandboxes, delegations and guardrails of before are not restored, merged
+  tenants stay `abandoned`, and the server no longer knows which tenants were split or merged. If you need any of that, restore the
+  backup made before the upgrade instead.
+- **Limits per tenant instead of plans.** After the upgrade every module and feature is on for every tenant. A migration turns
+  plans into limit levels: the default plan's levels become the default ones, and a tenant on another plan keeps exactly the
+  levels it had. The upgrade stops before it changes anything, and names the plans (in one list with what other removed features left), in two
+  cases; fix them on the previous version, then upgrade again.
+
+  **A plan leaves out a module or a feature** and applies to a tenant (a suspended one counts too; a deleted or merged one
+  does not):
+  1. for each tenant that must not get what its plan left out (a customer who has not paid, say), suspend it
+     (`autoxide tenant suspend <tenant>`), or, when only `auth.api_keys` was left out, revoke its API keys: those issued
+     earlier would work again (it can create new ones after the upgrade);
+  2. set `modules` and `features` of the named plans to `["*"]` (`PATCH /api/v1/kernel/plans/{plan}`).
+
+  **A plan has no level for a limit that the default plan has**, and "no level" does not mean "unlimited" there: the server's
+  configuration decided (`kernel.api_rate_per_minute`, `mail.rate_per_minute`, `mail.rate_per_hour`), or the limit belongs to
+  a module that is not in this repository. Add that level to the named plan: a number, or `null` for no limit.
+  `PATCH` replaces the whole `limits` map, so send the levels the plan already has too. When no installed module declares the
+  limit any more, take it out of the default plan instead.
+
+  No data of a module that was off is deleted. Its jobs run and its pages answer again; events it missed are not
+  delivered later. A suspended tenant gets every module when it is resumed. A default plan that no tenant is on yet does not
+  stop the upgrade: tenants created later get every module, whatever that plan left out.
+- Levels of `kernel.sandboxes` are dropped: there are no sandboxes any more.
+- An outside billing module (one that publishes `dyn Entitlements`) is not seen by that check: the modules and features it
+  withheld, and the tenants it held read-only, are open after the upgrade. Suspend those tenants, or set them read-only
+  (`autoxide tenant read-only <tenant>`), before upgrading. Plans left in the
+  kernel from before that module still count: start the previous version without it to change them.
+- Roles and API keys of your own that hold `kernel.plans.read` or `kernel.plans.manage`: give them `kernel.limits.read` or
+  `kernel.limits.manage`. A role that **denies** one of the old names denies the new one after the upgrade; nothing to do. A tenant setting
+  `auth.step_up_permissions` that lists `kernel.plans.read`: list `kernel.limits.read` instead (`kernel.limits.manage` always asks for a
+  confirmation). Webhooks and handlers of `kernel.plan_changed` / `kernel.tenant_plan_changed`: subscribe to
+  `kernel.limits_changed`. Remove `AUTOXIDE_JOBS_BLOCKED_DELAY_SECONDS` from the configuration.
+- Rolling back builds one plan with every module and feature that carries the current levels; the plans of before are not
+  restored.
+- **A tenant that was merged into another** has status `abandoned` instead of `merged`: it still serves nobody, cannot be resumed, and can only be
+  erased. Its rows are with the tenant that received them.
+- **Addresses that led to the receiving tenant of a merge, or to the new tenant of a split, no longer do.** This concerns links in mails already sent
+  (unsubscribe, consent), file and share links, and webhook addresses made for the tenant the data left. Copy the webhook addresses
+  of the tenant that has the data (`GET /api/v1/kernel/connections/webhooks`) into the provider's settings before you upgrade.
+- **Files after a merge.** A record that shows a private file it only borrowed from another record stops showing it. Someone who may see the
+  file attaches it again.
+- **SCIM provisioning is gone.** If an identity provider (Entra ID, Okta, a bridge) manages accounts through SCIM,
+  turn its provisioning off before the upgrade: its calls answer 404 afterwards. Then let the old release run until
+  `events_pending` is 0 (`/metrics`) before you stop it: a change SCIM made that is delivered only after the upgrade
+  enters the audit log as made by `system`. From then on create accounts with invitations, the users API
+  (`POST /api/v1/auth/users`) or sign-in through an OpenID Connect provider
+  ([how](https://github.com/thuongtamduy/autoxide/blob/main/docs/guides/oidc.md)).
+  - **Kept:** every account SCIM created or changed, enabled or disabled as it was, and every role it gave. They are
+    ordinary accounts and roles now.
+  - **Deleted by the migration `m0021_drop_scim`:** SCIM tokens, groups and their members, the rules that give a
+    role to a group, the provider's own ids of people (`userName`, `externalId`), and which roles came from a group.
+    Note the rules first if you want to give the same roles by hand (`GET /api/v1/auth/scim/group-mappings`). A
+    rollback brings the tables back empty and does not put `auth.scim.*` back into roles and API keys,
+    neither what they gave nor what they denied: someone with a wide role who was denied `auth.scim.*` can use SCIM
+    in the old release until you deny it again.
+  - **Someone who leaves the company is no longer disabled for you.** Disable the account
+    (`PATCH /api/v1/auth/users/{id}` with `{"disabled": true}`), also when they can no longer sign in at the
+    identity provider: sessions and API keys do not ask it.
+  - The permissions `auth.scim.*` are taken out of roles and API keys. An API key that held nothing else
+    can do nothing now: revoke it.
+  - **Someone who had every permission except `auth.scim.*` becomes a full administrator:** no permission is added,
+    but nothing is held back any more, so they can give the role `admin`, act on other administrators and mark
+    emergency accounts. Look for them before the upgrade and change what follows if they must not be one:
+    - a role whose `denies` name `auth.scim.*` (`GET /api/v1/auth/roles`), held together with a role that has every
+      permission: deny something else, or take the wide role away;
+    - the same denial at home, for someone who enters another tenant with every permission through a support
+      grant: revoke that grant.
+  - Webhook endpoints that name an `auth.scim_*` event get
+    no new ones: take the name out too. An OAuth client that asks for a scope `auth.scim.*` is refused: take it out
+    of the client's request.
+  - **Audit log:** entries SCIM made keep the actor kind `scim`, and the filter `actor_kind=scim` still finds them;
+    the request log (`GET /api/v1/kernel/devtools/requests`) refuses that value now. Entries of the events
+    `auth.scim_*` no longer show `before`, `after` and `details` to anyone, as for any event the server does not
+    know: export them, in each tenant that used SCIM, once `events_pending` is 0 and before you stop the old
+    release, if you need to look up who got a role through which group: `GET /api/v1/audit/export` with
+    `actor_kind=scim` for what SCIM did, and one request for each `action` (`auth.scim_group_mapped`,
+    `auth.scim_group_unmapped`, `auth.scim_group_updated`) for what administrators did. The content stays stored.
+- **GraphQL is gone.** Clients of `/api/v1/graphql` call the REST operation a field was made from (`auth_list_users`
+  is `GET /api/v1/auth/users`, listed in `/api/v1/openapi.json`), or the MCP tool. Filters, pagination, permissions
+  and error codes are the same there; a read of several things is several requests. Remove the settings
+  `AUTOXIDE_GRAPHQL*`: they do nothing now, and the server names them in a warning when it starts.
+- Modules in their own repository: remove `Manifest::graphql(…)` and every `autoxide_kernel::graphql::Relation`.
+  Nothing replaces them.
+- **If you ran 0.9.0 or 0.9.1 and split or erased tenants**: those releases sweep the data of everyone who has no account in any tenant,
+  this one only of people whose account deletion counts in the tenant. Upgrade before you erase a tenant that others were split off from.
+  In each tenant split off from another, `GET /api/v1/audit?action=auth.user_deleted&actor_kind=system` lists whom the sweep
+  handled there; what should have stayed comes back only from a backup.
+- **Accounts deleted before this release** have no proof of the deletion on record, so `privacy.forget_gone` leaves what modules still
+  hold about these people alone. Run the upgrade after the nightly run (from 02:00 to 05:00 Vietnam time) of the release you have, so
+  that it handles the deletions of the last day. To erase someone it leaves, use `POST /api/v1/privacy/subjects/{id}/erase`.
+- **Tenants that were split or merged.** Someone who deletes their account at one of them is not erased at the other, and a person with an account
+  in both counts as gone only once the last one is deleted. When they ask the other tenant
+  too, or your transfer agreement makes you pass requests on, staff of that tenant erase them there
+  ([how](https://github.com/thuongtamduy/autoxide/blob/main/docs/PRIVACY.md#people-whose-account-is-gone)).
+- **`PersonalData::people` of modules in your own repository** keeps its signature; listing an id no longer leads to its
+  data being erased only because no account is found. A test that deletes a row of `auth_user` by hand and expects the sweep to erase
+  that person deletes the account through the API instead (`DELETE /api/v1/auth/users/{id}`).
+- AI agents: people whose permission comes only from a branch no longer decide the commands of an agent that holds it at
+  the tenant's root (the approvals inbox stops showing them those requests), and an approved command answers 403
+  `kernel.approval_too_narrow` when it needs something the approver does not hold. Give an approver a
+  role at the root, or give the agent only what it needs, at the branch that decides (or bind its API key there). A
+  request already waiting keeps the reach it was asked with: someone who holds it rejects the request, or it lapses after
+  24 hours, and then the agent asks again. A command approved before the upgrade and not yet run
+  answers 409 `kernel.approval_approver_revoked`; a request made
+  before the upgrade kept only the command's own permissions, so a command that checks more may answer 403: the agent asks
+  again.
+- Modules in their own repository: the permissions of an approved command are narrowed to the approver's by the kernel.
+  Ask a rule that is not a permission ("only the caller's own record", "someone of this tenant", "not for yourself")
+  with `principal.each_behind(|who| …)`, which asks the approver too; shares (`require_on`, `scope_on`) already do.
+- **Modules in your own repository**: this release changes the module contract in many places. Move `autoxide`, `autoxide-kernel`
+  and `autoxide-testkit` to the new tag together
+  ([step by step](https://github.com/thuongtamduy/autoxide/blob/main/docs/guides/upgrading-modules.md)), then:
+  - **Delete** what the module declared for features that are gone: `Manifest::relocation` and its types (splits, merges, moves),
+    `Manifest::graphql` and `Relation`, `Manifest::{always_enabled, features}`, sandboxes, placements. Before you delete a `Relocation`, move what it
+    said about sealed columns and unit access to `Manifest::{sealed, sealed_when, access_scoped}`: without `sealed`,
+    `autoxide secrets reseal` leaves those values under the old root key.
+  - **Replace** `Later::for_tenant(&tenant).await?` with `Later::get()?` and `LaterContributions::for_tenant(&tenant)` with
+    `LaterContributions::all()?`; `TenantDirectory::link_tenants` with `resolve_link_token`; a file storage of a tenant with
+    `context.require::<dyn Storage>()`. Work that must still go to some tenants only now needs a check of your own: no
+    module is off for a tenant.
+  - **Check** jobs and event handlers: a read-only tenant no longer holds them back. List every table that an export leaves out in
+    `Manifest::unexported_tables`, also those that follow a listed one.
+  - A key provider of your own implements `tenant_key_version`; `destroy_tenant_key` takes the version.
+  - Tests: use `tenant` instead of `child_tenant`, `tenant_dedicated` and `placement` of the `TestApp` builder, and
+    `TestApp::set_read_only` instead of `FakePlans`.
+
+### Breaking (Rust)
+
+What `cargo semver-checks` finds in the paths that were public before. What replaces them, and the changes of the unstable tier, are
+under **Upgrade notes** ("Modules in your own repository"), **Changed** and **Removed**.
+
+- `autoxide-kernel` — pub enum removed or renamed (`enum_missing`): `enum autoxide_kernel::tenancy::OnSplit` (was in `crates/kernel/src/data/tenancy/relocate/declaration.rs:14`).
+- `autoxide-kernel` — pub enum variant removed or renamed (`enum_variant_missing`): `variant AccessPath::Delegation` (was in `crates/kernel/src/security/access/types.rs:189`), `variant ActorKind::Scim` (was in `crates/kernel/src/security/access/types.rs:147`).
+- `autoxide-kernel` — pub method removed or renamed (`inherent_method_missing`): `JobRegistration::allowed_while_read_only` (was in `crates/kernel/src/job/mod.rs:303`), `Later::for_tenant` (was in `crates/kernel/src/module/later.rs:111`), `TenantContext::schema_ready` (was in `crates/kernel/src/data/tenancy.rs:302`), `TenantContext::is_sandbox` (was in `crates/kernel/src/data/tenancy.rs:331`), `TenantContext::sandbox_of` (was in `crates/kernel/src/data/tenancy.rs:336`), `TenantContext::sandbox_expires_at` (was in `crates/kernel/src/data/tenancy.rs:341`), `Schedule::on_control_only` (was in `crates/kernel/src/job/schedule.rs:104`), `InboundRequest::at_address_of` (was in `crates/kernel/src/contracts/inbound.rs:219`), `InboundRequest::issued_by` (was in `crates/kernel/src/contracts/inbound.rs:237`), `Subscription::allowed_while_read_only` (was in `crates/kernel/src/event/subscription.rs:53`), `TenantDirectory::module_enabled` (was in `crates/kernel/src/data/tenancy/directory.rs:247`), `TenantDirectory::link_tenants` (was in `crates/kernel/src/data/tenancy/moved_links.rs:191`), `Principal::outside_guardrail` (was in `crates/kernel/src/security/access/mod.rs:380`), `LaterContributions::for_tenant` (was in `crates/kernel/src/module/later.rs:185`), `Manifest::always_enabled` (was in `crates/kernel/src/module/manifest.rs:221`), `Manifest::graphql` (was in `crates/kernel/src/module/manifest.rs:530`), `Manifest::relocation` (was in `crates/kernel/src/module/manifest.rs:587`).
+- `autoxide-kernel` — pub module removed or renamed (`module_missing`): `mod autoxide_kernel::graphql` (was in `crates/kernel/src/graphql.rs:1`).
+- `autoxide-kernel` — pub struct removed or renamed (`struct_missing`): `struct autoxide_kernel::graphql::Relation` (was in `crates/kernel/src/graphql/relation.rs:21`), `struct autoxide_kernel::tenancy::Relocation` (was in `crates/kernel/src/data/tenancy/relocate/declaration.rs:230`), `struct autoxide_kernel::tenancy::LinkTenants` (was in `crates/kernel/src/data/tenancy/moved_links.rs:19`).
+- `autoxide-kernel` — pub struct's pub field removed or renamed (`struct_pub_field_missing`): `field control_only of struct Schedule` (was in `crates/kernel/src/job/schedule.rs:44`).
+- `autoxide-kernel` — pub trait removed or renamed (`trait_missing`): `trait autoxide_kernel::tenancy::CombineRow` (was in `crates/kernel/src/data/tenancy/relocate/declaration.rs:174`).
+- `autoxide-testkit` — pub fn removed or renamed (`function_missing`): `function autoxide_testkit::relocation_violations` (was in `crates/testkit/src/app/relocation.rs:135`).
+- `autoxide-testkit` — pub method removed or renamed (`inherent_method_missing`): `TestAppBuilder::tenant_dedicated` (was in `crates/testkit/src/app/builder.rs:142`), `TestAppBuilder::child_tenant` (was in `crates/testkit/src/app/builder.rs:151`), `TestAppBuilder::placement` (was in `crates/testkit/src/app/builder.rs:159`), `TestAppBuilder::plans` (was in `crates/testkit/src/app/builder.rs:201`), `TestApp::split_tenant` (was in `crates/testkit/src/app/relocation.rs:41`), `TestApp::merge_tenant` (was in `crates/testkit/src/app/relocation.rs:60`), `TestApp::skip_move_wait` (was in `crates/testkit/src/app.rs:242`), `TestApp::skip_relocation_wait` (was in `crates/testkit/src/app.rs:266`).
+- `autoxide-testkit` — pub struct removed or renamed (`struct_missing`): `struct autoxide_testkit::FakePlans` (was in `crates/testkit/src/plans.rs:35`).
+- `autoxide-testkit` — method takes a narrower type (not reported by the tool): the iterator given to `TestRequest::chunks` must be
+  `Send + 'static`, because the chunks are taken from it as the server reads. Collect borrowed chunks into a `Vec` first.
+
+### Added
+
+- `POST /api/v1/privacy/subjects/{id}/erase` (MCP `privacy.erase_subject`) takes a user who has no account and no access in the tenant, such as
+  someone of the platform who once worked there with a support grant: every module of that tenant erases its part, and no other tenant is touched.
+- `autoxide_kernel::unstable::accounts::AccountPresence::forget_on_request` (has a default) and
+  `autoxide_kernel::unstable::tenancy::TenantDirectory::{erased_tenants, data_shared_until}`: which of some tenants were erased, and
+  until when a 0.9 release split or merged a tenant.
+- `autoxide_kernel::unstable::privacy::PeopleFound::holds`: whether any module holds data about a person, an error when one could not answer.
+- `Routes::reads_only()`: a module declares that a `POST` changes nothing, so callers with read-only access may call it
+  and it runs while the tenant is read-only.
+- OpenAPI extension `x-session-only: true` on an endpoint only a signed-in person may call: the document then does not
+  list `apiKey` for it.
+- Migrations: `Plan::rebuild_table` with `Rebuild` gives a table a new shape (type or nullability of a column, primary
+  key, constraints) on SQLite and PostgreSQL. It keeps the rows, the rows of other tables that reference them, and the
+  indexes and triggers. Use it instead of creating, copying, dropping and renaming a table by hand.
+- Migrations: `Migration::refuse` gives a check that can stop an upgrade while something is left that only the older release can finish.
+  The checks of every module run before anything is changed. Only the first migration a release adds to a module may carry one.
+
+### Changed
+
+- A tenant can have at most 50 domains waiting for their DNS record; adding one more answers
+  `409 tenant_domain_pending_limit`.
+- `privacy`: the nightly job `privacy.forget_gone` acts on the record of an account deletion, kept by `auth` (table
+  `auth_deleted_account`, the user id alone), and no longer on accounts it cannot find. A deletion counts for the tenant that
+  carried it out and, for platform staff, for every tenant; between tenants that a 0.9 release split or merged it
+  counts only when it was the person's last account and that account is newer than the split or merge. Whoever has an account again
+  after a restore is no longer taken for deleted.
+- `privacy_deletions_held_total` has no label `reason` any more.
+- `autoxide_kernel::unstable::accounts::AccountPresence::gone` and `forget_gone` name people whose account was deleted, not every id
+  without an account.
+- `privacy`: staff can record a request, a consent or a birth date for a person without an account in the tenant as soon as any module of
+  it holds data about them, not only `privacy`. When a module cannot answer whether it does, the call fails with
+  `503 kernel.subject_data_failed`: send it again.
+- A command waiting for a person's approval (`202`), or refused by the approval check, does not count against the
+  `kernel.api_requests` quota of the tenant. The rate limits still count it.
+- Building a module: only MCP tools are required (`cargo autoxide check` keeps the rule `mcp-parity`). Content scanning,
+  notifications, file import and export, global search and overview figures are optional, and a module no longer has to
+  write down why it leaves one out. Every extension point stays.
+- Erasing a tenant keeps it from being provisioned or erased by another party until it is over; the second one
+  answers `tenant_erase_provisioning`, and a suspended tenant cannot be resumed meanwhile (`tenant_provisioning_busy`). A
+  server that stalls while it erases commits nothing once another one has taken over, whatever
+  `AUTOXIDE_DATABASE_STATEMENT_TIMEOUT_SECONDS` is.
+- `JobHandler::gave_up` runs again when the process stopped before it was over; it must be safe to repeat.
+- `autoxide jobs retry` also takes jobs that belong to no tenant.
+- A failed job that is queued again while it is being ended keeps the outcome of its new run.
+- The key store: a command that waits more than 10 seconds for its lock fails and says so, and erasing a tenant destroys its
+  key only while no one was given that key again. A key provider of your own implements `tenant_key_version`, and
+  `destroy_tenant_key` takes the version. A key destroyed on one server is noticed by the others.
+- `keys init` stops with `tenant_provisioning_busy` at a tenant that is being provisioned or erased; run it again once that is
+  over.
+- A webhook from a provider that the tenant of its address does not accept always answers `401 inbound.refused`;
+  `503 inbound.not_accepted`, used after a split or a merge, is gone.
+- Limits per tenant are set directly: default levels with `PUT /api/v1/kernel/limits`, a tenant's own with
+  `PUT /api/v1/kernel/tenants/{id}/limits` (both take `If-Match`; an AI agent's call waits for a person's approval), a
+  tenant's own usage with `GET /api/v1/kernel/usage`; MCP tools `kernel.get_default_limits`, `kernel.set_default_limits`,
+  `kernel.get_tenant_limits`, `kernel.set_tenant_limits`, `kernel.get_my_usage`; permissions `kernel.limits.read`,
+  `kernel.limits.manage`; event `kernel.limits_changed`. Limits are kept and enforced as before. Guide: `docs/guides/limits.md`.
+- The metrics of the usage ledger are named `kernel_usage_drift_total` and `kernel_usage_reconciled_total`;
+  `entitlement_denials_total` counts limits only.
+- **Breaking (Rust):** a module no longer asks whether it, or another module, is on for a tenant. Replace
+  `Later::for_tenant(&tenant).await?` with `Later::get()?`, and `LaterContributions::for_tenant(&tenant)` with
+  `LaterContributions::all()?`; drop `TenantDirectory::module_enabled`; `Contents::kinds_for(tenant)` is `Contents::kinds()`;
+  `TenantDirectory::ensure_writable` is no longer `async`.
+- **Breaking (Rust):** gone from the module contract: `Manifest::always_enabled`, `Manifest::features`, `NavItem::feature`,
+  `Subscription::allowed_while_read_only`, `JobRegistration::{allowed_while_read_only, allowed_outside_plan}` (jobs and events
+  are not held back by a read-only tenant), `Worker::blocked_delay`, and `Feature`, `TenantAccess`,
+  `EntitlementsHandle::require_feature` of `unstable::entitlement`. `TenantEntitlements` holds limit levels only
+  (`TenantEntitlements::default().set_limit(key, level)`), so a billing module that publishes `dyn Entitlements` answers limits
+  and turns its own features off itself.
+- **Breaking (Rust):** test kit: `FakePlans` and `TestAppBuilder::plans` are gone; `TestApp::set_read_only(slug, true)` makes a
+  tenant read-only.
+
+### Removed
+
+- GraphQL: `POST /api/v1/graphql`, the settings `AUTOXIDE_GRAPHQL*`, the error codes `graphql_*`, the command
+  `autoxide graphql-schema` and `docs/schema.graphql`. It only ran the REST handlers again; REST with OpenAPI and
+  MCP do everything it did.
+- **Breaking (Rust):** `Manifest::graphql`, `autoxide_kernel::graphql::Relation` and `unstable::graphql`.
+- SCIM provisioning in module `auth`: the endpoints under `/api/v1/auth/scim`, their MCP tools, the permissions
+  `auth.scim.read` and `auth.scim.manage`, the plan feature `auth.scim`, the events `auth.scim_*`, the SCIM shape of
+  `auth.user_created` (its `after` always has `email`, `name` and `admin` now), the error codes
+  `auth.scim_*`, the work inbox source `auth.scim_unmapped_groups` and the notice
+  `notifications.scim_token_expiring`. Invitations, the users API, sign-in through an OpenID Connect provider and
+  API keys stay.
+- **Breaking (Rust):** `ActorKind::Scim`, and `Reply::content_type` (feature `unstable`), which only SCIM used.
+- Plans of a tenant, built in and from an outside billing module alike: every registered module is on for every tenant, and
+  only limits differ per tenant. Gone: `/api/v1/kernel/plans`, `/api/v1/kernel/plan`, `/api/v1/kernel/tenants/{id}/plan` and
+  their MCP tools; the permissions `kernel.plans.read` / `kernel.plans.manage`; the plan features `auth.api_keys` and
+  `auth.scim`; the errors `module_not_enabled`, `feature_not_enabled`, `plan_code_taken`, `plan_in_use`, `plan_not_found`,
+  `plan_platform_tenant`; the events `kernel.plan_changed` and `kernel.tenant_plan_changed`; the setting
+  `AUTOXIDE_JOBS_BLOCKED_DELAY_SECONDS`; the tables `kernel_plans` and `kernel_tenant_plans`.
+- Fields that spoke of plans: `subscription_status` and `expand=subscription` of `GET /api/v1/kernel/tenants`, `feature`,
+  `required_feature` and `required_module` of `POST /api/v1/me/can`, `state` and `required_feature` of navigation items, `features` and
+  `always_enabled` of `GET /api/v1/kernel/modules`.
+- Placements: a database, and file storage, for some tenants only. Every tenant is in the one database (`DATABASE_URL`) and the one file
+  storage, told apart by `tenant_id`; `AUTOXIDE_TENANCY_MODE=single|multi` stays. A customer who must have a database of their own
+  gets an installation of their own.
+  - Commands `placement add`, `placement list`, `placement check` and `placement storage`; `--all` of `migrate up`, `migrate status` and
+    `backup`; `--placement` of `restore` and `tenant create`; `--parallel` of `upgrade`, its exit code `3` and its outcome `partial`.
+    `migrate`, `backup`, `restore`, `upgrade`, `rollback` and `doctor` work on the one database.
+  - REST `/api/v1/kernel/placements`, `/api/v1/kernel/placements/migrations` and `/api/v1/kernel/placements/migrations/{id}`; `placement` when
+    creating a tenant and in what is returned about one; `placement_kind`, `schema_state` and `expand=placement` of
+    `GET /api/v1/kernel/tenants`; `copies` of `POST /api/v1/kernel/tenants/{id}/erase`.
+  - MCP tools `kernel.list_placements`, `kernel.list_placement_migrations`, `kernel.migrate_placements` and `kernel.get_migration_run`.
+  - The permission `kernel.placements.read`; the settings `AUTOXIDE_TENANCY_MAX_OPEN_DATABASES`, `AUTOXIDE_TENANCY_WRITE_CONNECTIONS`,
+    `AUTOXIDE_TENANCY_READ_CONNECTIONS`, `AUTOXIDE_TENANCY_SQLITE_DIR`, `AUTOXIDE_WORKER_PLACEMENTS`, `AUTOXIDE_UNCHECKED_PLACEMENTS` and
+    `AUTOXIDE_METRICS_MAX_DATABASE_LABELS`; the metric
+    `kernel_placement_failures_total`; the error codes `tenant_placement_*` and `kernel.migration_run_*`.
+  - The tables `kernel_placements` and `kernel_migration_runs`; in module `files`, the columns `copied_from` and `lent_elsewhere`.
+  - `upgrade --json` reports the one database: `pending`, `applied` and `recent_backup` at the top level; `databases`, `recent_backups`,
+    `earlier_backup`, `continues_earlier` and `parallel` are gone. `backup.json` no longer has `placement` and `placements`; `restore` refuses the backup of a
+    single tenant's database. The `secrets` commands and `doctor` name a place `table.column`, without `main: `.
+- **Breaking (Rust), for modules in their own repository.** `TenantDirectory::{every_database, tenant_homes, every_file_store,
+  shared_file_store}`, `JobContext::sweep_database_of`, `Schedule::on_control_only`, `TenantContext::{own_storage, with_storage, schema_ready}` and
+  `unstable::tenancy::{DatabaseSweep, FileStore, TenantHomes, Placement, PlacementId, PlacementKind, WorkerPlacements, MAIN_PLACEMENT,
+  PLACEMENT_URL}` are gone, and so are `StorageOpener`, `StorageLocation`, `S3Location` and `MemoryStorageOpener`: there is one file storage, `context.require::<dyn Storage>()`.
+  Work on every tenant with `for_each_tenant` of a schedule, `TenantDirectory::every_tenant` (`living`, once `TenantHomes::living`), or `sweep_all_tenants` of `TenantDirectory` and `JobContext`.
+  `TenantContext::new` and `DormantContext::share_storage` take one argument less. `autoxide_testkit`: `tenant_dedicated` and `placement` of the
+  `TestApp` builder and `TestApp::set_placement_storage`; use `tenant`.
+- Moving a tenant to another placement, splitting a branch into its own tenant and merging tenants. Tenant exports and erasing
+  a tenant stay as they are; to carry data into another tenant by hand, use the exports and imports of the modules
+  ([how](https://github.com/thuongtamduy/autoxide/blob/main/docs/OPERATIONS.md#moving-data-between-tenants)).
+  - Commands `tenant move`, `tenant purge-copy`, `tenant split`, `tenant merge` and `tenant relocation-status`.
+  - REST `/api/v1/kernel/tenants/{id}/move`, `/api/v1/kernel/tenants/{id}/moves/{move_id}`, `/api/v1/kernel/relocations…` and
+    `/api/v1/kernel/tenant/relocation…`, with their MCP tools.
+  - Permissions `kernel.tenants.move`, `kernel.tenants.relocate` and `kernel.relocations.request`, the setting
+    `AUTOXIDE_RELOCATION_DRAIN_SECONDS`, the events `kernel.relocation_started`, `…_finished`, `…_failed` and `kernel.tenant_moved`, the tenant statuses `moving`, `maintenance` and `merged`, and the
+    error codes `tenancy.relocation_*`, `tenant_move_*`, `tenant_moving` and `tenant_purge_current`.
+  - The tables `kernel_tenant_moves`, `kernel_relocations` and `kernel_relocation_merges`.
+- **Breaking (Rust), for modules in their own repository.** Delete what the module declares for splits, merges and moves:
+  - `Manifest::relocation` with `Relocation`, `OnSplit` and `CombineRow`; `RelocationCheck`, `RelocateTable`, `MergeRemap`,
+    `SwitchHook`, `Narrowed` and the types they take; `DormantContext::relocation_check`. Three things a `Relocation` also said move to
+    `Manifest`: `.sealed(…)` / `.sealed_when(…)` (columns `autoxide secrets reseal` encrypts again: without it a value stays under
+    the old root key) and `.access_scoped(…)` (tables that decide what someone may do in a unit).
+  - `Manifest::unexported_tables` no longer covers the tables that follow a listed one: list each of them.
+  - `TenantDirectory::link_tenants` and `LinkTenants`: use `resolve_link_token`. `InboundRequest::issued_by`: the tenant is always the
+    one the address was made for. `EntitlementsHandle::recount`. `unstable::tenancy::{TenantMoves, TenantRelocations, TENANTS_MOVE}`;
+    `SealedColumn` is now `autoxide_kernel::secret::SealedColumn`.
+  - `autoxide_testkit`: `relocation_violations`, `TestApp::split_tenant`, `merge_tenant`, `skip_relocation_wait` and `skip_move_wait`.
+- Sandboxes: test copies of a tenant. To try something out, use a second installation, or a tenant made for it with your providers' test
+  accounts (the setting that chooses `production` or `sandbox` at a provider stays).
+  - REST `/api/v1/kernel/tenants/{id}/sandboxes`, `/api/v1/kernel/sandboxes/{id}`, `/api/v1/kernel/sandboxes/{id}/extend` and
+    `/api/v1/kernel/sandbox/messages`.
+  - MCP tools `kernel.create_sandbox`, `kernel.list_sandboxes`, `kernel.extend_sandbox`, `kernel.delete_sandbox` and
+    `kernel.list_sandbox_messages`.
+  - Permissions `kernel.sandboxes.read` and `kernel.sandboxes.manage`, the plan limit `kernel.sandboxes`, the settings
+    `AUTOXIDE_TENANCY_SANDBOX_DAYS` and `AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS`, the tenant setting `kernel.sandbox.webhook_urls`.
+  - The fields `kind`, `sandbox_of` and `sandbox_expires_at` of `GET /api/v1/kernel/tenant`.
+  - The response header `Autoxide-Sandbox`, the field `sandbox` in the body of a webhook, the delivery status `sandboxed`.
+  - Events `kernel.sandbox_created`, `kernel.sandbox_extended` and `kernel.sandbox_deleted`, and the error codes `tenancy.sandbox_*`.
+  - The tables `kernel_sandbox_links` and `kernel_sandbox_messages`, and the columns of `kernel_tenants` about sandboxes.
+- **Breaking (Rust), for modules in their own repository.** Delete what the module does for sandboxes:
+  `unstable::tenancy::sandbox` (`SandboxCopy`, `SandboxRecipients` and the rest), `unstable::tenancy::{TenantSandboxes, Sandbox, NewSandbox,
+  TenantKind, SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ}`, `TenantContext::{is_sandbox, sandbox_of, sandbox_expires_at,
+  with_sandbox_of}`.
+- Parent and child tenants, and with them delegations and guardrails between tenants. Every tenant stands on its own. The tree of units
+  **inside** a tenant (module `organizations`) stays, and platform staff enter a tenant with a support grant as before.
+  - REST `/api/v1/auth/delegations`, `/api/v1/auth/delegations/{id}`, `/api/v1/auth/delegations/tenants`, `/api/v1/auth/guardrails`,
+    `/api/v1/auth/guardrails/applied` and `/api/v1/auth/guardrails/{tenant_id}`; `parent_id` when creating a tenant, in what is
+    returned about one, and as a filter of `GET /api/v1/kernel/tenants`; `tenant create --parent`.
+  - MCP tools `auth.list_child_tenants`, `auth.list_delegations`, `auth.revoke_delegation`, `auth.list_guardrails`, `auth.applied_guardrails`,
+    `auth.set_guardrail` and `auth.remove_guardrail`.
+  - Permissions `auth.delegations.read`, `auth.delegations.manage`, `auth.guardrails.read` and `auth.guardrails.manage`.
+  - Events `auth.delegation_granted`, `auth.delegation_revoked`, `auth.guardrail_set` and `auth.guardrail_removed`; the error codes
+    `auth.delegation_*`, `auth.guardrail_*`, `tenant_has_children`, `tenant_too_deep` and `tenant_parent_unavailable`; the reason
+    `outside_guardrail` of a 403.
+  - The tables `auth_delegation` and `auth_tenant_guardrails`, and the columns `parent_id` and `path` of `kernel_tenants`.
+- **Breaking (Rust), for modules in their own repository.** `TenantDirectory::tenant_ancestors` and `tenant_descendants_page`,
+  `unstable::tenancy::ChildTenant`, `NewTenant::parent_id` and `Principal::outside_guardrail` are gone. A module that passes data from one
+  tenant to others names the tenants itself. `autoxide_testkit`: `child_tenant` of the `TestApp` builder; use `tenant`.
+
+### Fixed
+
+- Deciding an approval request right after an AI agent asked works with a lagging read replica
+  (`DATABASE_READ_URL`): the request is read from the primary. Deciding one a second time names its real status in
+  `kernel.approval_decided`.
+- An AI agent's approved command that was not sent again before `expires_at` now reads as `expired`, no longer
+  `approved`, in `GET /api/v1/kernel/approvals` (its `status` filter included), `GET /api/v1/kernel/approvals/{id}` and the
+  MCP tools.
+- MCP tool `kernel.revoke_share` runs at once when an AI agent calls it, like `DELETE /api/v1/kernel/shares/{id}`:
+  revoking only narrows access.
+- MCP tools `kernel.decide_approval` and `kernel.export_tenant` are no longer listed for API keys and OAuth clients, which
+  they always refused.
+- OpenAPI: the `409` of every command that waits for a person names the codes of the approval step
+  (`kernel.approval_invalid`, `kernel.approval_approver_revoked`), also where the command documents a `409` of its own.
+- An approved command of an OAuth client runs without asking the client to confirm who it is, like one of an API key: the
+  person who approved it confirmed when they did.
+- Deleting an infected file through an approved command answers 403 `kernel.approval_too_narrow` when the AI agent holds
+  `files.manage` now and did not when it asked, instead of 409 `files.quarantined`.
+- `autoxide doctor` and the check at the end of `autoxide upgrade` cover every tenant when `AUTOXIDE_TENANCY_MODE=multi`, and `audit.chain` no
+  longer fails for a tenant that has been erased.
+- Custom domains: a domain just added is looked up on the next run however many others wait (on PostgreSQL it came
+  last), lookups run in parallel, and an error on one domain no longer stops the rest. The daily check of verified
+  domains is a job of its own, `kernel.recheck_domains`, so waiting domains never delay it.
+- `POST /api/v1/kernel/domains/{id}/verify` on a verified domain whose TXT record is not found no longer counts as a
+  failed daily check: calling it a few times could take a working domain down.
+- `files`: evidence kept of a deleted file remembers which virus scan it waits for (`m0013_evidence_scan`): a clean result opens it
+  only when it comes from that scan, a virus found in evidence whose original file is gone closes every copy, and each request to scan
+  again queues a scan of its own.
+- `files`: evidence that still waits for a scan while its original file is not at the same tenant (after a split or merge by a 0.9 release) is scanned within
+  about an hour.
+- `files`: on a server without a virus scanner, a file or evidence that waits for a scan nobody has queued becomes `scan_failed`:
+  scan it again once there is a scanner.
+- `files`: the hourly cleanup no longer skips a row of evidence when two tenants on one database hold the copies of one piece of
+  evidence and a page of the cleanup ends between them.
+- A command an AI agent sends is checked against the tenant's state and limits before its approval: a command they refuse
+  (`tenant_read_only`, `quota_exhausted`) no longer uses an approval up nor asks a person. MCP tools check in the same
+  order.
+- A byte that is not ASCII in `X-Forwarded-For`, `Forwarded` or `X-Forwarded-Host` no longer hides the part the trusted
+  proxy added to the same line: rate limits and the request log keep the client's own address.
+- A `,` or `;` inside a quoted value of `Forwarded` no longer starts a new element, and an empty `for=` written by the
+  proxy no longer makes the server read the address the client wrote before it.
+- Every write of `POST /api/v1/kernel/sync/batch` has its own row in the tenant's request log, with the support access it
+  came through, also when a rate limit refused it or it could not be sent.
+- Errors of the idempotency layer, the `429` of the limit per address, and writes of a sync batch that could not be sent
+  are translated by `Accept-Language` and carry `Content-Language`. Sending again a request whose result was not kept
+  answers in the language of that request.
+- The preview of a notification template (`POST …/templates/{kind}/{channel}/{locale}/preview`) works with read-only
+  access, like its MCP tool.
+- Webhooks received from providers (`StartContext::inbound_webhook`): a burst from one address is no longer answered `429` by the limit
+  per calling address right after the server started, while the tenant is being opened or while bodies are still arriving. The limit of
+  the webhook itself stays.
+- `autoxide_kernel::db`: `order_asc` / `order_desc` on a nullable column give the same order on SQLite and PostgreSQL:
+  `NULL` counts as the largest value (last ascending, first descending). `order_asc_nulls_first` and
+  `order_desc_nulls_last` ask for the other end.
+- SQLite: the migration lock file sits next to the database file when `DATABASE_URL` holds `%XX` sequences (`my%20app`),
+  so every spelling of the same file shares one lock, and no directory named after the undecoded path is created.
+- SQLite: `DATABASE_URL` is refused when it means an in-memory database written with `%XX` sequences or `vfs=memdb`, and
+  when it holds a SQLite `file:` URI: write the file path (`sqlite://data/autoxide.sqlite`).
+- Changing a tenant (for example suspending it) or its custom domains writes the event in the same transaction as the
+  change, so its audit log always gets who did it and why.
+
+### Security
+
+- An approval request is always checked against the reach of the AI agent that asked, also when several read replicas
+  lag differently: the request and the reach are read together. The organization tree is read from the primary when someone
+  decides and when the agent uses the approval (also to bound what the command reaches), so a unit just moved to another
+  branch is judged by its new branch.
+- The `details` of an approval request write every invisible or direction-changing character (Unicode
+  `Default_Ignorable_Code_Point` and `Bidi_Control`) as `\uXXXX`, so a value cannot look like another one to the person
+  who decides.
+- An AI agent's approved command runs only while the person who approved it could still approve it: once their account is
+  locked or deleted, or they lost a permission the command needs, it answers 409 `kernel.approval_approver_revoked`, the
+  approval expires, and the agent asks again.
+- A permission an AI agent holds at the tenant's root is decided by someone who holds it at the root too, also when the
+  permission is not scoped to units; otherwise 403 `kernel.approval_out_of_scope`. An approved command keeps the root out
+  of reach when the agent did not hold the permission there as it asked.
+- `Principal::bounded_by` (feature `unstable`), and with it `PrincipalSnapshot::recheck`: the result holds a permission
+  at the root (`require_at_root`) only when both sides do, and an `own` grant only when it is the caller's own; reach over
+  the whole tree keeps the other side's `own`. An export or import set up by someone who has since moved
+  from the root to a branch reports the narrower access.
+- An AI agent's approved command runs with no more than the person who approved it may do, both as they decided and now:
+  every check it makes as it runs (what a role it gives holds, a second permission, a record shared with one of them, "someone
+  of this tenant") is asked of them too. It also runs with no permission, role or shared record the agent did not have when it
+  asked, and stays inside the unit its API key was bound to then. When the agent holds now what falls outside, the answer is
+  403 `kernel.approval_too_narrow` and nothing is done; what the agent itself lacks keeps its own error, whoever approved. A
+  403 or 404 of an approved command is not kept for its `Idempotency-Key`: the agent asks again with the same one.
+- A command that needs no permission of its own (`POST /api/v1/kernel/shares`, `DELETE /api/v1/kernel/exports/{id}`,
+  `PUT /api/v1/privacy/me/consents/{purpose_id}`), approved by the agent's owner, runs with no more than the owner could do when
+  they approved it, like every other command.
+- `POST /api/v1/auth/support-grants` sent by an AI agent answers 403 `kernel.approval_too_narrow` when only the approver lacks what
+  the role holds; 422 (`exceeds_own`) stays the answer when the agent lacks it.
+- Inviting people is approved by someone of that tenant. A file is handled by an agent when its owner approved, or someone
+  who may handle it with
+  `files.manage`.
+- `invited_by` of an invitation an AI agent sent is the person who approved it: their permissions count again when it is
+  accepted.
+- `Principal::behind`, `each_behind` and `refusal_about` (feature `unstable`): ask a rule that is not a permission of the
+  agent and of the person who approved its command. `Principal::ask`, `Principal::alone` and `who_lacks`: a rule about how
+  much the caller holds answers for whoever lacks it.
+- The rules of module `auth` about one's own account (lasting roles from a temporary one, its activation rule, memberships with
+  conditions, support access for oneself) also count the person who approved the agent's command.
+- A request of platform staff to enter a tenant (`auth.support_access`): someone who holds
+  `auth.support_access.approve` only at a branch gets 403 `kernel.approval_out_of_scope` and the request stays pending;
+  it is no longer closed as rejected (`approver_out_of_scope`).
+- An API key bound to an organization unit (`org_id`) manages only staff and service accounts that hold a role and hold every
+  role in that unit or the units below it, in REST and MCP: changing, disabling or deleting the account, its first password,
+  sessions, verification mail, phone, MFA, passkeys, API keys and identity verification. For any other account it gets 403
+  `auth.target_has_more_permissions`.
+
 ## [0.9.1] - 2026-12-27
 
 ### Upgrade notes
@@ -3112,7 +3611,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/thuongtamduy/autoxide/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/thuongtamduy/autoxide/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/thuongtamduy/autoxide/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/thuongtamduy/autoxide/compare/v0.7.0...v0.8.0

@@ -52,16 +52,13 @@ pub struct Extras {
     /// [`TenantContext`](crate::tenancy::TenantContext) use it. `None`: a handler that needs a tenant returns a
     /// 500 error stating what is missing.
     pub tenancy: Option<crate::tenancy::DatabaseRegistry>,
-    /// Per-tenant entitlements: routes and MCP tools of modules that the tenant's plan lacks are
-    /// blocked. Default: no provider, nothing blocked.
+    /// The limits per tenant: request quota and request rate. Default: no provider, nothing limited.
     pub entitlements: crate::entitlement::EntitlementsHandle,
     // Kiểu đồng bộ (`SyncResource`) thuộc hạng thử nghiệm: trường riêng tư, chỉ đặt qua `sync` khi bật feature
     // `unstable`, để hợp đồng ổn định của `Extras` không nhắc kiểu thử nghiệm.
     pub(super) sync: Vec<(&'static str, crate::sync::SyncResource)>,
     // Chỉ bật được qua `without_permission_gate` (feature `permission-audit`, testkit); riêng tư để không ai đặt thẳng.
     pub(super) without_permission_gate: bool,
-    // Cấu hình và quan hệ của GraphQL, đặt qua `graphql`.
-    pub(super) graphql: crate::graphql::GraphqlSetup,
     // Danh mục permission của mọi module, đặt qua `permissions`: lệnh agent đã duyệt chạy lại với phạm vi lúc xin.
     pub(super) permissions: Option<crate::access::PermissionCatalog>,
 }
@@ -73,7 +70,7 @@ impl Extras {
         self
     }
 
-    /// Sets what each tenant may use.
+    /// Sets the limits per tenant.
     pub fn entitlements(mut self, entitlements: crate::entitlement::EntitlementsHandle) -> Self {
         self.entitlements = entitlements;
         self
@@ -153,12 +150,6 @@ impl Extras {
     #[cfg(feature = "unstable")]
     pub fn sync(mut self, sync: Vec<(&'static str, crate::sync::SyncResource)>) -> Self {
         self.sync = sync;
-        self
-    }
-
-    /// Sets the GraphQL configuration and the relations modules declared ([`Modules::graphql`](crate::module::Modules::graphql)).
-    pub fn graphql(mut self, setup: crate::graphql::GraphqlSetup) -> Self {
-        self.graphql = setup;
         self
     }
 

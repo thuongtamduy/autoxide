@@ -75,7 +75,7 @@ async fn xoa_tai_khoan_tra_han_muc_cua_file_ngay() {
             .unwrap();
         let (mut files, database) = service(test, no_limits()).await;
         Arc::get_mut(&mut files).unwrap().entitlements = handle.lock().unwrap().take().unwrap();
-        // Không dùng khách mặc định: kernel không bao giờ hỏi gói của nó.
+        // Không dùng khách mặc định: kernel không bao giờ giới hạn nó.
         let tenant = crate::testing::other_tenant(&database);
         let person = || Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
         let (ada, eve) = (person(), person());

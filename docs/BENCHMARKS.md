@@ -29,7 +29,7 @@ of this file.
 | `LOADTEST_ONLY=api_key` + `LOADTEST_RATE_LIMIT_STORE` | Rate limit store cost |
 | `LOADTEST_ONLY=queries` | Needs `shared_preload_libraries = 'pg_stat_statements'`; restarts the server with `AUTOXIDE_PROCESS_ROLE=api` |
 | `LOADTEST_SOAK=15m` | Mixed load; memory / open files / connections every 30 s, leak verdict |
-| `LOADTEST_TENANCY=multi` | 100 shared + 10 dedicated tenants |
+| `LOADTEST_TENANCY=multi` | 100 tenants |
 | `LOADTEST_DATASET=small\|full\|large` | Realistic data from `scripts/bench-seed.sh` (`large` runs multi-tenant, with neighbour tenants) |
 | `LOADTEST_ONLY=modules` | Hot paths of every module (needs `LOADTEST_DATASET`) |
 | `LOADTEST_SEEDED=<dir>` | Measure again on a database seeded before (its work directory; same `LOADTEST_DATABASE_URL` and `AUTOXIDE_SECRET_KEY`) |
@@ -91,7 +91,6 @@ paths both have.
 | start upload (4 KiB) | 1 167 | 53.3 / 71.4 | 1.96 | 1 944 | 31.0 / 56.9 | 1.03 |
 | mcp tools/call | 195 | 320 / 416 | 19.79 | 2 411 | 26.3 / 32.6 | 0.96 |
 | mcp: auth.list_users (50) | 780 | 82.2 / 91.3 | 4.63 | 1 473 | 43.0 / 52.7 | 1.63 |
-| graphql: auth_list_users (50) | 659 | 97.3 / 112 | 5.52 | 1 141 | 55.8 / 66.2 | 2.15 |
 | auth: PATCH user (write + event) | 631 | 98.0 / 139 | 4.17 | 394 | 157 / 247 | 3.99 |
 | organizations: units | 1 453 | 43.9 / 51.5 | 2.45 | 2 343 | 26.9 / 35.1 | 1.02 |
 | organizations: units next page | 1 393 | 45.6 / 54.5 | 2.52 | 2 337 | 27.1 / 34.3 | 1.04 |
@@ -167,7 +166,6 @@ audit log. CPU = server user + system time per request. SQLite is one file on th
 | `GET /organizations/units?limit=50` | 2 767 | 22.9 / 27.1 | 1.28 | 4 156 | 15.2 / 20.0 | 0.55 |
 | `GET /webhooks?limit=50` | 847 | 75.2 / 84.2 | 4.19 | 1 524 | 41.2 / 52.7 | 1.33 |
 | `GET /notifications/me/inbox?limit=50` | 2 766 | 22.8 / 27.3 | 1.28 | 4 277 | 14.7 / 19.8 | 0.53 |
-| GraphQL `auth_list_users(first: 50)` | 1 565 | 40.4 / 46.7 | 2.31 | 1 769 | 35.7 / 44.2 | 1.30 |
 | `GET /files/{id}/content` (16 KiB) | 6 524 | 9.7 / 13.7 | 0.53 | 3 730 | 17.1 / 22.3 | 0.54 |
 | MCP `tools/call auth.whoami` | 5 328 | 11.8 / 15.7 | 0.67 | 3 910 | 16.1 / 21.2 | 0.54 |
 | `PATCH /auth/users/{id}` (write + event) | 1 308 | 48.4 / 55.4 | 1.39 | 1 120 | 53.6 / 81.5 | 1.15 |
@@ -228,7 +226,6 @@ Lists run the same count at 5 and 50 rows: **no N+1**.
 | same key replayed | 3 | 1 |
 | `PATCH /auth/users/{id}` (write + event) | 8 | 1 |
 | MCP `tools/call` (`auth.whoami`, `auth.list_users` 50 rows) | 3 | 1 |
-| GraphQL `auth_list_users` | 4 | 1 |
 
 ### Core benchmark (`cargo bench -p autoxide-notes`), 2 000 operations
 
@@ -299,8 +296,7 @@ the shareable-notes page never reads every visible note (asserted on SQLite by `
    9.4 s of ~12 s database time during the drain is the dispatcher's one-event-at-a-time claim
    `UPDATE <module>_events SET claimed_until …` (1.2 ms).
 3. **`GET /webhooks` reads index entries of every delivery of the page's endpoints** (30 days kept).
-4. Minor: GraphQL +0.9 ms CPU vs REST on PostgreSQL (inner call authenticates again, by design); login runs 15
-   statements, 6 for throttle counters (negligible next to Argon2id).
+4. Minor: login runs 15 statements, 6 for throttle counters (negligible next to Argon2id).
 
 Checked and fine: no N+1; list queries indexed (small test tables may get sequential scans on PostgreSQL); idle polling
 2 statements/s; dispatcher and job queue are not the bottleneck.

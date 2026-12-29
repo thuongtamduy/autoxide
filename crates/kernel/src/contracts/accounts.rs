@@ -2,14 +2,14 @@
 //! (`auth`), like [`crate::privacy::USER_DELETED`].
 //!
 //! [`ACCESS_REVOKED`]: every way into an account was cut — the account was locked out (a stranger may have had it,
-//! e.g. the owner said "this was not me", or the email changed through SCIM), recovered by email, had every session
+//! e.g. the owner said "this was not me"), recovered by email, had every session
 //! revoked with a password change, was disabled, or was deleted. Something the account set up to act on its behalf
 //! later (an automation rule, a token) must stop until a person checks it.
 //!
 //! [`AccountLockOut`]: what another module does in the very transaction that locks an account out, when the order against
 //! its own writes matters.
 //!
-//! [`AccountPresence`]: whether a person still has an account, here or in another tenant, and whether a caller's way in is
+//! [`AccountPresence`]: whether a person deleted their account, here or in another tenant, and whether a caller's way in is
 //! still open.
 //!
 //! [`API_KEY_REVOKED`] and [`OAUTH_REVOKED`]: one credential that acts for an account was revoked; what it set up
@@ -20,7 +20,7 @@ use uuid::Uuid;
 use crate::access::Principal;
 use crate::db::TenantTx;
 use crate::error::Error;
-use crate::event::Delivered;
+use crate::event::{Actor, Delivered};
 use crate::tenancy::TenantContext;
 
 /// Called by the module that owns accounts inside the transaction that locks an account out because a stranger may have
@@ -41,22 +41,41 @@ pub trait AccountLockOut: Send + Sync {
     ) -> Result<(), Error>;
 }
 
-/// Where a person still has an account, answered by the module that owns accounts. For a module that keeps data about
-/// people under their user id and must know whether that person is still there: an account may live in another tenant
-/// than the data (staff of a parent tenant or of the platform, who work here through a delegation or a support grant, and
-/// staff of the tenant a sandbox was copied from).
+/// Whether a person deleted their account, answered by the module that owns accounts. For a module that keeps data about
+/// people under their user id and must know whether that person asked to be forgotten: an account may live in another tenant
+/// than the data (staff of the platform, who work here through a support grant).
+///
+/// A user id is in one of three states, and only the second lets anything be deleted:
+///
+/// 1. it has an account, in any tenant;
+/// 2. its **last** account was deleted, which is on record, and it has none left;
+/// 3. unknown: nothing on record says so. The id never was an account (typed by staff, imported), the tenant that had the
+///    account, or one of the two it had since a 0.9 release split a tenant, was erased, or a database was restored from an older backup.
 #[async_trait::async_trait]
 pub trait AccountPresence: Send + Sync {
-    /// Which of `user_ids` have no account in any tenant of the installation. Reads the last commit of every database a
-    /// tenant lives on: one that does not answer is an error, never "gone", and so is a tenant being moved, split or merged
-    /// meanwhile (`503 kernel.tenants_moving`: ask again later). Ask in batches (up to about a thousand), outside a
-    /// transaction.
+    /// Which of `user_ids` deleted their account, in a way that counts for the data of `tenant`, and have none left in any
+    /// tenant of the installation. An id nothing is known about is never among them. A deletion counts
+    ///
+    /// - for the tenant that carried it out, over what it held then;
+    /// - when the account was one of staff, for the tenants its people may work in: those below its own, and
+    ///   every tenant for platform staff. Not between two tenants that a 0.9 release split or merged
+    ///   ([`TenantDirectory::data_shared_until`](crate::tenancy::TenantDirectory::data_shared_until)): the two are separate controllers since then,
+    ///   and nothing tells what came along from what the person did there (unless the account is newer than that).
+    ///
+    /// Only the deletion of their last account counts: whoever dropped one of two accounts and went on working here with the other did
+    /// not ask to have that work erased.
+    ///
+    /// Whoever has an account again (a database was restored from an older backup) did not leave: the deletion recorded before stops
+    /// counting, also once that account is gone with its tenant.
+    ///
+    /// Reads the last commit of the database. Ask in batches (up
+    /// to about a thousand), outside a transaction.
     async fn gone(&self, tenant: &TenantContext, user_ids: &[Uuid]) -> Result<Vec<Uuid>, Error>;
 
-    /// Has every module of `tenant` delete what it keeps about those of `user_ids` who have no account in any tenant any
-    /// more, and returns them: records [`USER_DELETED`](crate::privacy::USER_DELETED) in `tenant` for each, exactly as
-    /// when an account of `tenant` itself is deleted. That event reaches only the tenant that had the account; this is for
-    /// the other tenants the person worked in. The modules delete when the event reaches them, after this returns
+    /// Has every module of `tenant` delete what it keeps about those of `user_ids` who are [`gone`](Self::gone), and
+    /// returns them: records [`USER_DELETED`](crate::privacy::USER_DELETED) in `tenant` for each, exactly as when an account
+    /// of `tenant` itself is deleted. That event reaches only the tenant that had the account; this is for the other tenants
+    /// the person worked in. The modules delete when the event reaches them, after this returns
     /// (`unstable::event::finished_everywhere` tells when all are done). Fails like [`gone`](Self::gone), then nothing is
     /// recorded.
     async fn forget_gone(
@@ -64,6 +83,22 @@ pub trait AccountPresence: Send + Sync {
         tenant: &TenantContext,
         user_ids: &[Uuid],
     ) -> Result<Vec<Uuid>, Error>;
+
+    /// Has every module of `tenant` delete what it keeps about `user_id`, who asked **this** tenant to and has no account
+    /// to delete here: the account stayed in the tenant a 0.9 release split this one off from, or is no more. Records
+    /// [`USER_DELETED`](crate::privacy::USER_DELETED) in `tenant` with `actor`, whatever is known about the id, and touches
+    /// no other tenant, then or later. It covers what the tenant holds now: only when the person has no account left in any
+    /// tenant does it count for [`gone`](Self::gone) in `tenant` later, so that someone who comes back is not erased again.
+    /// `false`, with nothing recorded: the person [`belongs`](Self::belongs) here, so their account is deleted, or their
+    /// access ended, instead. The default refuses.
+    async fn forget_on_request(
+        &self,
+        _tenant: &TenantContext,
+        _actor: Actor,
+        _user_id: Uuid,
+    ) -> Result<bool, Error> {
+        Ok(false)
+    }
 
     /// Fails (401) when the way in `principal` came by (its session, API key or OAuth grant) was cut since the request
     /// was let in. Read inside `transaction`, the caller's write: after taking the lock that
@@ -78,7 +113,7 @@ pub trait AccountPresence: Send + Sync {
     ) -> Result<(), Error>;
 
     /// Whether `user_id` belongs in `tenant` now: they have an account in it, or may enter it with an account of another
-    /// tenant (a delegation or a support grant in force).
+    /// tenant (a support grant in force).
     async fn belongs(&self, tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error>;
 }
 

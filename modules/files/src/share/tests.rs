@@ -24,7 +24,7 @@ async fn app_in(test: &TestDatabase, dir: &std::path::Path) -> TestApp {
         .setting("AUTOXIDE_FILES_DIR", dir.to_str().unwrap())
         .setting("AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS", "7")
         .tenant("a")
-        .tenant_dedicated("b")
+        .tenant("b")
         .user_in("a", "ada", 0xada, &["files.upload", "files.share"])
         .user_in("a", "eve", 0xe7e, &["files.upload", "files.share"])
         .user_in("a", "plain", 0x91a, &["files.upload"])
@@ -431,81 +431,16 @@ async fn mo_file_loi_khong_mat_luot_cua_link() {
     .unwrap();
 }
 
-/// Gói giả: khách chỉ đọc khi `locked` bật.
-#[derive(Default)]
-struct Plan {
-    locked: std::sync::atomic::AtomicBool,
-}
-
-#[autoxide_kernel::async_trait]
-impl autoxide_kernel::unstable::entitlement::Entitlements for Plan {
-    async fn snapshot(
-        &self,
-        _: autoxide_kernel::tenancy::TenantId,
-    ) -> Result<
-        std::sync::Arc<autoxide_kernel::unstable::entitlement::TenantEntitlements>,
-        autoxide_kernel::error::Error,
-    > {
-        let mut plan = autoxide_kernel::unstable::entitlement::TenantEntitlements::default();
-        if self.locked.load(std::sync::atomic::Ordering::SeqCst) {
-            plan.access = autoxide_kernel::unstable::entitlement::TenantAccess::ReadOnly;
-        }
-        Ok(std::sync::Arc::new(plan))
-    }
-
-    async fn reserve(
-        &self,
-        _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::unstable::entitlement::Limit,
-        _: i64,
-        _: &str,
-    ) -> Result<(), autoxide_kernel::error::Error> {
-        Ok(())
-    }
-
-    async fn confirm(
-        &self,
-        _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::unstable::entitlement::Limit,
-        _: &str,
-    ) -> Result<(), autoxide_kernel::error::Error> {
-        Ok(())
-    }
-
-    async fn release(
-        &self,
-        _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::unstable::entitlement::Limit,
-        _: &str,
-    ) -> Result<(), autoxide_kernel::error::Error> {
-        Ok(())
-    }
-
-    async fn record_usage(
-        &self,
-        _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::unstable::entitlement::Limit,
-        _: i64,
-        _: &str,
-    ) -> Result<(), autoxide_kernel::error::Error> {
-        Ok(())
-    }
-}
-
-/// Khách chỉ đọc theo gói: `GET` và `HEAD` vào link được đối xử như nhau — trước khi tải hay xem trước đều nhận cùng
+/// Khách chỉ đọc: `GET` và `HEAD` vào link được đối xử như nhau — trước khi tải hay xem trước đều nhận cùng
 /// câu trả lời (`tenant_read_only`), không lượt nào được tính; mở khoá thì cả hai chạy lại.
 #[tokio::test]
 async fn khach_chi_doc_get_va_head_nhu_nhau() {
     TestDatabase::run(async |test| {
-        let plan = std::sync::Arc::new(Plan::default());
-        let provider: std::sync::Arc<dyn autoxide_kernel::unstable::entitlement::Entitlements> =
-            plan.clone();
         let dir = std::env::temp_dir().join(format!("autoxide-files-{}", Uuid::now_v7()));
         let app = TestApp::builder(test)
             .setting("AUTOXIDE_FILES_DIR", dir.to_str().unwrap())
             .tenant("a")
             .user_in("a", "ada", 0xada, &["files.upload", "files.share"])
-            .provide::<dyn autoxide_kernel::unstable::entitlement::Entitlements>(provider)
             .module(crate::module())
             .build()
             .await
@@ -514,7 +449,7 @@ async fn khach_chi_doc_get_va_head_nhu_nhau() {
         // Một lượt: lần tải bị chặn mà vẫn tính lượt thì lượt GET sau khi mở khoá đã hết.
         let (_, url) = created(&app, &id, Some(1)).await;
 
-        plan.locked.store(true, std::sync::atomic::Ordering::SeqCst);
+        app.set_read_only("a", true).await.unwrap();
         let head = app.request(autoxide_testkit::http::Method::HEAD, &url).send().await.unwrap();
         let get = app.get(&url).send().await.unwrap();
         assert_eq!(head.status_code(), get.status_code(), "HEAD như GET");
@@ -527,7 +462,7 @@ async fn khach_chi_doc_get_va_head_nhu_nhau() {
             (StatusCode::NOT_FOUND, Some("files.share_link_not_found".to_owned()))
         );
 
-        plan.locked.store(false, std::sync::atomic::Ordering::SeqCst);
+        app.set_read_only("a", false).await.unwrap();
         let head = app.request(autoxide_testkit::http::Method::HEAD, &url).send().await.unwrap();
         assert_eq!(head.status_code(), StatusCode::OK);
         let get = app.get(&url).send().await.unwrap();
@@ -586,6 +521,64 @@ async fn upload_file_gan_tran_qua_mcp() {
         let over = call(512 * 1024 + 1).await;
         let text = format!("{over:?}");
         assert!(text.contains("files.upload_too_large_for_tool"), "{text}");
+    })
+    .await
+    .unwrap();
+}
+
+/// "File của mình" là của cả người duyệt: người chỉ có `files.upload` không duyệt cho agent của người khác xoá hẳn file của họ;
+/// chủ file, hay người có `files.manage`, duyệt thì xoá được.
+#[tokio::test]
+async fn xoa_han_file_theo_quyen_cua_nguoi_duyet() {
+    use autoxide_kernel::access::{ActorKind, Principal};
+    use autoxide_testkit::http::Method;
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let tenant = app.tenant("a").await.unwrap();
+        let person = |id: u128, permission: &str| {
+            Principal::new(Uuid::from_u128(id), [permission.to_owned()]).in_tenant(tenant.id())
+        };
+        let robot = person(0xada, "files.upload")
+            .via_api_key(Uuid::from_u128(77))
+            .with_actor_kind(ActorKind::Agent);
+        app.users().set("robot", robot);
+        // Có `files.manage` bên cạnh `files.upload`: tự xoá được file của người khác, nên duyệt cho agent xoá cũng được.
+        app.users().set(
+            "keeper",
+            Principal::new(
+                Uuid::from_u128(0xbee),
+                ["files.upload", "files.manage"].map(str::to_owned),
+            )
+            .in_tenant(tenant.id()),
+        );
+        for (who, done) in [("eve", false), ("ada", true), ("keeper", true)] {
+            let id = uploaded(&app, "ada", b"mine").await;
+            let path = format!("/api/v1/files/{id}");
+            let gone = app.request(Method::DELETE, &path).token("ada").send().await.unwrap();
+            assert!(gone.status_code().is_success(), "{}", gone.text());
+            let purge = async |who: &str, approval: Option<&str>| {
+                let path = format!("/api/v1/files/trash/{id}");
+                let mut request = app.request(Method::DELETE, &path).token(who);
+                if let Some(id) = approval {
+                    request = request.header("Autoxide-Approval", id);
+                }
+                request.send().await.unwrap()
+            };
+            let asked = purge("robot", None).await;
+            assert_eq!(asked.status_code(), StatusCode::ACCEPTED, "{}", asked.text());
+            let approval = asked.json()["data"]["id"].as_str().unwrap().to_owned();
+            if !done {
+                assert_eq!(purge(who, None).await.status_code(), StatusCode::NOT_FOUND);
+            }
+            let approve = format!("/api/v1/kernel/approvals/{approval}/approve");
+            let approved = app.post(&approve).token(who).send().await.unwrap();
+            assert_eq!(approved.status_code(), StatusCode::OK, "{}", approved.text());
+            let ran = purge("robot", Some(&approval)).await;
+            assert_eq!(ran.status_code().is_success(), done, "{who}: {}", ran.text());
+            if !done {
+                assert_eq!(ran.json()["code"], "kernel.approval_too_narrow", "{}", ran.text());
+            }
+        }
     })
     .await
     .unwrap();

@@ -78,7 +78,7 @@ pub(crate) struct ViewAsConsentResponse {
     responses(
         (status = 201, description = "The session is open.", body = Data<ViewAsResponse>, headers(("Location" = String, description = "Address of the current session."))),
         (status = 401, description = "Not signed in, or the sign-in is too old for this (`step_up_required`); see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`); yourself (`auth.view_as_self`); an owner (`auth.view_as_owner`); someone with permissions you lack (`auth.target_has_more_permissions`); an end user without a code (`auth.view_as_consent_required`) or with a wrong one (`auth.view_as_consent_invalid`); a grant for a request of a competent authority (`auth.view_as_legal_request`); from an API key, a read-only grant, a delegation or another view-as session (`auth.session_required`, `auth.view_as_not_allowed`).", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`); yourself (`auth.view_as_self`); an owner (`auth.view_as_owner`); someone with permissions you lack (`auth.target_has_more_permissions`); an end user without a code (`auth.view_as_consent_required`) or with a wrong one (`auth.view_as_consent_invalid`); a grant for a request of a competent authority (`auth.view_as_legal_request`); from an API key, a read-only grant or another view-as session (`auth.session_required`, `auth.view_as_not_allowed`).", body = Problem),
         (status = 404, description = "No such active user in this workspace; code `auth.user_not_found`.", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )

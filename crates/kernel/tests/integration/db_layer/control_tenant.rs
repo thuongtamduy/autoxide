@@ -1,5 +1,5 @@
 //! `ControlPlane::tenant`: handle của một khách trên database điều khiển (bảng control-plane có `tenant_id`, như
-//! thuê bao của `plans`). Đọc, sửa, xoá chỉ chạm dòng của khách đó; chèn dòng của khách khác bị chặn trước khi gửi;
+//! `kernel_tenant_limits`). Đọc, sửa, xoá chỉ chạm dòng của khách đó; chèn dòng của khách khác bị chặn trước khi gửi;
 //! bản ghi global chạy bình thường; bảng cấp khách thường (không khai control-plane) bị từ chối ở bộ dựng, ở SQL tay
 //! và ở câu con; SQL tay trên bảng control-plane phải lọc `tenant_id = :tenant` (kiểm chuỗi, rồi chốt lúc chạy) —
 //! cả SQLite và Postgres.

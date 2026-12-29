@@ -192,7 +192,7 @@ pub(crate) fn platform_tools(platform: super::rest::PlatformSettings) -> Vec<Too
                     let page = crate::mcp::PageInput::new(input.limit, input.cursor, input.order)
                         .with_count(input.count.unwrap_or(false))
                         .natural_page()?;
-                    let tenant = platform.tenant(&input.tenant, false).await?;
+                    let tenant = platform.tenant(&input.tenant).await?;
                     platform.service.page(&tenant, input.group.as_deref(), &page).await
                 }
             },
@@ -209,7 +209,7 @@ pub(crate) fn platform_tools(platform: super::rest::PlatformSettings) -> Vec<Too
                 let platform = set.clone();
                 async move {
                     require_platform(&principal)?;
-                    let tenant = platform.tenant(&input.tenant, true).await?;
+                    let tenant = platform.tenant(&input.tenant).await?;
                     platform.service.put_plain(&tenant, &principal, &input.name, &input.value).await
                 }
             },
@@ -225,7 +225,7 @@ pub(crate) fn platform_tools(platform: super::rest::PlatformSettings) -> Vec<Too
                 async move {
                     require_platform(&principal)?;
                     let expected = crate::version::expected(input.version.as_deref())?;
-                    let tenant = platform.tenant(&input.tenant, true).await?;
+                    let tenant = platform.tenant(&input.tenant).await?;
                     platform.service.delete(&tenant, &principal, &input.name, expected).await?;
                     Ok(SettingDeleted { name: input.name, deleted: true })
                 }

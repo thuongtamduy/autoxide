@@ -217,7 +217,7 @@ async fn tool_mcp_cach_ly_giua_khach() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .tenant("one")
-            .tenant_dedicated("two")
+            .tenant("two")
             .user_in("one", "dpo-one", 0xd1, &ALL)
             .user_in("two", "dpo-two", 0xd2, &ALL)
             .user_in("one", "ada-one", 0xada, &[])
@@ -330,7 +330,7 @@ async fn tool_mcp_agent_xuat_du_lieu_can_duyet() {
     .unwrap();
 }
 
-/// Hai khách CHUNG một database: lọc `tenant_id` của tool, không nhờ database riêng.
+/// Hai khách: lọc `tenant_id` của tool.
 #[tokio::test]
 async fn tool_mcp_cach_ly_khach_chung_database() {
     TestDatabase::run(async |test| {

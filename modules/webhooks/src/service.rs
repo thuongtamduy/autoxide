@@ -4,7 +4,6 @@
 use autoxide_kernel::time::Timestamp;
 use std::collections::{BTreeMap, HashMap};
 
-use autoxide_kernel::access::Decision;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Col, Executor, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
@@ -162,11 +161,11 @@ pub(crate) struct WebhookService {
     allow_private_networks: bool,
     /// Bản dịch mô tả event; mặc định rỗng (tiếng Anh).
     translations: autoxide_kernel::i18n::Translations,
-    /// Hạn mức số endpoint theo gói (xem `endpoint_limit`); mặc định không giới hạn.
+    /// Hạn mức số endpoint của khách (xem `endpoint_limit`); mặc định không giới hạn.
     pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`: cửa sổ gửi lại lần gửi bị bỏ qua.
     keep_bodies_days: i64,
-    /// `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`: trần số endpoint của một khách, có gói hay không.
+    /// `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`: trần số endpoint của một khách, có hạn mức hay không.
     pub(crate) max_endpoints: i64,
 }
 
@@ -203,7 +202,7 @@ impl WebhookService {
         self
     }
 
-    /// Gắn hạn mức theo gói (handle của kernel).
+    /// Gắn hạn mức của khách (handle của kernel).
     pub(crate) fn with_entitlements(
         mut self,
         entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
@@ -687,13 +686,8 @@ async fn visible<D: Executor>(
     org: Option<Uuid>,
     hidden: impl FnOnce() -> Error,
 ) -> Result<(), Error> {
-    match principal.check(db, &WEBHOOKS_MANAGE, scope::target(tenant, org)).await? {
-        Decision::Allow => Ok(()),
-        Decision::Missing => {
-            Err(principal.may_attempt(&WEBHOOKS_MANAGE).err().unwrap_or_else(hidden))
-        }
-        _ => Err(hidden()),
-    }
+    let seen = principal.require_at(db, &WEBHOOKS_MANAGE, scope::target(tenant, org)).await;
+    seen.map_err(|error| if error.code() == "org_out_of_scope" { hidden() } else { error })
 }
 
 /// `scheme://host[:port]` của `url`, bỏ đường dẫn, query, thông tin đăng nhập.

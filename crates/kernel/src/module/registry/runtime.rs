@@ -12,7 +12,6 @@ use crate::event::{Dispatcher, EventCatalog, Subscription};
 use crate::i18n::Translations;
 use crate::job::catch_up::CatchUp;
 use crate::job::each_tenant::{EACH_TENANT, EachTenant};
-use crate::job::worker::Gate;
 use crate::job::{JobHandler, Sweeps, Worker};
 use crate::migration::{MigrationError, Migrator, ModuleMigrations};
 
@@ -243,7 +242,7 @@ impl Modules {
         &self.events
     }
 
-    /// A worker that runs the jobs of every module on every database of the database registry, `concurrency`
+    /// A worker that runs the jobs of every module of the database, `concurrency`
     /// jobs at once per module. Call after [`start`](Self::start). A wrong declaration (a job kind not
     /// belonging to the declaring module, two runners for one kind, a schedule for a job kind nobody runs) is
     /// a startup error.
@@ -251,8 +250,6 @@ impl Modules {
         let databases = self.started()?;
         let mut handlers: HashMap<&'static str, Arc<dyn JobHandler>> = HashMap::new();
         let mut timeouts: HashMap<&'static str, std::time::Duration> = HashMap::new();
-        let mut while_read_only = std::collections::HashSet::new();
-        let mut outside_plan = std::collections::HashSet::new();
         let mut modules = Vec::new();
         let mut schedules = Vec::new();
         let mut problems = Vec::new();
@@ -278,12 +275,6 @@ impl Modules {
                 if let Some(limit) = registration.time_limit() {
                     timeouts.insert(kind, limit);
                 }
-                if registration.runs_while_read_only() {
-                    while_read_only.insert(kind);
-                }
-                if registration.runs_outside_plan() {
-                    outside_plan.insert(kind);
-                }
                 if handlers.insert(kind, registration.handler()).is_some() {
                     problems.push(format!("job kind `{kind}` has two handlers"));
                 }
@@ -305,13 +296,6 @@ impl Modules {
                     problems.push(format!(
                         "module `{name}` names job kind `{kind}` for missed events; it must be a job kind of \
                          `{name}` with a handler"
-                    ));
-                }
-                // Job đối chiếu chạy lúc gói còn chỉ đọc thì chạy trước khi module được nhận event trở lại.
-                if while_read_only.contains(kind) {
-                    problems.push(format!(
-                        "job kind `{kind}`, named by module `{name}` for missed events, must not be \
-                         `allowed_while_read_only`: it runs once the module is on again"
                     ));
                 }
                 catch_ups.push((name, kind));
@@ -384,13 +368,6 @@ impl Modules {
         if !problems.is_empty() {
             return Err(ModuleError(problems.join("; ")));
         }
-        let gate = Gate {
-            entitlements: self.entitlements.clone(),
-            delay: None,
-            while_read_only: Arc::new(while_read_only),
-            outside_plan: Arc::new(outside_plan),
-            dormant: Arc::new(dormant.iter().map(|(name, _)| *name).collect()),
-        };
         for (module, kind) in catch_ups {
             if let Some(inner) = handlers.remove(kind) {
                 handlers.insert(kind, Arc::new(CatchUp { inner, module }));
@@ -399,15 +376,14 @@ impl Modules {
         let each_tenant = EachTenant {
             schedules: schedules.iter().filter(|one| one.is_for_each_tenant()).cloned().collect(),
             registry: databases.clone(),
-            gate: gate.clone(),
+            dormant: dormant.iter().map(|(name, _)| *name).collect(),
         };
         handlers.insert(EACH_TENANT, Arc::new(each_tenant));
         Ok(Worker::new(databases, modules, handlers, schedules, concurrency)
             .with_sync(crate::sync::logs(&self.modules, self.sync_keep), self.sync_keep)
             .with_timeouts(timeouts)
             .with_sweeps(sweeps)
-            .with_dormant(dormant)
-            .with_gate(gate))
+            .with_dormant(dormant))
     }
 
     /// The backlog gauge updater: the job tables and event tables of every module, on every
@@ -448,8 +424,8 @@ impl Modules {
         receivers
     }
 
-    /// The event dispatcher: reads the event tables of every module that emits events on every database of
-    /// the database registry, delivering to the subscriptions of every module. Call after
+    /// The event dispatcher: reads the event tables of every module that emits events,
+    /// delivering to the subscriptions of every module. Call after
     /// [`start`](Self::start). Subscribing to an event nobody declares is a startup error.
     pub fn dispatcher(&self) -> Result<Dispatcher, ModuleError> {
         let databases = self.started()?;
@@ -485,7 +461,6 @@ impl Modules {
         // Module đang tắt chỉ nhận event xoá tài khoản (chế độ "nghỉ").
         subscriptions.extend(self.dormant_subscriptions.iter().cloned());
         Ok(Dispatcher::new(databases, self.events.modules(), subscriptions, Arc::clone(&self.wake))
-            .with_entitlements(self.entitlements.clone())
             .with_unit_events(
                 self.events
                     .iter()
@@ -495,10 +470,7 @@ impl Modules {
             .with_recipient_events(
                 self.events.for_recipient().into_iter().map(|(_, event)| event.name()),
             )
-            .with_catch_ups(CatchUps {
-                running: named_catch_ups(&self.modules).collect(),
-                off: named_catch_ups(&self.dormant).collect(),
-            }))
+            .with_catch_ups(CatchUps { off: named_catch_ups(&self.dormant).collect() }))
     }
 
     /// Each module's checks with the module name, in registration order (`autoxide doctor`). Call
@@ -551,26 +523,6 @@ impl Modules {
         Ok(found)
     }
 
-    /// What the GraphQL endpoint is built from: the `AUTOXIDE_GRAPHQL_*` configuration the `kernel`
-    /// module read and the relations every module declared. Call after [`start`](Self::start); pass it to
-    /// `unstable::http::Extras::graphql`.
-    pub fn graphql(&self) -> crate::graphql::GraphqlSetup {
-        crate::graphql::GraphqlSetup {
-            config: self
-                .api::<crate::graphql::GraphqlConfig>()
-                .map(|config| (*config).clone())
-                .unwrap_or_default(),
-            relations: self
-                .modules
-                .iter()
-                .flat_map(|module| {
-                    let name = module.name();
-                    module.manifest().graphql.into_iter().map(move |relation| (name, relation))
-                })
-                .collect(),
-        }
-    }
-
     /// Syncable record kinds of every module: `(module name, declaration)`, in
     /// registration order.
     #[cfg(feature = "unstable")]
@@ -606,23 +558,13 @@ impl Modules {
         routes
     }
 
-    /// The migrator that runs the migrations of every module. Manages placements on `registry` (the
-    /// `autoxide placement` command, `migrate --all`, the periodic check of `serve`): puts the program's root
-    /// key into the registry (to open encrypted placement URLs) and uses the migrations of every module.
-    pub(crate) fn placements(
-        &self,
-        registry: &crate::tenancy::DatabaseRegistry,
-    ) -> Result<crate::tenancy::Placements, MigrationError> {
-        registry.use_secret_key(self.keys.key_for(registry.control()));
-        Ok(crate::tenancy::Placements::new(registry.clone(), self.migrator()?))
-    }
-
+    /// The migrator that runs the migrations of every module.
     pub fn migrator(&self) -> Result<Migrator, MigrationError> {
         self.migrator_with(&[])
     }
 
     /// Like [`migrator`](Self::migrator), except that the turned-off modules named in `dormant` get their
-    /// migrations on every database, not only where they are installed: the target of a copy, a backup or a
+    /// migrations also where they are not installed: the target of a copy, a backup or a
     /// restore must receive the tables of the turned-off modules its source holds ([`dormant_installed`]).
     ///
     /// [`dormant_installed`]: Self::dormant_installed

@@ -213,7 +213,7 @@ async fn tenants_do_not_see_each_other() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .tenant("shared")
-            .tenant_dedicated("own")
+            .tenant("own")
             .user_in("shared", "token-shared", ADA, &ALL)
             .user_in("own", "token-own", ADA, &ALL)
             .module(crate::module())
@@ -258,9 +258,6 @@ async fn tables_follow_the_rules() {
         let control_plane = app.control_plane_tables();
         let tenancy = autoxide_testkit::schema_tenancy_violations(&snapshot, &control_plane);
         assert_eq!(tenancy, Vec::<String>::new());
-
-        let relocation = autoxide_testkit::relocation_violations(&app).await.unwrap();
-        assert_eq!(relocation, Vec::<String>::new());
     })
     .await
     .unwrap();

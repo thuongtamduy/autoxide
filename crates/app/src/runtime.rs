@@ -24,7 +24,7 @@ const METRICS_WITHOUT_ADDRESS: &str = "AUTOXIDE_HTTP_METRICS is on but AUTOXIDE_
 
 /// `/metrics` không có xác thực: trên port công khai ai cũng đọc được, nên cấu hình bật nó mà không có port riêng bị
 /// từ chối (người vận hành chọn: port riêng hay tắt). Chỉ `serve` và `doctor` kiểm: lệnh CLI khác (`backup`,
-/// `graphql-schema`…) không phục vụ `/metrics` nên không có gì để chặn.
+/// `openapi`…) không phục vụ `/metrics` nên không có gì để chặn.
 pub fn check_metrics_address(config: &Config) -> Result<(), String> {
     if config.http.metrics && config.http.metrics_address.is_none() {
         return Err(METRICS_WITHOUT_ADDRESS.to_owned());
@@ -51,13 +51,10 @@ pub struct Runtime {
 }
 
 impl Runtime {
-    /// Đóng mọi kết nối của chương trình: pool của từng placement rồi database chính, và chờ chúng đóng xong. Mọi lệnh
-    /// CLI kết thúc bằng hàm này. Chỉ bỏ biến `Runtime` thì pool cũng được giải phóng (bỏ `Modules` dọn các sổ chung
-    /// giữa module và kernel, không còn vòng tham chiếu), nhưng kết nối đóng ở nền, không ai chờ.
+    /// Đóng mọi kết nối của chương trình và chờ chúng đóng xong. Mọi lệnh CLI kết thúc bằng hàm này. Chỉ bỏ biến
+    /// `Runtime` thì pool cũng được giải phóng (bỏ `Modules` dọn các sổ chung giữa module và kernel, không còn vòng tham
+    /// chiếu), nhưng kết nối đóng ở nền, không ai chờ.
     pub async fn close(self) -> Result<(), String> {
-        if let Some(registry) = self.modules.tenancy() {
-            autoxide_host::tenancy::close_placements(&registry).await;
-        }
         self.database.close().await.map_err(|error| format!("database: {error}"))
     }
 
@@ -111,12 +108,8 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
         let _ = database.close().await;
         return Err(error.to_string());
     }
-    // Sổ database: chế độ (`AUTOXIDE_TENANCY_MODE`) và các placement.
-    let registry = autoxide_host::tenancy::registry(
-        database.clone(),
-        config.database.clone(),
-        config.tenancy.clone(),
-    );
+    // Sổ khách: chế độ (`AUTOXIDE_TENANCY_MODE`) và khách của mỗi request.
+    let registry = autoxide_host::tenancy::registry(database.clone(), config.tenancy.clone());
     let mut metrics_router = None;
     // Bộ thu số đo là toàn tiến trình: bật một lần, ở đây — khi phục vụ `/metrics`, khi gửi số đo qua OTLP,
     // hay cả hai (mỗi số đo đi tới cả hai nơi). TRƯỚC khi các module start: số đo module đăng ký ở 0 lúc start mà chưa có bộ thu
@@ -156,9 +149,7 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
         );
     }
     let background = modules.dispatcher().and_then(|dispatcher| {
-        let worker = modules
-            .worker(config.process.job_concurrency)?
-            .blocked_delay(std::time::Duration::from_secs(config.process.job_blocked_delay));
+        let worker = modules.worker(config.process.job_concurrency)?;
         Ok((dispatcher, worker))
     });
     let (dispatcher, worker) = match background {
@@ -210,7 +201,6 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
         .experimental(modules.experimental())
         .entitlements(modules.entitlements())
         .sync(modules.sync_resources())
-        .graphql(modules.graphql())
         .tools(tools)
         .resources(resources)
         .prompts(prompts)
@@ -264,7 +254,7 @@ mod tests {
     }
 
     /// Chỉ `serve` và `doctor` hỏi `check_metrics_address`: bật `/metrics` mà thiếu port riêng thì lỗi, có port riêng
-    /// hay tắt thì qua. Lệnh CLI khác (`backup`, `graphql-schema`…) không gọi nó nên không bị chặn.
+    /// hay tắt thì qua. Lệnh CLI khác (`backup`, `openapi`…) không gọi nó nên không bị chặn.
     #[test]
     fn bat_so_do_thieu_port_rieng_chi_bi_kiem_o_ham_kiem() {
         use autoxide_kernel::unstable::config::ConfigSource;

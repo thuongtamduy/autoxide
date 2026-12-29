@@ -6,7 +6,7 @@
 
 Open-source backend core in Rust: a multi-tenant kernel plus foundation modules (accounts and permissions,
 organizations, files, mail, notifications, webhooks, audit, personal data compliance, Vietnamese administrative units).
-One code base on **SQLite and PostgreSQL 19**; REST with OpenAPI, MCP and GraphQL, usable by AI agents as well as people.
+One code base on **SQLite and PostgreSQL 19**; REST with OpenAPI and MCP, usable by AI agents as well as people.
 Not tied to any company or industry: the core has no business concepts and no business modules — you write those.
 Full list: [`docs/MODULES.md`](docs/MODULES.md).
 
@@ -17,7 +17,7 @@ production; data is gone when the container stops. A release is a git tag: there
 the first build takes 20 minutes to over an hour ([requirements](docs/DEPLOY.md#building-from-source)).
 
 ```bash
-TAG=v0.9.1   # the newest release: https://github.com/thuongtamduy/autoxide/releases/latest
+TAG=v0.10.0   # the newest release: https://github.com/thuongtamduy/autoxide/releases/latest
 docker build -t autoxide:local "https://github.com/thuongtamduy/autoxide.git#$TAG"
 docker run --rm -it -p 127.0.0.1:8080:8080 autoxide:local demo
 ```
@@ -30,7 +30,7 @@ API reference at <http://127.0.0.1:8080/api/docs>. Without Docker, keeping the d
 A single-server install with Docker Compose (SQLite in a volume). Needs Docker with Compose, `git` and `openssl`.
 
 ```bash
-TAG=v0.9.1   # the newest release: https://github.com/thuongtamduy/autoxide/releases/latest
+TAG=v0.10.0   # the newest release: https://github.com/thuongtamduy/autoxide/releases/latest
 git clone --depth 1 --branch "$TAG" https://github.com/thuongtamduy/autoxide.git autoxide && cd autoxide
 docker build -t autoxide:local .
 # Two secrets in deploy/.env (never commit it)
@@ -119,8 +119,8 @@ cargo autoxide new bookmarks && cd bookmarks && ./check.sh
 | Start, first requests, CORS | [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md) |
 | Install, deploy, settings, backups | [`docs/DEPLOY.md`](docs/DEPLOY.md), [`docs/OPERATIONS.md`](docs/OPERATIONS.md), [`docs/RUNBOOK.md`](docs/RUNBOOK.md) |
 | Features and modules, `AUTOXIDE_MODULES` | [`docs/MODULES.md`](docs/MODULES.md) |
-| Using the API (curl, TypeScript, MCP, GraphQL) | [`docs/guides/`](docs/guides/README.md) |
-| Contracts | [`docs/openapi.json`](docs/openapi.json), [`docs/mcp-tools.json`](docs/mcp-tools.json), [`docs/schema.graphql`](docs/schema.graphql) |
+| Using the API (curl, TypeScript, MCP) | [`docs/guides/`](docs/guides/README.md) |
+| Contracts | [`docs/openapi.json`](docs/openapi.json), [`docs/mcp-tools.json`](docs/mcp-tools.json) |
 | Clients | [`sdk/typescript/`](sdk/typescript/README.md), [`sdk/python/`](sdk/python/README.md) |
 | Access, audit, privacy, notifications, addresses | [`ACCESS`](docs/ACCESS.md), [`AUDIT`](docs/AUDIT.md), [`PRIVACY`](docs/PRIVACY.md), [`NOTIFICATIONS`](docs/NOTIFICATIONS.md), [`ADDRESS`](docs/ADDRESS.md) |
 | Writing modules | [`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md), [`docs/MODULE_ECOSYSTEM.md`](docs/MODULE_ECOSYSTEM.md), sample [`modules/notes`](modules/notes) |

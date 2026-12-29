@@ -120,16 +120,15 @@ impl TenantExports {
 
     /// Runs export `id`: writes the file to the tenant's store, then `ready`. A failed run keeps the export
     /// `running` with its `error` and lets the job retry; when the job gives up, [`give_up`](Self::give_up) marks it
-    /// `failed`. While the tenant is being moved it does not start (`tenant_moving`: the queue puts the job back).
+    /// `failed`.
     async fn run(&self, id: Uuid, requester: Option<Actor>) -> Result<(), Error> {
         let Some(row) = self.find_any(id).await? else {
             return Ok(());
         };
         let tenant = TenantId::from_uuid(row.tenant_id.as_uuid());
         if ["pending", "running"].contains(&row.status.as_str()) {
-            // Khách đang dời: ghi event hay đọc dữ liệu bây giờ là ở nguồn cũ — chờ dời xong.
-            let context = self.tenant_not_moving(tenant).await?;
-            // Khách đã xoá / gộp: không ghi event, không xuất gì nữa.
+            let context = self.registry.tenant(tenant).await?;
+            // Khách đã xoá: không ghi event, không xuất gì nữa.
             if gone(&context) {
                 self.fail_unfinished(id, "the tenant was deleted".to_owned(), true).await?;
                 self.discard_file(tenant, id).await;
@@ -238,14 +237,8 @@ impl TenantExports {
             return Ok(false);
         }
         if let Err(error) = self.record_requested(tenant, requester, row).await {
-            // Khách vừa bắt đầu dời: không phải lỗi, hàng đợi trả job về chờ.
-            if error.code() != "tenant_moving" {
-                let message: String = format!("the audit event could not be recorded: {error}")
-                    .chars()
-                    .take(2000)
-                    .collect();
-                self.fail_unfinished(row.id, message, false).await?;
-            }
+            let message = format!("the audit event could not be recorded: {error}");
+            self.fail_unfinished(row.id, message.chars().take(2000).collect(), false).await?;
             return Err(error);
         }
         Ok(true)
@@ -272,16 +265,6 @@ impl TenantExports {
         }
     }
 
-    /// Tenant `tenant`, unless it is being moved to another placement (`tenant_moving`): what is written into it now
-    /// would land at the old placement, after its data was copied.
-    pub(super) async fn tenant_not_moving(&self, tenant: TenantId) -> Result<TenantContext, Error> {
-        let context = self.registry.tenant(tenant).await?;
-        if context.status() == super::super::TenantStatus::Moving {
-            return Err(super::super::errors::tenant_moving());
-        }
-        Ok(context)
-    }
-
     /// Sets `error` of unfinished export `id`, and `failed` when `last`.
     async fn fail_unfinished(&self, id: Uuid, message: String, last: bool) -> Result<(), Error> {
         let write = self.plane().sweep_all_tenants(&EXPORT_ROWS)?.begin_write().await?;
@@ -305,17 +288,16 @@ impl TenantExports {
         &self,
         tenant: TenantId,
         id: Uuid,
-    ) -> Result<(Vec<super::super::moves::TenantTableRows>, i64), Error> {
+    ) -> Result<(Vec<super::super::setup::TenantTableRows>, i64), Error> {
         let context = self.registry.tenant(tenant).await?;
         let store = self.store(&context)?;
         let (modules, control_plane) = self.setup.tenant_tables()?;
         let hidden = self.setup.secret_columns()?;
         let unexported = self.setup.unexported_tables()?;
         let database = context.database().clone();
-        let tables =
-            crate::transfer::TenantTables::read(&database, &database, &modules, &control_plane)
-                .await
-                .map_err(|error| Error::internal(error.to_string()))?;
+        let tables = crate::transfer::TenantTables::read(&database, &modules, &control_plane)
+            .await
+            .map_err(|error| Error::internal(error.to_string()))?;
         let (sender, receiver) = tokio::sync::mpsc::channel(8);
         let header = super::format::header(tenant, Timestamp::now());
         let mut first = serde_json::to_vec(&header).map_err(Error::internal)?;
@@ -338,23 +320,14 @@ impl TenantExports {
         let (stored, exported) = tokio::join!(store.put(&key, Box::pin(stream)), producer);
         let exported = exported.map_err(|error| Error::internal(error.to_string()))?;
         let size = stored?;
-        let tables = exported
-            .into_iter()
-            .map(|table| super::super::moves::TenantTableRows {
-                table: table.table,
-                rows: table.rows,
-            })
-            .collect();
+        let tables = exported.into_iter().map(Into::into).collect();
         Ok((tables, i64::try_from(size).unwrap_or(i64::MAX)))
     }
 }
 
-/// Tenant `context` was erased or merged: only its tombstone is left in the registry.
+/// Tenant `context` was erased: only its tombstone is left in the registry.
 pub(super) fn gone(context: &TenantContext) -> bool {
-    matches!(
-        context.status(),
-        super::super::TenantStatus::Deleted | super::super::TenantStatus::Merged
-    )
+    context.status() == super::super::TenantStatus::Deleted
 }
 
 /// An export in this state was ended from outside the run: its file is not (or no longer) wanted.

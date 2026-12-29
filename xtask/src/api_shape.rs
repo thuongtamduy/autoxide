@@ -24,12 +24,8 @@
 //!   `docs/mcp-tools.json`. Hình của `#[serde(flatten)]` một map (phần object rỗng ĐỨNG ĐẦU, mọi phần sau là thân
 //!   struct có `properties`, như `PersonalDataResponse`) được nhận ra theo cấu trúc; luật này không có dòng cho phép.
 //!
-//! - `api-operation-description`: mọi operation dưới `/api/v1` (cả SCIM) có `description` ngoài `summary` — đoạn
+//! - `api-operation-description`: mọi operation dưới `/api/v1` có `description` ngoài `summary` — đoạn
 //!   sau dòng tóm tắt của doc `///` trên handler: làm gì, ai gọi được, gọi gì tiếp. Không có dòng cho phép.
-//!
-//! SCIM 2.0 (`/api/v1/auth/scim/v2/…`) theo RFC 7643 / 7644 — thân lỗi riêng
-//! (`application/scim+json`) và client gửi kèm thuộc tính chỉ đọc (`id`, `meta`, `schemas`) mà máy
-//! chủ phải bỏ qua — nên đứng ngoài các luật này.
 //!
 //! Ngoại lệ có chủ đích ghi ở [`ALLOW_FILE`], mỗi dòng `<luật> <METHOD> <đường dẫn> # lý do`.
 //! Dòng không còn khớp vi phạm nào chỉ được cảnh báo (nhắc xoá), không làm gate đỏ.
@@ -45,7 +41,6 @@ use crate::boundaries::Violation;
 const OPENAPI_FILE: &str = "docs/openapi.json";
 const MCP_FILE: &str = "docs/mcp-tools.json";
 pub const ALLOW_FILE: &str = "xtask/api-shape-allow.txt";
-const SCIM_PREFIX: &str = "/api/v1/auth/scim/v2/";
 const METHODS: &[&str] = &["get", "post", "put", "patch", "delete"];
 
 /// Vi phạm còn lại và cảnh báo (chỉ in).
@@ -176,7 +171,7 @@ fn find(document: &Value) -> Vec<(Key, String)> {
     };
     let mut found = Vec::new();
     for (path, operations) in paths {
-        if !path.starts_with("/api/v1/") || path.starts_with(SCIM_PREFIX) {
+        if !path.starts_with("/api/v1/") {
             continue;
         }
         for method in METHODS {
@@ -551,10 +546,10 @@ mod tests {
     }
 
     #[test]
-    fn operation_thieu_mo_ta_bi_bao_ca_scim() {
+    fn operation_thieu_mo_ta_bi_bao() {
         let doc = json!({"paths": {
             "/api/v1/x": {"get": {"summary": "Get x.", "description": "Long."}, "post": {"summary": "Make x."}},
-            "/api/v1/auth/scim/v2/Users/{id}": {"get": {"summary": "Get a User.", "description": " "}},
+            "/api/v1/x/{id}": {"get": {"summary": "Get one x.", "description": " "}},
             "/healthz": {"get": {"summary": "Health."}}
         }});
         let mut found: Vec<(&str, String, String)> = undescribed_operations(&doc)
@@ -565,24 +560,10 @@ mod tests {
         assert_eq!(
             found,
             [
-                (
-                    "api-operation-description",
-                    "GET".to_owned(),
-                    "/api/v1/auth/scim/v2/Users/{id}".to_owned()
-                ),
+                ("api-operation-description", "GET".to_owned(), "/api/v1/x/{id}".to_owned()),
                 ("api-operation-description", "POST".to_owned(), "/api/v1/x".to_owned()),
             ]
         );
-    }
-
-    #[test]
-    fn scim_dung_ngoai() {
-        let mut doc = document(json!({
-            "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Open"}}}}
-        }));
-        let operation = doc["paths"]["/api/v1/x"].clone();
-        doc["paths"] = json!({ "/api/v1/auth/scim/v2/Users": operation });
-        assert!(rules(&doc).is_empty());
     }
 
     #[test]

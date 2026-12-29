@@ -1,5 +1,5 @@
-//! [`Reply`]: an answer whose shape another standard fixes (OAuth 2.1 / RFC 6749 token and error bodies, SCIM
-//! 2.0), sent as written: the kernel does not turn its error statuses into Problem Details.
+//! [`Reply`]: an answer whose shape another standard fixes (OAuth 2.1 / RFC 6749 token and error bodies),
+//! sent as written: the kernel does not turn its error statuses into Problem Details.
 
 use axum::http::{HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -22,7 +22,6 @@ use super::StandardErrorBody;
 pub struct Reply {
     status: u16,
     body: Option<Vec<u8>>,
-    content_type: &'static str,
     headers: Vec<(String, String)>,
 }
 
@@ -31,28 +30,14 @@ impl Reply {
     pub fn json(status: u16, body: &impl serde::Serialize) -> Self {
         // `serde_json::to_vec` chỉ hỏng khi kiểu tự báo lỗi lúc tuần tự hoá; khi đó trả 500 thay vì thân sai.
         match serde_json::to_vec(body) {
-            Ok(bytes) => Reply {
-                status,
-                body: Some(bytes),
-                content_type: "application/json",
-                headers: Vec::new(),
-            },
-            Err(_) => Reply { status: 500, body: None, content_type: "", headers: Vec::new() },
+            Ok(bytes) => Reply { status, body: Some(bytes), headers: Vec::new() },
+            Err(_) => Reply { status: 500, body: None, headers: Vec::new() },
         }
     }
 
     /// Status `status` without a body.
     pub fn empty(status: u16) -> Self {
-        Reply { status, body: None, content_type: "", headers: Vec::new() }
-    }
-
-    /// The media type of the JSON body, e.g. `application/scim+json`, instead of `application/json`.
-    #[must_use]
-    pub fn content_type(mut self, content_type: &'static str) -> Self {
-        if self.body.is_some() {
-            self.content_type = content_type;
-        }
-        self
+        Reply { status, body: None, headers: Vec::new() }
     }
 
     /// Adds header `name: value` (replaces an earlier one of the same name). Both come from the handler's own code
@@ -88,7 +73,7 @@ impl IntoResponse for Reply {
                 let mut response = (status, body).into_response();
                 response
                     .headers_mut()
-                    .insert(header::CONTENT_TYPE, HeaderValue::from_static(self.content_type));
+                    .insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
                 response
             }
             None => status.into_response(),
@@ -115,9 +100,6 @@ mod tests {
         assert_eq!(response.headers()[header::CONTENT_TYPE], "application/json");
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         assert!(response.extensions().get::<StandardErrorBody>().is_some());
-
-        let scim = Reply::json(201, &serde_json::json!({})).content_type("application/scim+json");
-        assert_eq!(scim.into_response().headers()[header::CONTENT_TYPE], "application/scim+json");
 
         let empty = Reply::empty(200).into_response();
         assert_eq!(empty.status(), StatusCode::OK);

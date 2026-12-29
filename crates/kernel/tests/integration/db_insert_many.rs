@@ -7,7 +7,7 @@ use autoxide_kernel::db::{Expr, Queries as _, Record, TenantKey, is_unique_viola
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::{all_tenants, register_tenant_tables};
 use uuid::Uuid;
@@ -50,7 +50,6 @@ fn tenant(database: &Database, n: u128) -> TenantContext {
         format!("t{n}"),
         format!("Tenant {n}"),
         TenantStatus::Active,
-        MAIN_PLACEMENT,
         database.clone(),
     )
 }

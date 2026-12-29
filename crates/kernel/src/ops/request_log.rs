@@ -4,7 +4,7 @@
 //! - Table `kernel_request_log`, tenant level. Each row: time, user, API key, `actor_kind`, method, **route
 //!   template** (`/api/v1/auth/users/{id}`, with no real ID), status, error `code`, processing time,
 //!   `Idempotency-Key`, `approval_id`, `request_id`, `trace_id`, and the route into the tenant: `access`
-//!   ([`AccessPath`](crate::access::AccessPath) name) with `access_id` (the delegation or support grant), and
+//!   ([`AccessPath`](crate::access::AccessPath) name) with `access_id` (the support grant), and
 //!   `view_session_id` for a "view as" session. Every call made under one support grant or one "view as" session is
 //!   listed with the filter `access_id` / `view_session_id`. It stores no request body, authentication
 //!   header or query string (they may contain personal data).
@@ -15,18 +15,18 @@
 //! - Writing is **asynchronous**: the HTTP layer pushes rows into a bounded in-memory queue ([`QUEUE`] rows),
 //!   and a background task gathers and writes them in batches. When the queue is full the row is dropped
 //!   (counted by `kernel_request_log_dropped_total`) rather than slowing the request — except the row of a call under
-//!   a delegation, a support grant or a "view as" session, which the tenant must be able to trace: it waits for room
+//!   a support grant or a "view as" session, which the tenant must be able to trace: it waits for room
 //!   in the background, up to [`TRACED_WAIT`] (the request does not wait; at most [`TRACED_WAITERS`] rows wait at once),
 //!   and only then is dropped, counted by
 //!   `kernel_request_log_traced_dropped_total` with a warning in the server log. When the server stops, rows still in
 //!   the queue may be lost; this is a log, not business data.
 //! - Successful reads (`GET`, `HEAD`, `OPTIONS`) follow `AUTOXIDE_REQUEST_LOG_READS`: by default (`auto`) they are not
 //!   logged for a tenant whose database is SQLite, where every row waits for the one writer; writes, errors,
-//!   MCP tool calls and every REST call or MCP tool call under a delegation, a support grant or a "view as" session
+//!   MCP tool calls and every REST call or MCP tool call under a support grant or a "view as" session
 //!   are always logged. MCP resource and prompt reads are not logged (they hold no tenant data).
 //!   A call kept from the tenant ([`Principal::is_concealed`]) is never logged.
 //! - Retention `AUTOXIDE_REQUEST_LOG_DAYS` (default 14, `0` turns it off): each row carries `expires_at`; the
-//!   writer task deletes the expired rows of every database at startup and then every hour, whether or not the
+//!   writer task deletes the expired rows at startup and then every hour, whether or not the
 //!   database receives new rows. With `0` nothing is logged, and the rows logged before are deleted once at startup.
 
 use crate::time::Timestamp;
@@ -67,15 +67,15 @@ pub const DEVTOOLS_MANAGE: Permission = Permission::new(
 const QUEUE: usize = 10_000;
 /// Maximum rows per write.
 const BATCH: usize = 200;
-/// Expired rows of every database are deleted at startup and then this often.
+/// Expired rows are deleted at startup and then this often.
 const PRUNE_EVERY: StdDuration = StdDuration::from_secs(3600);
-/// How long the row of a call under a delegation, a support grant or a "view as" session waits for room in a full
+/// How long the row of a call under a support grant or a "view as" session waits for room in a full
 /// queue before it is dropped. A full queue means the database writes slower than calls arrive; the writer frees
 /// [`BATCH`] rows per `INSERT` (a few milliseconds each), so a few seconds cover a passing stall, while a database that
 /// stays stuck does not pile up waiting rows without end.
 const TRACED_WAIT: StdDuration = StdDuration::from_secs(5);
 /// At most this many such rows wait at once; one more is dropped at once (counted the same way). Bounds the waiting
-/// tasks when a database stays stuck under many delegated calls: a tenth of [`QUEUE`], a few hundred KB.
+/// tasks when a database stays stuck under many traced calls: a tenth of [`QUEUE`], a few hundred KB.
 const TRACED_WAITERS: usize = QUEUE / 10;
 /// Method of the row that records an MCP command.
 pub(crate) const MCP_METHOD: &str = "MCP";
@@ -101,9 +101,9 @@ pub(crate) struct LogRow {
     pub approval_id: Option<Uuid>,
     pub request_id: Option<String>,
     pub trace_id: Option<String>,
-    /// Name of the [`AccessPath`] into the tenant: `direct`, `delegation`, `support`…
+    /// Name of the [`AccessPath`] into the tenant: `direct`, `support`…
     pub access: String,
-    /// The delegation or support grant the caller entered through.
+    /// The support grant the caller entered through.
     pub access_id: Option<Uuid>,
     /// The "view as" session ([`Principal::view_session`]).
     pub view_session_id: Option<Uuid>,
@@ -150,6 +150,15 @@ impl CallerSlot {
         }
     }
 
+    /// This caller, or `outer` when nobody authenticated here.
+    pub(crate) fn or(&self, outer: Option<OuterCaller>) -> CallerSlot {
+        let known = self.0.lock().is_ok_and(|caller| caller.user_id.is_some());
+        match outer {
+            Some(OuterCaller(outer)) if !known => outer,
+            _ => self.clone(),
+        }
+    }
+
     /// The "view as" session of the authenticated caller, for the `Autoxide-View-As` response header.
     pub(crate) fn view_session(&self) -> Option<Uuid> {
         self.0.lock().ok().and_then(|caller| caller.view_session)
@@ -162,6 +171,11 @@ impl CallerSlot {
         }
     }
 }
+
+/// The caller of the request this one runs inside (a write of a sync batch): its row is logged under them when a layer
+/// refused it before finding out who calls.
+#[derive(Clone)]
+pub(crate) struct OuterCaller(pub(crate) CallerSlot);
 
 /// A finished request waiting to be written.
 pub(crate) struct Entry {
@@ -197,12 +211,12 @@ pub(crate) struct Finished {
     pub trace_id: Option<String>,
 }
 
-/// Counts and reports a traced row (delegation, support, "view as") the full queue did not take.
+/// Counts and reports a traced row (support, "view as") the full queue did not take.
 fn traced_dropped(access: &str) {
     metrics::counter!("kernel_request_log_traced_dropped_total").increment(1);
     tracing::warn!(
         access,
-        "request log row of a delegated, support or view-as call dropped: the queue stayed full"
+        "request log row of a support or view-as call dropped: the queue stayed full"
     );
 }
 
@@ -222,7 +236,7 @@ pub struct RequestLog {
 impl RequestLog {
     /// Turns the log on: `None` when `days == 0`, after starting a task that deletes the rows logged before (the
     /// log is off: nothing is kept). The writer task runs until every clone is dropped; it also deletes expired rows
-    /// of every database at startup and then every hour. `reads`: which successful reads are kept
+    /// at startup and then every hour. `reads`: which successful reads are kept
     /// (`AUTOXIDE_REQUEST_LOG_READS`).
     pub fn start(registry: DatabaseRegistry, days: u16, reads: RequestLogReads) -> Option<Self> {
         if days == 0 {
@@ -261,16 +275,15 @@ impl RequestLog {
     }
 
     /// Pushes a finished request into the queue; with no authenticated caller it is skipped, and a successful
-    /// read is skipped when [`RequestLogReads`] says so — never a call under a delegation, a support grant or a
+    /// read is skipped when [`RequestLogReads`] says so — never a call under a support grant or a
     /// "view as" session.
     pub(crate) fn record(&self, slot: &CallerSlot, finished: Finished) {
         let read = matches!(finished.method.as_str(), "GET" | "HEAD" | "OPTIONS");
         let mut traced = false;
         let Some(entry) = slot.0.lock().ok().and_then(|caller| {
-            // Thao tác của người vào bằng đường khác người vào thẳng (uỷ quyền, lần cấp hỗ trợ, "xem như") luôn ghi, kể
-            // cả lần đọc: khách phải truy được từng thao tác của từng lần cấp. Lần cấp hỗ trợ và phiên xem hiếm; uỷ
-            // quyền dùng hằng ngày thì thêm dòng cho người ghi duy nhất của SQLite — chấp nhận, vì người được uỷ quyền
-            // làm thay người khác nên cần truy được như nhau. Bám `viewing` (không chỉ id phiên): module xác thực quên
+            // Thao tác của người vào bằng đường khác người vào thẳng (lần cấp hỗ trợ, "xem như") luôn ghi, kể
+            // cả lần đọc: khách phải truy được từng thao tác của từng lần cấp. Lần cấp hỗ trợ và phiên xem
+            // hiếm nên không nặng cho người ghi duy nhất của SQLite. Bám `viewing` (không chỉ id phiên): module xác thực quên
             // đặt phiên thì lần đọc của người xem vẫn được ghi.
             traced = caller.access != AccessPath::Direct || caller.viewing;
             if caller.concealed
@@ -309,11 +322,11 @@ impl RequestLog {
         };
         match self.sender.try_send(entry) {
             Ok(()) => {}
-            // Dòng có dấu vết (uỷ quyền, hỗ trợ, "xem như"): khách phải truy được từng thao tác — chờ chỗ trống ở nền, có
+            // Dòng có dấu vết (hỗ trợ, "xem như"): khách phải truy được từng thao tác — chờ chỗ trống ở nền, có
             // hạn, request không chờ. Hết hạn mới bỏ, có số đo và log cảnh báo riêng.
             Err(mpsc::error::TrySendError::Full(entry)) if traced => {
                 let access = entry.access.as_str();
-                // Số dòng chờ có trần: database kẹt hẳn dưới nhiều lời gọi uỷ quyền thì không dồn task vô hạn.
+                // Số dòng chờ có trần: database kẹt hẳn dưới nhiều lời gọi như vậy thì không dồn task vô hạn.
                 let Ok(place) = Arc::clone(&self.waiters).try_acquire_owned() else {
                     traced_dropped(access);
                     return;
@@ -424,26 +437,12 @@ async fn write_batch(
     }
 }
 
-/// Deletes the rows expired before `before` (`None`: every row) of every database. Errors are logged: the next pass
-/// tries again.
+/// Deletes the rows expired before `before` (`None`: every row). Errors are logged: the next pass tries again.
 async fn prune_all(registry: &DatabaseRegistry, before: Option<Timestamp>) {
-    let databases = match registry.databases().await {
-        Ok(databases) => databases,
-        Err(error) => {
-            tracing::warn!(error = %error, "request log not pruned: databases unknown");
-            return;
-        }
-    };
-    for (placement, _, database) in databases {
-        match prune(&database, before).await {
-            Ok(deleted) if deleted > 0 => {
-                tracing::info!(placement = %placement, deleted, "request log rows deleted");
-            }
-            Ok(_) => {}
-            Err(error) => {
-                tracing::warn!(placement = %placement, error = %error, "request log not pruned");
-            }
-        }
+    match prune(registry.control(), before).await {
+        Ok(0) => {}
+        Ok(deleted) => tracing::info!(deleted, "request log rows deleted"),
+        Err(error) => tracing::warn!(error = %error, "request log not pruned"),
     }
 }
 

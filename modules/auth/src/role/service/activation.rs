@@ -196,20 +196,21 @@ impl RoleService {
         let root = root_of(tenant.id()).as_uuid();
         // Không ai đổi luật kích hoạt của role chính mình chỉ đủ điều kiện (vd bỏ "cần duyệt" trong lúc đang kích hoạt
         // nó). Người giữ role đó thường trực (vd admin đặt luật cho `admin`) thì được.
-        let holds = transaction
-            .find::<UserRoleRow>()
-            .filter(UserRoleRow::USER_ID.eq(actor.user_id()))
-            .filter(UserRoleRow::ROLE_ID.eq(role_id))
-            .filter(UserRoleRow::ELIGIBLE.eq(true))
-            .exists()
-            .await?;
-        if holds {
-            transaction.rollback().await?;
-            return Err(own_eligible_role());
+        for person in super::behind(actor) {
+            let eligible = transaction
+                .find::<UserRoleRow>()
+                .filter(UserRoleRow::USER_ID.eq(person))
+                .filter(UserRoleRow::ROLE_ID.eq(role_id))
+                .filter(UserRoleRow::ELIGIBLE.eq(true))
+                .exists()
+                .await?;
+            if eligible {
+                transaction.rollback().await?;
+                return Err(actor.refusal_about(person, own_eligible_role()));
+            }
         }
         if let Err(error) =
-            require_grantable(&transaction, tenant, &self.catalog, actor, &[(root, role_id)], &[])
-                .await
+            require_grantable(&transaction, tenant, actor, &[(root, role_id)], &[]).await
         {
             transaction.rollback().await?;
             return Err(error);

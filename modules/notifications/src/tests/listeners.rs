@@ -466,7 +466,7 @@ async fn request_due(app: &TestApp) {
     .await;
     deliver(app).await;
     // Mỗi người một job gửi mail: chạy tới khi hết việc (`run_jobs` chỉ chạy vài lô).
-    let worker = app.modules().worker(64).unwrap().blocked_delay(Duration::ZERO);
+    let worker = app.modules().worker(64).unwrap();
     while worker.run_once().await.unwrap() > 0 {}
 }
 

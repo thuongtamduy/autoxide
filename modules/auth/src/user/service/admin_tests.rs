@@ -3,11 +3,12 @@
 //! người dùng cuối) đòi xác nhận lại (step-up), REST và MCP như nhau; tool `list_users` lọc trạng thái và kèm role như
 //! REST. Cả SQLite và Postgres.
 
+use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
@@ -18,7 +19,8 @@ use crate::http::test_support::{PASSWORD, app, bearer, call};
 use crate::role::RoleInput;
 use crate::session::entity::RefreshTokenRow;
 use crate::testing::Services;
-use crate::user::NewUser;
+use crate::user::service::admin::UserAdmin;
+use crate::user::{NewUser, UserChanges};
 
 async fn staff(services: &Services, email: &str) -> Uuid {
     let input = NewUser {
@@ -227,7 +229,6 @@ async fn xoa_nguoi_dung_cuoi() {
             "shop-b",
             "Shop B",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             services.database.clone(),
         );
         let theirs = end_user(&elsewhere, "ann@example.com").await;
@@ -327,6 +328,109 @@ async fn tool_list_users_loc_trang_thai_va_kem_role() {
         assert!(users.iter().all(|user| user["id"] != bob.to_string().as_str()), "{page}");
         assert!(users.iter().all(|user| user.get("roles").is_none_or(Value::is_null)), "{page}");
         client.cancel().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// API key gắn đơn vị A chỉ tác động lên tài khoản mà MỌI membership nằm trong nhánh A: kể cả khi role của họ không có
+/// permission nào để so. Người chưa ở đơn vị nào là của cả khách. Key không gắn đơn vị thì như trước.
+#[tokio::test]
+async fn key_gan_don_vi_chi_quan_tai_khoan_trong_nhanh() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let [a, a1, b] = std::array::from_fn(|_| OrgId::from_uuid(Uuid::now_v7()));
+        let write = tenant.db().begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, tenant.id()).await.unwrap();
+        for (unit, parent) in [(a, root), (a1, a), (b, root)] {
+            OrgTree::insert(&write, tenant.id(), unit, parent, 8).await.unwrap();
+        }
+        write.commit().await.unwrap();
+        let label = RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            grants: Vec::new(),
+            name: "label".to_owned(),
+            description: String::new(),
+            permissions: Vec::new(),
+        };
+        let label = services.roles.create(&tenant, Actor::system(), label).await.unwrap().id;
+        let boss = Principal::with_all_permissions(Uuid::now_v7()).in_tenant(tenant.id());
+        let mut people = Vec::new();
+        for (name, units, inside) in [
+            ("a", vec![a], true),
+            ("a1", vec![a1], true),
+            ("a-a1", vec![a, a1], true),
+            ("b", vec![b], false),
+            ("a-b", vec![a, b], false),
+            ("top", vec![root], false),
+            ("nowhere", vec![], false),
+        ] {
+            let id = staff(&services, &format!("{name}@example.com")).await;
+            let units = units.into_iter().map(|unit| (unit.as_uuid(), vec![label])).collect();
+            services.roles.set_memberships(&tenant, &boss, id, units).await.unwrap();
+            people.push((name, id, inside));
+        }
+
+        stale_admin(&app, &services).await;
+        let session = bearer(&app, "root@example.com", PASSWORD).await;
+        let key = async |unit: Option<OrgId>| {
+            let body = json!({
+                "name": "ops", "current_password": PASSWORD, "org_id": unit.map(|unit| unit.as_uuid()),
+                "permissions": ["auth.users.manage", "auth.users.read"],
+            });
+            let (status, _, made) =
+                call(&app, "POST", "/api-keys", Some(&session), Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{made}");
+            format!("Bearer {}", made["data"]["key"].as_str().unwrap())
+        };
+        let (bound, wide) = (key(Some(a)).await, key(None).await);
+        let refused = (StatusCode::FORBIDDEN, "auth.target_has_more_permissions");
+        for (name, id, inside) in &people {
+            for (who, may) in [(&bound, *inside), (&wide, true)] {
+                let path = format!("/users/{id}");
+                let rename = Some(json!({"name": "Renamed"}));
+                let (status, _, body) = call(&app, "PATCH", &path, Some(who), rename).await;
+                let path = format!("/users/{id}/sessions");
+                let (ended, _, answer) = call(&app, "DELETE", &path, Some(who), None).await;
+                if may {
+                    assert_eq!(status, StatusCode::OK, "{name}: {body}");
+                    assert!(ended.is_success(), "{name}: {answer}");
+                } else {
+                    assert_refused(status, &body, refused);
+                    assert_refused(ended, &answer, refused);
+                }
+            }
+        }
+
+        // Xoá, đặt mật khẩu đầu: key thường không làm được (đòi xác nhận lại), nên hỏi thẳng service với rào của key.
+        let admin = UserAdmin::new(&services.users, &services.roles, &services.sessions);
+        let grants = [("auth.users.manage".to_owned(), Grant::new(root, Scope::Tenant))];
+        let fenced = |unit| {
+            Principal::with_grants(Uuid::now_v7(), grants.clone())
+                .in_tenant(tenant.id())
+                .with_fence(unit)
+        };
+        for (name, id, inside) in people {
+            let caller = fenced(a);
+            let lock = UserChanges { disabled: Some(true), ..Default::default() };
+            let locked = admin.update_staff(&tenant, &caller, id, lock, None).await.map(drop);
+            // Đã có mật khẩu: qua được chốt thì gặp lỗi của bước sau.
+            let password =
+                admin.set_initial_password(&tenant, &caller, id, PASSWORD.to_owned()).await;
+            let deleted = admin.delete_staff(&tenant, &caller, id, None).await;
+            let codes = [&locked, &password, &deleted]
+                .map(|answer| answer.as_ref().err().map(|error| error.code().to_owned()));
+            if inside {
+                assert_eq!((&codes[0], &codes[2]), (&None, &None), "{name}");
+                assert_ne!(codes[1].as_deref(), Some(refused.1), "{name}");
+            } else {
+                assert_eq!(codes, [Some(refused.1); 3].map(|code| code.map(str::to_owned)), "{name}");
+                // Rào ở đơn vị gốc là không rào.
+                admin.delete_staff(&tenant, &fenced(root), id, None).await.unwrap();
+            }
+        }
     })
     .await
     .unwrap();

@@ -11,7 +11,7 @@ use crate::error::Error;
 mod cond;
 mod sub;
 pub use cond::Cond;
-pub(crate) use cond::{Keys, Split, texts_in, uuids_in};
+pub(crate) use cond::{Keys, Split};
 #[doc(hidden)]
 pub use sub::SubOrigin;
 pub(crate) use sub::{Subs, foreign_sub};
@@ -164,22 +164,22 @@ impl<R: Record, T: DbValue> Col<R, T> {
 
     /// `column > value`.
     pub fn gt(self, value: T) -> Cond<R> {
-        Cond::wrap(self.sq().gt(value.into_value().0))
+        Cond::wrap(self.sq().gt(value.into_value().0)).without_null(self.name)
     }
 
     /// `column >= value`.
     pub fn gte(self, value: T) -> Cond<R> {
-        Cond::wrap(self.sq().gte(value.into_value().0))
+        Cond::wrap(self.sq().gte(value.into_value().0)).without_null(self.name)
     }
 
     /// `column < value`.
     pub fn lt(self, value: T) -> Cond<R> {
-        Cond::wrap(self.sq().lt(value.into_value().0))
+        Cond::wrap(self.sq().lt(value.into_value().0)).without_null(self.name)
     }
 
     /// `column <= value`.
     pub fn lte(self, value: T) -> Cond<R> {
-        Cond::wrap(self.sq().lte(value.into_value().0))
+        Cond::wrap(self.sq().lte(value.into_value().0)).without_null(self.name)
     }
 
     /// `column IN (values)`; an empty list matches no row. Any length: a long list of `Uuid`, integers or text
@@ -198,7 +198,7 @@ impl<R: Record, T: DbValue> Col<R, T> {
 
     /// `column IS NOT NULL`.
     pub fn is_not_null(self) -> Cond<R> {
-        Cond::wrap(self.sq().is_not_null())
+        Cond::wrap(self.sq().is_not_null()).without_null(self.name)
     }
 
     /// Join condition `self = other`.

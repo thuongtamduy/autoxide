@@ -4,8 +4,7 @@
 //! Only that subscriber is retried, with its own backoff and its own dead-letter (`failed_at`); the others are
 //! not held up. A fan-out where every subscriber succeeds writes nothing here.
 //!
-//! The table is a tenant-level queue of the kernel (like the `<module>_jobs` queues): it exists on every data database,
-//! moves with the tenant, and must be empty for a split / merge.
+//! The table is a tenant-level queue of the kernel (like the `<module>_jobs` queues) and exists on every data database.
 
 use crate::time::Timestamp;
 use jiff::SignedDuration;
@@ -475,7 +474,7 @@ fn failed_since(before: Timestamp) -> Condition {
         .add(Expr::col(Alias::new("failed_at")).lt(before))
 }
 
-/// Retry `id` cannot run now (its tenant is moving, its emitting module is turned off): retry after `wait`,
+/// Retry `id` cannot run now (its emitting module is turned off): retry after `wait`,
 /// without counting an attempt.
 pub(super) async fn postpone(
     database: &Database,

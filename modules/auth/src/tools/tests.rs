@@ -7,7 +7,6 @@ use serde_json::{Value, json};
 use crate::user::NewUser;
 
 fn state(services: &crate::testing::Services) -> Arc<HttpState> {
-    let guardrails = crate::testing::guardrails(services);
     Arc::new(HttpState {
         oauth: None,
         oidc: Arc::new(crate::oidc::OidcService {
@@ -15,12 +14,10 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
             providers: crate::oidc::ProviderService {
                 secrets: autoxide_kernel::secret::SecretKey::new(services.database.clone(), None),
                 outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-                catalog: services.roles.catalog().clone(),
             },
             client: crate::oidc::OidcClient::new(false).unwrap(),
             users: services.users.clone(),
             roles: services.roles.clone(),
-            guardrails: guardrails.clone(),
             sessions: services.sessions.clone(),
             outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             secrets: autoxide_kernel::secret::SecretKey::new(services.database.clone(), None),
@@ -31,17 +28,6 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
             orgs: None,
             entitlements: Default::default(),
             self_registration: false,
-        }),
-        scim: Arc::new(crate::scim::ScimService {
-            tenants: autoxide_testkit::tenant_directory(
-                &services.database,
-                &crate::testing::manifest(),
-            ),
-            outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-            entitlements: Default::default(),
-            users: services.users.clone(),
-            roles: services.roles.clone(),
-            guardrails: guardrails.clone(),
         }),
         sessions: services.sessions.clone(),
         users: services.users.clone(),
@@ -69,7 +55,6 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
         view_as: Arc::new(crate::view_as::ViewAsService {
             roles: services.roles.clone(),
             sessions: services.sessions.clone(),
-            guardrails: guardrails.clone(),
             support: Arc::new(crate::support::SupportService {
                 tenants: autoxide_testkit::tenant_directory(
                     &services.database,
@@ -86,7 +71,6 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
         invitations: Arc::new(crate::invitation::Invitations {
             users: services.users.clone(),
             roles: services.roles.clone(),
-            guardrails: guardrails.clone(),
             sessions: services.sessions.clone(),
             jobs: autoxide_kernel::job::JobQueue::new("auth"),
             mailer: services.mails.clone(),
@@ -119,16 +103,6 @@ fn state(services: &crate::testing::Services) -> Arc<HttpState> {
             ),
             forms: Default::default(),
         }),
-        delegations: Arc::new(crate::delegation::DelegationService {
-            tenants: autoxide_testkit::tenant_directory(
-                &services.database,
-                &crate::testing::manifest(),
-            ),
-            outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-            catalog: services.roles.catalog().clone(),
-            mfa_policy: Default::default(),
-        }),
-        guardrails,
         personal_data: services.personal_data.clone(),
         self_registration: false,
         forms: Default::default(),

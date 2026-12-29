@@ -25,9 +25,15 @@ use autoxide_testkit::TestDatabase;
 
 // Kịch bản chỉ chạy từ bản phát hành ngay trước (ma trận nâng cấp của CI).
 mod matrix;
-// Bảng sót lại của module đã bỏ, module có dữ liệu mà không được chọn.
 mod mfa;
+// Bảng sót lại của module đã bỏ, module có dữ liệu mà không được chọn.
 mod modules;
+// Tài khoản, nhóm, token SCIM bản cũ còn có.
+mod scim;
+// Webhook người của khách cha dựng ở khách con bằng bản 0.9.
+mod child_webhooks;
+// Khách ở database riêng, lượt dời / gộp khách của bản 0.9 còn dở hay đã xong.
+mod moved_tenants;
 // Token bản cũ cấp còn dùng được sau khi nâng (ngay, hay sau một lần refresh, tuỳ bản cũ).
 mod tokens;
 use autoxide_kernel::config::DatabaseBackend;
@@ -568,7 +574,9 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
             .await;
         assert_eq!(key.status, 201, "api key: {}", key.body);
         let api_key = key.body["data"]["key"].as_str().unwrap().to_owned();
-        let sample = write_sample(&api, &access).await;
+        let mut sample = write_sample(&api, &access).await;
+        let scim = scim::Provisioned::write(&api, &access, old_version).await;
+        sample.paths.extend(scim.iter().flat_map(scim::Provisioned::paths));
         let paths = &sample.paths;
         let mut before = Vec::new();
         for path in paths {
@@ -713,6 +721,9 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
             }
         }
         assert!(problems.is_empty(), "{} difference(s):\n{}", problems.len(), problems.join("\n"));
+        if let Some(scim) = &scim {
+            scim.assert_gone(&api, &access).await;
+        }
         // Nội dung file bản cũ lưu (thư mục dữ liệu chung) tải về được, đúng từng byte.
         assert_eq!(api.download(&sample.file, &access).await, (200, CONTENT.to_vec()), "the old file");
         // Mọi role đọc được, kể cả `admin` dựng sẵn của bản cũ.
@@ -786,6 +797,9 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         }
         assert!(problems.is_empty(), "{} difference(s) after the rollback:\n{}", problems.len(), problems.join("\n"));
         assert_eq!(api.download(&sample.file, &access).await, (200, CONTENT.to_vec()), "the file after the rollback");
+        if let Some(scim) = &scim {
+            scim.assert_empty_after_rollback(&api, &access).await;
+        }
         drop(old_server);
     })
     .await

@@ -148,7 +148,7 @@ async fn tran_rieng_tung_route_tra_413_dung_problem() {
                 request = if announced {
                     request.header("content-length", &body.len().to_string()).bytes(body)
                 } else {
-                    request.chunks(body.chunks(100).map(<[u8]>::to_vec))
+                    request.chunks(body.chunks(100).map(<[u8]>::to_vec).collect::<Vec<_>>())
                 };
                 let answer = request.send().await.unwrap();
                 assert_too_large(&answer, SMALL, &case);
@@ -183,30 +183,6 @@ async fn tran_rieng_tung_route_tra_413_dung_problem() {
         assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         assert_eq!(answer.json()["data"], LARGE);
         assert_too_large(&upload(LARGE + 1).await, LARGE, "trần lớn");
-    })
-    .await
-    .unwrap();
-}
-
-/// Field GraphQL chạy chính handler REST: cùng trần, dù thân của cả request GraphQL có trần riêng lớn hơn.
-#[tokio::test]
-async fn field_graphql_cung_tran() {
-    TestDatabase::run(async |test| {
-        let runs = Runs::default();
-        let app = app(test, &runs).await;
-        let call = async |length: usize| {
-            let query = "mutation($text: String!) { limited_small(input: {text: $text}) }";
-            let body = json!({"query": query, "variables": {"text": "x".repeat(length)}});
-            let answer =
-                app.post("/api/v1/graphql").token("ada").json(body).unchecked().send().await;
-            answer.unwrap().json()
-        };
-        let accepted = call(10).await;
-        assert_eq!(accepted["data"]["limited_small"], 10, "{accepted}");
-        assert_eq!(runs.load(Ordering::SeqCst), 1);
-        let refused = call(SMALL).await;
-        assert_eq!(refused["errors"][0]["extensions"]["code"], "payload_too_large", "{refused}");
-        assert_eq!(runs.load(Ordering::SeqCst), 1, "handler không chạy");
     })
     .await
     .unwrap();

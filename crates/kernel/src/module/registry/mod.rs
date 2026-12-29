@@ -4,8 +4,8 @@
 
 mod contributed;
 mod order;
+mod read;
 mod resource_events;
-mod sandbox;
 mod start;
 
 use jiff::SignedDuration;
@@ -97,16 +97,14 @@ pub struct Modules {
     dns: crate::tenancy::domains::DnsSlot,
     /// The organization tree a module publishes, filled in after every module has started.
     orgs: crate::tenancy::domains::OrgSlot,
-    /// What moving a tenant needs (modules, control-plane tables, migrations); filled in after every module
+    /// What the lifecycle of a tenant needs (modules, control-plane tables, migrations); filled in after every module
     /// has started.
-    moves: crate::tenancy::moves::MoveSetup,
+    setup: crate::tenancy::setup::TenantSetup,
     /// Modules that have job / event tables, for the backlog metrics over REST; filled in after
     /// startup.
     backlog: crate::job::backlog::BacklogModules,
     /// The database registry; available after [`start`](Self::start).
     tenancy: Option<crate::tenancy::DatabaseRegistry>,
-    /// The sandbox copy registry.
-    sandbox: crate::tenancy::sandbox::SandboxCatalog,
     /// The retention period of the sync change stream (`AUTOXIDE_SYNC_RETENTION_DAYS`).
     sync_keep: SignedDuration,
     /// How long a row stays in a module's trash (`AUTOXIDE_TRASH_RETENTION_DAYS`).
@@ -114,7 +112,7 @@ pub struct Modules {
     /// Modules present in the binary but not enabled by `AUTOXIDE_MODULES` (`Modules::select`).
     pub(super) inactive: Vec<super::InactiveModule>,
     /// The turned-off modules themselves (dormant mode): their declarations (tables, migrations,
-    /// split / merge policy) and [`Module::dormant`](super::Module::dormant).
+    /// sealed columns) and [`Module::dormant`](super::Module::dormant).
     pub(super) dormant: Vec<Loaded>,
     /// The account-deletion handlers turned-off modules registered in `dormant`, filled at `start`.
     dormant_subscriptions: Vec<(&'static str, crate::event::Subscription)>,
@@ -155,7 +153,7 @@ impl Modules {
         let seeds = crate::tenancy::admin::Seeds::default();
         let dns = crate::tenancy::domains::DnsSlot::default();
         let orgs = crate::tenancy::domains::OrgSlot::default();
-        let moves = crate::tenancy::moves::MoveSetup::default();
+        let setup = crate::tenancy::setup::TenantSetup::default();
         let backlog = crate::job::backlog::BacklogModules::default();
         let mut all: Vec<Loaded> = vec![
             Loaded::new(Box::new(crate::builtin::KernelModule::new(
@@ -168,7 +166,7 @@ impl Modules {
                     seeds: seeds.clone(),
                     dns: dns.clone(),
                     orgs: orgs.clone(),
-                    moves: moves.clone(),
+                    setup: setup.clone(),
                 },
                 backlog.clone(),
             ))),
@@ -251,17 +249,8 @@ impl Modules {
             declared_org_settings.extend(declared);
         }
         let org_settings = crate::tenancy::OrgSettingCatalog::new(declared_org_settings);
-        let declared = modules
-            .iter()
-            .map(|module| {
-                (
-                    module.name(),
-                    module.manifest().always_enabled,
-                    module.manifest().features,
-                    module.manifest().limits,
-                )
-            })
-            .collect();
+        let declared =
+            modules.iter().map(|module| (module.name(), module.manifest().limits)).collect();
         let (entitlement_catalog, entitlement_problems) =
             crate::entitlement::EntitlementCatalog::build(declared);
         problems.extend(entitlement_problems);
@@ -282,12 +271,8 @@ impl Modules {
         problems.extend(export_problems);
         let declared =
             modules.iter().map(|module| (module.name(), module.manifest().unstable.content));
-        let (contents, content_problems) = crate::contracts::content::Contents::build(
-            declared.collect(),
-            &events,
-            &permissions,
-            entitlements.clone(),
-        );
+        let (contents, content_problems) =
+            crate::contracts::content::Contents::build(declared.collect(), &events, &permissions);
         problems.extend(content_problems);
         for module in &modules {
             let manifest = module.manifest();
@@ -359,10 +344,9 @@ impl Modules {
                 contents,
                 dns,
                 orgs,
-                moves,
+                setup,
                 backlog,
                 tenancy: None,
-                sandbox: Default::default(),
                 sync_keep: SignedDuration::from_hours(24 * 30),
                 trash_keep: crate::time::Duration::from_days(
                     crate::db::trash::DEFAULT_RETENTION_DAYS,
@@ -484,8 +468,7 @@ impl Modules {
         self.dns.fill(Some(lookup));
     }
 
-    /// Per-tenant entitlements: the enforcement layer used by HTTP, MCP, the worker and the event
-    /// dispatcher.
+    /// The limits per tenant, as modules reserve and count against them.
     pub fn entitlements(&self) -> crate::entitlement::EntitlementsHandle {
         self.entitlements.clone()
     }
@@ -501,13 +484,11 @@ impl Modules {
         self.tenancy.clone()
     }
 
-    /// Every sealed column the modules declare ([`Relocation::sealed`](crate::tenancy::Relocation::sealed), the
-    /// kernel's included): what `autoxide secrets reseal` encrypts again. Call after [`start`](Self::start).
-    pub fn sealed_columns(
-        &self,
-    ) -> Result<Vec<crate::tenancy::relocate::SealedColumn>, ModuleError> {
-        let policies = self.moves.policies().map_err(|error| ModuleError(error.message()))?;
-        Ok(policies.sealed_columns().to_vec())
+    /// Every sealed column the modules declare ([`Manifest::sealed`](super::Manifest::sealed), the kernel's and the
+    /// turned-off modules' included): what `autoxide secrets reseal` encrypts again. Call after
+    /// [`start`](Self::start).
+    pub fn sealed_columns(&self) -> Result<Vec<crate::secret::SealedColumn>, ModuleError> {
+        self.setup.sealed().map(<[_]>::to_vec).map_err(|error| ModuleError(error.message()))
     }
 
     /// The database registry, available after [`start`](Self::start).
@@ -547,7 +528,7 @@ impl Modules {
     }
 }
 
-// Bỏ sổ module thì giải phóng mọi service của module, và cùng chúng sổ database cùng mọi pool placement.
+// Bỏ sổ module thì giải phóng mọi service của module, và cùng chúng sổ khách và database.
 //
 // Các "sổ chung" của kernel (tài nguyên, dữ liệu cá nhân, …) được trao cho module lúc `start` và module cũng góp service của mình vào đó:
 // service giữ sổ, sổ giữ service — một vòng `Arc` không bao giờ về 0. Sổ module là chủ thật của mọi service, nên khi

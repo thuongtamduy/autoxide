@@ -28,13 +28,14 @@ mod retain;
 pub(crate) mod schema;
 mod sealing;
 mod store;
+mod tenant_key;
 
 pub use anchor::{AuditAnchor, Checkpoint};
-pub(crate) use errors::data_key_changed;
+pub(crate) use errors::{data_key_changed, key_store_not_configured};
 pub use local::LocalKeyProvider;
 pub(crate) use local::{KEK_PURPOSE, LOCAL_PROVIDER, file_name as key_file_name, kek_marker};
 pub(crate) use probe::KeysProbe;
-pub use provider::{KeyCheck, KeyProvider, WrapKey};
+pub use provider::{KeyCheck, KeyProvider, KeyVersion, WrapKey};
 pub(crate) use retain::{delete_unretained, mark_tenant_key_destroyed, unretained_count};
 pub(crate) use store::check_purpose;
 pub use store::{ACTIVE_TTL, DataKey, DataKeys, DataKeysOn, KeyCount, KeyKind, TenantKeyState};

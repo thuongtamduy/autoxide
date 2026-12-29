@@ -4,7 +4,8 @@
 //! records of other modules; `m0006_public_files` marks files as public; `m0007_withheld_files` hides the files of a
 //! record; `m0008_copied_files` marks the copies a split makes; `m0009_image_dimensions` keeps the width and height of
 //! images; `m0010_kept_and_borrowed_files` marks the links whose file must stay or was only borrowed; `m0011_evidence`
-//! keeps copies of files as evidence; `m0012_stored_files` dates files and names those a module stored itself.
+//! keeps copies of files as evidence; `m0012_stored_files` dates files and names those a module stored itself;
+//! `m0013_evidence_scan` ties waiting evidence to its virus scan; `m0014_drop_split_marks` drops the marks of a split.
 
 mod m0001_create_files;
 mod m0002_tenant_list_index;
@@ -18,6 +19,8 @@ mod m0009_image_dimensions;
 mod m0010_kept_and_borrowed_files;
 mod m0011_evidence;
 mod m0012_stored_files;
+mod m0013_evidence_scan;
+mod m0014_drop_split_marks;
 
 use autoxide_kernel::migration::Migration;
 
@@ -35,5 +38,7 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0010_kept_and_borrowed_files::Migration),
         Box::new(m0011_evidence::Migration),
         Box::new(m0012_stored_files::Migration),
+        Box::new(m0013_evidence_scan::Migration),
+        Box::new(m0014_drop_split_marks::Migration),
     ]
 }

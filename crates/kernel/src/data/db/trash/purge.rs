@@ -178,7 +178,7 @@ where
                     }
                     Err(error) => Err(error),
                 };
-                // Lỗi của một khách (đang dời, nơi lưu hỏng…) không chặn khách khác; job báo lỗi ở cuối để chạy lại.
+                // Lỗi của một khách (nơi lưu hỏng…) không chặn khách khác; job báo lỗi ở cuối để chạy lại.
                 if let Err(error) = result {
                     tracing::warn!(tenant = %tenant_id, code = error.code(), "purging the trash of a tenant failed");
                     failure.get_or_insert(error);

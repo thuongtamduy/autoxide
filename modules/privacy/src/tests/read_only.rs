@@ -1,18 +1,13 @@
-//! Khách chỉ đọc (người vận hành đặt, hay gói ở mức chỉ đọc): chủ thể vẫn rút đồng ý và gửi yêu cầu về dữ liệu của mình
+//! Khách chỉ đọc (người vận hành đặt): chủ thể vẫn rút đồng ý và gửi yêu cầu về dữ liệu của mình
 //! được, nhân sự ghi thay, xử lý, đóng yêu cầu và xoá dữ liệu được; CHO đồng ý và việc khác thì bị chặn như thường —
 //! trên database gate đang chọn.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
-use autoxide_kernel::error::Error;
 use autoxide_kernel::privacy::{Subject, SubjectConsents};
-use autoxide_kernel::tenancy::{OrgId, TenantId};
+use autoxide_kernel::tenancy::OrgId;
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::entitlement::{
-    Entitlements, Limit, TenantAccess, TenantEntitlements,
-};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
@@ -24,37 +19,6 @@ use super::{ADA, ALL, DPO, events, lock_out, purpose, rest};
 use crate::api::{Consents, ContactConfirmations, Subjects};
 
 const EMAIL: &str = "walk.in@example.com";
-
-/// Gói có module `privacy`; `locked` → thuê bao chỉ đọc.
-#[derive(Default)]
-struct Plan(AtomicBool);
-
-#[autoxide_kernel::async_trait]
-impl Entitlements for Plan {
-    async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        let mut plan = TenantEntitlements::default().enable_module("privacy");
-        if self.0.load(Ordering::SeqCst) {
-            plan.access = TenantAccess::ReadOnly;
-        }
-        Ok(Arc::new(plan))
-    }
-
-    async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn confirm(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn release(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-}
 
 /// Gửi không đăng nhập, nêu khách bằng header.
 async fn public(app: &TestApp, path: &str, body: Value) -> (StatusCode, Value) {
@@ -94,24 +58,21 @@ async fn breach_register(app: &TestApp) {
     dpo.cancel().await.unwrap();
 }
 
-async fn check(by_plan: bool) {
+#[tokio::test]
+async fn khach_chi_doc_van_rut_dong_y_duoc() {
     TestDatabase::run(async |test| {
-        let plan = Arc::new(Plan::default());
-        // Module giữ dữ liệu về người không tài khoản, gói của khách không có nó: vẫn phải được hỏi.
+        // Module giữ dữ liệu về người không tài khoản.
         let forms = Arc::new(Store::default());
         // Đủ mọi quyền nhưng chỉ ở một nhánh, không ở gốc của khách.
         let grants = ALL.map(|name| {
             (name.to_owned(), Grant::new(OrgId::from_uuid(Uuid::now_v7()), Scope::Subtree))
         });
         let branch = Principal::with_grants(Uuid::from_u128(0xb4a), grants);
-        let entitlements: Arc<dyn Entitlements> = plan.clone();
         let app = TestApp::builder(test)
             .tenant("acme")
-            .user("platform", 1, &["kernel.tenants.manage", "kernel.tenants.read"])
             .user_in("acme", "ada", ADA, &[])
             .user_in("acme", "dpo", DPO, &ALL)
             .principal_in("acme", "branch", branch)
-            .provide::<dyn Entitlements>(entitlements)
             .module(Holder("forms", forms.clone()))
             .module(crate::module())
             .build()
@@ -153,14 +114,7 @@ async fn check(by_plan: bool) {
         let mails = app.api::<dyn ContactConfirmations>().unwrap();
         let contact = mails.contact_confirmation(&tenant, guarded).await.unwrap().unwrap().token;
 
-        if by_plan {
-            plan.0.store(true, Ordering::SeqCst);
-        } else {
-            let path = format!("/api/v1/kernel/tenants/{}", tenant.id());
-            let body = json!({"read_only": true});
-            let answer = app.patch(&path).token("platform").json(body).send().await.unwrap();
-            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
-        }
+        app.set_read_only("acme", true).await.unwrap();
 
         // Tài khoản bị khoá vì người lạ có thể đã giữ: đồng ý ghi trước đó vẫn bị vô hiệu.
         let users = app.api::<dyn Consents>().unwrap();
@@ -246,7 +200,7 @@ async fn check(by_plan: bool) {
         let reason = json!({"reason": "Came in person."});
         let (_, body) = rest(&app, "POST", &path, "dpo", Some(reason)).await;
         assert_ne!(body["code"], "tenant_read_only", "{body}");
-        // Xuất rồi xoá người không tài khoản: tới cả module ngoài gói.
+        // Xuất rồi xoá người không tài khoản: tới cả module khác.
         forms.add(&tenant, guest.clone(), "quote request");
         let value = json!({"value": EMAIL});
         let path = format!("/subjects/{id}/export");
@@ -256,7 +210,7 @@ async fn check(by_plan: bool) {
         let path = format!("/subjects/{id}/erase");
         let (status, body) = rest(&app, "POST", &path, "dpo", Some(value)).await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
-        assert!(forms.texts().is_empty(), "module ngoài gói cũng phải xoá");
+        assert!(forms.texts().is_empty(), "module khác cũng phải xoá");
         breach_register(&app).await;
         // Dấu không thay cho permission.
         let path = format!("/subjects/{}/erase", Uuid::now_v7());
@@ -273,14 +227,4 @@ async fn check(by_plan: bool) {
     })
     .await
     .unwrap();
-}
-
-#[tokio::test]
-async fn nguoi_van_hanh_dat_chi_doc_van_rut_dong_y_duoc() {
-    check(false).await;
-}
-
-#[tokio::test]
-async fn goi_chi_doc_van_rut_dong_y_duoc() {
-    check(true).await;
 }

@@ -1,5 +1,6 @@
 // Bảng những gì `Routes` đánh dấu theo từng endpoint: header `no_store` / `no_index`, trần thân request
-// (`Routes::body_limit`, lớp `body_limit` đọc), và "chạy cả khi khách chỉ đọc" (`Routes::allowed_while_read_only`).
+// (`Routes::body_limit`, lớp `body_limit` đọc), "chạy cả khi khách chỉ đọc" (`Routes::allowed_while_read_only`), và "chỉ
+// đọc dù method là `POST`" (`Routes::reads_only`).
 //
 // `Cache-Control: no-store` / `X-Robots-Tag: noindex` của `Routes::no_store` / `Routes::no_index` cho MỌI response
 // của route đã đánh dấu, kể cả response không tới được route: gate của kernel từ chối, giới hạn request, thân quá lớn,
@@ -16,6 +17,7 @@ use axum::response::Response;
 use utoipa::openapi::path::Paths;
 
 use super::endpoint::{documented_methods, nested_path};
+use crate::access::ReadsOnly;
 
 /// What one endpoint asks the outer layers for: headers on all its responses, its own request body limit.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -24,8 +26,11 @@ pub(crate) struct RouteMarks {
     pub(crate) no_index: bool,
     /// Largest request body in bytes; `None`: the shared limit.
     pub(crate) body_limit: Option<usize>,
-    /// Runs while the tenant is read-only, by its status or by its plan.
+    /// Runs while the tenant is read-only.
     pub(crate) while_read_only: bool,
+    /// Changes nothing, whatever its method: a caller with read-only access may call it, and it runs while the tenant
+    /// is read-only.
+    pub(crate) reads_only: bool,
 }
 
 impl RouteMarks {
@@ -33,8 +38,14 @@ impl RouteMarks {
         self.no_store |= other.no_store;
         self.no_index |= other.no_index;
         self.while_read_only |= other.while_read_only;
+        self.reads_only |= other.reads_only;
         // Lần gọi sau thắng: `body_limit` đặt lại trần của mọi route đã thêm tới lúc đó.
         self.body_limit = other.body_limit.or(self.body_limit);
+    }
+
+    /// Whether the endpoint runs while the tenant is read-only.
+    pub(crate) fn runs_while_read_only(self) -> bool {
+        self.while_read_only || self.reads_only
     }
 
     pub(crate) fn apply(self, headers: &mut HeaderMap) {
@@ -74,7 +85,7 @@ impl Marked {
 
     /// Whether any route is marked to run while the tenant is read-only.
     pub(super) fn any_while_read_only(&self) -> bool {
-        self.routes.values().any(|mark| mark.while_read_only)
+        self.routes.values().any(|mark| mark.runs_while_read_only())
     }
 
     /// The marks of the route axum matched for `request`.
@@ -100,17 +111,22 @@ pub(super) async fn apply(marked: Arc<Marked>, request: Request, next: Next) -> 
 }
 
 /// Module layer, outside every layer that looks at the request's tenant: puts [`AllowedWhileReadOnly`] on a request to
-/// a route marked with `Routes::allowed_while_read_only`. The one place the mark is applied; the tenant's status
-/// (`tenancy::ensure_writable`) and its plan (`entitlement::gate`) both read it from the request.
+/// a route marked with `Routes::allowed_while_read_only` or `Routes::reads_only`, and [`ReadsOnly`] on one marked with the
+/// latter. The one place the marks are applied; the tenant's status (`tenancy::ensure_writable`) and the caller's read-only access (the `Principal` extractor) read them from the request.
 //
-// Lớp của module (không phải lớp ngoài cùng của app): lệnh GraphQL và lệnh trong lô đồng bộ chạy thẳng router của module.
+// Lớp của module (không phải lớp ngoài cùng của app): lệnh trong lô đồng bộ chạy thẳng router của module.
 pub(super) async fn allow_while_read_only(
     marked: Arc<Marked>,
     mut request: Request,
     next: Next,
 ) -> Response {
-    if marked.of(&request).is_some_and(|mark| mark.while_read_only) {
-        request.extensions_mut().insert(crate::tenancy::AllowedWhileReadOnly);
+    if let Some(mark) = marked.of(&request) {
+        if mark.runs_while_read_only() {
+            request.extensions_mut().insert(crate::tenancy::AllowedWhileReadOnly);
+        }
+        if mark.reads_only {
+            request.extensions_mut().insert(ReadsOnly);
+        }
     }
     next.run(request).await
 }

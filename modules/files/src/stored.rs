@@ -3,8 +3,8 @@
 //! - Không phải lượt tải lên: không dòng `files_uploads`, không người dùng nào phải gửi nội dung. Còn lại đi đúng đường của
 //!   lượt tải lên: cùng luật tên, cùng trần cỡ và loại nội dung của máy chủ và của khách (`limits_for`), loại thật đọc từ nội
 //!   dung (`sniff.rs`), cùng hạn mức dung lượng, cùng hàng quét virus và ảnh thu nhỏ, cùng nơi lưu theo khách, cùng event.
-//! - File luôn thuộc MỘT bản ghi của module, gắn trong cùng transaction với dòng file: bản ghi quyết ai xem được, đi đâu khi
-//!   tách / gộp khách (nên file không cần đơn vị tổ chức riêng), và lúc nào nó hết việc — không bao giờ có file không ai dọn.
+//! - File luôn thuộc MỘT bản ghi của module, gắn trong cùng transaction với dòng file: bản ghi quyết ai xem được (nên
+//!   file không cần đơn vị tổ chức riêng) và lúc nào nó hết việc — không bao giờ có file không ai dọn.
 //!   Người tải lên (`NewFile::uploaded_by`) là tuỳ chọn; không có thì file không chủ như file của tài khoản đã xoá.
 //! - `key` của module trên bản ghi (`files_attachments.stored_key`) chống lưu hai lần: gọi lại (job thử lại, hai máy chủ) trả
 //!   file đã lưu. Khoá theo tên (`lock_key`) xếp hàng hai lần gọi trên cùng bản ghi và khoá.
@@ -43,8 +43,7 @@ impl RecordFiles {
     ///
     /// **It belongs to the record**, attached from the start: read it with
     /// [`Attachments::list`](crate::api::Attachments::list) and [`open`](crate::api::Attachments::open). So there is no
-    /// organization unit to give: the record has one, the module checks access to it, and the file goes where the record goes
-    /// when tenants are split or merged. It is not in anyone's own files unless [`NewFile::uploaded_by`] says so. Withdraw or
+    /// organization unit to give: the record has one, and the module checks access to it. It is not in anyone's own files unless [`NewFile::uploaded_by`] says so. Withdraw or
     /// delete the record and the file goes to the trash; [`NewFile::delete_after`] deletes it at a date.
     ///
     /// **Calling again is safe**: with the same `key` on the same record it answers with the file stored first, whatever the
@@ -63,9 +62,9 @@ impl RecordFiles {
     /// Writes to the storage and commits a transaction of its own: never call it inside a write transaction of the module.
     /// Refused content: a validation error, `files.type_not_allowed` or `files.type_mismatch`; an uploader without an account:
     /// `files.uploader_unknown`; storage full:
-    /// `limit_exceeded`. When the `files` module is turned off: `503 files.not_running`. While the tenant is being split, merged
-    /// or moved: `503 tenant_maintenance`; try again. Only work that is not a request or a job of the tenant can meet this, and
-    /// it must open the tenant right before calling: a [`TenantContext`] kept from before the split does not know of it.
+    /// `limit_exceeded`. When the `files` module is turned off: `503 files.not_running`. While the tenant
+    /// is still being prepared: `503 tenant_maintenance`; try again. Only work that is not a request or a job of the tenant
+    /// can meet this.
     ///
     /// ```no_run
     /// # use autoxide_files::api::{NewFile, RecordFiles, RecordKey};
@@ -150,8 +149,8 @@ impl FileService {
         Ok(Some(file))
     }
 
-    /// File đã lưu với khoá `key` trên `record`. File quá hạn mà job dọn chưa xoá thì xoá luôn rồi tìm tiếp (hai file cùng khoá sau
-    /// một lượt gộp thì xoá cả hai): trả nó thì module tưởng đã lưu file mới, và lượt dọn kế xoá nó. Còn bản ghi phải giữ thì nó
+    /// File đã lưu với khoá `key` trên `record`. File quá hạn mà job dọn chưa xoá thì xoá luôn rồi tìm tiếp (có hai file cùng
+    /// khoá thì xoá cả hai): trả nó thì module tưởng đã lưu file mới, và lượt dọn kế xoá nó. Còn bản ghi phải giữ thì nó
     /// vẫn là file của khoá này.
     async fn stored_before(
         &self,
@@ -167,7 +166,7 @@ impl FileService {
         let mut missing = None;
         loop {
             let read = tenant.db().read_latest();
-            // Bản ghi dùng chung hai khách, mỗi khách lưu một file cùng khoá, rồi gộp: có hai. Luôn trả một, file cũ hơn.
+            // Dữ liệu từ bản 0.9 có thể có hai file cùng khoá trên một bản ghi. Luôn trả một, file cũ hơn.
             let links = read.find::<AttachmentRow>().filter(stored_as(record, key));
             let Some(link) = links.order_asc(AttachmentRow::FILE_ID).one().await? else {
                 return Ok(None);
@@ -193,7 +192,7 @@ impl FileService {
     }
 
     /// Người tải lên mà module nêu phải là tài khoản thuộc khách này (có ở đây, hay đang có quyền vào từ khách khác). `files` nêu chủ
-    /// file cho lượt quét người đã mất tài khoản: một ID gõ sai sẽ bị coi là tài khoản đã xoá, và MỌI module xoá thứ mang ID đó.
+    /// file cho lượt quét người đã xoá tài khoản: một ID gõ sai có thể là của người lạ, và file sẽ mất theo tài khoản của họ.
     async fn require_uploader(
         &self,
         tenant: &TenantContext,
@@ -261,7 +260,6 @@ impl FileService {
             deleted_by: None,
             published_at: None,
             withheld_at: None,
-            copied_from: None,
             width: None,
             height: None,
             expires_at: new.expires_at,
@@ -299,7 +297,6 @@ impl FileService {
             hidden: None,
             kept: None,
             borrowed: None,
-            lent_elsewhere: None,
             stored_key: Some(new.key.clone()),
         };
         transaction.insert(link).exec().await?;

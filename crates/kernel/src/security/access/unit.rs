@@ -50,6 +50,19 @@ impl Principal {
         permission: &P,
     ) -> Result<OrgId, Error> {
         let permission = permission.as_ref();
+        let refused = match self.default_unit_alone(db, permission).await {
+            Ok(unit) => return Ok(unit),
+            Err(refused) => refused,
+        };
+        let Some(alone) = self.alone() else { return Err(refused) };
+        Err(super::who_lacks(refused, alone.default_unit_alone(db, permission).await))
+    }
+
+    async fn default_unit_alone<D: crate::db::Executor>(
+        &self,
+        db: &D,
+        permission: &Permission,
+    ) -> Result<OrgId, Error> {
         let grants = self.role_grants(permission);
         if grants.is_empty() {
             return Err(self.refuse(permission));

@@ -16,7 +16,7 @@ async fn app(test: &TestDatabase) -> TestApp {
     TestApp::builder(test)
         .setting("AUTOXIDE_FILES_DIR", dir.to_str().unwrap())
         .tenant("a")
-        .tenant_dedicated("b")
+        .tenant("b")
         // Khách `c` chung database với `a`: chỉ cột `tenant_id` tách hai bên.
         .tenant("c")
         .user_in("a", "ada", 0xada, &["files.upload"])
@@ -100,7 +100,7 @@ async fn nguoi_quan_ly_thay_file_cua_moi_nguoi_trong_khach() {
             (status, denied["code"].as_str()),
             (StatusCode::FORBIDDEN, Some("permission_denied"))
         );
-        // Khách `b` (database riêng) và `c` (database chung với `a`): người quản lý của `a` không thấy file của họ,
+        // Khách `b` và `c`: người quản lý của `a` không thấy file của họ,
         // kể cả khi nêu `owner_id` của họ; người quản lý của `c` chỉ thấy file của `c`.
         let (_, bob) = rest(&app, "bob", "").await;
         assert_eq!(ids(&bob).len(), 1);

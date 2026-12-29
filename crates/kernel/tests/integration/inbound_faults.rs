@@ -1,10 +1,11 @@
-//! Webhook nhận vào khi mọi thứ không suôn sẻ: hai khách cùng secret sau lượt tách, khách bị chặn, bên nhận hỏng hay trả lời
+//! Webhook nhận vào khi mọi thứ không suôn sẻ: hai khách cùng secret, khách bị chặn, bên nhận hỏng hay trả lời
 //! lạ, header lạ, trần tần suất chung, log. Module thử `mart` nhận đơn MỚI của một sàn: chỉ có chữ ký, không có bản ghi nào để
 //! tra trước. Chạy trên cả SQLite và Postgres.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::db::TenantTx;
@@ -15,9 +16,9 @@ use autoxide_kernel::inbound::{
 use autoxide_kernel::migration::{Migration, Plan, Table, schema};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::secret::{constant_time_eq, hex, hmac_sha256};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, Relocation, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_testkit::{FakePlans, TestApp, TestAppBuilder, TestDatabase, TestResponse};
+use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase, TestResponse};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -64,9 +65,7 @@ impl Mart {
 
 impl Module for Mart {
     fn manifest(&self) -> Manifest {
-        Manifest::new("mart", "Orders of marketplaces.")
-            .migrations(|| vec![Box::new(Tables)])
-            .relocation(Relocation::new().by_org(&["mart_orders"]))
+        Manifest::new("mart", "Orders of marketplaces.").migrations(|| vec![Box::new(Tables)])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -193,9 +192,12 @@ async fn send_from(
 }
 
 async fn send(app: &TestApp, path: &str, secret: &str, body: Value) -> (u16, String) {
-    let answer = send_from(app, "203.0.113.7", path, secret, body, &[]).await;
+    code_or_text(&send_from(app, "203.0.113.7", path, secret, body, &[]).await)
+}
+
+fn code_or_text(answer: &TestResponse) -> (u16, String) {
     if answer.header_all("content-type") == ["application/problem+json"] {
-        code(&answer)
+        code(answer)
     } else {
         (answer.status_code().as_u16(), answer.text())
     }
@@ -213,7 +215,6 @@ fn builder<'t>(test: &'t TestDatabase, mart: &Mart) -> TestAppBuilder<'t> {
     TestApp::builder(test)
         .setting("AUTOXIDE_HTTP_CLIENT_IP_HEADER", "x-client-ip")
         .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
-        .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "5")
         .module(mart.clone())
         .tenant("a")
 }
@@ -231,112 +232,162 @@ async fn status(app: &TestApp, tenant: &TenantContext, status: &str) {
     app.registry().invalidate(tenant.id());
 }
 
-/// `a` tách ra `b`; hai khách dùng chung một tài khoản ở nhà cung cấp nên cùng secret.
-async fn split(app: &TestApp, mart: &Mart) -> (TenantContext, TenantContext) {
-    app.skip_relocation_wait().unwrap();
-    let a = app.tenant("a").await.unwrap();
-    let north = OrgId::from_uuid(Uuid::now_v7());
-    let write = autoxide_testkit::all_tenants(a.database()).begin_write().await.unwrap();
-    let root = OrgTree::insert_root(&write, a.id()).await.unwrap();
-    OrgTree::insert(&write, a.id(), north, root, 8).await.unwrap();
-    write.commit().await.unwrap();
-    let b = app.split_tenant("a", north, "b", "spare").await.unwrap();
-    mart.sign_for(&a, "secret");
-    mart.sign_for(&b, "secret");
-    app.registry().invalidate(a.id());
-    (app.tenant("a").await.unwrap(), b)
-}
-
-/// Khách cấp địa chỉ không nhận được lúc này (đang dời, tạm khoá, gói không có module): thông báo của nó không bao giờ rơi
-/// sang khách tách ra từ nó, dù khách đó kiểm chữ ký thấy đúng.
+/// Khách không nhận được lúc này (đang được dựng, tạm khoá): nhà cung cấp được bảo gửi lại hay nhận đúng lý
+/// do, và khách khác dùng chung secret không bao giờ nhận thay.
 #[tokio::test]
 async fn khach_bi_chan_thi_thong_bao_khong_roi_sang_khach_khac() {
     TestDatabase::run(async |test| {
-        let (mart, plans) = (Mart::default(), FakePlans::default());
-        let app = builder(test, &mart).placement("spare").plans(&plans).build().await.unwrap();
-        let (a, b) = split(&app, &mart).await;
+        let mart = Mart::default();
+        let app = builder(test, &mart).tenant("b").build().await.unwrap();
+        let (a, b) = (app.tenant("a").await.unwrap(), app.tenant("b").await.unwrap());
+        for tenant in [&a, &b] {
+            mart.sign_for(tenant, "secret");
+        }
         let to_a = path_of(&app, &a, &SALES).await;
         let sale = async |id: &str| send(&app, &to_a, "secret", json!({"id": id})).await;
         assert_eq!(sale("first").await, received());
 
-        for state in ["moving", "maintenance"] {
-            status(&app, &a, state).await;
-            // Cả đơn mới lẫn đơn A đã nhận.
-            assert_eq!(sale("new").await, problem(503, "tenant_maintenance"), "{state}");
-            assert_eq!(sale("first").await, problem(503, "tenant_maintenance"), "{state}");
-        }
+        status(&app, &a, "provisioning").await;
+        // Cả đơn mới lẫn đơn A đã nhận.
+        assert_eq!(sale("new").await, problem(503, "tenant_maintenance"));
+        assert_eq!(sale("first").await, problem(503, "tenant_maintenance"));
         status(&app, &a, "suspended").await;
         assert_eq!(sale("new").await, problem(403, "tenant_suspended"));
-        // Người không ký đúng không biết được khách đang tạm khoá hay ngoài gói.
+        // Người không ký đúng không biết được khách đang tạm khoá.
         let forged = send(&app, &to_a, "wrong", json!({"id": "x"})).await;
-        assert_eq!(forged, problem(503, "inbound.not_accepted"));
+        assert_eq!(forged, problem(401, "inbound.refused"));
+
         status(&app, &a, "active").await;
-        plans.set_modules(a.id(), &["shop"]);
-        assert_eq!(sale("new").await, problem(403, "module_not_enabled"));
-
-        // Không phải của A (secret chỉ B có) thì tới B, dù A đang bị chặn.
-        mart.sign_for(&b, "only-b");
-        assert_eq!(send(&app, &to_a, "only-b", json!({"id": "of-b"})).await, received());
-        plans.set_modules(a.id(), &["mart"]);
         assert_eq!(sale("new").await, received());
-        assert_eq!(
-            (orders(&a).await, orders(&b).await),
-            (vec!["first".to_owned(), "new".to_owned()], vec!["of-b".to_owned()],)
-        );
+        assert_eq!(orders(&a).await, ["first", "new"]);
+        assert!(orders(&b).await.is_empty());
     })
     .await
     .unwrap();
 }
 
-/// Gộp: secret của khách bị gộp không đi theo. Tới khi khách nhận đặt secret, thông báo thật nhận 503 để được gửi lại — không
-/// phải 401, cũng không phải câu 2xx mà module chọn cho lời từ chối.
+/// Khách bị tạm khoá, đặt chỉ đọc hay xoá trong lúc máy chủ chờ thân của thông báo: không gì được ghi, như khi khách đã ở trạng thái đó
+/// từ trước.
 #[tokio::test]
-async fn sau_khi_gop_thong_bao_that_cho_toi_khi_dat_secret() {
+async fn khach_bi_chan_trong_luc_cho_than_thi_khong_ghi_gi() {
     TestDatabase::run(async |test| {
         let mart = Mart::default();
-        let app = builder(test, &mart).placement("spare").build().await.unwrap();
-        let (a, b) = split(&app, &mart).await;
-        mart.sign_for(&b, "secret-of-b");
-        let (sales, polite) = (path_of(&app, &b, &SALES).await, path_of(&app, &b, &POLITE).await);
-        app.merge_tenant("b", "a", OrgId::from_uuid(a.id().as_uuid())).await.unwrap();
-        app.registry().invalidate(b.id());
-        app.registry().invalidate(a.id());
-        // Khách nhận có secret khác, rồi khách nhận chưa đặt gì.
-        for clear in [false, true] {
-            if clear {
-                mart.0.lock().unwrap().clear();
+        let app = builder(test, &mart).build().await.unwrap();
+        let a = app.tenant("a").await.unwrap();
+        mart.sign_for(&a, "s");
+        let path = path_of(&app, &a, &SALES).await;
+        let states = [
+            ("read-only", problem(403, "tenant_read_only")),
+            ("suspended", problem(403, "tenant_suspended")),
+            ("provisioning", problem(503, "tenant_maintenance")),
+            ("deleted", problem(404, "inbound.webhook_unknown")),
+        ];
+        for (state, expected) in states {
+            let body = json!({"id": state}).to_string();
+            let request = app.post(&path).without_idempotency_key();
+            let request = request.header("x-signature", &signature("s", &body));
+            let (asked, changed) = (Arc::new(AtomicBool::new(false)), Arc::default());
+            let (asks, ready): (_, Arc<AtomicBool>) = (Arc::clone(&asked), Arc::clone(&changed));
+            // Máy chủ hỏi mảnh đầu nghĩa là đã nhận địa chỉ và đang chờ thân: mảnh rỗng tới khi khách đổi trạng thái xong.
+            let mut rest = Some(body.into_bytes());
+            let request = request.chunks(std::iter::from_fn(move || {
+                asks.store(true, Ordering::SeqCst);
+                if ready.load(Ordering::SeqCst) { rest.take() } else { Some(Vec::new()) }
+            }));
+            let change = async {
+                while !asked.load(Ordering::SeqCst) {
+                    tokio::task::yield_now().await;
+                }
+                if state == "read-only" {
+                    app.set_read_only("a", true).await.unwrap();
+                } else {
+                    status(&app, &a, state).await;
+                }
+                changed.store(true, Ordering::SeqCst);
+            };
+            let (answer, ()) = futures_util::future::join(request.send(), change).await;
+            assert_eq!(code_or_text(&answer.unwrap()), expected, "{state}");
+            assert!(orders(&a).await.is_empty(), "{state}");
+            if state == "read-only" {
+                app.set_read_only("a", false).await.unwrap();
             }
-            for path in [&sales, &polite] {
-                let answer = send(&app, path, "secret-of-b", json!({"id": "late"})).await;
-                // `POLITE` nhận hai request mỗi phút: đếm một lần mỗi request, không phải mỗi khách được hỏi.
-                assert_eq!(answer, problem(503, "inbound.not_accepted"), "{path}");
-            }
+            status(&app, &a, "active").await;
         }
-        mart.sign_for(&a, "secret-of-b");
-        assert_eq!(send(&app, &sales, "secret-of-b", json!({"id": "late"})).await, received());
-        // Địa chỉ của chính khách, chưa từng tách hay gộp: lời từ chối như thường.
-        let own = path_of(&app, &app.default_tenant(), &POLITE).await;
-        let refused = send(&app, &own, "x", json!({"id": "x"})).await;
-        assert_eq!(refused, (200, r#"{"RspCode":"97"}"#.to_owned()));
+        assert_eq!(send(&app, &path, "s", json!({"id": "read-only"})).await, received());
     })
     .await
     .unwrap();
 }
 
-/// Khách giữ dữ liệu không mở được đúng lúc thông báo tới (đang được gộp tiếp): sổ tách / gộp vẫn cho biết dữ liệu đã đi, nên nhà
-/// cung cấp được bảo gửi lại, không phải nhận câu từ chối 2xx của module.
+/// Trần của webhook đếm riêng từng khách.
 #[tokio::test]
-async fn khach_giu_du_lieu_khong_mo_duoc_thi_bao_gui_lai() {
+async fn moi_khach_mot_bo_dem() {
     TestDatabase::run(async |test| {
         let mart = Mart::default();
-        let app = builder(test, &mart).placement("spare").build().await.unwrap();
-        let (a, b) = split(&app, &mart).await;
-        let polite = path_of(&app, &b, &POLITE).await;
-        app.merge_tenant("b", "a", OrgId::from_uuid(a.id().as_uuid())).await.unwrap();
-        app.registry().invalidate(b.id());
-        status(&app, &a, "merged").await;
-        let answer = send(&app, &polite, "secret", json!({"id": "1"})).await;
-        assert_eq!(answer, problem(503, "inbound.not_accepted"));
+        let app = builder(test, &mart).tenant("b").build().await.unwrap();
+        for slug in ["a", "b"] {
+            let tenant = app.tenant(slug).await.unwrap();
+            mart.sign_for(&tenant, "s");
+            let polite = path_of(&app, &tenant, &POLITE).await;
+            for id in ["1", "2"] {
+                assert_eq!(send(&app, &polite, "s", json!({"id": id})).await, received());
+            }
+            let limited = send(&app, &polite, "s", json!({"id": "3"})).await;
+            assert_eq!(limited, problem(429, "inbound.rate_limited"));
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Một đợt thông báo thật gửi cùng lúc trong khi máy chủ phải chờ: không cái nào bị trần chung chặn. Đợt đầu tới lúc máy chủ vừa khởi
+/// động (chưa đọc khoá gốc cũ, chỉ có khi đặt `AUTOXIDE_SECRET_KEY`), các đợt sau tới lúc bản nhớ của khách hết hạn, dù nhà cung cấp
+/// gọi qua tên miền nào, hay khi thân tới sau header.
+#[tokio::test]
+async fn dot_thong_bao_that_phai_cho_khong_bi_tran_chung_chan() {
+    TestDatabase::run(async |test| {
+        let mart = Mart::default();
+        let builder = steady(builder(test, &mart)).domain("a", "shop.test");
+        let builder = builder.setting("AUTOXIDE_SECRET_KEY", &"ab".repeat(32));
+        let app = builder.build().await.unwrap();
+        let a = app.tenant("a").await.unwrap();
+        mart.sign_for(&a, "s");
+        let sales = path_of(&app, &a, &SALES).await;
+        let waits = ["just started", "tenant", "other host", "tenant's host", "body"];
+        for (index, wait) in waits.into_iter().enumerate() {
+            let hosts: &[(&str, &str)] = match wait {
+                "other host" => &[("host", "api.platform.test")],
+                "tenant's host" => &[("host", "shop.test")],
+                _ => &[],
+            };
+            // Mỗi đợt một địa chỉ gọi, để đợt này không dùng hết trần của webhook ở đợt kia.
+            let ip = format!("203.0.113.{index}");
+            // Mỗi request tự xoá bản nhớ ngay trước khi chạy: request nào cũng phải chờ database. `join_all` chạy lượt đầu của mọi
+            // request rồi mới chạy tiếp cái đầu tiên, nên cả đợt cùng chờ, dù máy nhanh hay chậm.
+            let sent = (0..200).map(|number| {
+                let (app, a, sales, ip) = (&app, &a, &sales, &ip);
+                async move {
+                    if !matches!(wait, "just started" | "body") {
+                        app.registry().invalidate(a.id());
+                        app.registry().invalidate_domain("shop.test");
+                    }
+                    let body = json!({"id": format!("{index}-{number}")});
+                    let answer = if wait == "body" {
+                        let body = body.to_string();
+                        let request = app.post(sales).without_idempotency_key();
+                        let request = request.header("x-client-ip", ip);
+                        let request = request.header("x-signature", &signature("s", &body));
+                        request.chunks([body.into_bytes()]).send().await.unwrap()
+                    } else {
+                        send_from(app, ip, sales, "s", body, hosts).await
+                    };
+                    code_or_text(&answer)
+                }
+            });
+            let answers = futures_util::future::join_all(sent).await;
+            let refused = answers.iter().filter(|answer| **answer != received()).count();
+            assert_eq!(refused, 0, "{wait}: {:?}", answers.last());
+        }
     })
     .await
     .unwrap();
@@ -364,33 +415,9 @@ async fn dia_chi_that_khong_phai_duong_vuot_tran() {
         }
         assert_eq!(send(&app, &sales, "s", json!({"id": "after"})).await, received());
         // Không khách nào nhận được lúc này: đang bảo trì, đã xoá.
-        for (state, ip) in [("maintenance", "198.51.100.2"), ("deleted", "198.51.100.3")] {
+        for (state, ip) in [("provisioning", "198.51.100.2"), ("deleted", "198.51.100.3")] {
             status(&app, &a, state).await;
             assert!(held_back(&app, ip, &polite).await, "{state}");
-        }
-    })
-    .await
-    .unwrap();
-}
-
-/// Đếm một lần mỗi request dù địa chỉ dẫn tới nhiều khách.
-#[tokio::test]
-async fn dem_mot_lan_moi_request() {
-    TestDatabase::run(async |test| {
-        let mart = Mart::default();
-        let app = builder(test, &mart).placement("spare").build().await.unwrap();
-        let (a, b) = split(&app, &mart).await;
-        mart.sign_for(&b, "only-b");
-        let polite = path_of(&app, &a, &POLITE).await;
-        for id in ["1", "2"] {
-            assert_eq!(send(&app, &polite, "only-b", json!({"id": id})).await, received());
-        }
-        let limited = send(&app, &polite, "only-b", json!({"id": "3"})).await;
-        assert_eq!(limited, problem(429, "inbound.rate_limited"));
-        // Mỗi khách có bộ đếm riêng, và chỉ khách được hỏi đầu tiên bị tính: của B còn nguyên.
-        let own = path_of(&app, &b, &POLITE).await;
-        for id in ["4", "5"] {
-            assert_eq!(send(&app, &own, "only-b", json!({"id": id})).await, received());
         }
     })
     .await

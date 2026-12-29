@@ -51,8 +51,8 @@ pub(crate) struct SubjectDataInput {
     /// it may also be omitted while a request of the person keeps that address (`contact_email`).
     #[schema(write_only)]
     value: Option<String>,
-    /// `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a
-    /// subject of a merged tenant). No effect for kind `contact`, whose id is known.
+    /// `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (the
+    /// secret key it was hashed with was removed). No effect for kind `contact`, whose id is known.
     skip_modules: Option<bool>,
 }
 
@@ -327,7 +327,7 @@ pub(super) fn tools(service: &Arc<PrivacyService>) -> Vec<Tool> {
             "erase_subject",
             "Erase a data subject without an account: what every other module holds about them, then their identifier, \
              birth date and current consents; the consent history stays under the bare id as proof. If a module fails, \
-             call again to finish.",
+             call again to finish. Also takes a user who has neither an account nor access in this tenant.",
             move |tenant: TenantContext, principal: Principal, input: SubjectDataInput| {
                 let service = erase.clone();
                 async move {

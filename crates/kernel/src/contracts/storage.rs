@@ -13,10 +13,6 @@ use futures_util::StreamExt as _;
 use crate::error::Error;
 use crate::stream::ByteStream;
 
-mod location;
-
-pub use location::{S3Location, StorageLocation};
-
 /// A file that was read: its size and content.
 #[non_exhaustive]
 pub struct StoredFile {
@@ -390,21 +386,14 @@ pub(crate) fn slice(content: ByteStream, range: Range<u64>) -> ByteStream {
 /// tenant has no prefix — old files need not move; other tenants use `tenants/<id>/`) and rejects keys
 /// containing `..`, starting with `/` or having an empty segment: one tenant cannot reach another tenant's
 /// files. Listing returns only the tenant's files, with the prefix stripped from keys.
-///
-/// A tenant on a placement with its own storage ([`StorageLocation`], `autoxide placement storage`) uses
-/// that storage instead of the shared one (the database registry attaches it to the tenant context,
-/// [`TenantContext::own_storage`](crate::tenancy::TenantContext::own_storage)) — modules still only call
-/// `TenantStorage::new(shared_storage, tenant)`.
 pub struct TenantStorage {
     inner: std::sync::Arc<dyn Storage>,
     prefix: String,
 }
 
 impl TenantStorage {
-    /// Storage of the tenant `tenant`: the placement's own storage if it has one, otherwise `inner`
-    /// (the shared storage).
+    /// Storage of the tenant `tenant` in `inner` (the shared storage).
     pub fn new(inner: std::sync::Arc<dyn Storage>, tenant: &crate::tenancy::TenantContext) -> Self {
-        let inner = tenant.own_storage().cloned().unwrap_or(inner);
         TenantStorage { inner, prefix: tenant.storage_prefix() }
     }
 
@@ -543,91 +532,11 @@ impl Storage for TenantStorage {
     }
 }
 
-/// Opens a storage for a [`StorageLocation`] — the module that implements the real storage (`files`)
-/// publishes it (`context.provide::<dyn StorageOpener>(…)`); the database registry uses it to open a
-/// placement's own storage.
-pub trait StorageOpener: Send + Sync {
-    /// The storage at `location`. Makes no network call (building the client is enough): configuration errors
-    /// surface on the first read / write.
-    fn open(&self, location: &StorageLocation) -> Result<std::sync::Arc<dyn Storage>, Error>;
-}
-
-/// A storage that cannot be opened (broken configuration, no module opens storage): every operation returns
-/// an error giving the reason. Tenants on that placement can still be served for everything that does not
-/// touch files.
-pub(crate) struct UnavailableStorage(pub(crate) String);
-
-impl UnavailableStorage {
-    fn error(&self) -> Error {
-        Error::internal(format!("file storage unavailable: {}", self.0))
-    }
-}
-
-#[async_trait::async_trait]
-impl Storage for UnavailableStorage {
-    async fn put(&self, _key: &str, _content: ByteStream) -> Result<u64, Error> {
-        Err(self.error())
-    }
-
-    async fn get(&self, _key: &str) -> Result<Option<StoredFile>, Error> {
-        Err(self.error())
-    }
-
-    async fn delete(&self, _key: &str) -> Result<(), Error> {
-        Err(self.error())
-    }
-
-    async fn keys(&self) -> Result<Vec<String>, Error> {
-        Err(self.error())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use bytes::Bytes;
     use futures_util::TryStreamExt as _;
-
-    #[test]
-    fn noi_luu_rieng_duoc_chuan_hoa_va_kiem() {
-        let s3 = |bucket: &str, key: Option<&str>, secret: Option<&str>| {
-            StorageLocation::S3(S3Location {
-                bucket: bucket.to_owned(),
-                prefix: Some("/tenants-eu/".to_owned()),
-                region: "us-east-1".to_owned(),
-                endpoint: Some("http://127.0.0.1:9000/".to_owned()),
-                access_key_id: key.map(str::to_owned),
-                secret_access_key: secret.map(str::to_owned),
-                country: Some(" vn ".to_owned()),
-            })
-        };
-        let StorageLocation::S3(ok) =
-            s3(" files ", Some("id"), Some("TOPSECRET-1")).checked().unwrap()
-        else {
-            panic!("expected S3")
-        };
-        assert_eq!(ok.bucket, "files");
-        assert_eq!(ok.prefix.as_deref(), Some("tenants-eu"));
-        assert_eq!(ok.country.as_deref(), Some("VN"));
-        assert_eq!(ok.endpoint.as_deref(), Some("http://127.0.0.1:9000"));
-        assert!(!format!("{ok:?}").contains("TOPSECRET"), "{ok:?}");
-
-        let error = s3("A", Some("id"), None).checked().unwrap_err();
-        let fields: Vec<&str> = error.fields().iter().map(|e| e.field.as_str()).collect();
-        assert_eq!(fields, ["s3_bucket", "s3_secret_access_key"]);
-        assert!(StorageLocation::Local { dir: " ".to_owned() }.checked().is_err());
-
-        let a = s3("files", Some("one"), Some("x")).checked().unwrap();
-        let b = s3("files", Some("two"), Some("y")).checked().unwrap();
-        assert!(a.same_place(&b));
-        assert!(!a.same_place(&s3("other", None, None).checked().unwrap()));
-        let dir = StorageLocation::Local { dir: "/data/eu/".to_owned() };
-        assert!(dir.same_place(&StorageLocation::Local { dir: "/data/eu".to_owned() }));
-        assert!(!dir.same_place(&a));
-        let json = serde_json::to_string(&dir).unwrap();
-        assert_eq!(json, r#"{"kind":"local","dir":"/data/eu/"}"#);
-        assert_eq!(serde_json::from_str::<StorageLocation>(&json).unwrap(), dir);
-    }
 
     #[tokio::test]
     async fn cat_doan_qua_nhieu_khuc() {

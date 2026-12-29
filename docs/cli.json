@@ -9,12 +9,6 @@
       "arguments": [
         {
           "multiple": false,
-          "name": "--all",
-          "required": false,
-          "takes_value": false
-        },
-        {
-          "multiple": false,
           "name": "--leave-out-unowned",
           "required": false,
           "takes_value": false
@@ -120,10 +114,6 @@
     {
       "arguments": [],
       "path": "events-manifest"
-    },
-    {
-      "arguments": [],
-      "path": "graphql-schema"
     },
     {
       "arguments": [
@@ -252,25 +242,11 @@
       "path": "migrate manifest"
     },
     {
-      "arguments": [
-        {
-          "multiple": false,
-          "name": "--all",
-          "required": false,
-          "takes_value": false
-        }
-      ],
+      "arguments": [],
       "path": "migrate status"
     },
     {
-      "arguments": [
-        {
-          "multiple": false,
-          "name": "--all",
-          "required": false,
-          "takes_value": false
-        }
-      ],
+      "arguments": [],
       "path": "migrate up"
     },
     {
@@ -289,134 +265,7 @@
       "path": "openapi"
     },
     {
-      "arguments": [],
-      "path": "placement",
-      "subcommand_required": true
-    },
-    {
       "arguments": [
-        {
-          "default": [
-            "shared"
-          ],
-          "multiple": false,
-          "name": "--kind",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--read-url",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--url",
-          "required": true,
-          "takes_value": true
-        },
-        {
-          "index": 1,
-          "multiple": false,
-          "name": "<name>",
-          "required": true,
-          "takes_value": true
-        }
-      ],
-      "path": "placement add"
-    },
-    {
-      "arguments": [],
-      "path": "placement check"
-    },
-    {
-      "arguments": [],
-      "path": "placement list"
-    },
-    {
-      "arguments": [
-        {
-          "multiple": false,
-          "name": "--clear",
-          "required": false,
-          "takes_value": false
-        },
-        {
-          "multiple": false,
-          "name": "--dir",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--force",
-          "required": false,
-          "takes_value": false
-        },
-        {
-          "multiple": false,
-          "name": "--s3-access-key-id",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--s3-bucket",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--s3-country",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--s3-endpoint",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--s3-prefix",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "default": [
-            "us-east-1"
-          ],
-          "multiple": false,
-          "name": "--s3-region",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--s3-secret-access-key",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "index": 1,
-          "multiple": false,
-          "name": "<name>",
-          "required": true,
-          "takes_value": true
-        }
-      ],
-      "path": "placement storage"
-    },
-    {
-      "arguments": [
-        {
-          "multiple": false,
-          "name": "--placement",
-          "required": false,
-          "takes_value": true
-        },
         {
           "index": 1,
           "multiple": false,
@@ -535,18 +384,6 @@
         },
         {
           "multiple": false,
-          "name": "--parent",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--placement",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
           "name": "--slug",
           "required": true,
           "takes_value": true
@@ -557,84 +394,6 @@
     {
       "arguments": [],
       "path": "tenant list"
-    },
-    {
-      "arguments": [
-        {
-          "multiple": false,
-          "name": "--dry-run",
-          "required": false,
-          "takes_value": false
-        },
-        {
-          "multiple": false,
-          "name": "--into",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--reason",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--resume",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--under-org",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "index": 1,
-          "multiple": false,
-          "name": "<tenant>",
-          "required": false,
-          "takes_value": true
-        }
-      ],
-      "path": "tenant merge"
-    },
-    {
-      "arguments": [
-        {
-          "multiple": false,
-          "name": "--abort",
-          "required": false,
-          "takes_value": false
-        },
-        {
-          "multiple": false,
-          "name": "--dry-run",
-          "required": false,
-          "takes_value": false
-        },
-        {
-          "multiple": false,
-          "name": "--keep-source",
-          "required": false,
-          "takes_value": false
-        },
-        {
-          "multiple": false,
-          "name": "--to",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "index": 1,
-          "multiple": false,
-          "name": "<tenant>",
-          "required": true,
-          "takes_value": true
-        }
-      ],
-      "path": "tenant move"
     },
     {
       "arguments": [
@@ -651,24 +410,6 @@
     {
       "arguments": [
         {
-          "multiple": false,
-          "name": "--placement",
-          "required": true,
-          "takes_value": true
-        },
-        {
-          "index": 1,
-          "multiple": false,
-          "name": "<tenant>",
-          "required": true,
-          "takes_value": true
-        }
-      ],
-      "path": "tenant purge-copy"
-    },
-    {
-      "arguments": [
-        {
           "index": 1,
           "multiple": false,
           "name": "<tenant>",
@@ -677,18 +418,6 @@
         }
       ],
       "path": "tenant read-only"
-    },
-    {
-      "arguments": [
-        {
-          "index": 1,
-          "multiple": false,
-          "name": "<id>",
-          "required": true,
-          "takes_value": true
-        }
-      ],
-      "path": "tenant relocation-status"
     },
     {
       "arguments": [
@@ -729,66 +458,6 @@
         }
       ],
       "path": "tenant show"
-    },
-    {
-      "arguments": [
-        {
-          "multiple": false,
-          "name": "--dry-run",
-          "required": false,
-          "takes_value": false
-        },
-        {
-          "multiple": false,
-          "name": "--name",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--no-keep-parent",
-          "required": false,
-          "takes_value": false
-        },
-        {
-          "multiple": false,
-          "name": "--org",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--placement",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--reason",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--resume",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--slug",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "index": 1,
-          "multiple": false,
-          "name": "<tenant>",
-          "required": false,
-          "takes_value": true
-        }
-      ],
-      "path": "tenant split"
     },
     {
       "arguments": [
@@ -897,12 +566,6 @@
           "name": "--no-backup",
           "required": false,
           "takes_value": false
-        },
-        {
-          "multiple": false,
-          "name": "--parallel",
-          "required": false,
-          "takes_value": true
         }
       ],
       "path": "upgrade"
@@ -1023,13 +686,6 @@
     {
       "code": 2,
       "meaning": "the configuration is invalid, or the command line is wrong (unknown command or option, missing value)"
-    },
-    {
-      "code": 3,
-      "commands": [
-        "upgrade"
-      ],
-      "meaning": "the main database was upgraded but some tenant databases were not; run the command again"
     },
     {
       "code": 64,

@@ -23,7 +23,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 
 /// Quyền đầy đủ hiện tại của người đứng sau `principal`. `None`: phiên đăng nhập của người mà khách này không có tài khoản
-/// (uỷ quyền từ khách khác) — phiên mang sẵn mọi quyền của họ ở đây. Credential hẹp quyền (API key, OAuth…) mà không tra
+/// (nhân sự nền tảng vào hỗ trợ) — phiên mang sẵn mọi quyền của họ ở đây. Credential hẹp quyền (API key, OAuth…) mà không tra
 /// được người chủ thì từ chối: không biết dời có nới quyền của họ hay không.
 pub(crate) async fn person_behind(
     recheck: Option<&Recheck>,

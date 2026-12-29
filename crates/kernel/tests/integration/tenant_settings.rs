@@ -18,9 +18,7 @@ use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSetting, TenantSet
 use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig, HttpConfig};
 use autoxide_kernel::unstable::module::Modules;
-use autoxide_kernel::unstable::tenancy::{
-    CONNECTION_GROUP, MAIN_PLACEMENT, TenantHint, TenantStatus,
-};
+use autoxide_kernel::unstable::tenancy::{CONNECTION_GROUP, TenantHint, TenantStatus};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use axum::Router;
@@ -187,16 +185,7 @@ async fn setting_secret_khong_bao_gio_tra_ra() {
         assert!(!list.to_string().contains(secret), "{list}");
         let names: Vec<&str> =
             list["data"].as_array().unwrap().iter().map(|s| s["name"].as_str().unwrap()).collect();
-        assert_eq!(
-            names,
-            [
-                "demo.api_key",
-                "demo.greeting",
-                "demo.mode",
-                "kernel.public_url",
-                "kernel.sandbox.webhook_urls"
-            ]
-        );
+        assert_eq!(names, ["demo.api_key", "demo.greeting", "demo.mode", "kernel.public_url"]);
         assert_eq!(list["data"][1]["value"], "Xin chào");
         assert_eq!(list["data"][3]["is_set"], false);
 
@@ -231,7 +220,6 @@ async fn setting_secret_khong_bao_gio_tra_ra() {
             "other",
             "Other",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             database.clone(),
         );
         assert!(settings.get(&theirs, &API_KEY).await.unwrap().is_none());
@@ -376,7 +364,6 @@ async fn doi_ten_cau_hinh_chi_doc_ten_moi() {
                 ("demo.connection.partner.account", &connection),
                 ("demo.connection.partner.key", &connection),
                 ("kernel.public_url", &Value::Null),
-                ("kernel.sandbox.webhook_urls", &Value::Null),
             ]
         );
         let (status, none) =
@@ -473,7 +460,7 @@ async fn loc_nhom_cho_nhan_su_nen_tang_va_tool_mcp() {
         assert_eq!(names, ["demo.connection.partner.account", "demo.connection.partner.key"]);
         assert_eq!(only[0]["value"], "acct-1");
         let all = client.call_tool(tool("kernel.list_settings", json!({}))).await.unwrap();
-        assert_eq!(all.structured_content.unwrap()["data"].as_array().unwrap().len(), 5);
+        assert_eq!(all.structured_content.unwrap()["data"].as_array().unwrap().len(), 4);
 
         // Tool và REST cùng tham số trang: cùng trang, cùng con trỏ; theo `next_cursor` tới hết, theo tên.
         let rest = app
@@ -491,7 +478,7 @@ async fn loc_nhom_cho_nhan_su_nen_tang_va_tool_mcp() {
         let first = first.structured_content.unwrap();
         assert_eq!(first["data"], rest["data"]);
         assert_eq!(first["pagination"], rest["pagination"]);
-        assert_eq!(first["pagination"]["total"], 5);
+        assert_eq!(first["pagination"]["total"], 4);
         let mut names: Vec<String> = Vec::new();
         let mut page = first;
         loop {
@@ -511,7 +498,7 @@ async fn loc_nhom_cho_nhan_su_nen_tang_va_tool_mcp() {
                 .unwrap();
             page = next.structured_content.unwrap();
         }
-        assert_eq!(names.len(), 5);
+        assert_eq!(names.len(), 4);
         let mut sorted = names.clone();
         sorted.sort();
         assert_eq!(names, sorted);

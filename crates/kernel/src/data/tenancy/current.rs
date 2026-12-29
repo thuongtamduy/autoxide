@@ -1,5 +1,4 @@
 //! The caller's tenant (`GET /api/v1/kernel/tenant`, tool `kernel.current_tenant`).
-use crate::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -25,21 +24,6 @@ pub struct CurrentTenant {
     pub mode: String,
     /// Whether this is the platform tenant (the operator's own).
     pub platform: bool,
-    /// `production` (a real tenant) or `sandbox` (a test copy: partners are simulated, mail and
-    /// webhooks do not leave, nothing done here counts in the real tenant).
-    #[serde(default = "production")]
-    #[schema(example = "production")]
-    pub kind: String,
-    /// Sandbox only: the real tenant it was made from.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sandbox_of: Option<Uuid>,
-    /// Sandbox only: when it is deleted unless extended.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sandbox_expires_at: Option<Timestamp>,
-}
-
-fn production() -> String {
-    "production".to_owned()
 }
 
 impl TenantAdmin {
@@ -57,9 +41,6 @@ impl TenantAdmin {
             }
             .to_owned(),
             platform: tenant.is_platform(),
-            kind: tenant.kind().as_str().to_owned(),
-            sandbox_of: tenant.sandbox_of().map(|of| of.as_uuid()),
-            sandbox_expires_at: tenant.sandbox_expires_at(),
         }
     }
 }

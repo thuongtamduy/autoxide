@@ -140,7 +140,7 @@ async fn hon_nghin_membership_dang_kich_hoat() {
         }
         write.commit().await.unwrap();
         let listed: BTreeSet<Uuid> =
-            all_holders(&services, &tenant, HolderQuery::new(NOTES_READ, units[0]), None, 500)
+            all_holders(&services, &tenant, HolderQuery::new(NOTES_READ, units[0]), 500)
                 .await
                 .into_iter()
                 .map(|h| h.user_id)
@@ -150,7 +150,6 @@ async fn hon_nghin_membership_dang_kich_hoat() {
             &services,
             &tenant,
             HolderQuery::new(NOTES_READ, units[1]).not_inherited(),
-            None,
             500,
         )
         .await;

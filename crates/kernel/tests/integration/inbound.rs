@@ -1,6 +1,6 @@
 //! Webhook nhà cung cấp của khách gửi tới một module (`autoxide_kernel::inbound`): kiểm chữ ký bằng secret của đúng khách,
-//! nhận một lần dù gửi lại hay gửi chồng nhau, trần cỡ thân và tần suất, gói và khách chỉ đọc, câu trả lời do module chọn.
-//! Lượt tách / gộp: `inbound_relocation.rs`. Chạy trên cả SQLite và Postgres.
+//! nhận một lần dù gửi lại hay gửi chồng nhau, trần cỡ thân và tần suất, khách chỉ đọc, câu trả lời do module chọn.
+//! Chạy trên cả SQLite và Postgres.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -16,11 +16,11 @@ use autoxide_kernel::inbound::{
 use autoxide_kernel::migration::{Migration, Plan, Table, schema};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::secret::{constant_time_eq, hex, hmac_sha256};
-use autoxide_kernel::tenancy::{Relocation, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::StatusCode;
-use autoxide_testkit::{FakePlans, TestApp, TestDatabase, TestResponse};
+use autoxide_testkit::{TestApp, TestDatabase, TestResponse};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -70,10 +70,10 @@ impl Migration for Tables {
     }
 }
 
-/// Một lần module bị hỏi: hàm nào, khách nào, địa chỉ do khách nào cấp.
-pub(crate) type Asked = (&'static str, TenantId, TenantId);
+/// Một lần module bị hỏi: hàm nào, khách nào.
+pub(crate) type Asked = (&'static str, TenantId);
 
-/// Module mẫu: secret của từng khách nằm trong một bảng của test (cài đặt của khách không đi theo lượt tách / gộp).
+/// Module mẫu: secret của từng khách nằm trong một bảng của test.
 #[derive(Clone, Default)]
 pub(crate) struct Pay {
     pub(crate) secrets: Arc<Mutex<HashMap<TenantId, String>>>,
@@ -91,13 +91,7 @@ impl Pay {
 
 impl Module for Pay {
     fn manifest(&self) -> Manifest {
-        Manifest::new("pay", "Payments.").migrations(|| vec![Box::new(Tables)]).relocation(
-            Relocation::new().by_org(&["pay_orders"]).follow(
-                "pay_notices",
-                "order_id",
-                "pay_orders",
-            ),
-        )
+        Manifest::new("pay", "Payments.").migrations(|| vec![Box::new(Tables)])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -113,7 +107,7 @@ impl InboundReceiver for Pay {
         tenant: &TenantContext,
         request: &InboundRequest,
     ) -> Result<InboundCheck, Error> {
-        self.seen.lock().unwrap().push(("check", tenant.id(), request.issued_by()));
+        self.seen.lock().unwrap().push(("check", tenant.id()));
         let secret = self.secrets.lock().unwrap().get(&tenant.id()).cloned();
         let Some(secret) = secret else { return Ok(InboundCheck::Refused) };
         let signed = match request.method() {
@@ -132,7 +126,7 @@ impl InboundReceiver for Pay {
         }
         let body: Value = request.json()?;
         let order: Uuid = body["order"].as_str().unwrap().parse().unwrap();
-        // Đơn không ở khách này (đã đi theo lượt tách): không phải của khách này.
+        // Đơn không ở khách này (đã xoá, hay của khách khác): không phải của khách này.
         let read = tenant.db().read_latest();
         let found: Vec<(Uuid,)> = read
             .sql("SELECT id FROM pay_orders WHERE tenant_id = :tenant AND id = :id")
@@ -151,7 +145,7 @@ impl InboundReceiver for Pay {
         transaction: &TenantTx,
         request: &InboundRequest,
     ) -> Result<InboundAnswer, Error> {
-        self.seen.lock().unwrap().push(("receive", tenant.id(), request.issued_by()));
+        self.seen.lock().unwrap().push(("receive", tenant.id()));
         let body: Value = request.json()?;
         let row = Uuid::now_v7();
         let order: Uuid = body["order"].as_str().unwrap().parse().unwrap();
@@ -255,7 +249,7 @@ pub(crate) fn code(answer: &TestResponse) -> (u16, String) {
     (answer.status_code().as_u16(), code)
 }
 
-async fn app(test: &TestDatabase, pay: &Pay, plans: &FakePlans) -> TestApp {
+async fn app(test: &TestDatabase, pay: &Pay) -> TestApp {
     let app = TestApp::builder(test)
         .setting("AUTOXIDE_HTTP_CLIENT_IP_HEADER", "x-client-ip")
         .setting("AUTOXIDE_HTTP_PUBLIC_URL", "https://api.example.com")
@@ -264,7 +258,6 @@ async fn app(test: &TestDatabase, pay: &Pay, plans: &FakePlans) -> TestApp {
         .module(pay.clone())
         .tenant("a")
         .tenant("b")
-        .plans(plans)
         .user_in("a", "admin", 1, &["kernel.settings.manage"])
         .build()
         .await
@@ -279,7 +272,7 @@ async fn app(test: &TestDatabase, pay: &Pay, plans: &FakePlans) -> TestApp {
 async fn nhan_mot_lan_va_tra_dung_cau_cua_lan_dau() {
     TestDatabase::run(async |test| {
         let pay = Pay::default();
-        let app = app(test, &pay, &FakePlans::default()).await;
+        let app = app(test, &pay).await;
         let a = app.tenant("a").await.unwrap();
         let path = path_of(&app, &a, &PARTNER).await;
         let order = order(&a, None).await;
@@ -325,7 +318,7 @@ async fn nhan_mot_lan_va_tra_dung_cau_cua_lan_dau() {
 async fn khong_nhan_thay_khach_khac() {
     TestDatabase::run(async |test| {
         let pay = Pay::default();
-        let app = app(test, &pay, &FakePlans::default()).await;
+        let app = app(test, &pay).await;
         let (a, b) = (app.tenant("a").await.unwrap(), app.tenant("b").await.unwrap());
         let (to_a, to_b) = (path_of(&app, &a, &PARTNER).await, path_of(&app, &b, &PARTNER).await);
         assert_ne!(to_a, to_b);
@@ -368,7 +361,7 @@ async fn khong_nhan_thay_khach_khac() {
 async fn tran_co_than_tan_suat_va_bat_tay() {
     TestDatabase::run(async |test| {
         let pay = Pay::default();
-        let app = app(test, &pay, &FakePlans::default()).await;
+        let app = app(test, &pay).await;
         let a = app.tenant("a").await.unwrap();
         let path = path_of(&app, &a, &PARTNER).await;
         let big = app.post(&path).bytes(vec![b'x'; 2049]).send().await.unwrap();
@@ -416,10 +409,10 @@ async fn tran_co_than_tan_suat_va_bat_tay() {
 }
 
 #[tokio::test]
-async fn goi_khong_co_module_va_khach_chi_doc() {
+async fn khach_chi_doc_chi_nhan_thong_bao_luat_bat_buoc() {
     TestDatabase::run(async |test| {
-        let (pay, plans) = (Pay::default(), FakePlans::default());
-        let app = app(test, &pay, &plans).await;
+        let pay = Pay::default();
+        let app = app(test, &pay).await;
         let a = app.tenant("a").await.unwrap();
         let (path, lawful) =
             (path_of(&app, &a, &PARTNER).await, path_of(&app, &a, &REFUSALS).await);
@@ -436,7 +429,7 @@ async fn goi_khong_co_module_va_khach_chi_doc() {
         assert_eq!(shown[0]["path"], path);
         assert_eq!(shown[0]["url"], format!("https://api.example.com{path}"));
 
-        plans.set_read_only(a.id(), true);
+        app.set_read_only("a", true).await.unwrap();
         let refused = notify(&app, &path, "secret-of-a", "r", order).await;
         assert_eq!(code(&refused), (403, "tenant_read_only".to_owned()));
         // Người không ký đúng không biết được khách đang chỉ đọc.
@@ -445,22 +438,13 @@ async fn goi_khong_co_module_va_khach_chi_doc() {
             notify(&app, &lawful, "secret-of-a", "r", order).await.status_code(),
             StatusCode::CREATED
         );
-        plans.set_read_only(a.id(), false);
+        app.set_read_only("a", false).await.unwrap();
         assert_eq!(
             notify(&app, &path, "secret-of-a", "r", order).await.status_code(),
             StatusCode::CREATED
         );
 
-        plans.set_modules(a.id(), &["shop"]);
-        let refused = notify(&app, &path, "secret-of-a", "p", order).await;
-        assert_eq!(code(&refused), (403, "module_not_enabled".to_owned()));
-        assert!(listed().await.is_empty());
-        plans.set_modules(a.id(), &["pay"]);
-        assert_eq!(
-            notify(&app, &path, "secret-of-a", "p", order).await.status_code(),
-            StatusCode::CREATED
-        );
-        assert_eq!(events(&a).await.len(), 3);
+        assert_eq!(events(&a).await.len(), 2);
     })
     .await
     .unwrap();
@@ -471,7 +455,7 @@ async fn goi_khong_co_module_va_khach_chi_doc() {
 async fn don_dau_cu_va_tai_lieu() {
     TestDatabase::run(async |test| {
         let pay = Pay::default();
-        let app = app(test, &pay, &FakePlans::default()).await;
+        let app = app(test, &pay).await;
         let a = app.tenant("a").await.unwrap();
         let path = path_of(&app, &a, &PARTNER).await;
         let order = order(&a, None).await;

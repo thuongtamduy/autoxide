@@ -64,7 +64,6 @@ async fn xoa_dau_tren_nhieu_file_hon_mot_lo() {
                     hidden: None,
                     kept: None,
                     borrowed: None,
-                    lent_elsewhere: None,
                     stored_key: None,
                 });
             }
@@ -129,7 +128,6 @@ async fn personal_files(fx: &Fixture, user: Uuid, count: usize, records: usize, 
                 hidden: None,
                 kept: None,
                 borrowed: None,
-                lent_elsewhere: None,
                 stored_key: None,
             });
         }

@@ -175,10 +175,6 @@ pub struct StartContext<'a> {
     sync_resources: Vec<crate::sync::SyncResource>,
     /// How long a row stays in the trash (`AUTOXIDE_TRASH_RETENTION_DAYS`), for [`crate::db::trash::Trash`].
     trash_keep: crate::time::Duration,
-    /// Wraps the partner contracts so the sandbox always uses the fake implementation.
-    partners: &'a crate::tenancy::sandbox::PartnerGuard,
-    /// The registry of sandbox copies of every module, filled in after every module has started.
-    sandbox: &'a crate::tenancy::sandbox::SandboxCatalog,
 }
 
 impl StartContext<'_> {
@@ -210,7 +206,6 @@ impl StartContext<'_> {
             self.tenancy.clone(),
             self.module,
             self.cross_tenant.iter().copied(),
-            self.entitlements.clone(),
         )
     }
 
@@ -220,9 +215,8 @@ impl StartContext<'_> {
         self.org_settings.clone()
     }
 
-    /// Per-tenant entitlements: ask whether a module / feature is enabled, reserve quota.
-    /// Available from the first module's start; before `plans` (or another provider) starts it means "no
-    /// limit".
+    /// The limits per tenant: ask how much is left, reserve.
+    /// Available from the first module's start; before the provider starts it means "no limit".
     pub(crate) fn entitlements(&self) -> crate::entitlement::EntitlementsHandle {
         self.entitlements.clone()
     }
@@ -465,15 +459,13 @@ impl StartContext<'_> {
     /// Publishes a trait for other modules to use. `T` is the `dyn Trait` type declared in the module's
     /// `api`: `context.provide::<dyn UserDirectory>(Arc::new(service))?`.
     ///
-    /// Each trait has only one publisher; a second publication is an error. The kernel's partner contracts
-    /// (SMS, push, mail) are wrapped by the kernel so the sandbox always uses the fake implementation.
+    /// Each trait has only one publisher; a second publication is an error.
     //
     // `T: ?Sized`: cho phép `T` là `dyn Trait` (kiểu không có kích thước cố định).
     pub fn provide<T>(&mut self, api: Arc<T>) -> Result<(), Error>
     where
         T: ?Sized + Send + Sync + 'static,
     {
-        let api = self.partners.wrap(api);
         self.apis.provide(self.module, api)
     }
 
@@ -545,9 +537,9 @@ impl StartContext<'_> {
     /// at most once.
     ///
     /// It is also the one way to plug into the kernel's extension points: initial data for a new tenant
-    /// (`dyn TenantSeed`), sandbox copy (`dyn SandboxCopy`), personal data
+    /// (`dyn TenantSeed`), personal data
     /// (`dyn PersonalData`, `dyn SubjectData`), data processors (`dyn DataProcessors`), checks of a setting's
-    /// new value (`dyn SettingGuard`), relocation switch hooks (`dyn SwitchHook`),
+    /// new value (`dyn SettingGuard`),
     /// the answer to "is this queued mail still wanted" (`dyn MailRecheck`),
     /// what a content scanner may read (`dyn ContentSource`),
     /// work inbox, find and connection probes — see the table in the `module::contribute` source,
@@ -575,7 +567,6 @@ impl StartContext<'_> {
         if let Some(registered) = self.contribute_to_kernel(&api) {
             return registered;
         }
-        let api = self.partners.wrap(api);
         self.apis.contribute(self.module, api)
     }
 
@@ -586,12 +577,6 @@ impl StartContext<'_> {
         T: ?Sized + Send + Sync + 'static,
     {
         self.apis.contributions()
-    }
-
-    /// The sandbox copy registry of every module (used only by the kernel); read while serving, not at
-    /// `start`.
-    pub(crate) fn sandbox_catalog(&self) -> crate::tenancy::sandbox::SandboxCatalog {
-        self.sandbox.clone()
     }
 }
 

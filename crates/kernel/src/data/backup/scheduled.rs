@@ -1,12 +1,10 @@
-//! Scheduled backups: the `kernel.backup` job of the `kernel` module creates a backup for
-//! EVERY database this server runs the job for (the main database and each placement's own database), through
-//! the same path as `autoxide backup` ([`write_backup_of`]), writes it to the shared file store under
-//! `kernel/backups/<database>/<id>/`, then keeps only the newest `AUTOXIDE_BACKUP_KEEP` good backups per
-//! database.
+//! Scheduled backups: the `kernel.backup` job of the `kernel` module creates a backup of the database through
+//! the same path as `autoxide backup` ([`write_backup_with`]), writes it to the file store under
+//! `kernel/backups/main/<id>/`, then keeps only the newest `AUTOXIDE_BACKUP_KEEP` good backups.
 //!
-//! The ledger of backup runs is the control-plane table `kernel_backups` (main database). The `active_key`
-//! column holds the database name while a run is in progress and `NULL` when done; a unique index on it
-//! prevents two concurrent runs for one database even with many workers (multiple `NULL`s are allowed on both
+//! The ledger of backup runs is the control-plane table `kernel_backups`. The `active_key`
+//! column holds the database name ([`MAIN`]) while a run is in progress and `NULL` when done; a unique index on it
+//! prevents two concurrent runs even with many workers (multiple `NULL`s are allowed on both
 //! SQLite and Postgres). A `running` run whose `heartbeat_at` is older than `STALE_AFTER` (the process
 //! died) is marked `failed` before a new run is opened.
 
@@ -20,9 +18,12 @@ use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Order, Query};
 use sea_orm::{ConnectionTrait, SqlErr};
 use uuid::Uuid;
 
-use super::{BACKUP_PREFIX, BackupOf, BackupSink, StorageSink, UnownedTables, write_backup_of};
+use super::{
+    BACKUP_PREFIX, BackupOptions, BackupSink, StorageSink, UnownedTables, write_backup_with,
+};
 use crate::database::Database;
 use crate::error::Error;
+use crate::job::backlog::MAIN;
 use crate::job::{JobContext, JobHandler};
 use crate::storage::Storage;
 use crate::stream::ByteStream;
@@ -30,7 +31,7 @@ use crate::tenancy::DatabaseRegistry;
 
 /// Job kind (and schedule name).
 pub const BACKUP_JOB: &str = "kernel.backup";
-/// Maximum run time of one run (any database).
+/// Maximum run time of one run.
 pub const BACKUP_TIMEOUT: Duration = Duration::from_secs(6 * 3600);
 /// A `running` run with no heartbeat for this long: the process has died.
 pub(crate) const STALE_AFTER: SignedDuration = SignedDuration::from_mins(15);
@@ -47,7 +48,7 @@ pub use config::BackupConfig;
 #[cfg(feature = "host")]
 pub use config::{FIRST_DELAY_MINUTES, INCLUDE_FILES, INTERVAL_HOURS, KEEP, SPEED_PERCENT};
 
-/// Result of one run for one database.
+/// Result of one run.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum BackupOutcome {
@@ -59,15 +60,15 @@ pub enum BackupOutcome {
         id: Uuid,
         error: String,
     },
-    /// Another run is already in progress for this database.
+    /// Another run is already in progress.
     AlreadyRunning,
 }
 
-/// Scheduled backups of all databases.
+/// Scheduled backups.
 pub struct ScheduledBackups {
     registry: DatabaseRegistry,
     /// Names of all modules and migrators, available once every module has started.
-    setup: crate::tenancy::moves::MoveSetup,
+    setup: crate::tenancy::setup::TenantSetup,
     config: BackupConfig,
     /// Before this moment the job puts itself off (first run after the process started).
     not_before: Instant,
@@ -82,7 +83,7 @@ impl std::fmt::Debug for ScheduledBackups {
 impl ScheduledBackups {
     pub(crate) fn new(
         registry: DatabaseRegistry,
-        setup: crate::tenancy::moves::MoveSetup,
+        setup: crate::tenancy::setup::TenantSetup,
         config: BackupConfig,
     ) -> Self {
         // Đo từ lúc kernel dựng (≈ lúc tiến trình khởi động): lần backup đầu không chen vào lúc máy chủ vừa lên.
@@ -101,9 +102,9 @@ impl ScheduledBackups {
         self.not_before.checked_duration_since(Instant::now()).filter(|left| !left.is_zero())
     }
 
-    /// One round: backs up every database, one ledger row per database. Returns the result by database name.
-    /// A general failure (no file store, module not started) is an `Err`.
-    pub async fn run(&self) -> Result<Vec<(String, BackupOutcome)>, Error> {
+    /// One round: backs the database up, with a row in the ledger. A failure before the copy starts (no file store,
+    /// module not started, the ledger cannot be written) is an `Err`.
+    pub async fn run(&self) -> Result<BackupOutcome, Error> {
         let storage = self.registry.shared_storage().ok_or_else(|| {
             Error::internal(
                 "scheduled backups need a file storage (module `files`): install it, or set \
@@ -111,48 +112,24 @@ impl ScheduledBackups {
             )
         })?;
         // Cả module tắt (chế độ "nghỉ"): bản sao chỉ nhận migration đã áp ở nguồn, nên bảng của module tắt đi theo
-        // ở database đã có bảng đó, và không sinh ra ở database chưa từng chạy nó — như `autoxide backup`.
+        // nếu database đã có bảng đó, và không sinh ra nếu chưa từng chạy nó — như `autoxide backup`.
         let (modules, _) = self.setup.tenant_tables()?;
         let migrator = self.setup.backup_migrator()?;
-        let control = self.registry.control().clone();
-        let attempts = last_attempts(&control).await?;
-        let databases = oldest_first(self.registry.databases().await?, &attempts);
-        let mut outcomes = Vec::new();
-        let mut first_error = None;
-        for (_, name, database) in databases {
-            // Một database hỏng (sổ không ghi được…) không chặn các database sau trong cùng vòng; lỗi đầu tiên vẫn trả
-            // về cuối vòng để job báo hỏng.
-            match self
-                .back_up(&control, &name, &database, &modules, migrator, storage.clone())
-                .await
-            {
-                Ok(outcome) => outcomes.push((name, outcome)),
-                Err(error) => {
-                    tracing::error!(database = %name, %error, "backup of this database could not run");
-                    first_error.get_or_insert(error);
-                }
-            }
-        }
-        match first_error {
-            Some(error) => Err(error),
-            None => Ok(outcomes),
-        }
+        self.back_up(self.registry.control(), &modules, migrator, storage).await
     }
 
     async fn back_up(
         &self,
         control: &Database,
-        name: &str,
-        database: &Database,
         modules: &[&'static str],
         migrator: &crate::migration::Migrator,
         storage: Arc<dyn Storage>,
     ) -> Result<BackupOutcome, Error> {
-        let Some(id) = open(control, name).await? else {
-            tracing::warn!(database = name, "a backup of this database is already running");
+        let Some(id) = open(control).await? else {
+            tracing::warn!("a backup of this database is already running");
             return Ok(BackupOutcome::AlreadyRunning);
         };
-        let prefix = prefix_of(name, id);
+        let prefix = prefix_of(id);
         let started = Instant::now();
         let sink = CountingSink {
             inner: StorageSink::new(storage.clone(), prefix.clone()),
@@ -167,10 +144,10 @@ impl ScheduledBackups {
         // `autoxide backup` thì mặc định từ chối).
         // Chép có nghỉ giữa các lô (`AUTOXIDE_BACKUP_SPEED_PERCENT`): vẫn trong một snapshot nên bản backup nhất quán như
         // khi chép liền; chỉ nhường CPU và database cho request.
-        let of = BackupOf::default()
+        let options = BackupOptions::default()
             .with_unowned(UnownedTables::LeaveOut)
-            .with_pace(self.config.pace_for(database.backend()));
-        let work = write_backup_of(database, migrator, modules, files, &sink, &scratch, of);
+            .with_pace(self.config.pace_for(control.backend()));
+        let work = write_backup_with(control, migrator, modules, files, &sink, &scratch, options);
         // Nhịp `heartbeat_at` chạy song song: lượt còn sống thì không bị coi là chết.
         let result = tokio::select! {
             result = work => result,
@@ -187,7 +164,6 @@ impl ScheduledBackups {
                     manifest.left_out.iter().map(|table| table.table.as_str()).collect();
                 if !left_out.is_empty() {
                     tracing::warn!(
-                        database = name,
                         backup_id = %id,
                         tables = %left_out.join(","),
                         "scheduled backup left out tables that belong to no module"
@@ -212,18 +188,18 @@ impl ScheduledBackups {
                     .and_where(Expr::col(Alias::new("id")).eq(id))
                     .to_owned();
                 control.write().execute(&update).await?;
-                record_metrics(name, true, elapsed, Some((bytes, finished, left_out.len())));
-                tracing::info!(database = name, backup_id = %id, size_bytes = bytes, "backup done");
-                if let Err(error) = self.prune(control, name, storage.as_ref()).await {
-                    tracing::warn!(database = name, %error, "could not delete old backups");
+                record_metrics(true, elapsed, Some((bytes, finished, left_out.len())));
+                tracing::info!(backup_id = %id, size_bytes = bytes, "backup done");
+                if let Err(error) = self.prune(control, storage.as_ref()).await {
+                    tracing::warn!(%error, "could not delete old backups");
                 }
                 Ok(BackupOutcome::Succeeded { id, size_bytes: bytes })
             }
             Err(error) => {
                 let message = describe(&error);
                 fail(control, id, &message).await?;
-                record_metrics(name, false, elapsed, None);
-                tracing::error!(database = name, backup_id = %id, error = %message, "backup failed");
+                record_metrics(false, elapsed, None);
+                tracing::error!(backup_id = %id, error = %message, "backup failed");
                 // Phần đã ghi của bản hỏng: dọn luôn, không để nằm lại chiếm chỗ.
                 remove_files(storage.as_ref(), &prefix).await;
                 Ok(BackupOutcome::Failed { id, error: message })
@@ -231,20 +207,15 @@ impl ScheduledBackups {
         }
     }
 
-    /// Keeps only the newest `keep` `succeeded` backups of `name`; deletes the files and rows of older
+    /// Keeps only the newest `keep` `succeeded` backups; deletes the files and rows of older
     /// ones, plus every `failed` run older than the oldest retained one. Always keeps the newest good
     /// backup.
-    async fn prune(
-        &self,
-        control: &Database,
-        name: &str,
-        storage: &dyn Storage,
-    ) -> Result<(), Error> {
+    async fn prune(&self, control: &Database, storage: &dyn Storage) -> Result<(), Error> {
         // Bản đang ghim (lần nâng cấp dựa vào nó làm đường lui) không bị xoá tới khi hết hạn.
         let select = Query::select()
             .columns([Alias::new("id"), Alias::new("status"), Alias::new("storage_prefix")])
             .from(Alias::new(TABLE))
-            .and_where(Expr::col(Alias::new("database_key")).eq(name))
+            .and_where(Expr::col(Alias::new("database_key")).eq(MAIN))
             .and_where(Expr::col(Alias::new("active_key")).is_null())
             .cond_where(
                 sea_orm::sea_query::Cond::any()
@@ -290,37 +261,6 @@ impl ScheduledBackups {
     }
 }
 
-// Database chưa từng thử trước, rồi database thử lâu nhất trước (theo lần bắt đầu gần nhất, thành hay hỏng): vòng bị cắt
-// giữa chừng (hết `BACKUP_TIMEOUT`, máy chủ tắt) thì vòng sau bắt đầu từ những database bị bỏ lỡ — thứ tự cố định từng để
-// database cuối danh sách không bao giờ được sao lưu; còn xếp theo bản TỐT cũ nhất thì một database luôn hỏng chiếm đầu
-// mọi vòng. Cùng mốc thì giữ thứ tự của sổ.
-fn oldest_first<P>(
-    mut databases: Vec<(P, String, Database)>,
-    attempts: &[(String, Timestamp)],
-) -> Vec<(P, String, Database)> {
-    let started = |name: &str| attempts.iter().find(|(known, _)| known == name).map(|(_, at)| *at);
-    databases.sort_by_key(|(_, name, _)| started(name));
-    databases
-}
-
-// Lần bắt đầu gần nhất của mỗi database trong sổ (mọi trạng thái), trên database chính.
-async fn last_attempts(control: &Database) -> Result<Vec<(String, Timestamp)>, Error> {
-    let select = Query::select()
-        .column(Alias::new("database_key"))
-        .expr_as(
-            sea_orm::sea_query::Func::max(Expr::col(Alias::new("started_at"))),
-            Alias::new("started_at"),
-        )
-        .from(Alias::new(TABLE))
-        .group_by_col(Alias::new("database_key"))
-        .to_owned();
-    let mut attempts = Vec::new();
-    for row in control.fresh_connection().query_all(&select).await? {
-        attempts.push((row.try_get("", "database_key")?, row.try_get("", "started_at")?));
-    }
-    Ok(attempts)
-}
-
 // Số ngẫu nhiên cho jitter; không lấy được thì không jitter (vẫn chờ đủ độ trễ).
 fn random_u16() -> u16 {
     let mut bytes = [0u8; 2];
@@ -331,13 +271,13 @@ fn random_u16() -> u16 {
 }
 
 /// Storage prefix of one backup.
-pub fn prefix_of(database: &str, id: Uuid) -> String {
-    format!("{BACKUP_PREFIX}{database}/{id}/")
+pub fn prefix_of(id: Uuid) -> String {
+    format!("{BACKUP_PREFIX}{MAIN}/{id}/")
 }
 
-/// Opens a `running` run for `name`; `None` when another run is in progress. A dead run (heartbeat too old)
+/// Opens a `running` run; `None` when another run is in progress. A dead run (heartbeat too old)
 /// is marked `failed` first.
-async fn open(control: &Database, name: &str) -> Result<Option<Uuid>, Error> {
+async fn open(control: &Database) -> Result<Option<Uuid>, Error> {
     let now = Timestamp::now();
     let stale = Query::update()
         .table(Alias::new(TABLE))
@@ -345,7 +285,7 @@ async fn open(control: &Database, name: &str) -> Result<Option<Uuid>, Error> {
         .value(Alias::new("active_key"), Option::<String>::None)
         .value(Alias::new("finished_at"), now)
         .value(Alias::new("error"), "the process making this backup stopped before it finished")
-        .and_where(Expr::col(Alias::new("active_key")).eq(name))
+        .and_where(Expr::col(Alias::new("active_key")).eq(MAIN))
         .and_where(Expr::col(Alias::new("heartbeat_at")).lt(now - STALE_AFTER))
         .to_owned();
     if control.write().execute(&stale).await?.rows_affected() > 0 {
@@ -369,10 +309,10 @@ async fn open(control: &Database, name: &str) -> Result<Option<Uuid>, Error> {
         )
         .values_panic([
             id.into(),
-            name.into(),
+            MAIN.into(),
             "running".into(),
-            name.into(),
-            prefix_of(name, id).into(),
+            MAIN.into(),
+            prefix_of(id).into(),
             now.into(),
             now.into(),
             env!("CARGO_PKG_VERSION").into(),
@@ -439,15 +379,10 @@ async fn remove_files(storage: &dyn Storage, prefix: &str) {
 }
 
 #[allow(clippy::cast_precision_loss)] // Gauge là f64; số byte và giây không tới 2^53.
-fn record_metrics(
-    database: &str,
-    succeeded: bool,
-    seconds: f64,
-    success: Option<(u64, Timestamp, usize)>,
-) {
+fn record_metrics(succeeded: bool, seconds: f64, success: Option<(u64, Timestamp, usize)>) {
     let outcome = if succeeded { "succeeded" } else { "failed" };
     metrics::counter!("backup_runs_total", "outcome" => outcome).increment(1);
-    let label = [("database", database.to_owned())];
+    let label = [("database", MAIN)];
     metrics::histogram!("backup_duration_seconds", &label).record(seconds);
     if let Some((bytes, at, left_out)) = success {
         metrics::gauge!("backup_size_bytes", &label).set(bytes as f64);
@@ -533,18 +468,9 @@ impl JobHandler for BackupRunner {
                 return Err(crate::job::defer::Deferred::by(left).into());
             }
         }
-        let outcomes = self.0.run().await?;
-        // Một database hỏng: job vẫn xong (lượt sau thử lại theo lịch); lỗi nằm ở sổ, log, số đo.
+        // Bản backup hỏng: job vẫn xong (lượt sau thử lại theo lịch); lỗi nằm ở sổ, log, số đo.
         // Không thử lại ngay: một lỗi kéo dài (đầy đĩa) sẽ lặp lại mỗi lần thử.
-        let failed: Vec<&str> = outcomes
-            .iter()
-            .filter(|(_, outcome)| matches!(outcome, BackupOutcome::Failed { .. }))
-            .map(|(name, _)| name.as_str())
-            .collect();
-        if !failed.is_empty() {
-            tracing::error!(databases = failed.join(","), "scheduled backup failed");
-        }
-        Ok(())
+        self.0.run().await.map(drop)
     }
 }
 
@@ -553,90 +479,68 @@ impl JobHandler for BackupRunner {
 #[non_exhaustive]
 pub struct GoodBackup {
     pub id: Uuid,
-    /// `main` or the placement name.
-    pub database: String,
     pub finished_at: Timestamp,
-    /// Where it is in the file storage (`kernel/backups/<database>/<id>/`).
+    /// Where it is in the file storage (`kernel/backups/main/<id>/`).
     pub storage_prefix: String,
 }
 
-/// Newest good backup of every database, newest first. Reads only columns every release since the ledger
+/// The newest good backup, if any. Reads only columns every release since the ledger
 /// exists has (an upgrade calls it before migrating).
-pub async fn newest_good(control: &Database) -> Result<Vec<GoodBackup>, Error> {
+pub async fn newest_good(control: &Database) -> Result<Option<GoodBackup>, Error> {
     let select = Query::select()
-        .columns(["id", "database_key", "finished_at", "storage_prefix"].map(Alias::new))
+        .columns(["id", "finished_at", "storage_prefix"].map(Alias::new))
         .from(Alias::new(TABLE))
+        .and_where(Expr::col(Alias::new("database_key")).eq(MAIN))
         .and_where(Expr::col(Alias::new("status")).eq("succeeded"))
         .order_by(Alias::new("finished_at"), Order::Desc)
         .to_owned();
-    let mut newest: Vec<GoodBackup> = Vec::new();
     // Database chính: lần nâng cấp ghim đúng bản mới nhất, kể cả khi bản sao đọc chưa thấy nó.
-    for row in control.fresh_connection().query_all(&select).await? {
-        let database: String = row.try_get("", "database_key")?;
-        if newest.iter().any(|known| known.database == database) {
-            continue;
-        }
-        newest.push(GoodBackup {
-            id: row.try_get("", "id")?,
-            database,
-            finished_at: row.try_get("", "finished_at")?,
-            storage_prefix: row.try_get("", "storage_prefix")?,
-        });
-    }
-    Ok(newest)
+    let Some(row) = control.fresh_connection().query_one(&select).await? else { return Ok(None) };
+    Ok(Some(GoodBackup {
+        id: row.try_get("", "id")?,
+        finished_at: row.try_get("", "finished_at")?,
+        storage_prefix: row.try_get("", "storage_prefix")?,
+    }))
 }
 
-/// Keeps the backups `ids` until `until` whatever `AUTOXIDE_BACKUP_KEEP` says (an upgrade relies on them as
-/// its way back).
-pub async fn pin(control: &Database, ids: &[Uuid], until: Timestamp) -> Result<(), Error> {
-    if ids.is_empty() {
-        return Ok(());
-    }
+/// Keeps the backup `id` until `until` whatever `AUTOXIDE_BACKUP_KEEP` says (an upgrade relies on it as its way
+/// back).
+pub async fn pin(control: &Database, id: Uuid, until: Timestamp) -> Result<(), Error> {
     let update = Query::update()
         .table(Alias::new(TABLE))
         .value(Alias::new("pinned_until"), until)
-        .and_where(Expr::col(Alias::new("id")).is_in(ids.iter().copied()))
+        .and_where(Expr::col(Alias::new("id")).eq(id))
         .to_owned();
     control.write().execute(&update).await?;
     Ok(())
 }
 
-/// The newest good scheduled backup of one database.
+/// The newest good scheduled backup.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct LatestBackup {
-    /// Database name (`main` or a placement).
-    pub database: String,
     pub finished_at: Timestamp,
     /// Tables that hold rows but belong to no module, left out of that backup (empty: nothing was left out).
     pub left_out: Vec<String>,
 }
 
-/// Newest good backup on every database, oldest first, for `autoxide doctor` and the ops backlog.
-pub async fn latest_successes(control: &Database) -> Result<Vec<LatestBackup>, Error> {
+/// The newest good backup, for `autoxide doctor` and the ops backlog.
+pub async fn latest_success(control: &Database) -> Result<Option<LatestBackup>, Error> {
     let select = Query::select()
-        .columns(["database_key", "finished_at", "left_out"].map(Alias::new))
+        .columns(["finished_at", "left_out"].map(Alias::new))
         .from(Alias::new(TABLE))
+        .and_where(Expr::col(Alias::new("database_key")).eq(MAIN))
         .and_where(Expr::col(Alias::new("status")).eq("succeeded"))
         .order_by(Alias::new("finished_at"), Order::Desc)
         .to_owned();
-    let mut newest: Vec<LatestBackup> = Vec::new();
-    for row in control.read().query_all(&select).await? {
-        let database: String = row.try_get("", "database_key")?;
-        if newest.iter().any(|known| known.database == database) {
-            continue;
-        }
-        let left_out: Option<String> = row.try_get("", "left_out")?;
-        newest.push(LatestBackup {
-            database,
-            finished_at: row.try_get("", "finished_at")?,
-            left_out: left_out
-                .map(|tables| tables.split(',').map(str::to_owned).collect())
-                .unwrap_or_default(),
-        });
-    }
-    newest.sort_by_key(|latest| latest.finished_at);
-    Ok(newest)
+    let Some(row) = control.read().query_one(&select).await? else { return Ok(None) };
+    let left_out: Option<String> = row.try_get("", "left_out")?;
+    Ok(Some(LatestBackup {
+        finished_at: row.try_get("", "finished_at")?,
+        left_out: left_out
+            .map(|tables| tables.split(',').map(str::to_owned).collect())
+            .unwrap_or_default(),
+    }))
 }
 
 /// The `kernel.backup_age` check step of `autoxide doctor`.
@@ -671,63 +575,41 @@ impl crate::doctor::Probe for BackupAge {
                 program = crate::program::name(),
             ));
         }
-        let latest = match latest_successes(self.registry.control()).await {
+        let latest = match latest_success(self.registry.control()).await {
             Ok(latest) => latest,
             Err(error) => return Finding::failed(format!("cannot read kernel_backups: {error}")),
         };
-        let databases = match self.registry.databases().await {
-            Ok(databases) => databases,
-            Err(error) => return Finding::failed(format!("cannot list the databases: {error}")),
-        };
-        let limit = SignedDuration::from_hours(
-            i64::try_from(self.config.interval_hours.saturating_mul(2)).unwrap_or(i64::MAX),
-        );
-        let now = Timestamp::now();
-        let mut old = Vec::new();
-        let mut partial = Vec::new();
-        for (_, name, _) in &databases {
-            let found = latest.iter().find(|known| known.database == *name);
-            match found {
-                Some(known) if now - known.finished_at <= limit => {}
-                Some(known) => old.push(format!(
-                    "{name} (last {})",
-                    known.finished_at.format("%Y-%m-%d %H:%M UTC")
-                )),
-                None => old.push(format!("{name} (none yet)")),
-            }
-            if let Some(known) = found.filter(|known| !known.left_out.is_empty()) {
-                partial.push(format!("{name} ({})", known.left_out.join(", ")));
-            }
-        }
-        if old.is_empty() && partial.is_empty() {
-            return Finding::ok(format!(
-                "Every database has a scheduled backup from the last {} hours.",
-                self.config.interval_hours * 2
-            ));
-        }
-        // Cả hai vấn đề cùng lúc thì báo cả hai: bảng bị bỏ ở một database không che việc database khác không có bản nào.
+        let hours = self.config.interval_hours.saturating_mul(2);
+        let limit = SignedDuration::from_hours(i64::try_from(hours).unwrap_or(i64::MAX));
+        // Cả hai vấn đề cùng lúc thì báo cả hai.
         let mut problems = Vec::new();
         let mut hints = Vec::new();
-        if !old.is_empty() {
-            problems.push(format!(
-                "No scheduled backup in the last {} hours for: {}.",
-                self.config.interval_hours * 2,
-                old.join(", ")
-            ));
+        if latest.as_ref().is_none_or(|known| Timestamp::now() - known.finished_at > limit) {
+            let last = latest.as_ref().map_or_else(
+                || "none yet".to_owned(),
+                |known| format!("last {}", known.finished_at.format("%Y-%m-%d %H:%M UTC")),
+            );
+            problems.push(format!("No scheduled backup in the last {hours} hours ({last})."));
             hints.push(String::from(
                 "Check that a process with AUTOXIDE_PROCESS_ROLE=all or worker runs, and read the `error` of the \
                  newest row of `kernel_backups` (or the log line `backup failed`); a new installation gets its first \
                  backup within AUTOXIDE_BACKUP_INTERVAL_HOURS.",
             ));
         }
-        if !partial.is_empty() {
+        if let Some(known) = latest.filter(|known| !known.left_out.is_empty()) {
             problems.push(format!(
                 "The newest scheduled backup left out tables that hold rows but belong to no module: {}.",
-                partial.join("; ")
+                known.left_out.join(", ")
             ));
             hints.push(format!(
                 "Their data is NOT in the backup. Turn on (or add back to the binary) the module that owns them, or \
-                 drop them if the data is not needed; `{program} backup` lists them too.", program = crate::program::name(),
+                 drop them if the data is not needed; `{program} backup` lists them too.",
+                program = crate::program::name(),
+            ));
+        }
+        if problems.is_empty() {
+            return Finding::ok(format!(
+                "There is a scheduled backup from the last {hours} hours."
             ));
         }
         Finding::warning(problems.join(" ")).with_hint(hints.join(" "))
@@ -737,20 +619,6 @@ impl crate::doctor::Probe for BackupAge {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    // Vòng sau bắt đầu từ database chưa từng thử, rồi lần thử cũ nhất — không theo thứ tự cố định của sổ.
-    #[test]
-    fn vong_sao_luu_bat_dau_tu_database_bi_bo_lo_lau_nhat() {
-        let database = |name: &str| ((), name.to_owned(), Database::detached());
-        let tried = |name: &str, hours: i64| {
-            (name.to_owned(), Timestamp::now() - SignedDuration::from_hours(hours))
-        };
-        let databases = vec![database("main"), database("eu"), database("new"), database("us")];
-        let attempts = [tried("main", 1), tried("eu", 30), tried("us", 5)];
-        let order: Vec<String> =
-            oldest_first(databases, &attempts).into_iter().map(|(_, name, _)| name).collect();
-        assert_eq!(order, ["new", "eu", "us", "main"]);
-    }
 
     // Hoãn theo tiến trình, nhưng không quá khoảng chờ dài nhất tính từ lúc job được xếp (chống khởi động lại liên tục).
     #[test]

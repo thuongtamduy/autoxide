@@ -1,10 +1,7 @@
 //! Việc `autoxide serve` làm lúc khởi động, trước khi nhận request — đều TẮT mặc định
 //!:
 //!
-//! 1. `AUTOXIDE_MIGRATE_ON_START=true`: áp dụng migration còn chờ của database chính, rồi xếp một lượt
-//!    migrate mọi placement (database riêng của khách) chạy nền — job `kernel.migrate_placements`, giữ
-//!    cùng khoá như `autoxide migrate up --all`. Khách trên
-//!    placement chưa xong nhận 503 `tenant_maintenance`, các khách khác vẫn chạy.
+//! 1. `AUTOXIDE_MIGRATE_ON_START=true`: áp dụng migration còn chờ.
 //! 2. `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL`: khách mặc định chưa có quản trị viên nào thì tạo một tài
 //!    khoản quản trị (qua trait `Accounts` của module `auth`, như `autoxide user create`).
 //! 3. `AUTOXIDE_STARTUP_TASKS`: chạy các lệnh quản trị của module (vd nạp đơn vị hành chính).
@@ -20,7 +17,6 @@ use std::time::Duration;
 
 use autoxide_auth::api::{AccountRecovery, Accounts, NewAccount, TenantAdmins};
 use autoxide_host::migration::MigrationLock;
-use autoxide_host::tenancy::PlacementMigrationQueue;
 use autoxide_kernel::config::{ConfigReader, Invalid, Setting};
 use autoxide_kernel::database::Database;
 
@@ -29,13 +25,10 @@ use crate::settings::Settings;
 
 pub const MIGRATE_ON_START: Setting = Setting::new(
     "AUTOXIDE_MIGRATE_ON_START",
-    "Apply the pending migrations when the `serve` command starts (`true` or `false`): the main \
-     database before the server opens its port, then every placement (tenant database) in the \
-     background, as a migration run (`GET /api/v1/kernel/placements/migrations` shows it); \
-     tenants of a placement not migrated yet get 503 until it is. Servers starting at the same \
-     time take turns (a lock), so only one applies them. Handy for one server or a first try; in \
-     production prefer running `migrate up --all` once per deployment, before starting \
-     the servers.",
+    "Apply the pending migrations when the `serve` command starts, before the server opens its port \
+     (`true` or `false`). Servers starting at the same time take turns (a lock), so only one applies \
+     them. Handy for one server or a first try; in production prefer running `migrate up` once per \
+     deployment, before starting the servers.",
 )
 .stable()
 .with_default("false");
@@ -89,17 +82,6 @@ pub const STARTUP_TASKS: Setting = Setting::new(
 .stable()
 .with_example("address.import");
 
-pub const UNCHECKED_PLACEMENTS: Setting = Setting::new(
-    "AUTOXIDE_UNCHECKED_PLACEMENTS",
-    "Placements (tenant databases, by name) that the `serve` command may start without checking, when it \
-     cannot reach them, for data of modules that are not selected (see AUTOXIDE_MODULES). Without it, one \
-     unreachable placement stops the whole server, because a module turned off by mistake would silently \
-     hide its data from that placement's tenants. A listed placement that can be reached is still checked. \
-     Remove the name once the placement is back, and run `doctor` to check it. Comma-separated; \
-     empty: none.",
-)
-.with_example("eu-1");
-
 // Không phải việc lúc khởi động, nhưng đọc cùng chỗ để `.env.example` liệt kê cạnh các biến của chương trình (không
 // thuộc module nào). Chỉ `autoxide doctor` dùng.
 pub const UPDATE_CHECK: Setting = Setting::new(
@@ -126,8 +108,6 @@ pub struct StartupConfig {
     pub tasks: Vec<String>,
     /// `autoxide doctor` hỏi có bản phát hành mới hơn không (`AUTOXIDE_UPDATE_CHECK`).
     pub update_check: bool,
-    /// Placement được khởi động mà không xem khi không kết nối được (`AUTOXIDE_UNCHECKED_PLACEMENTS`).
-    pub unchecked_placements: Vec<String>,
 }
 
 /// Quản trị viên đầu tiên cần tạo.
@@ -168,15 +148,6 @@ impl StartupConfig {
         let password = reader.optional::<String>(&BOOTSTRAP_ADMIN_PASSWORD);
         let password_file = reader.optional::<PathBuf>(&BOOTSTRAP_ADMIN_PASSWORD_FILE);
         let tasks = reader.optional_with(&STARTUP_TASKS, parse_tasks);
-        let unchecked = reader.optional_with(&UNCHECKED_PLACEMENTS, |raw| {
-            Ok::<Vec<String>, String>(
-                raw.split(',')
-                    .map(str::trim)
-                    .filter(|name| !name.is_empty())
-                    .map(str::to_owned)
-                    .collect(),
-            )
-        });
         let password_out = reader.get::<PathBuf>(&BOOTSTRAP_ADMIN_PASSWORD_OUT);
         // Chỉ `doctor` dùng: giá trị lạ không được làm `serve` từ chối khởi động, nên đọc dễ dãi (chỉ `false` / `0` / `no` /
         // `off` là tắt).
@@ -188,7 +159,6 @@ impl StartupConfig {
         });
         let (migrate, email, password, password_file, tasks, password_out, update_check) =
             (migrate?, email?, password?, password_file?, tasks?, password_out?, update_check?);
-        let unchecked_placements = unchecked?.unwrap_or_default();
         let email = email.map(|email| email.trim().to_owned()).filter(|email| !email.is_empty());
         let password = match (password, password_file) {
             (Some(_), Some(_)) => {
@@ -218,13 +188,7 @@ impl StartupConfig {
             }
             (None, None) => None,
         };
-        Ok(StartupConfig {
-            migrate,
-            admin,
-            tasks: tasks.unwrap_or_default(),
-            update_check,
-            unchecked_placements,
-        })
+        Ok(StartupConfig { migrate, admin, tasks: tasks.unwrap_or_default(), update_check })
     }
 
     /// Có việc nào phải làm dưới khoá không.
@@ -299,9 +263,6 @@ pub async fn after_start(
     prepared: Prepared,
 ) -> Result<(), String> {
     let outcome = async {
-        if startup.migrate {
-            queue_placement_migrations(runtime).await;
-        }
         if let Some(admin) = &startup.admin {
             bootstrap_admin(runtime, admin).await?;
         }
@@ -310,24 +271,6 @@ pub async fn after_start(
     .await;
     release(prepared).await;
     outcome
-}
-
-/// `AUTOXIDE_MIGRATE_ON_START`: sau database chính, xếp một lượt migrate mọi placement chạy nền (job
-/// `kernel.migrate_placements`, cùng đường với API) thay vì chạy đồng bộ: nhiều khách thì migrate hết trước khi mở
-/// port làm khởi động chậm, probe hỏng, máy chủ khác chờ khoá rồi khởi động lại liên tục. Khách trên placement chưa
-/// xong nhận 503 `tenant_maintenance` như trước. Lỗi chỉ ghi log: không chặn khởi động.
-async fn queue_placement_migrations(runtime: &Runtime) {
-    let Some(queue) = runtime.modules.api::<PlacementMigrationQueue>() else {
-        return;
-    };
-    match queue.queue_pending().await {
-        Ok(Some(run)) => tracing::info!(run_id = %run, "placement migrations queued"),
-        Ok(None) => {}
-        Err(error) => tracing::warn!(
-            error = %crate::commands::describe_error(&error),
-            "cannot queue the placement migrations; run `{program} migrate up --all`", program = autoxide_kernel::program::name()
-        ),
-    }
 }
 
 /// Nhả khoá; lỗi lúc nhả chỉ ghi log (khoá cũng tự nhả khi kết nối / file đóng).

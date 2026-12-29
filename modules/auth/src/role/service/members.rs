@@ -97,7 +97,7 @@ impl RoleService {
     }
 
     /// Thay toàn bộ role ở nút gốc của người dùng `user_id`, do `principal` làm (REST, MCP): role được thêm hay bị
-    /// gỡ phải là role họ cấp được — cùng luật với membership, lời mời và SCIM (PT-9); không thì 403 `auth.role_beyond_you`.
+    /// gỡ phải là role họ cấp được — cùng luật với membership và lời mời (PT-9); không thì 403 `auth.role_beyond_you`.
     /// `expected`: phiên bản tài khoản (`auth_user.updated_at`) người gọi đã đọc trước danh sách role; khác thì 412. Trả
     /// kèm phiên bản mới.
     pub(crate) async fn replace_user_roles(
@@ -190,18 +190,17 @@ impl RoleService {
                 .collect();
             let give: Vec<(Uuid, Uuid)> =
                 role_ids.difference(&held).map(|role| (root, *role)).collect();
-            if authority.user_id() == user_id
+            if acts_for(authority, user_id)
                 && !give.is_empty()
                 && holds_conditions(&transaction, user_id).await?
             {
                 transaction.rollback().await?;
-                return Err(own_conditions());
+                return Err(authority.refusal_about(user_id, own_conditions()));
             }
             let take: Vec<(Uuid, Uuid)> =
                 held.difference(&role_ids).map(|role| (root, *role)).collect();
             if let Err(error) =
-                require_grantable(&transaction, tenant, &self.catalog, authority, &give, &take)
-                    .await
+                require_grantable(&transaction, tenant, authority, &give, &take).await
             {
                 transaction.rollback().await?;
                 return Err(error);
@@ -388,10 +387,8 @@ impl RoleService {
         lock_admin_roles(&transaction).await?;
         for (index, (org_id, roles)) in wanted.iter().enumerate() {
             let field = format!("memberships[{index}].");
-            problems.extend(
-                grant_problems(&transaction, tenant, &self.catalog, actor, &field, *org_id, roles)
-                    .await?,
-            );
+            problems
+                .extend(grant_problems(&transaction, tenant, actor, &field, *org_id, roles).await?);
             let eligible = &eligible_of[index];
             problems.extend(eligible_problems(&transaction, &field, roles, eligible).await?);
         }
@@ -427,9 +424,7 @@ impl RoleService {
                 (!kept).then_some((org, row.role_id))
             })
             .collect();
-        if let Err(error) =
-            require_grantable(&transaction, tenant, &self.catalog, actor, &[], &take).await
-        {
+        if let Err(error) = require_grantable(&transaction, tenant, actor, &[], &take).await {
             transaction.rollback().await?;
             return Err(error);
         }
@@ -455,18 +450,18 @@ impl RoleService {
             return Err(error);
         }
         // Không ai tự nới điều kiện của chính mình.
-        if actor.user_id() == user_id
+        if acts_for(actor, user_id)
             && self_loosens(&held, &wanted, &conditions_of, root_of(tenant.id()).as_uuid())
         {
             transaction.rollback().await?;
-            return Err(own_conditions());
+            return Err(actor.refusal_about(user_id, own_conditions()));
         }
         // Không ai tự biến role đủ điều kiện của mình thành role thường (bỏ qua kích hoạt, duyệt).
-        if actor.user_id() == user_id
+        if acts_for(actor, user_id)
             && self_activates(&held, &wanted, &eligible_of, root_of(tenant.id()).as_uuid())
         {
             transaction.rollback().await?;
-            return Err(own_eligible_role());
+            return Err(actor.refusal_about(user_id, own_eligible_role()));
         }
         // Tự đổi membership của mình: mọi dòng thêm hay đổi, và mọi dòng gỡ, còn phải nằm trong quyền lâu dài đọc lại
         // ở đây (xem `require_own_lasting`).
@@ -518,7 +513,7 @@ impl RoleService {
     }
 }
 
-/// Lúc trao từng (nút, role) đang giữ. Ghi lại cả danh sách tạo dòng mới (ID mới: dấu "do SCIM cấp" chỉ theo dòng SCIM tạo),
+/// Lúc trao từng (nút, role) đang giữ. Ghi lại cả danh sách tạo dòng mới (ID mới),
 /// nhưng role vẫn giữ thì ngày trao không đổi.
 fn given_times(held: &[UserRoleRow], root: Uuid) -> HashMap<(Uuid, Uuid), Timestamp> {
     held.iter().map(|row| ((row.org_id.unwrap_or(root), row.role_id), row.created_at)).collect()

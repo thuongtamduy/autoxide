@@ -143,7 +143,7 @@ pub(crate) fn keyed_hash(key: &[u8; 32], text: &str) -> String {
     format!("{HASH_PREFIX}{}", hex(&hmac_sha256(key, text.as_bytes())))
 }
 
-/// Người làm vào khách qua uỷ quyền, quyền hỗ trợ, hay gọi qua MCP: ghi `access` vào `details` — phần đã nằm trong chuỗi
+/// Người làm vào khách qua quyền hỗ trợ, hay gọi qua MCP: ghi `access` vào `details` — phần đã nằm trong chuỗi
 /// băm, không đổi cách băm của dòng cũ. `via: "mcp"` là kênh của lời gọi; `actor_kind` vẫn nói về credential.
 pub(crate) fn with_access(details: Option<String>, actor: &Actor) -> Option<String> {
     let mut access = serde_json::Map::new();

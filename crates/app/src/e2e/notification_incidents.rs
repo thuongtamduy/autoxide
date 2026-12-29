@@ -179,7 +179,7 @@ impl Job for ExpiryNotices {
 }
 
 #[tokio::test]
-async fn key_dich_vu_va_token_scim_sap_het_han_bao_mot_lan() {
+async fn key_dich_vu_sap_het_han_bao_mot_lan() {
     TestDatabase::run(async |test| {
         let kit::RealApp { app, admin, .. } = kit::real_app(test, &[]).await;
         let app = &app;
@@ -198,10 +198,8 @@ async fn key_dich_vu_va_token_scim_sap_het_han_bao_mot_lan() {
                          "current_password": kit::ADMIN_PASSWORD});
         let uri = format!("/api/v1/auth/service-accounts/{robot}/api-keys");
         kit::expect(app, "POST", &uri, &admin, Some(key), 201).await;
-        let token = json!({"name": "Entra", "expires_in_days": 5});
-        kit::expect(app, "POST", "/api/v1/auth/scim/tokens", &admin, Some(token), 201).await;
 
-        // Vừa tạo cho năm ngày: chưa báo. Tạo từ lâu: báo mỗi cái một lần, dù job chạy lại.
+        // Vừa tạo cho năm ngày: chưa báo. Tạo từ lâu: báo một lần, dù job chạy lại.
         let told = async || {
             let transaction =
                 autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
@@ -219,21 +217,16 @@ async fn key_dich_vu_va_token_scim_sap_het_han_bao_mot_lan() {
         };
         assert!(told().await.is_empty());
         let all = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
-        for table in ["auth_api_key", "auth_scim_tokens"] {
-            let changed = all
-                .sql(&format!("UPDATE {table} SET created_at = :at"))
-                .bind("at", Timestamp::now() - Duration::from_days(300))
-                .execute()
-                .await
-                .unwrap();
-            assert_eq!(changed, 1, "{table}");
-        }
+        let changed = all
+            .sql("UPDATE auth_api_key SET created_at = :at")
+            .bind("at", Timestamp::now() - Duration::from_days(300))
+            .execute()
+            .await
+            .unwrap();
+        assert_eq!(changed, 1);
         all.commit().await.unwrap();
         for _ in 0..2 {
-            assert_eq!(
-                told().await,
-                ["notifications.api_key_expiring", "notifications.scim_token_expiring"]
-            );
+            assert_eq!(told().await, ["notifications.api_key_expiring"]);
         }
     })
     .await

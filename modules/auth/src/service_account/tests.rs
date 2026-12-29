@@ -233,7 +233,7 @@ async fn khong_giu_role_admin_hay_role_doi_mfa() {
 
         let (status, answer) = give(&app, &services, &boss, &id, &[reader]).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
-        // Không chiếm ghế: bộ đếm đối soát của gói không đếm nó.
+        // Không chiếm ghế: bộ đếm đối soát hạn mức không đếm nó.
         use autoxide_kernel::unstable::entitlement::UsageCounter as _;
         let seats = crate::role::MemberCounter.count(&services.tenant).await.unwrap();
         assert_eq!(seats, 1, "chỉ root");
@@ -276,7 +276,7 @@ async fn admin_cuoi_khong_tinh_tai_khoan_dich_vu() {
 async fn khach_khac_khong_thay() {
     TestDatabase::run(async |test| {
         use autoxide_kernel::tenancy::{TenantContext, TenantId};
-        use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+        use autoxide_kernel::unstable::tenancy::TenantStatus;
         let services = crate::testing::services(test).await;
         let a = services.tenant.clone();
         let b = TenantContext::new(
@@ -284,7 +284,6 @@ async fn khach_khac_khong_thay() {
             "other",
             "Other",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             services.database.clone(),
         );
         let accounts = super::ServiceAccounts { users: &services.users, roles: &services.roles };

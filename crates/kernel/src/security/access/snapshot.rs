@@ -1,6 +1,6 @@
 //! Snapshot of the caller for a job or decision that runs later (`PrincipalSnapshot`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -30,10 +30,6 @@ pub struct PrincipalSnapshot {
     kind: ActorKind,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     denied: Vec<String>,
-    // Các tên trong `denied` bị cắt vì rào của khách cấp trên (không phải role cấm): khôi phục giữ đúng lý do, để bên
-    // dùng phân biệt được (`Principal::outside_guardrail`). Snapshot cũ không có trường này: mọi tên là cấm của role.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    outside_guardrail: Vec<String>,
     /// OAuth grant and client when the caller was an OAuth client: the job keeps acting as that client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     oauth: Option<(Uuid, String)>,
@@ -60,6 +56,9 @@ pub struct PrincipalSnapshot {
     /// The call came through the MCP endpoint ([`Principal::via_mcp`]). A snapshot without it (older) counts as not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     via_mcp: bool,
+    /// Permissions whose grants at the root do not count as held there ([`Principal::holds_at_root`]).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    off_root: BTreeSet<String>,
 }
 
 impl PrincipalSnapshot {
@@ -88,17 +87,7 @@ impl PrincipalSnapshot {
             access: self.access,
             kind: self.kind,
             denied: Arc::new(
-                self.denied
-                    .iter()
-                    .map(|name| {
-                        let reason = if self.outside_guardrail.contains(name) {
-                            OUTSIDE_GUARDRAIL
-                        } else {
-                            DENIED_BY_ROLE
-                        };
-                        (name.clone(), reason)
-                    })
-                    .collect(),
+                self.denied.iter().map(|name| (name.clone(), DENIED_BY_ROLE)).collect(),
             ),
             // Job chạy không có request nên không có địa chỉ để kiểm: địa chỉ đã kiểm lúc yêu cầu.
             networks: None,
@@ -122,6 +111,7 @@ impl PrincipalSnapshot {
             // Lần duyệt chỉ cho đúng một request của agent chạy: job dựng lại không mang theo.
             approved: None,
             via_mcp: self.via_mcp,
+            off_root: Arc::new(self.off_root.clone()),
         }
     }
 
@@ -177,12 +167,6 @@ impl Principal {
                 .filter(|(_, reason)| **reason != AWAITING_MFA)
                 .map(|(name, _)| name.clone())
                 .collect(),
-            outside_guardrail: self
-                .denied
-                .iter()
-                .filter(|(_, reason)| **reason == OUTSIDE_GUARDRAIL)
-                .map(|(name, _)| name.clone())
-                .collect(),
             oauth: self
                 .oauth
                 .as_ref()
@@ -195,6 +179,7 @@ impl Principal {
             session: self.session,
             confirmed: !self.unconfirmed && self.fresh_now(),
             via_mcp: self.via_mcp,
+            off_root: (*self.off_root).clone(),
         }
     }
 }

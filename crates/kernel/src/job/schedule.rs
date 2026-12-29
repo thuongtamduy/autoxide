@@ -39,9 +39,6 @@ pub struct Schedule {
     /// The time between two turns; 24 hours for a [`daily`](Self::daily) schedule.
     pub every: Duration,
     pub payload: Value,
-    /// Only puts jobs on the queue of the control database (placement `main`), not every database: for work
-    /// that touches only control-plane tables (e.g. re-checking a tenant's custom domain).
-    pub control_only: bool,
     daily: Option<Daily>,
     each_tenant: bool,
     spread: Duration,
@@ -76,7 +73,6 @@ impl Schedule {
             kind,
             every,
             payload: Value::Null,
-            control_only: false,
             daily: None,
             each_tenant: false,
             spread: Duration::ZERO,
@@ -99,31 +95,18 @@ impl Schedule {
         Schedule { daily: Some(daily), ..Self::new(name, kind, Duration::from_secs(86_400)) }
     }
 
-    /// Runs only on the control database (see [`Schedule::control_only`]).
-    #[must_use]
-    pub const fn on_control_only(mut self) -> Self {
-        self.control_only = true;
-        self
-    }
-
-    /// Puts one job on the queue for **each tenant** each turn, on the tenant's own database: `JobContext::tenant` is
+    /// Puts one job on the queue for **each tenant** each turn: `JobContext::tenant` is
     /// that tenant, and the job works through `tenant.db()` like any job of a tenant.
     ///
     /// - Who gets one: every `active` tenant created no later than the start of the turn. A tenant created during a
     ///   turn starts with the next one.
-    /// - Skipped for the turn: a tenant whose plan does not include the module or holds it read-only (unless the kind is
-    ///   [`allowed_while_read_only`](super::JobRegistration::allowed_while_read_only) or
-    ///   [`allowed_outside_plan`](super::JobRegistration::allowed_outside_plan)), and a tenant that is suspended,
-    ///   deleted or merged.
-    /// - Asked again every few minutes until the turn ends: a tenant in maintenance, being provisioned or moved to
-    ///   another database, or whose database does not answer. It gets the job once it is active, wherever it lives
-    ///   then.
+    /// - Skipped for the turn: a tenant that is suspended or deleted.
+    /// - Asked again every few minutes until the turn ends: a tenant being provisioned. It gets the job once it is active.
     /// - Tenants are queued in batches, not in one go; [`spread_over`](Self::spread_over) spreads the runs too.
     ///
     /// Each tenant has at most one job per turn, however many servers run; one of an earlier turn that never ran (the
-    /// servers were down, the plan held it back) does not run any more. A runner that puts its
-    /// job off (`Deferred`) past the end of the turn leaves the work to the next one. A split leaves a waiting job with the source
-    /// tenant and a merge takes it to the receiving one, unless `Manifest::relocation` says otherwise for the kind.
+    /// servers were down) does not run any more. A runner that puts its
+    /// job off (`Deferred`) past the end of the turn leaves the work to the next one.
     #[must_use]
     pub const fn for_each_tenant(mut self) -> Self {
         self.each_tenant = true;
@@ -165,13 +148,6 @@ impl Schedule {
         if self.each_tenant && self.name.len() > NAME_MAX {
             problems.push(format!(
                 "schedule `{}`: the name of a schedule for each tenant has at most {NAME_MAX} characters",
-                self.name
-            ));
-        }
-        if self.each_tenant && self.control_only {
-            problems.push(format!(
-                "schedule `{}` is both `for_each_tenant` and `on_control_only`: the job of a tenant runs on the \
-                 tenant's database",
                 self.name
             ));
         }
@@ -380,7 +356,6 @@ mod tests {
         one(daily("24:00", "Asia/Ho_Chi_Minh"), "`24:00` is not a time of day");
         one(daily("00:00", "asia/saigon"), "`asia/saigon` is not an IANA time zone");
         assert_eq!(daily("24:00", "UTC").slot(utc("2026-12-24T00:00:00Z")), None);
-        one(daily("00:00", "UTC").for_each_tenant().on_control_only(), "on_control_only");
         one(daily("00:00", "UTC").spread_over(Duration::from_secs(60)), "for_each_tenant");
         let hours = |hours: u64| Duration::from_secs(hours * 3600);
         one(daily("00:00", "UTC").for_each_tenant().spread_over(hours(13)), "longer than half");

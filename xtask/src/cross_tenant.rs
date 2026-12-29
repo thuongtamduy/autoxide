@@ -5,11 +5,10 @@
 //! Luật còn chặn đường quét mọi khách cũ, lý do là chuỗi tự do không khai ở đâu: gọi phương thức `.all_tenants(…)` có
 //! đối số (`control_plane.all_tenants("…")`, `job.all_tenants("…")`) và `all_tenants_in`. Quét mọi khách chỉ còn một
 //! đường: `sweep_all_tenants(&REASON)?` (hay `TenantDirectory`) với lý do đã khai. Các hàm cùng tên khác việc không bị
-//! chặn: `.all_tenants()` không đối số (`DatabaseSweep::all_tenants`, sổ khách trả danh sách khách) và hàm tự do
+//! chặn: `.all_tenants()` không đối số (sổ khách trả danh sách khách) và hàm tự do
 //! `autoxide_testkit::all_tenants(&database)` của test (không đứng sau dấu `.`).
 //!
-//! Lý do xuyên khách là bề mặt nhạy cảm nhất của module: mỗi cái cho module mở khách khác, quét mọi khách hay mọi
-//! database. Kernel đã từ chối lý do module chưa khai lúc chạy; danh sách này làm mỗi lý do MỚI hiện ra trong diff
+//! Lý do xuyên khách là bề mặt nhạy cảm nhất của module: mỗi cái cho module mở khách khác hay quét mọi khách. Kernel đã từ chối lý do module chưa khai lúc chạy; danh sách này làm mỗi lý do MỚI hiện ra trong diff
 //! của chính file này, để người kiểm độc lập (luật của CLAUDE.md cho thay đổi chạm cách ly khách) thấy và rà. Thêm lý
 //! do: ghi một dòng `<khoá>` vào file; bỏ lý do: xoá dòng của nó (dòng thừa cũng đỏ, để file luôn đúng).
 //!
@@ -206,12 +205,12 @@ mod tests {
         let text = "fn a(job: &JobContext) {\n    let all = job.all_tenants(\"old reason\");\n}\n\
                     fn b(plane: &ControlPlane) {\n    plane\n        .all_tenants(REASON)\n        .read();\n}\n\
                     fn c(plane: &ControlPlane, db: &Database) {\n    plane.all_tenants_in(db, \"x\");\n}\n\
-                    fn d(sweep: &DatabaseSweep) {\n    sweep.all_tenants().read();\n}\n\
+                    fn d(registry: &DatabaseRegistry) {\n    registry.all_tenants().read();\n}\n\
                     async fn e(registry: &DatabaseRegistry) {\n    registry.all_tenants().await;\n}\n\
                     fn f(database: &Database) {\n    autoxide_testkit::all_tenants(database).read();\n    \
                     all_tenants(database);\n}\n\
                     fn g(job: &JobContext) {\n    job.sweep_all_tenants(&REASON);\n}\n\
-                    fn h(sweep: &DatabaseSweep) {\n    sweep.all_tenants(/* no reason */).read();\n}\n\
+                    fn h(registry: &DatabaseRegistry) {\n    registry.all_tenants(/* no reason */).read();\n}\n\
                     // plane.all_tenants(\"trong comment\")\n";
         let locations: Vec<String> =
             old_path("modules/x/src/a.rs", text).into_iter().map(|v| v.location).collect();
