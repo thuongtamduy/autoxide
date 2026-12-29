@@ -19,6 +19,8 @@
   No data of a module that was off is deleted. Its jobs run and its pages answer again; events it missed are not
   delivered later. A suspended tenant gets every module when it is resumed. A default plan that no tenant is on yet does not
   stop the upgrade: tenants created later get every module, whatever that plan left out.
+- **Stop every 0.9 server and worker before upgrading; no rolling update to this release.** The migration drops the plan tables,
+  and a 0.9 server still running answers `500` to tenants within `AUTOXIDE_TENANCY_CACHE_SECONDS` (default 10).
 - Levels of `kernel.sandboxes` are dropped: that limit is gone.
 - An outside billing module (one that publishes `dyn Entitlements`) is not seen by that check: the modules and features it
   withheld, and the tenants it held read-only, are open after the upgrade. Suspend those tenants, or set them read-only
