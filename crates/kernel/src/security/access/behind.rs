@@ -157,3 +157,6 @@ fn approval_too_narrow(reason: &str) -> Error {
     )
     .with_param("reason", reason)
 }
+
+#[cfg(test)]
+mod tests;

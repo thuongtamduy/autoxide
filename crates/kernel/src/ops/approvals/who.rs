@@ -91,7 +91,7 @@ pub(super) async fn uncovered(
     // (phủ một cái là chưa đủ — vd agent giữ `a` cả khách, `b` một nhánh; quản lý nhánh có `b` không được duyệt).
     // Permission agent không giữ thì bỏ qua: nó không mở thêm gì cho lệnh.
     // Thứ handler xét THÊM ngoài permission khai (quyền của role được trao, quyền gửi ra ngoài…) thì lúc này chưa ai biết: lần
-    // chạy bị cắt theo quyền của người duyệt (`Approver`), nên handler tự từ chối thứ họ không có.
+    // chạy bị cắt theo quyền của người duyệt (`within_approved`), nên handler tự từ chối thứ họ không có.
     for permission in approval.permissions.iter().map(String::as_str) {
         let mut wanted = grants_of(&agent, permission);
         // Key agent gắn một nhánh (fence) chỉ với tới trong nhánh đó: cắt grant theo nhánh trước khi so, để quản lý
@@ -330,3 +330,6 @@ pub(super) async fn decidable(
     tracing::warn!(tenant_id = %tenant.id(), "too many pending approval requests: the inbox may miss older ones");
     Ok(mine)
 }
+
+#[cfg(test)]
+mod tests;

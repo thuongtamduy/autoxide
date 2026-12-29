@@ -292,6 +292,20 @@ async fn duyet_lenh_rui_ro_cao_doi_xac_nhan_lai() {
         assert_eq!(refused.json()["code"], "step_up_required");
         let refused = decide("sharer", low.clone()).await;
         assert_eq!(refused.json()["code"], "step_up_required");
+        // Từ chối không cho gì chạy: phiên cũ cũng từ chối được, chỉ cần lý do từ 1 tới 500 ký tự.
+        let unwanted = insert_request(&app, 9, SHARE, "pending").await;
+        let reject = async |reason: String| {
+            let path = format!("/api/v1/kernel/approvals/{unwanted}/reject");
+            let body = json!({"reason": reason});
+            app.post(&path).token("sharer").json(body).send().await.unwrap()
+        };
+        for reason in ["  ".to_owned(), "x".repeat(501)] {
+            let answer = reject(reason).await;
+            assert_eq!(answer.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{}", answer.json());
+            assert_eq!(answer.json()["errors"][0]["field"], "reason");
+        }
+        let rejected = reject("é".repeat(500)).await;
+        assert_eq!(rejected.json()["data"]["status"], "rejected", "{}", rejected.json());
         let approved = decide("fresh_sharer", low).await;
         assert_eq!(approved.status_code(), StatusCode::OK, "{}", approved.json());
     })
