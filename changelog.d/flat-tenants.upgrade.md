@@ -31,9 +31,11 @@
   tenant is erased only when they ask that tenant.
 - **Webhooks that someone from outside set up in a former child tenant are paused** by the upgrade (`paused_reason`
   `creator_outside_tenant`), so that tenant's events no longer reach an address chosen by someone who lost access. That covers every
-  endpoint of the whole tenant that people of the parent tenant, support or platform staff created, pointed or turned on last, also in a
-  tenant a child tenant was merged into. Someone of the tenant looks at the address (`GET /api/v1/webhooks?status=disabled`), turns on those it wants
-  (`PATCH` with `"disabled": false`) and sends what was missed (`POST /api/v1/webhooks/{id}/replay-skipped`, within `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`).
+  endpoint of the whole tenant that people of the parent tenant, support or platform staff created, or were the last to change its address or events or to turn it on,
+  also in a tenant a child tenant was merged into. **Tell those tenants**: the upgrade sends them no notice. Someone of the tenant looks at the address
+  (`GET /api/v1/webhooks?status=disabled`), turns on those it wants (`PATCH` with `"disabled": false`) and sends what was missed, within
+  `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` (`POST /api/v1/webhooks/{id}/recover` and `…/replay-skipped`). An endpoint whose events someone of the tenant
+  changed last stays on: check its address too.
   Links such a person handed out before (shared files, a finished data export) work until they expire or are revoked.
 - An AI agent's command that someone from outside the tenant approved (a former parent
   tenant, platform support), and the agent did not run yet, has to be approved again by someone of the tenant.

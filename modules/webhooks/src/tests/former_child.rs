@@ -38,9 +38,9 @@ async fn seed(database: &Database) {
     ] {
         let sql = "INSERT INTO webhooks_endpoint (tenant_id, id, url, description, secret, events, disabled_at, \
                    paused_reason, created_at, updated_at, owner_id, header_names, failures) \
-                   VALUES (:tenant, :id, 'https://example.com/hook', :name, 'sealed', '[\"*\"]', :off, :reason, :now, \
+                   VALUES (:who, :id, 'https://example.com/hook', :name, 'sealed', '[\"*\"]', :off, :reason, :now, \
                    :now, :owner, '[]', 0)";
-        let insert = write.sql(sql).bind("tenant", tenant).bind("id", Uuid::now_v7());
+        let insert = write.sql(sql).bind("who", tenant).bind("id", Uuid::now_v7());
         let insert = insert.bind("name", name.to_owned()).bind("off", off).bind("now", now);
         let insert = insert.bind("reason", reason.map(str::to_owned)).bind("owner", owner);
         insert.execute().await.unwrap();
