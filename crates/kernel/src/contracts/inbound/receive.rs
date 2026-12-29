@@ -197,13 +197,15 @@ impl Hook {
         request: InboundRequest,
     ) -> Result<(&'static str, InboundAnswer), Error> {
         // Token đã qua kiểm HMAC ở đây: từ đây khách cấp địa chỉ là thật.
-        let tenant = self.webhooks.tenant_of(self.webhook.path, token).await?;
+        let issuer = self.webhooks.issuer_of(self.webhook.path, token).await?;
         let request = &request;
         // Token thật: từ đây trần của chính webhook áp dụng, không phải trần chung theo địa chỉ gọi. Một nhà cung cấp gửi cho
         // mọi khách từ vài địa chỉ: tính chung thì khách này làm nghẽn thông báo của khách kia. Request mà trần của webhook không
         // nhận đếm (vượt trần, database của khách đang nâng cấp) thì trần chung lại đếm: không thì ai có một địa chỉ thật gửi
         // được không giới hạn.
+        // Bỏ đếm trước khi mở khách: mở có thể chờ database, và cả một đợt thông báo thật cùng chờ thì đầy trần chung.
         let mut exemption = counted.as_ref().map(|Extension(counted)| counted.uncount());
+        let tenant = self.webhooks.open(issuer).await?;
         // Khách không được nhận lúc này vẫn được hỏi `check` (không ghi gì): thông báo thật thì trả đúng lý do. Riêng khách có
         // database đang nâng cấp thì chưa đọc được gì: nhà cung cấp gửi lại.
         let mut blocked = match ensure_serving(&tenant) {

@@ -20,7 +20,7 @@ use crate::response::Problem;
 use crate::secret::{SecretKey, constant_time_eq, hmac_sha256};
 use crate::tenancy::{
     CrossTenant, DEFAULT_TENANT, DatabaseRegistry, SETTINGS_MANAGE, TenantContext, TenantDirectory,
-    TenantStatus, link_token, split_link_token,
+    TenantId, TenantStatus, link_token, split_link_token,
 };
 
 /// Purpose of the derived key for the tokens. Never changed: tokens are in addresses tenants pasted at their providers.
@@ -143,9 +143,9 @@ impl InboundWebhooks {
         &self.0.directory
     }
 
-    /// The tenant that gave out the address of `path` with token `token`, whether it serves right now or not. A token that is
-    /// not one, or of a tenant that was deleted: [`webhook_unknown`]; a wrong token opens no tenant.
-    pub(super) async fn tenant_of(&self, path: &str, token: &str) -> Result<TenantContext, Error> {
+    /// The tenant that gave out the address of `path` with token `token`, not opened yet. A token that is not one:
+    /// [`webhook_unknown`].
+    pub(super) async fn issuer_of(&self, path: &str, token: &str) -> Result<TenantId, Error> {
         let (named, raw) = split_link_token(token).ok_or_else(webhook_unknown)?;
         let id = named.unwrap_or(DEFAULT_TENANT);
         // Mọi khoá còn kiểm được (khoá gốc cũ khi đang xoay): địa chỉ đã dán ở nhà cung cấp dùng tiếp được tới khi khoá cũ bị
@@ -154,9 +154,12 @@ impl InboundWebhooks {
         let genuine = keys
             .iter()
             .any(|key| constant_time_eq(raw_token(key, path).as_bytes(), raw.as_bytes()));
-        if !genuine {
-            return Err(webhook_unknown());
-        }
+        if genuine { Ok(id) } else { Err(webhook_unknown()) }
+    }
+
+    /// Opens the tenant that [`issuer_of`](Self::issuer_of) named, whether it serves right now or not. One that was deleted:
+    /// [`webhook_unknown`].
+    pub(super) async fn open(&self, id: TenantId) -> Result<TenantContext, Error> {
         let found = if id == DEFAULT_TENANT {
             self.0.directory.platform_tenant(&INBOUND)
         } else {
