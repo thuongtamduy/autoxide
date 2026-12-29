@@ -378,17 +378,6 @@ class ApiKeyResponse(TypedDict):
     status: str
 
 
-class AppliedGuardrailsResponse(TypedDict):
-    """The guardrails that limit this tenant."""
-
-    #: Every guardrail on the way from the top tenant to this one.
-    guardrails: list[GuardrailResponse]
-
-    #: The most permissions anyone can use in this tenant: what every guardrail allows together,
-    #: sorted by name. `null` when no guardrail limits this tenant.
-    max_permissions: NotRequired[list[str] | None]
-
-
 class ApprovalDetails(TypedDict):
     """What the command would do, for the person who decides."""
 
@@ -493,7 +482,7 @@ class AttemptResponse(TypedDict):
     attempted_at: str
 
     #: Milliseconds from sending the request to reading the answer (or the failure); `null` when nothing was sent
-    #: (the endpoint was off, the address not allowed, a sandbox).
+    #: (the endpoint was off, the address not allowed).
     duration_ms: NotRequired[int | None]
 
     #: Why it failed, in a few words; `null` when it succeeded.
@@ -536,7 +525,7 @@ class AuditEntryResponse(TypedDict):
     before: NotRequired[Any]
 
     #: Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
-    #: the actor reached the tenant: delegation or support; `via: "mcp"` when an agent or client called through MCP) when
+    #: the actor reached the tenant, e.g. `support`; `via: "mcp"` when an agent or client called through MCP) when
     #: you lack its `personal_permission`.
     details: NotRequired[Any]
 
@@ -895,7 +884,7 @@ class CanCheck(TypedDict):
     #: A plan feature the action needs (as a navigation item's `required_feature`), e.g. `shop.pos`.
     feature: NotRequired[str | None]
 
-    #: A counted limit the action uses one more of, e.g. `kernel.sandboxes`.
+    #: A counted limit the action uses one more of, e.g. `auth.users`.
     limit: NotRequired[str | None]
 
     #: The organization unit; omitted: the whole tenant.
@@ -950,25 +939,6 @@ class ChangePasswordRequest(TypedDict):
     #: password recovery does - use it after a suspected compromise. Default `false`: they keep
     #: working.
     revoke_other_credentials: NotRequired[bool]
-
-
-class ChildTenantResponse(TypedDict):
-    """A tenant below this one (a child, or a child of a child…)."""
-
-    #: Levels below this tenant: 1 for a child, 2 for a grandchild…
-    depth: int
-
-    id: str
-
-    name: str
-
-    #: The tenant right above it (this tenant for a direct child).
-    parent_id: str
-
-    slug: str
-
-    #: `provisioning`, `active` or `suspended`.
-    status: str
 
 
 class ChildrenRule(TypedDict):
@@ -1805,10 +1775,6 @@ class CurrentTenant(TypedDict):
 
     id: str
 
-    #: `production` (a real tenant) or `sandbox` (a test copy: partners are simulated, mail and
-    #: webhooks do not leave, nothing done here counts in the real tenant).
-    kind: NotRequired[str]
-
     #: `single` (one tenant) or `multi` (many tenants on one installation).
     mode: str
 
@@ -1821,12 +1787,6 @@ class CurrentTenant(TypedDict):
     #: any time (withdraw consent, refuse mail, have their data deleted).
     #: Always present.
     read_only: bool
-
-    #: Sandbox only: when it is deleted unless extended.
-    sandbox_expires_at: NotRequired[str | None]
-
-    #: Sandbox only: the real tenant it was made from.
-    sandbox_of: NotRequired[str | None]
 
     slug: str
 
@@ -1894,13 +1854,6 @@ class Data_ApiKeyResponse(TypedDict):
 
     #: An API key, without its secret.
     data: ApiKeyResponse
-
-
-class Data_AppliedGuardrailsResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: The guardrails that limit this tenant.
-    data: AppliedGuardrailsResponse
 
 
 class Data_ApprovalRequest(TypedDict):
@@ -2031,13 +1984,6 @@ class Data_DeadDeliveryView(TypedDict):
     data: DeadDeliveryView
 
 
-class Data_DelegationResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: A delegation: holders of a role of the parent tenant work in a child tenant with it.
-    data: DelegationResponse
-
-
 class Data_DeliveryDetailResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2153,13 +2099,6 @@ class Data_GroupResponse(TypedDict):
     data: GroupResponse
 
 
-class Data_GuardrailResponse(TypedDict):
-    """Envelope of a single result."""
-
-    #: The most permissions a tenant below this one can use.
-    data: GuardrailResponse
-
-
 class Data_Health(TypedDict):
     """Envelope of a single result."""
 
@@ -2243,20 +2182,6 @@ class Data_MfaStatusResponse(TypedDict):
 
     #: Your two-step sign-in settings.
     data: MfaStatusResponse
-
-
-class Data_MigrationDryRun(TypedDict):
-    """Envelope of a single result."""
-
-    #: The pending migrations a dry run found.
-    data: MigrationDryRun
-
-
-class Data_MigrationRun(TypedDict):
-    """Envelope of a single result."""
-
-    #: A run of the migrations of the tenant databases (placements).
-    data: MigrationRun
 
 
 class Data_ModuleInfo(TypedDict):
@@ -2425,7 +2350,7 @@ class Data_OAuthRequest(TypedDict):
 class Data_OpsBacklog(TypedDict):
     """Envelope of a single result."""
 
-    #: Backlogs of every database this server handles.
+    #: Backlogs of the installation.
     data: OpsBacklog
 
 
@@ -2562,21 +2487,6 @@ class Data_RoleResponse(TypedDict):
 
     #: A role: a named set of permissions given to users.
     data: RoleResponse
-
-
-class Data_Sandbox(TypedDict):
-    """Envelope of a single result."""
-
-    #: A sandbox: a test copy of a tenant with its configuration and no personal data. Partners are
-    #: always simulated there and mail and webhooks do not leave it.
-    data: Sandbox
-
-
-class Data_SandboxCreated(TypedDict):
-    """Envelope of a single result."""
-
-    #: A new sandbox and the job copying the configuration into it.
-    data: SandboxCreated
 
 
 class Data_SecretResponse(TypedDict):
@@ -2852,9 +2762,9 @@ class Data_WorkView(TypedDict):
 
 
 class DatabaseBacklog(TypedDict):
-    """Backlog of one database."""
+    """Backlog of the database."""
 
-    #: `main`, or the placement of tenants with their own database.
+    #: `main`.
     database: str
 
     #: When the newest successful scheduled backup of this database finished; `null` when none.
@@ -2919,55 +2829,6 @@ class DeadJobView(TypedDict):
     module: str
 
 
-class DelegationRequest(TypedDict):
-    """A new delegation to a child tenant."""
-
-    #: A tenant below this one (its child, or a child of a child).
-    child_tenant_id: str
-
-    #: When it stops working by itself; omit for "until revoked".
-    expires_at: NotRequired[str | None]
-
-    #: The unit of the child tenant the permissions apply at; omit for its root unit.
-    org_id: NotRequired[str | None]
-
-    #: Why, 1 to 500 characters; kept in both audit logs.
-    reason: str
-
-    #: A role of this tenant. A role with every permission can only be delegated at the root
-    #: unit of the child.
-    role_id: str
-
-
-class DelegationResponse(TypedDict):
-    """A delegation: holders of a role of the parent tenant work in a child tenant with it."""
-
-    #: The tenant they may enter, with the header `Autoxide-Tenant`.
-    child_tenant_id: str
-
-    created_at: str
-
-    #: When it stops working by itself; `null`: until revoked.
-    expires_at: NotRequired[str | None]
-
-    id: str
-
-    #: The unit of the child tenant the permissions apply at.
-    org_id: str
-
-    #: The tenant that granted it (owner of the role).
-    parent_tenant_id: str
-
-    reason: str
-
-    #: When it was revoked; `null` while in force.
-    revoked_at: NotRequired[str | None]
-
-    #: The role of the parent tenant; its holders (at the parent's root unit) get its
-    #: permissions in the child.
-    role_id: str
-
-
 class DeleteAccountRequest(TypedDict):
     """Confirms deleting your own account."""
 
@@ -3006,13 +2867,12 @@ class DeliveryDetailResponse(TypedDict):
     #: HTTP status of the last answer; `null` when there was none.
     response_status: NotRequired[int | None]
 
-    #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
-    #: (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-    #: message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+    #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up)
+    #: or `skipped` (the endpoint was turned off when the event happened: not sent; see
     #: `POST /api/v1/webhooks/{id}/replay-skipped`).
     status: str
 
-    #: The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and
+    #: The exact JSON body sent (the signed event: `type`, `timestamp`, `data`); `null` when `withheld`, and
     #: once removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for
     #: good or was skipped.
     payload: NotRequired[dict[str, Any] | None]
@@ -3052,9 +2912,8 @@ class DeliveryResponse(TypedDict):
     #: HTTP status of the last answer; `null` when there was none.
     response_status: NotRequired[int | None]
 
-    #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
-    #: (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-    #: message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+    #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up)
+    #: or `skipped` (the endpoint was turned off when the event happened: not sent; see
     #: `POST /api/v1/webhooks/{id}/replay-skipped`).
     status: str
 
@@ -3369,7 +3228,7 @@ class EventDeprecation(TypedDict):
 class EventExampleResponse(TypedDict):
     """An example of the body sent for one kind of event."""
 
-    #: A body exactly as an endpoint receives it for this event (`type`, `timestamp`, `sandbox`, `data`), with
+    #: A body exactly as an endpoint receives it for this event (`type`, `timestamp`, `data`), with
     #: `data.payload` filled from the event's payload schema (example values, every field present). Not signed.
     body: dict[str, Any]
 
@@ -3844,37 +3703,6 @@ class GuardianInput(TypedDict):
     relation: str
 
 
-class GuardrailRequest(TypedDict):
-    """A guardrail to set."""
-
-    #: The permissions roles of that tenant may grant at most (see
-    #: `GET /api/v1/auth/permissions`). `[]` leaves no permission.
-    max_permissions: list[str]
-
-
-class GuardrailResponse(TypedDict):
-    """The most permissions a tenant below this one can use."""
-
-    #: The permissions roles there may still grant, sorted by name. Any other permission is
-    #: refused with `permission_denied` and `reason: outside_guardrail`, even for administrators.
-    max_permissions: list[str]
-
-    #: The tenant above it that set the guardrail.
-    set_by_tenant_id: str
-
-    #: The tenant limited by the guardrail (and every tenant below it).
-    tenant_id: str
-
-    updated_at: str
-
-    #: Who set it last, and when.
-    updated_by: str
-
-    #: Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or
-    #: removing it.
-    version: str
-
-
 class Health(TypedDict):
     """Health of the service."""
 
@@ -4172,8 +4000,8 @@ class LastDelivery(TypedDict):
     #: HTTP status the endpoint answered with, on the last attempt; `null` when it did not answer.
     response_status: NotRequired[int | None]
 
-    #: `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
-    #: (kept in the sandbox message box) — the same values as a delivery's `status`.
+    #: `pending` (sending or waiting for a retry), `succeeded` or `failed` (gave up)
+    #: — the same values as a delivery's `status`.
     status: str
 
 
@@ -4251,11 +4079,11 @@ class LinkStartRequest(TypedDict):
 class LoggedRequest(TypedDict):
     """One call in the log of the tenant."""
 
-    #: How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform
+    #: How the caller entered the tenant: `direct` or `support` (platform
     #: staff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.
     access: str
 
-    #: The delegation or support grant the caller entered through; filter by it to see every call made under
+    #: The support grant the caller entered through; filter by it to see every call made under
     #: one grant.
     access_id: NotRequired[str | None]
 
@@ -4472,9 +4300,8 @@ class ManagedApiKeyResponse(TypedDict):
 class MeResponse(TypedDict):
     """The signed-in user and what they may do."""
 
-    #: How you are in that tenant: `direct` (your own tenant), `delegation` (a parent tenant's
-    #: delegation, `GET /api/v1/auth/me/tenants`) or `support` (platform staff with a support
-    #: grant).
+    #: How you are in that tenant: `direct` (your own tenant) or `support` (platform staff with a
+    #: support grant, `GET /api/v1/auth/me/tenants`).
     access: str
 
     #: `true` when a role grants every permission (the `admin` role); `permissions`
@@ -4494,7 +4321,7 @@ class MeResponse(TypedDict):
     #: password through `POST /api/v1/auth/password-reset`.
     has_password: bool
 
-    #: With `delegation` or `support`: the tenant your account belongs to (the profile fields
+    #: With `support`: the tenant your account belongs to (the profile fields
     #: above are of that account); `null` when `direct`.
     home_tenant_id: NotRequired[str | None]
 
@@ -4506,8 +4333,7 @@ class MeResponse(TypedDict):
 
     #: `true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that
     #: role's permissions are left out of `permissions` until you turn on an authenticator app
-    #: (`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the
-    #: delegated roles and the `auth.require_mfa` setting of your own tenant or of this one.
+    #: (`POST /api/v1/auth/me/mfa/totp`) or add a passkey.
     mfa_required: bool
 
     #: Display name.
@@ -4635,61 +4461,6 @@ class MfaStatusResponse(TypedDict):
 
     #: Sign-in asks for a code from an authenticator app.
     totp_enabled: bool
-
-
-class MigrationDryRun(TypedDict):
-    """The pending migrations a dry run found."""
-
-    #: Always `true`.
-    dry_run: bool
-
-    #: Per placement, the migrations that would run (empty: up to date).
-    pending: list[PlacementMigrationList]
-
-
-class MigrationRun(TypedDict):
-    """A run of the migrations of the tenant databases (placements)."""
-
-    #: Migrations applied, per placement done (also when a later placement failed).
-    applied: list[PlacementMigrationList]
-
-    created_at: str
-
-    #: Why it failed: the placement and its error. Fix it and start a new run; what is already
-    #: applied is skipped.
-    error: NotRequired[str | None]
-
-    #: The release a rollback goes from; `null` for a placement run.
-    from_version: NotRequired[str | None]
-
-    id: str
-
-    #: `placements` (migrations of the tenant databases) or `rollback` (`autoxide rollback --to`).
-    kind: str
-
-    #: The placement it runs on; `null`: every placement, by name.
-    placement: NotRequired[str | None]
-
-    requested_by: NotRequired[str | None]
-
-    #: `pending`, `running`, `done` or `failed`.
-    status: str
-
-    #: The release a rollback goes to; `null` for a placement run.
-    to_version: NotRequired[str | None]
-
-    updated_at: str
-
-
-class MigrationRunRequest(TypedDict):
-    """What to migrate."""
-
-    #: `true`: only list the migrations that would run, change nothing. Default `false`.
-    dry_run: NotRequired[bool]
-
-    #: Name of one placement; omitted: every placement (not `main`, which the server migrates
-    #: before it starts).
-    placement: NotRequired[str | None]
 
 
 class MobileView(TypedDict):
@@ -4947,7 +4718,7 @@ class ModulePromptArgument(TypedDict):
 
 
 class ModuleQueue(TypedDict):
-    """Jobs and events of one module on one database."""
+    """Jobs and events of one module."""
 
     #: Events whose delivery failed for good.
     events_dead: int
@@ -5076,19 +4847,18 @@ class MyPermission(TypedDict):
 class MyTenantResponse(TypedDict):
     """A tenant you can work in."""
 
-    #: `direct` (your own tenant), `delegation` (a parent tenant let your role in) or
-    #: `support` (time-limited platform support access).
+    #: `direct` (your own tenant) or `support` (time-limited platform support access).
     access: str
 
-    #: The delegation or support grant; `null` for `direct`.
+    #: The support grant; `null` for `direct`.
     access_id: NotRequired[str | None]
 
     #: Send it in the header `Autoxide-Tenant` to work there.
     id: str
 
     #: `true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a
-    #: passkey) before your roles there work: some of them (`direct`, `delegation`) or all of them
-    #: (`support`, which cannot be entered until then) are held back.
+    #: passkey) before your roles there work: some of them (`direct`) or all of them (`support`,
+    #: which cannot be entered until then) are held back.
     mfa_required: bool
 
     name: str
@@ -5166,30 +4936,11 @@ class NewPlan(TypedDict):
     name: str
 
 
-class NewSandbox(TypedDict):
-    """A new sandbox."""
-
-    #: 1 to 200 characters.
-    name: str
-
-    #: Products to copy (0 by default), at most `AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS`.
-    products: NotRequired[int | None]
-
-    #: Role of your tenant whose holders may enter the sandbox; the `admin` role when omitted.
-    role_id: NotRequired[str | None]
-
-
 class NewTenant(TypedDict):
     """A new tenant."""
 
     #: 1 to 200 characters.
     name: str
-
-    #: Parent tenant, for chains.
-    parent_id: NotRequired[str | None]
-
-    #: Name of the placement for its data; `main` (the platform's database) when omitted.
-    placement: NotRequired[str | None]
 
     #: 1 to 63 lower-case letters, digits and `-`, not starting or ending with `-`.
     slug: str
@@ -6157,10 +5908,11 @@ class OAuthTokenResponse(TypedDict):
 
 
 class OpsBacklog(TypedDict):
-    """Backlogs of every database this server handles."""
+    """Backlogs of the installation."""
 
     checked_at: str
 
+    #: One entry: the database that holds every tenant.
     databases: list[DatabaseBacklog]
 
 
@@ -6212,10 +5964,6 @@ Page_BreachResponse: TypeAlias = 'Page[BreachResponse]'
 
 
 # One page of a list.
-Page_ChildTenantResponse: TypeAlias = 'Page[ChildTenantResponse]'
-
-
-# One page of a list.
 Page_ConnectionWebhook: TypeAlias = 'Page[ConnectionWebhook]'
 
 
@@ -6233,10 +5981,6 @@ Page_DeadDeliveryView: TypeAlias = 'Page[DeadDeliveryView]'
 
 # One page of a list.
 Page_DeadJobView: TypeAlias = 'Page[DeadJobView]'
-
-
-# One page of a list.
-Page_DelegationResponse: TypeAlias = 'Page[DelegationResponse]'
 
 
 # One page of a list.
@@ -6292,10 +6036,6 @@ Page_GroupResponse: TypeAlias = 'Page[GroupResponse]'
 
 
 # One page of a list.
-Page_GuardrailResponse: TypeAlias = 'Page[GuardrailResponse]'
-
-
-# One page of a list.
 Page_IdentityResponse: TypeAlias = 'Page[IdentityResponse]'
 
 
@@ -6341,10 +6081,6 @@ Page_MembershipResponse: TypeAlias = 'Page[MembershipResponse]'
 
 # One page of a list.
 Page_MembershipRowResponse: TypeAlias = 'Page[MembershipRowResponse]'
-
-
-# One page of a list.
-Page_MigrationRun: TypeAlias = 'Page[MigrationRun]'
 
 
 # One page of a list.
@@ -6404,10 +6140,6 @@ Page_PermissionResponse: TypeAlias = 'Page[PermissionResponse]'
 
 
 # One page of a list.
-Page_Placement: TypeAlias = 'Page[Placement]'
-
-
-# One page of a list.
 Page_Plan: TypeAlias = 'Page[Plan]'
 
 
@@ -6441,14 +6173,6 @@ Page_RoleResponse: TypeAlias = 'Page[RoleResponse]'
 
 # One page of a list.
 Page_RuleVersion: TypeAlias = 'Page[RuleVersion]'
-
-
-# One page of a list.
-Page_Sandbox: TypeAlias = 'Page[Sandbox]'
-
-
-# One page of a list.
-Page_SandboxMessage: TypeAlias = 'Page[SandboxMessage]'
 
 
 # One page of a list.
@@ -6687,62 +6411,6 @@ class PhoneResponse(TypedDict):
     version: NotRequired[str | None]
 
 
-class Placement(TypedDict):
-    """Where tenants' data is kept: one database. Connection URLs are never shown."""
-
-    #: `sqlite` or `postgres`.
-    backend: str
-
-    created_at: str
-
-    id: str
-
-    #: `shared` (many tenants) or `dedicated` (one tenant).
-    kind: str
-
-    name: str
-
-    #: `ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`.
-    schema_state: str
-
-    storage: NotRequired[PlacementStorage | None]
-
-
-class PlacementMigrationList(TypedDict):
-    """Migrations of one placement."""
-
-    #: `<module>/<migration>`: pending ones for a dry run, applied ones for a run.
-    migrations: list[str]
-
-    placement: str
-
-
-class PlacementStorage(TypedDict):
-    """Where a placement keeps its tenants' files. Access keys are never shown."""
-
-    #: Bucket (`s3`).
-    bucket: NotRequired[str | None]
-
-    #: Whether an access key is stored (`s3`); its value is never shown.
-    credentials: bool
-
-    #: Directory on the server (`local`).
-    dir: NotRequired[str | None]
-
-    #: Address of the S3-compatible service (`s3`); `null` for Amazon S3.
-    endpoint: NotRequired[str | None]
-
-    #: `local` (a directory on the server), `s3` (an S3 or S3-compatible bucket), or
-    #: `unreadable` (the stored settings cannot be decrypted with the configured secret key).
-    kind: str
-
-    #: Folder inside the bucket (`s3`).
-    prefix: NotRequired[str | None]
-
-    #: Region of the bucket (`s3`).
-    region: NotRequired[str | None]
-
-
 class Plan(TypedDict):
     """A plan: the modules, features and limit levels a tenant on it may use."""
 
@@ -6761,7 +6429,7 @@ class Plan(TypedDict):
 
     #: Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.
     #: A limit the plan does not list does not limit the tenant (a limit with a server default, like
-    #: `kernel.sandboxes`, keeps that default).
+    #: `kernel.api_rate_per_minute`, keeps that default).
     limits: dict[str, int | None]
 
     #: Modules a tenant on the plan may use; `["*"]`: every module. Foundation modules (`auth`, `files`…) are
@@ -7736,98 +7404,6 @@ class RuleVersion(TypedDict):
     sources: list[str]
 
 
-class Sandbox(TypedDict):
-    """A sandbox: a test copy of a tenant with its configuration and no personal data. Partners are
-    always simulated there and mail and webhooks do not leave it.
-    """
-
-    created_at: str
-
-    #: When it is deleted unless extended.
-    expires_at: NotRequired[str | None]
-
-    #: Id of the sandbox tenant: send it in `Autoxide-Tenant` to work inside it.
-    id: str
-
-    name: str
-
-    #: Products asked to copy.
-    products: int
-
-    #: Role of the real tenant whose holders may enter the sandbox; `null`: the `admin` role.
-    role_id: NotRequired[str | None]
-
-    #: The real tenant it was made from.
-    sandbox_of: str
-
-    slug: str
-
-    #: `provisioning` (being copied), `active`, `suspended` (expired, being deleted) or `deleted`.
-    status: str
-
-
-class SandboxCreated(TypedDict):
-    """A new sandbox and the job copying the configuration into it."""
-
-    created_at: str
-
-    #: When it is deleted unless extended.
-    expires_at: NotRequired[str | None]
-
-    #: Id of the sandbox tenant: send it in `Autoxide-Tenant` to work inside it.
-    id: str
-
-    name: str
-
-    #: Products asked to copy.
-    products: int
-
-    #: Role of the real tenant whose holders may enter the sandbox; `null`: the `admin` role.
-    role_id: NotRequired[str | None]
-
-    #: The real tenant it was made from.
-    sandbox_of: str
-
-    slug: str
-
-    #: `provisioning` (being copied), `active`, `suspended` (expired, being deleted) or `deleted`.
-    status: str
-
-    #: The background job copying the configuration; follow it at
-    #: `GET /api/v1/kernel/jobs/{id}`. The sandbox becomes `active` when it is done.
-    job_id: NotRequired[str | None]
-
-
-class SandboxMessage(TypedDict):
-    """Something the sandbox would have sent out and kept instead: an SMS, a push notification, a mail to
-    someone who is not staff of the tenant, or a webhook to a URL not allowed.
-    """
-
-    #: Details of the call (amounts, text, payload).
-    body: Any
-
-    #: `sms`, `push`, `mail` or `webhook`.
-    channel: str
-
-    created_at: str
-
-    id: str
-
-    #: The partner or module, e.g. `smtp`, `webhooks`.
-    provider: str
-
-    #: `simulated` (partners are always simulated in a sandbox), `recipient_not_allowed` (mail
-    #: to someone who cannot enter the sandbox) or `url_not_allowed` (webhook URL not listed in
-    #: the tenant setting `kernel.sandbox.webhook_urls`).
-    reason: str
-
-    #: Address, phone number or URL it was meant for.
-    recipient: NotRequired[str | None]
-
-    #: Subject or short title.
-    subject: NotRequired[str | None]
-
-
 class ScimErrorBody(TypedDict):
     """A SCIM error (`urn:ietf:params:scim:api:messages:2.0:Error`, RFC 7644 §3.12)."""
 
@@ -8695,12 +8271,6 @@ class Tenant(TypedDict):
 
     name: str
 
-    #: Parent tenant, when the tenant belongs to a chain.
-    parent_id: NotRequired[str | None]
-
-    #: Name of the placement (database) that keeps its data.
-    placement: str
-
     #: Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
     #: deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
     read_only: bool
@@ -8817,11 +8387,9 @@ class TenantErasure(TypedDict):
 
 
 class TenantExpanded(TypedDict):
-    """Related records of a tenant, asked for with `expand`. All three fields are always present
+    """Related records of a tenant, asked for with `expand`. Both fields are always present
     (`null` when not asked for or when there is nothing).
     """
-
-    placement: Placement | None
 
     #: The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,
     #: `default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own
@@ -9709,16 +9277,12 @@ class WebhookActor(TypedDict):
 
 
 class WebhookEvent(TypedDict):
-    """One event sent to a webhook endpoint (Standard Webhooks payload: `type`, `timestamp`, `data`, plus `sandbox`). The
+    """One event sent to a webhook endpoint (Standard Webhooks payload: `type`, `timestamp`, `data`). The
     body is signed: verify `webhook-signature` over `webhook-id.webhook-timestamp.body` with the endpoint's secret
     before trusting it.
     """
 
     data: WebhookEventData
-
-    #: `true` when the event comes from a sandbox (test data, e.g. a trial run): never act on it as real.
-    #: Part of the signed body, unlike the `Autoxide-Sandbox` header, so trust this field.
-    sandbox: bool
 
     #: When the event happened (UTC, RFC 3339).
     timestamp: str

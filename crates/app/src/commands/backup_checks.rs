@@ -45,7 +45,7 @@ pub(crate) async fn open_checked(
     let source = open_sqlite_where(&copy, migrator, &|_, _| false).await.map_err(describe)?;
     let checked = check_rows(&manifest_rows(manifest), &source).await;
     let completed = match checked {
-        Ok(()) => migrator.up(&source).await.map(|_| ()).map_err(|error| error.to_string()),
+        Ok(()) => migrator.up_scratch(&source).await.map(|_| ()).map_err(|error| error.to_string()),
         Err(error) => Err(error),
     };
     if let Err(error) = completed {

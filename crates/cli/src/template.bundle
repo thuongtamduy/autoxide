@@ -1177,7 +1177,7 @@ fn snapshot(bookmark: &Bookmark) -> BookmarkSnapshot {
     BookmarkSnapshot { url: bookmark.url.clone(), title: bookmark.title.clone() }
 }
 
-file: bookmarks/src/tests.rs 14439
+file: bookmarks/src/tests.rs 14429
 //! Tests of the module, on the database `TEST_DATABASE_URL` selects: unset is SQLite, a
 //! `postgres://…` URL is PostgreSQL. Run them on both — `../check.sh` does.
 //!
@@ -1393,7 +1393,7 @@ async fn tenants_do_not_see_each_other() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .tenant("shared")
-            .tenant_dedicated("own")
+            .tenant("own")
             .user_in("shared", "token-shared", ADA, &ALL)
             .user_in("own", "token-own", ADA, &ALL)
             .module(crate::module())

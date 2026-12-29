@@ -707,250 +707,6 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "This tenant let holders of one of its roles work in a child tenant (`after`: child tenant, role, unit, expiry, reason).",
-      "hashed": [],
-      "module": "auth",
-      "name": "auth.delegation_granted",
-      "payload": {
-        "$defs": {
-          "Change_DelegationSnapshot": {
-            "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
-            "properties": {
-              "after": {
-                "description": "A delegation to a child tenant.",
-                "properties": {
-                  "child_tenant_id": {
-                    "description": "The child tenant.",
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "expires_at": {
-                    "description": "When the delegation ends; `null`: no end.",
-                    "format": "date-time",
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "org_id": {
-                    "description": "The unit of the child tenant the access is given at.",
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "reason": {
-                    "description": "Why it was granted.",
-                    "type": "string",
-                    "x-autoxide-untrusted": true
-                  },
-                  "revoked_at": {
-                    "description": "When it was revoked; `null` while it stands.",
-                    "format": "date-time",
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "role_id": {
-                    "description": "The role of this tenant whose holders may work in the child tenant.",
-                    "format": "uuid",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "child_tenant_id",
-                  "role_id",
-                  "org_id",
-                  "reason"
-                ],
-                "type": "object"
-              },
-              "before": {
-                "description": "A delegation to a child tenant.",
-                "properties": {
-                  "child_tenant_id": {
-                    "description": "The child tenant.",
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "expires_at": {
-                    "description": "When the delegation ends; `null`: no end.",
-                    "format": "date-time",
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "org_id": {
-                    "description": "The unit of the child tenant the access is given at.",
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "reason": {
-                    "description": "Why it was granted.",
-                    "type": "string",
-                    "x-autoxide-untrusted": true
-                  },
-                  "revoked_at": {
-                    "description": "When it was revoked; `null` while it stands.",
-                    "format": "date-time",
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "role_id": {
-                    "description": "The role of this tenant whose holders may work in the child tenant.",
-                    "format": "uuid",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "child_tenant_id",
-                  "role_id",
-                  "org_id",
-                  "reason"
-                ],
-                "type": "object"
-              }
-            },
-            "type": "object"
-          }
-        },
-        "$ref": "#/$defs/Change_DelegationSnapshot",
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "description": "Payload of `auth.delegation_granted`: `after` is the delegation.",
-        "title": "DelegationGranted"
-      },
-      "recipient": false,
-      "scope": "tenant",
-      "stability": "official",
-      "stream_permission": null
-    },
-    {
-      "audience": false,
-      "deprecation": null,
-      "description": "A delegation to a child tenant was revoked; holders of the role lose access at their next request.",
-      "hashed": [],
-      "module": "auth",
-      "name": "auth.delegation_revoked",
-      "payload": {
-        "$defs": {
-          "Change_DelegationSnapshot": {
-            "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
-            "properties": {
-              "after": {
-                "description": "A delegation to a child tenant.",
-                "properties": {
-                  "child_tenant_id": {
-                    "description": "The child tenant.",
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "expires_at": {
-                    "description": "When the delegation ends; `null`: no end.",
-                    "format": "date-time",
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "org_id": {
-                    "description": "The unit of the child tenant the access is given at.",
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "reason": {
-                    "description": "Why it was granted.",
-                    "type": "string",
-                    "x-autoxide-untrusted": true
-                  },
-                  "revoked_at": {
-                    "description": "When it was revoked; `null` while it stands.",
-                    "format": "date-time",
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "role_id": {
-                    "description": "The role of this tenant whose holders may work in the child tenant.",
-                    "format": "uuid",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "child_tenant_id",
-                  "role_id",
-                  "org_id",
-                  "reason"
-                ],
-                "type": "object"
-              },
-              "before": {
-                "description": "A delegation to a child tenant.",
-                "properties": {
-                  "child_tenant_id": {
-                    "description": "The child tenant.",
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "expires_at": {
-                    "description": "When the delegation ends; `null`: no end.",
-                    "format": "date-time",
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "org_id": {
-                    "description": "The unit of the child tenant the access is given at.",
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "reason": {
-                    "description": "Why it was granted.",
-                    "type": "string",
-                    "x-autoxide-untrusted": true
-                  },
-                  "revoked_at": {
-                    "description": "When it was revoked; `null` while it stands.",
-                    "format": "date-time",
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "role_id": {
-                    "description": "The role of this tenant whose holders may work in the child tenant.",
-                    "format": "uuid",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "child_tenant_id",
-                  "role_id",
-                  "org_id",
-                  "reason"
-                ],
-                "type": "object"
-              }
-            },
-            "type": "object"
-          }
-        },
-        "$ref": "#/$defs/Change_DelegationSnapshot",
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "description": "Payload of `auth.delegation_revoked`: the delegation before and after.",
-        "title": "DelegationRevoked"
-      },
-      "recipient": false,
-      "scope": "tenant",
-      "stability": "official",
-      "stream_permission": null
-    },
-    {
-      "audience": false,
-      "deprecation": null,
       "description": "A user cancelled a pending email change; the link sent to the new address (`before.email`) stopped working.",
       "hashed": [],
       "module": "auth",
@@ -1265,101 +1021,6 @@
           "after"
         ],
         "title": "EmergencySignIn",
-        "type": "object"
-      },
-      "recipient": false,
-      "scope": "tenant",
-      "stability": "official",
-      "stream_permission": null
-    },
-    {
-      "audience": false,
-      "deprecation": null,
-      "description": "This tenant removed the guardrail it had set for a tenant below it (`before.tenant_id`).",
-      "hashed": [],
-      "module": "auth",
-      "name": "auth.guardrail_removed",
-      "payload": {
-        "$defs": {
-          "GuardrailTenant": {
-            "description": "The tenant a guardrail was set for.",
-            "properties": {
-              "tenant_id": {
-                "description": "The tenant below.",
-                "format": "uuid",
-                "type": "string"
-              }
-            },
-            "required": [
-              "tenant_id"
-            ],
-            "type": "object"
-          }
-        },
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "description": "Payload of `auth.guardrail_removed`.",
-        "properties": {
-          "before": {
-            "$ref": "#/$defs/GuardrailTenant",
-            "description": "The tenant whose guardrail was removed."
-          }
-        },
-        "required": [
-          "before"
-        ],
-        "title": "GuardrailRemoved",
-        "type": "object"
-      },
-      "recipient": false,
-      "scope": "tenant",
-      "stability": "official",
-      "stream_permission": null
-    },
-    {
-      "audience": false,
-      "deprecation": null,
-      "description": "This tenant set or changed the most permissions a tenant below it can use (`after`: tenant, permissions).",
-      "hashed": [],
-      "module": "auth",
-      "name": "auth.guardrail_set",
-      "payload": {
-        "$defs": {
-          "Guardrail": {
-            "description": "The most permissions a tenant below may use.",
-            "properties": {
-              "max_permissions": {
-                "description": "The permissions it may use at most.",
-                "items": {
-                  "type": "string",
-                  "x-autoxide-untrusted": true
-                },
-                "type": "array"
-              },
-              "tenant_id": {
-                "description": "The tenant below.",
-                "format": "uuid",
-                "type": "string"
-              }
-            },
-            "required": [
-              "tenant_id",
-              "max_permissions"
-            ],
-            "type": "object"
-          }
-        },
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "description": "Payload of `auth.guardrail_set`.",
-        "properties": {
-          "after": {
-            "$ref": "#/$defs/Guardrail",
-            "description": "The guardrail."
-          }
-        },
-        "required": [
-          "after"
-        ],
-        "title": "GuardrailSet",
         "type": "object"
       },
       "recipient": false,
@@ -9654,7 +9315,7 @@
                     "null"
                   ]
                 },
-                "description": "Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.\nA limit the plan does not list does not limit the tenant (a limit with a server default, like\n`kernel.sandboxes`, keeps that default).",
+                "description": "Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.\nA limit the plan does not list does not limit the tenant (a limit with a server default, like\n`kernel.api_rate_per_minute`, keeps that default).",
                 "example": {
                   "auth.members": 5,
                   "files.storage_bytes": 1073741824
@@ -9726,159 +9387,6 @@
         },
         "title": "PlanChanged",
         "type": "object"
-      },
-      "recipient": false,
-      "scope": null,
-      "stability": "official",
-      "stream_permission": null
-    },
-    {
-      "audience": false,
-      "deprecation": null,
-      "description": "A sandbox of the tenant is ready (`sandbox_id`, `expires_at`, `role_id`).",
-      "hashed": [],
-      "module": "kernel",
-      "name": "kernel.sandbox_created",
-      "payload": {
-        "$defs": {
-          "SandboxChanged": {
-            "description": "A sandbox (test copy) of the tenant.",
-            "properties": {
-              "expires_at": {
-                "format": "date-time",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "role_id": {
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "sandbox_id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "sandbox_of": {
-                "format": "uuid",
-                "type": "string"
-              }
-            },
-            "required": [
-              "sandbox_id",
-              "sandbox_of"
-            ],
-            "type": "object"
-          }
-        },
-        "$ref": "#/$defs/SandboxChanged",
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "SandboxCreatedEvent"
-      },
-      "recipient": false,
-      "scope": null,
-      "stability": "official",
-      "stream_permission": null
-    },
-    {
-      "audience": false,
-      "deprecation": null,
-      "description": "A sandbox of the tenant was deleted, by hand or because it expired (`sandbox_id`).",
-      "hashed": [],
-      "module": "kernel",
-      "name": "kernel.sandbox_deleted",
-      "payload": {
-        "$defs": {
-          "SandboxChanged": {
-            "description": "A sandbox (test copy) of the tenant.",
-            "properties": {
-              "expires_at": {
-                "format": "date-time",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "role_id": {
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "sandbox_id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "sandbox_of": {
-                "format": "uuid",
-                "type": "string"
-              }
-            },
-            "required": [
-              "sandbox_id",
-              "sandbox_of"
-            ],
-            "type": "object"
-          }
-        },
-        "$ref": "#/$defs/SandboxChanged",
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "SandboxDeleted"
-      },
-      "recipient": false,
-      "scope": null,
-      "stability": "official",
-      "stream_permission": null
-    },
-    {
-      "audience": false,
-      "deprecation": null,
-      "description": "A sandbox of the tenant got a new expiry date (`sandbox_id`, `expires_at`).",
-      "hashed": [],
-      "module": "kernel",
-      "name": "kernel.sandbox_extended",
-      "payload": {
-        "$defs": {
-          "SandboxChanged": {
-            "description": "A sandbox (test copy) of the tenant.",
-            "properties": {
-              "expires_at": {
-                "format": "date-time",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "role_id": {
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "sandbox_id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "sandbox_of": {
-                "format": "uuid",
-                "type": "string"
-              }
-            },
-            "required": [
-              "sandbox_id",
-              "sandbox_of"
-            ],
-            "type": "object"
-          }
-        },
-        "$ref": "#/$defs/SandboxChanged",
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "title": "SandboxExtended"
       },
       "recipient": false,
       "scope": null,
@@ -10162,120 +9670,6 @@
       "name": "kernel.tenant_created",
       "payload": {
         "$defs": {
-          "Placement": {
-            "description": "Where tenants' data is kept: one database. Connection URLs are never shown.",
-            "properties": {
-              "backend": {
-                "description": "`sqlite` or `postgres`.",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "kind": {
-                "description": "`shared` (many tenants) or `dedicated` (one tenant).",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "name": {
-                "example": "main",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "schema_state": {
-                "description": "`ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`.",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "storage": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/PlacementStorage",
-                    "description": "The placement's own file storage; `null` when its tenants' files are kept in the\nplatform's storage (the `files` module settings). Set with `autoxide placement storage`."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "kind",
-              "backend",
-              "schema_state",
-              "created_at"
-            ],
-            "type": "object"
-          },
-          "PlacementStorage": {
-            "description": "Where a placement keeps its tenants' files. Access keys are never shown.",
-            "properties": {
-              "bucket": {
-                "description": "Bucket (`s3`).",
-                "example": "acme-files",
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "x-autoxide-untrusted": true
-              },
-              "credentials": {
-                "description": "Whether an access key is stored (`s3`); its value is never shown.",
-                "type": "boolean"
-              },
-              "dir": {
-                "description": "Directory on the server (`local`).",
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "x-autoxide-untrusted": true
-              },
-              "endpoint": {
-                "description": "Address of the S3-compatible service (`s3`); `null` for Amazon S3.",
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "x-autoxide-untrusted": true
-              },
-              "kind": {
-                "description": "`local` (a directory on the server), `s3` (an S3 or S3-compatible bucket), or\n`unreadable` (the stored settings cannot be decrypted with the configured secret key).",
-                "example": "s3",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "prefix": {
-                "description": "Folder inside the bucket (`s3`).",
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "x-autoxide-untrusted": true
-              },
-              "region": {
-                "description": "Region of the bucket (`s3`).",
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "x-autoxide-untrusted": true
-              }
-            },
-            "required": [
-              "kind",
-              "credentials"
-            ],
-            "type": "object"
-          },
           "Tenant": {
             "description": "A customer (tenant) of the platform.",
             "properties": {
@@ -10299,20 +9693,6 @@
                 "type": "string"
               },
               "name": {
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "parent_id": {
-                "description": "Parent tenant, when the tenant belongs to a chain.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "placement": {
-                "description": "Name of the placement (database) that keeps its data.",
-                "example": "main",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
@@ -10343,7 +9723,6 @@
               "name",
               "status",
               "read_only",
-              "placement",
               "created_at",
               "updated_at"
             ],
@@ -10386,19 +9765,8 @@
             "type": "object"
           },
           "TenantExpanded": {
-            "description": "Related records of a tenant, asked for with `expand`. All three fields are always present\n(`null` when not asked for or when there is nothing).",
+            "description": "Related records of a tenant, asked for with `expand`. Both fields are always present\n(`null` when not asked for or when there is nothing).",
             "properties": {
-              "placement": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/Placement",
-                    "description": "The placement that keeps the tenant's data (`expand=placement`); `null` when not asked for."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "subscription": {
                 "description": "The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,\n`default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own\ndescribes its subscription its own way. `null` when not asked for.",
                 "type": [
@@ -10418,7 +9786,6 @@
               }
             },
             "required": [
-              "placement",
               "subscription",
               "usage"
             ],
@@ -10734,120 +10101,6 @@
       "name": "kernel.tenant_updated",
       "payload": {
         "$defs": {
-          "Placement": {
-            "description": "Where tenants' data is kept: one database. Connection URLs are never shown.",
-            "properties": {
-              "backend": {
-                "description": "`sqlite` or `postgres`.",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "kind": {
-                "description": "`shared` (many tenants) or `dedicated` (one tenant).",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "name": {
-                "example": "main",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "schema_state": {
-                "description": "`ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`.",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "storage": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/PlacementStorage",
-                    "description": "The placement's own file storage; `null` when its tenants' files are kept in the\nplatform's storage (the `files` module settings). Set with `autoxide placement storage`."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "kind",
-              "backend",
-              "schema_state",
-              "created_at"
-            ],
-            "type": "object"
-          },
-          "PlacementStorage": {
-            "description": "Where a placement keeps its tenants' files. Access keys are never shown.",
-            "properties": {
-              "bucket": {
-                "description": "Bucket (`s3`).",
-                "example": "acme-files",
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "x-autoxide-untrusted": true
-              },
-              "credentials": {
-                "description": "Whether an access key is stored (`s3`); its value is never shown.",
-                "type": "boolean"
-              },
-              "dir": {
-                "description": "Directory on the server (`local`).",
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "x-autoxide-untrusted": true
-              },
-              "endpoint": {
-                "description": "Address of the S3-compatible service (`s3`); `null` for Amazon S3.",
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "x-autoxide-untrusted": true
-              },
-              "kind": {
-                "description": "`local` (a directory on the server), `s3` (an S3 or S3-compatible bucket), or\n`unreadable` (the stored settings cannot be decrypted with the configured secret key).",
-                "example": "s3",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "prefix": {
-                "description": "Folder inside the bucket (`s3`).",
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "x-autoxide-untrusted": true
-              },
-              "region": {
-                "description": "Region of the bucket (`s3`).",
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "x-autoxide-untrusted": true
-              }
-            },
-            "required": [
-              "kind",
-              "credentials"
-            ],
-            "type": "object"
-          },
           "Tenant": {
             "description": "A customer (tenant) of the platform.",
             "properties": {
@@ -10871,20 +10124,6 @@
                 "type": "string"
               },
               "name": {
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "parent_id": {
-                "description": "Parent tenant, when the tenant belongs to a chain.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "placement": {
-                "description": "Name of the placement (database) that keeps its data.",
-                "example": "main",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
@@ -10915,7 +10154,6 @@
               "name",
               "status",
               "read_only",
-              "placement",
               "created_at",
               "updated_at"
             ],
@@ -10958,19 +10196,8 @@
             "type": "object"
           },
           "TenantExpanded": {
-            "description": "Related records of a tenant, asked for with `expand`. All three fields are always present\n(`null` when not asked for or when there is nothing).",
+            "description": "Related records of a tenant, asked for with `expand`. Both fields are always present\n(`null` when not asked for or when there is nothing).",
             "properties": {
-              "placement": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/Placement",
-                    "description": "The placement that keeps the tenant's data (`expand=placement`); `null` when not asked for."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "subscription": {
                 "description": "The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,\n`default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own\ndescribes its subscription its own way. `null` when not asked for.",
                 "type": [
@@ -10990,7 +10217,6 @@
               }
             },
             "required": [
-              "placement",
               "subscription",
               "usage"
             ],

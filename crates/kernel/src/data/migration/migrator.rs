@@ -246,6 +246,19 @@ impl Migrator {
         self.up_where(database, &|_, _| true).await
     }
 
+    /// Like [`up`](Self::up), for a database that can be thrown away (the scratch copy of a backup being restored, a test): one of any older
+    /// release is migrated in one go, and each migration runs its check ([`Migration::refuse`]) only at its own place. A
+    /// refusal leaves it half-migrated.
+    //
+    // `up` từ chối database cũ hơn bản ngay trước vì bỏ dở giữa chừng thì bản cũ không mở lại được; bản sao thì bỏ đi được, và
+    // bản backup của mọi bản cũ vẫn phải restore được.
+    pub async fn up_scratch(
+        &self,
+        database: &Database,
+    ) -> Result<Vec<MigrationState>, MigrationError> {
+        self.apply(database, &|_, _| true).await
+    }
+
     /// Like [`up`](Self::up), but applies only the migrations `wanted(module, name)` accepts, in the usual
     /// order: a backup rebuilds the exact schema of its source this way, without the newer migrations of this
     /// program.
@@ -255,6 +268,14 @@ impl Migrator {
         wanted: &(dyn Fn(&str, &str) -> bool + Sync),
     ) -> Result<Vec<MigrationState>, MigrationError> {
         self.refuse_early(database, wanted).await?;
+        self.apply(database, wanted).await
+    }
+
+    async fn apply(
+        &self,
+        database: &Database,
+        wanted: &(dyn Fn(&str, &str) -> bool + Sync),
+    ) -> Result<Vec<MigrationState>, MigrationError> {
         let mut done = Vec::new();
         let context = self.context(database);
         for set in &self.modules {

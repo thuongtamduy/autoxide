@@ -1119,7 +1119,11 @@
     UNIQUE index auth_scim_tokens_hash_unique (tenant_id, token_hash)
     index auth_scim_tokens_expiry_sweep_idx (expires_at)
 
-## m0019_deleted_accounts
+## m0019_flat_tenants
+- table auth_delegation
+- table auth_tenant_guardrails
+
+## m0020_deleted_accounts
 + table auth_deleted_account
     column tenant_id uuid NOT NULL
     column user_id uuid NOT NULL

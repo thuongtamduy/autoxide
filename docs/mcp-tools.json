@@ -1278,7 +1278,7 @@
                 "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
               },
               "details": {
-                "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support; `via: \"mcp\"` when an agent or client called through MCP) when\nyou lack its `personal_permission`."
+                "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant, e.g. `support`; `via: \"mcp\"` when an agent or client called through MCP) when\nyou lack its `personal_permission`."
               },
               "id": {
                 "description": "Id of the event that recorded the change; ids sort by time.",
@@ -1796,7 +1796,7 @@
                 "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
               },
               "details": {
-                "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant: delegation or support; `via: \"mcp\"` when an agent or client called through MCP) when\nyou lack its `personal_permission`."
+                "description": "Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how\nthe actor reached the tenant, e.g. `support`; `via: \"mcp\"` when an agent or client called through MCP) when\nyou lack its `personal_permission`."
               },
               "id": {
                 "description": "Id of the event that recorded the change; ids sort by time.",
@@ -2209,119 +2209,6 @@
       "permissions": [],
       "stability": "official",
       "title": "Activate role"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": true,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Get the guardrails that limit this tenant, and the most permissions anyone here can use.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "The tool takes no arguments.",
-        "maxProperties": 1000,
-        "type": "object"
-      },
-      "name": "auth.applied_guardrails",
-      "output_schema": {
-        "$defs": {
-          "GuardrailResponse": {
-            "description": "The most permissions a tenant below this one can use.",
-            "properties": {
-              "max_permissions": {
-                "description": "The permissions roles there may still grant, sorted by name. Any other permission is\nrefused with `permission_denied` and `reason: outside_guardrail`, even for administrators.",
-                "example": [
-                  "content.read",
-                  "content.write"
-                ],
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "set_by_tenant_id": {
-                "description": "The tenant above it that set the guardrail.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "tenant_id": {
-                "description": "The tenant limited by the guardrail (and every tenant below it).",
-                "format": "uuid",
-                "type": "string"
-              },
-              "updated_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "updated_by": {
-                "description": "Who set it last, and when.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "version": {
-                "description": "Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or\nremoving it.",
-                "example": "\"1766570000000000\"",
-                "type": "string"
-              }
-            },
-            "required": [
-              "tenant_id",
-              "set_by_tenant_id",
-              "max_permissions",
-              "updated_by",
-              "updated_at",
-              "version"
-            ],
-            "type": "object"
-          }
-        },
-        "properties": {
-          "data": {
-            "description": "The guardrails that limit this tenant.",
-            "properties": {
-              "guardrails": {
-                "description": "Every guardrail on the way from the top tenant to this one.",
-                "items": {
-                  "$ref": "#/$defs/GuardrailResponse"
-                },
-                "type": "array"
-              },
-              "max_permissions": {
-                "description": "The most permissions anyone can use in this tenant: what every guardrail allows together,\nsorted by name. `null` when no guardrail limits this tenant.",
-                "example": [
-                  "content.read"
-                ],
-                "items": {
-                  "type": "string"
-                },
-                "type": [
-                  "array",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "guardrails"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "auth.roles.read"
-      ],
-      "stability": "official",
-      "title": "Applied guardrails"
     },
     {
       "annotations": {
@@ -6947,368 +6834,6 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the tenants below this one (where a delegation can go), in tree order: each tenant right after its parent, `depth` levels below. Only names and states, nothing of their data. Follow `pagination.next_cursor` for more.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "Which page of a list in a natural order (name, unit).",
-        "maxProperties": 1000,
-        "properties": {
-          "count": {
-            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "cursor": {
-            "description": "The `next_cursor` of the previous page.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "limit": {
-            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "order": {
-            "description": "`asc` (the list's natural order, the default) or `desc`.",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "type": "object"
-      },
-      "name": "auth.list_child_tenants",
-      "output_schema": {
-        "$defs": {
-          "ChildTenantResponse": {
-            "description": "A tenant below this one (a child, or a child of a child…).",
-            "properties": {
-              "depth": {
-                "description": "Levels below this tenant: 1 for a child, 2 for a grandchild…",
-                "example": 1,
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "parent_id": {
-                "description": "The tenant right above it (this tenant for a direct child).",
-                "format": "uuid",
-                "type": "string"
-              },
-              "slug": {
-                "example": "store-hanoi",
-                "type": "string"
-              },
-              "status": {
-                "description": "`provisioning`, `active` or `suspended`.",
-                "example": "active",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "parent_id",
-              "depth",
-              "slug",
-              "name",
-              "status"
-            ],
-            "type": "object"
-          },
-          "Pagination": {
-            "description": "How to get the next page.",
-            "properties": {
-              "limit": {
-                "description": "The limit that was applied to this page.",
-                "example": 50,
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "next_cursor": {
-                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "resume_cursor": {
-                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "total": {
-                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
-                "example": 1234,
-                "format": "int64",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "limit"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "One page of a list.",
-        "properties": {
-          "data": {
-            "description": "The items of this page, in the requested order.",
-            "items": {
-              "$ref": "#/$defs/ChildTenantResponse"
-            },
-            "type": "array"
-          },
-          "pagination": {
-            "$ref": "#/$defs/Pagination"
-          }
-        },
-        "required": [
-          "data",
-          "pagination"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "auth.delegations.read",
-        "auth.delegations.manage"
-      ],
-      "stability": "official",
-      "title": "List child tenants"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": true,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "List the delegations (holders of a role of a parent tenant working in a child tenant), newest first; `direction` picks the ones given or received. Follow `pagination.next_cursor` for more.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "Which delegations to list; paging as for every list.",
-        "maxProperties": 1000,
-        "properties": {
-          "count": {
-            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "cursor": {
-            "description": "The `next_cursor` of the previous page.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "direction": {
-            "description": "`outgoing` (given by this tenant to its children, the default) or `incoming` (received from tenants above).",
-            "maxItems": 1000,
-            "maxProperties": 1000,
-            "oneOf": [
-              {
-                "description": "Which delegations to list.",
-                "enum": [
-                  "outgoing",
-                  "incoming"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "limit": {
-            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
-            "format": "int32",
-            "maximum": 200,
-            "minimum": 1,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "order": {
-            "description": "`desc` (newest first, the default) or `asc`.",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "type": "object"
-      },
-      "name": "auth.list_delegations",
-      "output_schema": {
-        "$defs": {
-          "DelegationResponse": {
-            "description": "A delegation: holders of a role of the parent tenant work in a child tenant with it.",
-            "properties": {
-              "child_tenant_id": {
-                "description": "The tenant they may enter, with the header `Autoxide-Tenant`.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "expires_at": {
-                "description": "When it stops working by itself; `null`: until revoked.",
-                "format": "date-time",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "org_id": {
-                "description": "The unit of the child tenant the permissions apply at.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "parent_tenant_id": {
-                "description": "The tenant that granted it (owner of the role).",
-                "format": "uuid",
-                "type": "string"
-              },
-              "reason": {
-                "type": "string"
-              },
-              "revoked_at": {
-                "description": "When it was revoked; `null` while in force.",
-                "format": "date-time",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "role_id": {
-                "description": "The role of the parent tenant; its holders (at the parent's root unit) get its\npermissions in the child.",
-                "format": "uuid",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "parent_tenant_id",
-              "child_tenant_id",
-              "role_id",
-              "org_id",
-              "reason",
-              "created_at"
-            ],
-            "type": "object"
-          },
-          "Pagination": {
-            "description": "How to get the next page.",
-            "properties": {
-              "limit": {
-                "description": "The limit that was applied to this page.",
-                "example": 50,
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "next_cursor": {
-                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "resume_cursor": {
-                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "total": {
-                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
-                "example": 1234,
-                "format": "int64",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "limit"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "One page of a list.",
-        "properties": {
-          "data": {
-            "description": "The items of this page, in the requested order.",
-            "items": {
-              "$ref": "#/$defs/DelegationResponse"
-            },
-            "type": "array"
-          },
-          "pagination": {
-            "$ref": "#/$defs/Pagination"
-          }
-        },
-        "required": [
-          "data",
-          "pagination"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "auth.delegations.read"
-      ],
-      "stability": "official",
-      "title": "List delegations"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": true,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
       "description": "List the break-glass accounts of the tenant (accounts kept for emergencies), newest first; follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
@@ -7638,176 +7163,6 @@
       ],
       "stability": "official",
       "title": "List end users"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": true,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "List the guardrails this tenant set for tenants below it (the most permissions each may use), newest first; follow `pagination.next_cursor` for more.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
-        "maxProperties": 1000,
-        "properties": {
-          "count": {
-            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "cursor": {
-            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "limit": {
-            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
-            "format": "int32",
-            "maximum": 200,
-            "minimum": 1,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "order": {
-            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "type": "object"
-      },
-      "name": "auth.list_guardrails",
-      "output_schema": {
-        "$defs": {
-          "GuardrailResponse": {
-            "description": "The most permissions a tenant below this one can use.",
-            "properties": {
-              "max_permissions": {
-                "description": "The permissions roles there may still grant, sorted by name. Any other permission is\nrefused with `permission_denied` and `reason: outside_guardrail`, even for administrators.",
-                "example": [
-                  "content.read",
-                  "content.write"
-                ],
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "set_by_tenant_id": {
-                "description": "The tenant above it that set the guardrail.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "tenant_id": {
-                "description": "The tenant limited by the guardrail (and every tenant below it).",
-                "format": "uuid",
-                "type": "string"
-              },
-              "updated_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "updated_by": {
-                "description": "Who set it last, and when.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "version": {
-                "description": "Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or\nremoving it.",
-                "example": "\"1766570000000000\"",
-                "type": "string"
-              }
-            },
-            "required": [
-              "tenant_id",
-              "set_by_tenant_id",
-              "max_permissions",
-              "updated_by",
-              "updated_at",
-              "version"
-            ],
-            "type": "object"
-          },
-          "Pagination": {
-            "description": "How to get the next page.",
-            "properties": {
-              "limit": {
-                "description": "The limit that was applied to this page.",
-                "example": 50,
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "next_cursor": {
-                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "resume_cursor": {
-                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "total": {
-                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
-                "example": 1234,
-                "format": "int64",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "limit"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "One page of a list.",
-        "properties": {
-          "data": {
-            "description": "The items of this page, in the requested order.",
-            "items": {
-              "$ref": "#/$defs/GuardrailResponse"
-            },
-            "type": "array"
-          },
-          "pagination": {
-            "$ref": "#/$defs/Pagination"
-          }
-        },
-        "required": [
-          "data",
-          "pagination"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "auth.guardrails.read",
-        "auth.guardrails.manage"
-      ],
-      "stability": "official",
-      "title": "List guardrails"
     },
     {
       "annotations": {
@@ -11097,70 +10452,6 @@
         "idempotent": true,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": true,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Remove the guardrail this tenant set for a tenant below it.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "The guardrail of a tenant below this one.",
-        "maxProperties": 1000,
-        "properties": {
-          "tenant_id": {
-            "description": "Id of the tenant.",
-            "format": "uuid",
-            "type": "string"
-          },
-          "version": {
-            "description": "The `version` of the record you read (`list_guardrails`). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "tenant_id"
-        ],
-        "type": "object"
-      },
-      "name": "auth.remove_guardrail",
-      "output_schema": {
-        "properties": {
-          "data": {
-            "description": "The result of a tool that deletes a record: the id of the record deleted.",
-            "properties": {
-              "deleted": {
-                "description": "Id of the deleted record.",
-                "format": "uuid",
-                "type": "string"
-              }
-            },
-            "required": [
-              "deleted"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "auth.guardrails.manage"
-      ],
-      "stability": "official",
-      "title": "Remove guardrail"
-    },
-    {
-      "annotations": {
-        "destructive": true,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
@@ -12042,111 +11333,6 @@
     },
     {
       "annotations": {
-        "destructive": true,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": false,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Revoke a delegation this tenant gave, or one it received from a parent tenant: its holders lose the access in the child tenant at once.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "A role or user to act on.",
-        "maxProperties": 1000,
-        "properties": {
-          "id": {
-            "description": "The id.",
-            "format": "uuid",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "type": "object"
-      },
-      "name": "auth.revoke_delegation",
-      "output_schema": {
-        "properties": {
-          "data": {
-            "description": "A delegation: holders of a role of the parent tenant work in a child tenant with it.",
-            "properties": {
-              "child_tenant_id": {
-                "description": "The tenant they may enter, with the header `Autoxide-Tenant`.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "expires_at": {
-                "description": "When it stops working by itself; `null`: until revoked.",
-                "format": "date-time",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "org_id": {
-                "description": "The unit of the child tenant the permissions apply at.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "parent_tenant_id": {
-                "description": "The tenant that granted it (owner of the role).",
-                "format": "uuid",
-                "type": "string"
-              },
-              "reason": {
-                "type": "string"
-              },
-              "revoked_at": {
-                "description": "When it was revoked; `null` while in force.",
-                "format": "date-time",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "role_id": {
-                "description": "The role of the parent tenant; its holders (at the parent's root unit) get its\npermissions in the child.",
-                "format": "uuid",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "parent_tenant_id",
-              "child_tenant_id",
-              "role_id",
-              "org_id",
-              "reason",
-              "created_at"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "auth.delegations.manage"
-      ],
-      "stability": "official",
-      "title": "Revoke delegation"
-    },
-    {
-      "annotations": {
         "destructive": false,
         "idempotent": true,
         "open_world": false,
@@ -12669,114 +11855,6 @@
       "permissions": [],
       "stability": "official",
       "title": "Rotate api key"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": false,
-        "requires_approval_for_agent": true,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Limit a tenant below this one to the given permissions (replaces its guardrail): any other permission is refused there, even for administrators.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "A guardrail to set on a tenant below this one.",
-        "maxProperties": 1000,
-        "properties": {
-          "max_permissions": {
-            "description": "The permissions its roles may grant at most (see `list_permissions`). `[]` leaves no permission.",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 1000,
-            "type": "array"
-          },
-          "tenant_id": {
-            "description": "The tenant to limit (below this one).",
-            "format": "uuid",
-            "type": "string"
-          },
-          "version": {
-            "description": "The `version` of the record you read (`list_guardrails`). When given, the change is made only if nobody changed the record since;\notherwise `precondition_failed`. Omit to change it without checking.",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "tenant_id",
-          "max_permissions"
-        ],
-        "type": "object"
-      },
-      "name": "auth.set_guardrail",
-      "output_schema": {
-        "properties": {
-          "data": {
-            "description": "The most permissions a tenant below this one can use.",
-            "properties": {
-              "max_permissions": {
-                "description": "The permissions roles there may still grant, sorted by name. Any other permission is\nrefused with `permission_denied` and `reason: outside_guardrail`, even for administrators.",
-                "example": [
-                  "content.read",
-                  "content.write"
-                ],
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "set_by_tenant_id": {
-                "description": "The tenant above it that set the guardrail.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "tenant_id": {
-                "description": "The tenant limited by the guardrail (and every tenant below it).",
-                "format": "uuid",
-                "type": "string"
-              },
-              "updated_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "updated_by": {
-                "description": "Who set it last, and when.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "version": {
-                "description": "Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or\nremoving it.",
-                "example": "\"1766570000000000\"",
-                "type": "string"
-              }
-            },
-            "required": [
-              "tenant_id",
-              "set_by_tenant_id",
-              "max_permissions",
-              "updated_by",
-              "updated_at",
-              "version"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "auth.guardrails.manage"
-      ],
-      "stability": "official",
-      "title": "Set guardrail"
     },
     {
       "annotations": {
@@ -14512,7 +13590,7 @@
             "description": "The signed-in user and what they may do.",
             "properties": {
               "access": {
-                "description": "How you are in that tenant: `direct` (your own tenant), `delegation` (a parent tenant's\ndelegation, `GET /api/v1/auth/me/tenants`) or `support` (platform staff with a support\ngrant).",
+                "description": "How you are in that tenant: `direct` (your own tenant) or `support` (platform staff with a\nsupport grant, `GET /api/v1/auth/me/tenants`).",
                 "example": "direct",
                 "type": "string"
               },
@@ -14542,7 +13620,7 @@
                 "type": "boolean"
               },
               "home_tenant_id": {
-                "description": "With `delegation` or `support`: the tenant your account belongs to (the profile fields\nabove are of that account); `null` when `direct`.",
+                "description": "With `support`: the tenant your account belongs to (the profile fields\nabove are of that account); `null` when `direct`.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -14562,7 +13640,7 @@
                 ]
               },
               "mfa_required": {
-                "description": "`true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that\nrole's permissions are left out of `permissions` until you turn on an authenticator app\n(`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the\ndelegated roles and the `auth.require_mfa` setting of your own tenant or of this one.",
+                "description": "`true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that\nrole's permissions are left out of `permissions` until you turn on an authenticator app\n(`POST /api/v1/auth/me/mfa/totp`) or add a passkey.",
                 "type": "boolean"
               },
               "name": {
@@ -19863,7 +18941,7 @@
                     "null"
                   ]
                 },
-                "description": "Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.\nA limit the plan does not list does not limit the tenant (a limit with a server default, like\n`kernel.sandboxes`, keeps that default).",
+                "description": "Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.\nA limit the plan does not list does not limit the tenant (a limit with a server default, like\n`kernel.api_rate_per_minute`, keeps that default).",
                 "example": {
                   "auth.members": 5,
                   "files.storage_bytes": 1073741824
@@ -19927,151 +19005,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Create a sandbox of your tenant: a test copy with its configuration and no personal data, where partners are simulated and mail and webhooks do not leave. Enter it with the header `Autoxide-Tenant: <id>` once it is active.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "A new sandbox of your tenant.",
-        "maxProperties": 1000,
-        "properties": {
-          "name": {
-            "description": "1 to 200 characters.",
-            "type": "string"
-          },
-          "products": {
-            "description": "Products to copy (0 by default).",
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "role_id": {
-            "description": "Role of your tenant whose holders may enter the sandbox; the `admin` role when omitted.",
-            "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "type": "object"
-      },
-      "name": "kernel.create_sandbox",
-      "output_schema": {
-        "$defs": {
-          "Sandbox": {
-            "description": "A sandbox: a test copy of a tenant with its configuration and no personal data. Partners are\nalways simulated there and mail and webhooks do not leave it.",
-            "properties": {
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "expires_at": {
-                "description": "When it is deleted unless extended.",
-                "format": "date-time",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "id": {
-                "description": "Id of the sandbox tenant: send it in `Autoxide-Tenant` to work inside it.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "products": {
-                "description": "Products asked to copy.",
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "role_id": {
-                "description": "Role of the real tenant whose holders may enter the sandbox; `null`: the `admin` role.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "sandbox_of": {
-                "description": "The real tenant it was made from.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "slug": {
-                "type": "string"
-              },
-              "status": {
-                "description": "`provisioning` (being copied), `active`, `suspended` (expired, being deleted) or `deleted`.",
-                "example": "active",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "slug",
-              "name",
-              "status",
-              "sandbox_of",
-              "products",
-              "created_at"
-            ],
-            "type": "object"
-          }
-        },
-        "properties": {
-          "data": {
-            "allOf": [
-              {
-                "$ref": "#/$defs/Sandbox"
-              },
-              {
-                "properties": {
-                  "job_id": {
-                    "description": "The background job copying the configuration; follow it at\n`GET /api/v1/kernel/jobs/{id}`. The sandbox becomes `active` when it is done.",
-                    "format": "uuid",
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "type": "object"
-              }
-            ],
-            "description": "A new sandbox and the job copying the configuration into it."
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "kernel.sandboxes.manage"
-      ],
-      "stability": "official",
-      "title": "Create sandbox"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": false,
-        "open_world": false,
-        "read_only": false,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Create a tenant of the platform and prepare it (platform staff only); `placement` names where its data is kept (`main` when omitted).",
+      "description": "Create a tenant of the platform and prepare it (platform staff only).",
       "input_schema": {
         "additionalProperties": false,
         "description": "A new tenant.",
@@ -20081,21 +19015,6 @@
             "description": "1 to 200 characters.",
             "example": "Acme Ltd",
             "type": "string"
-          },
-          "parent_id": {
-            "description": "Parent tenant, for chains.",
-            "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "placement": {
-            "description": "Name of the placement for its data; `main` (the platform's database) when omitted.",
-            "type": [
-              "string",
-              "null"
-            ]
           },
           "slug": {
             "description": "1 to 63 lower-case letters, digits and `-`, not starting or ending with `-`.",
@@ -20112,124 +19031,9 @@
       "name": "kernel.create_tenant",
       "output_schema": {
         "$defs": {
-          "Placement": {
-            "description": "Where tenants' data is kept: one database. Connection URLs are never shown.",
-            "properties": {
-              "backend": {
-                "description": "`sqlite` or `postgres`.",
-                "type": "string"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "kind": {
-                "description": "`shared` (many tenants) or `dedicated` (one tenant).",
-                "type": "string"
-              },
-              "name": {
-                "example": "main",
-                "type": "string"
-              },
-              "schema_state": {
-                "description": "`ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`.",
-                "type": "string"
-              },
-              "storage": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/PlacementStorage",
-                    "description": "The placement's own file storage; `null` when its tenants' files are kept in the\nplatform's storage (the `files` module settings). Set with `autoxide placement storage`."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "kind",
-              "backend",
-              "schema_state",
-              "created_at"
-            ],
-            "type": "object"
-          },
-          "PlacementStorage": {
-            "description": "Where a placement keeps its tenants' files. Access keys are never shown.",
-            "properties": {
-              "bucket": {
-                "description": "Bucket (`s3`).",
-                "example": "acme-files",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "credentials": {
-                "description": "Whether an access key is stored (`s3`); its value is never shown.",
-                "type": "boolean"
-              },
-              "dir": {
-                "description": "Directory on the server (`local`).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "endpoint": {
-                "description": "Address of the S3-compatible service (`s3`); `null` for Amazon S3.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "kind": {
-                "description": "`local` (a directory on the server), `s3` (an S3 or S3-compatible bucket), or\n`unreadable` (the stored settings cannot be decrypted with the configured secret key).",
-                "example": "s3",
-                "type": "string"
-              },
-              "prefix": {
-                "description": "Folder inside the bucket (`s3`).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "region": {
-                "description": "Region of the bucket (`s3`).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "kind",
-              "credentials"
-            ],
-            "type": "object"
-          },
           "TenantExpanded": {
-            "description": "Related records of a tenant, asked for with `expand`. All three fields are always present\n(`null` when not asked for or when there is nothing).",
+            "description": "Related records of a tenant, asked for with `expand`. Both fields are always present\n(`null` when not asked for or when there is nothing).",
             "properties": {
-              "placement": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/Placement",
-                    "description": "The placement that keeps the tenant's data (`expand=placement`); `null` when not asked for."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "subscription": {
                 "description": "The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,\n`default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own\ndescribes its subscription its own way. `null` when not asked for.",
                 "type": [
@@ -20249,7 +19053,6 @@
               }
             },
             "required": [
-              "placement",
               "subscription",
               "usage"
             ],
@@ -20282,19 +19085,6 @@
               "name": {
                 "type": "string"
               },
-              "parent_id": {
-                "description": "Parent tenant, when the tenant belongs to a chain.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "placement": {
-                "description": "Name of the placement (database) that keeps its data.",
-                "example": "main",
-                "type": "string"
-              },
               "read_only": {
                 "description": "Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data\ndeleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.",
                 "type": "boolean"
@@ -20320,7 +19110,6 @@
               "name",
               "status",
               "read_only",
-              "placement",
               "created_at",
               "updated_at"
             ],
@@ -20434,11 +19223,6 @@
                 "format": "uuid",
                 "type": "string"
               },
-              "kind": {
-                "description": "`production` (a real tenant) or `sandbox` (a test copy: partners are simulated, mail and\nwebhooks do not leave, nothing done here counts in the real tenant).",
-                "example": "production",
-                "type": "string"
-              },
               "mode": {
                 "description": "`single` (one tenant) or `multi` (many tenants on one installation).",
                 "example": "single",
@@ -20454,22 +19238,6 @@
               "read_only": {
                 "description": "Read-only: data can be read but changes are refused with `403 tenant_read_only`, except what a person may do at\nany time (withdraw consent, refuse mail, have their data deleted).\nAlways present.",
                 "type": "boolean"
-              },
-              "sandbox_expires_at": {
-                "description": "Sandbox only: when it is deleted unless extended.",
-                "format": "date-time",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "sandbox_of": {
-                "description": "Sandbox only: the real tenant it was made from.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
               },
               "slug": {
                 "type": "string"
@@ -20828,63 +19596,6 @@
       ],
       "stability": "official",
       "title": "Delete plan"
-    },
-    {
-      "annotations": {
-        "destructive": true,
-        "idempotent": false,
-        "open_world": false,
-        "read_only": false,
-        "requires_approval_for_agent": true,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Delete a sandbox of your tenant now, with everything tried in it; this cannot be undone.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "A sandbox to act on.",
-        "maxProperties": 1000,
-        "properties": {
-          "id": {
-            "description": "Id of the sandbox.",
-            "format": "uuid",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "type": "object"
-      },
-      "name": "kernel.delete_sandbox",
-      "output_schema": {
-        "properties": {
-          "data": {
-            "description": "The result of a tool that deletes a record: the id of the record deleted.",
-            "properties": {
-              "deleted": {
-                "description": "Id of the deleted record.",
-                "format": "uuid",
-                "type": "string"
-              }
-            },
-            "required": [
-              "deleted"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "kernel.sandboxes.manage"
-      ],
-      "stability": "official",
-      "title": "Delete sandbox"
     },
     {
       "annotations": {
@@ -21401,111 +20112,6 @@
       ],
       "stability": "official",
       "title": "Export tenant"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": false,
-        "open_world": false,
-        "read_only": false,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Extend a sandbox of your tenant: it is then deleted `AUTOXIDE_TENANCY_SANDBOX_DAYS` days from now.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "A sandbox to act on.",
-        "maxProperties": 1000,
-        "properties": {
-          "id": {
-            "description": "Id of the sandbox.",
-            "format": "uuid",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "type": "object"
-      },
-      "name": "kernel.extend_sandbox",
-      "output_schema": {
-        "properties": {
-          "data": {
-            "description": "A sandbox: a test copy of a tenant with its configuration and no personal data. Partners are\nalways simulated there and mail and webhooks do not leave it.",
-            "properties": {
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "expires_at": {
-                "description": "When it is deleted unless extended.",
-                "format": "date-time",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "id": {
-                "description": "Id of the sandbox tenant: send it in `Autoxide-Tenant` to work inside it.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "products": {
-                "description": "Products asked to copy.",
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "role_id": {
-                "description": "Role of the real tenant whose holders may enter the sandbox; `null`: the `admin` role.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "sandbox_of": {
-                "description": "The real tenant it was made from.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "slug": {
-                "type": "string"
-              },
-              "status": {
-                "description": "`provisioning` (being copied), `active`, `suspended` (expired, being deleted) or `deleted`.",
-                "example": "active",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "slug",
-              "name",
-              "status",
-              "sandbox_of",
-              "products",
-              "created_at"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "kernel.sandboxes.manage"
-      ],
-      "stability": "official",
-      "title": "Extend sandbox"
     },
     {
       "annotations": {
@@ -22357,153 +20963,6 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Get a placement migration run: its `status` (`pending`, `running`, `done`, `failed`), the migrations applied per placement and the error.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "Which run to read.",
-        "maxProperties": 1000,
-        "properties": {
-          "id": {
-            "description": "Id of the run.",
-            "format": "uuid",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id"
-        ],
-        "type": "object"
-      },
-      "name": "kernel.get_migration_run",
-      "output_schema": {
-        "$defs": {
-          "PlacementMigrationList": {
-            "description": "Migrations of one placement.",
-            "properties": {
-              "migrations": {
-                "description": "`<module>/<migration>`: pending ones for a dry run, applied ones for a run.",
-                "example": [
-                  "notes/m0002_add_tags"
-                ],
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "placement": {
-                "example": "eu-1",
-                "type": "string"
-              }
-            },
-            "required": [
-              "placement",
-              "migrations"
-            ],
-            "type": "object"
-          }
-        },
-        "properties": {
-          "data": {
-            "description": "A run of the migrations of the tenant databases (placements).",
-            "properties": {
-              "applied": {
-                "description": "Migrations applied, per placement done (also when a later placement failed).",
-                "items": {
-                  "$ref": "#/$defs/PlacementMigrationList"
-                },
-                "type": "array"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "error": {
-                "description": "Why it failed: the placement and its error. Fix it and start a new run; what is already\napplied is skipped.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "from_version": {
-                "description": "The release a rollback goes from; `null` for a placement run.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "kind": {
-                "description": "`placements` (migrations of the tenant databases) or `rollback` (`autoxide rollback --to`).",
-                "example": "placements",
-                "type": "string"
-              },
-              "placement": {
-                "description": "The placement it runs on; `null`: every placement, by name.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "requested_by": {
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "status": {
-                "description": "`pending`, `running`, `done` or `failed`.",
-                "example": "done",
-                "type": "string"
-              },
-              "to_version": {
-                "description": "The release a rollback goes to; `null` for a placement run.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "updated_at": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "status",
-              "kind",
-              "applied",
-              "created_at",
-              "updated_at"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "kernel.tenants.operate"
-      ],
-      "stability": "official",
-      "title": "Get migration run"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": true,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
       "description": "Describe one installed module, like an item of `kernel.list_modules`, plus whether each of its migrations is applied to the database.",
       "input_schema": {
         "additionalProperties": false,
@@ -23298,7 +21757,7 @@
                     "null"
                   ]
                 },
-                "description": "Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.\nA limit the plan does not list does not limit the tenant (a limit with a server default, like\n`kernel.sandboxes`, keeps that default).",
+                "description": "Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.\nA limit the plan does not list does not limit the tenant (a limit with a server default, like\n`kernel.api_rate_per_minute`, keeps that default).",
                 "example": {
                   "auth.members": 5,
                   "files.storage_bytes": 1073741824
@@ -23555,124 +22014,9 @@
       "name": "kernel.get_tenant",
       "output_schema": {
         "$defs": {
-          "Placement": {
-            "description": "Where tenants' data is kept: one database. Connection URLs are never shown.",
-            "properties": {
-              "backend": {
-                "description": "`sqlite` or `postgres`.",
-                "type": "string"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "kind": {
-                "description": "`shared` (many tenants) or `dedicated` (one tenant).",
-                "type": "string"
-              },
-              "name": {
-                "example": "main",
-                "type": "string"
-              },
-              "schema_state": {
-                "description": "`ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`.",
-                "type": "string"
-              },
-              "storage": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/PlacementStorage",
-                    "description": "The placement's own file storage; `null` when its tenants' files are kept in the\nplatform's storage (the `files` module settings). Set with `autoxide placement storage`."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "kind",
-              "backend",
-              "schema_state",
-              "created_at"
-            ],
-            "type": "object"
-          },
-          "PlacementStorage": {
-            "description": "Where a placement keeps its tenants' files. Access keys are never shown.",
-            "properties": {
-              "bucket": {
-                "description": "Bucket (`s3`).",
-                "example": "acme-files",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "credentials": {
-                "description": "Whether an access key is stored (`s3`); its value is never shown.",
-                "type": "boolean"
-              },
-              "dir": {
-                "description": "Directory on the server (`local`).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "endpoint": {
-                "description": "Address of the S3-compatible service (`s3`); `null` for Amazon S3.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "kind": {
-                "description": "`local` (a directory on the server), `s3` (an S3 or S3-compatible bucket), or\n`unreadable` (the stored settings cannot be decrypted with the configured secret key).",
-                "example": "s3",
-                "type": "string"
-              },
-              "prefix": {
-                "description": "Folder inside the bucket (`s3`).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "region": {
-                "description": "Region of the bucket (`s3`).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "kind",
-              "credentials"
-            ],
-            "type": "object"
-          },
           "TenantExpanded": {
-            "description": "Related records of a tenant, asked for with `expand`. All three fields are always present\n(`null` when not asked for or when there is nothing).",
+            "description": "Related records of a tenant, asked for with `expand`. Both fields are always present\n(`null` when not asked for or when there is nothing).",
             "properties": {
-              "placement": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/Placement",
-                    "description": "The placement that keeps the tenant's data (`expand=placement`); `null` when not asked for."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "subscription": {
                 "description": "The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,\n`default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own\ndescribes its subscription its own way. `null` when not asked for.",
                 "type": [
@@ -23692,7 +22036,6 @@
               }
             },
             "required": [
-              "placement",
               "subscription",
               "usage"
             ],
@@ -23725,19 +22068,6 @@
               "name": {
                 "type": "string"
               },
-              "parent_id": {
-                "description": "Parent tenant, when the tenant belongs to a chain.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "placement": {
-                "description": "Name of the placement (database) that keeps its data.",
-                "example": "main",
-                "type": "string"
-              },
               "read_only": {
                 "description": "Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data\ndeleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.",
                 "type": "boolean"
@@ -23763,7 +22093,6 @@
               "name",
               "status",
               "read_only",
-              "placement",
               "created_at",
               "updated_at"
             ],
@@ -27935,452 +26264,6 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the recent placement migration runs, newest first. Platform staff only.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
-        "maxProperties": 1000,
-        "properties": {
-          "count": {
-            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "cursor": {
-            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "limit": {
-            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
-            "format": "int32",
-            "maximum": 200,
-            "minimum": 1,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "order": {
-            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "type": "object"
-      },
-      "name": "kernel.list_placement_migrations",
-      "output_schema": {
-        "$defs": {
-          "MigrationRun": {
-            "description": "A run of the migrations of the tenant databases (placements).",
-            "properties": {
-              "applied": {
-                "description": "Migrations applied, per placement done (also when a later placement failed).",
-                "items": {
-                  "$ref": "#/$defs/PlacementMigrationList"
-                },
-                "type": "array"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "error": {
-                "description": "Why it failed: the placement and its error. Fix it and start a new run; what is already\napplied is skipped.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "from_version": {
-                "description": "The release a rollback goes from; `null` for a placement run.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "kind": {
-                "description": "`placements` (migrations of the tenant databases) or `rollback` (`autoxide rollback --to`).",
-                "example": "placements",
-                "type": "string"
-              },
-              "placement": {
-                "description": "The placement it runs on; `null`: every placement, by name.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "requested_by": {
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "status": {
-                "description": "`pending`, `running`, `done` or `failed`.",
-                "example": "done",
-                "type": "string"
-              },
-              "to_version": {
-                "description": "The release a rollback goes to; `null` for a placement run.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "updated_at": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "status",
-              "kind",
-              "applied",
-              "created_at",
-              "updated_at"
-            ],
-            "type": "object"
-          },
-          "Pagination": {
-            "description": "How to get the next page.",
-            "properties": {
-              "limit": {
-                "description": "The limit that was applied to this page.",
-                "example": 50,
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "next_cursor": {
-                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "resume_cursor": {
-                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "total": {
-                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
-                "example": 1234,
-                "format": "int64",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "limit"
-            ],
-            "type": "object"
-          },
-          "PlacementMigrationList": {
-            "description": "Migrations of one placement.",
-            "properties": {
-              "migrations": {
-                "description": "`<module>/<migration>`: pending ones for a dry run, applied ones for a run.",
-                "example": [
-                  "notes/m0002_add_tags"
-                ],
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "placement": {
-                "example": "eu-1",
-                "type": "string"
-              }
-            },
-            "required": [
-              "placement",
-              "migrations"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "One page of a list.",
-        "properties": {
-          "data": {
-            "description": "The items of this page, in the requested order.",
-            "items": {
-              "$ref": "#/$defs/MigrationRun"
-            },
-            "type": "array"
-          },
-          "pagination": {
-            "$ref": "#/$defs/Pagination"
-          }
-        },
-        "required": [
-          "data",
-          "pagination"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "kernel.tenants.operate"
-      ],
-      "stability": "official",
-      "title": "List placement migrations"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": true,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "List the placements (databases where tenants' data is kept) by name, without their connection addresses (platform staff only).",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
-        "maxProperties": 1000,
-        "properties": {
-          "count": {
-            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "cursor": {
-            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "limit": {
-            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
-            "format": "int32",
-            "maximum": 200,
-            "minimum": 1,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "order": {
-            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "type": "object"
-      },
-      "name": "kernel.list_placements",
-      "output_schema": {
-        "$defs": {
-          "Pagination": {
-            "description": "How to get the next page.",
-            "properties": {
-              "limit": {
-                "description": "The limit that was applied to this page.",
-                "example": 50,
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "next_cursor": {
-                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "resume_cursor": {
-                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "total": {
-                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
-                "example": 1234,
-                "format": "int64",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "limit"
-            ],
-            "type": "object"
-          },
-          "Placement": {
-            "description": "Where tenants' data is kept: one database. Connection URLs are never shown.",
-            "properties": {
-              "backend": {
-                "description": "`sqlite` or `postgres`.",
-                "type": "string"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "kind": {
-                "description": "`shared` (many tenants) or `dedicated` (one tenant).",
-                "type": "string"
-              },
-              "name": {
-                "example": "main",
-                "type": "string"
-              },
-              "schema_state": {
-                "description": "`ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`.",
-                "type": "string"
-              },
-              "storage": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/PlacementStorage",
-                    "description": "The placement's own file storage; `null` when its tenants' files are kept in the\nplatform's storage (the `files` module settings). Set with `autoxide placement storage`."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "kind",
-              "backend",
-              "schema_state",
-              "created_at"
-            ],
-            "type": "object"
-          },
-          "PlacementStorage": {
-            "description": "Where a placement keeps its tenants' files. Access keys are never shown.",
-            "properties": {
-              "bucket": {
-                "description": "Bucket (`s3`).",
-                "example": "acme-files",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "credentials": {
-                "description": "Whether an access key is stored (`s3`); its value is never shown.",
-                "type": "boolean"
-              },
-              "dir": {
-                "description": "Directory on the server (`local`).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "endpoint": {
-                "description": "Address of the S3-compatible service (`s3`); `null` for Amazon S3.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "kind": {
-                "description": "`local` (a directory on the server), `s3` (an S3 or S3-compatible bucket), or\n`unreadable` (the stored settings cannot be decrypted with the configured secret key).",
-                "example": "s3",
-                "type": "string"
-              },
-              "prefix": {
-                "description": "Folder inside the bucket (`s3`).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "region": {
-                "description": "Region of the bucket (`s3`).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "kind",
-              "credentials"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "One page of a list.",
-        "properties": {
-          "data": {
-            "description": "The items of this page, in the requested order.",
-            "items": {
-              "$ref": "#/$defs/Placement"
-            },
-            "type": "array"
-          },
-          "pagination": {
-            "$ref": "#/$defs/Pagination"
-          }
-        },
-        "required": [
-          "data",
-          "pagination"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "kernel.placements.read"
-      ],
-      "stability": "official",
-      "title": "List placements"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": true,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
       "description": "List the plans of the platform with their modules, features and limit levels, oldest first (platform staff only).",
       "input_schema": {
         "additionalProperties": false,
@@ -28502,7 +26385,7 @@
                     "null"
                   ]
                 },
-                "description": "Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.\nA limit the plan does not list does not limit the tenant (a limit with a server default, like\n`kernel.sandboxes`, keeps that default).",
+                "description": "Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.\nA limit the plan does not list does not limit the tenant (a limit with a server default, like\n`kernel.api_rate_per_minute`, keeps that default).",
                 "example": {
                   "auth.members": 5,
                   "files.storage_bytes": 1073741824
@@ -28710,366 +26593,6 @@
       "permissions": [],
       "stability": "official",
       "title": "List record types"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": true,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Inside a sandbox: list what it kept instead of sending out — simulated SMS and push messages, mail to people who cannot enter the sandbox and webhooks to URLs not allowed. Newest first.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "Which kept messages of the current sandbox to list.",
-        "maxProperties": 1000,
-        "properties": {
-          "channel": {
-            "description": "Only this channel: `sms`, `push`, `mail` or `webhook`.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "count": {
-            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "cursor": {
-            "description": "The `next_cursor` of the previous page.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "limit": {
-            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "order": {
-            "description": "`desc` (newest first, the default) or `asc`.",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "type": "object"
-      },
-      "name": "kernel.list_sandbox_messages",
-      "output_schema": {
-        "$defs": {
-          "Pagination": {
-            "description": "How to get the next page.",
-            "properties": {
-              "limit": {
-                "description": "The limit that was applied to this page.",
-                "example": 50,
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "next_cursor": {
-                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "resume_cursor": {
-                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "total": {
-                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
-                "example": 1234,
-                "format": "int64",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "limit"
-            ],
-            "type": "object"
-          },
-          "SandboxMessage": {
-            "description": "Something the sandbox would have sent out and kept instead: an SMS, a push notification, a mail to\nsomeone who is not staff of the tenant, or a webhook to a URL not allowed.",
-            "properties": {
-              "body": {
-                "description": "Details of the call (amounts, text, payload)."
-              },
-              "channel": {
-                "description": "`sms`, `push`, `mail` or `webhook`.",
-                "example": "mail",
-                "type": "string"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "provider": {
-                "description": "The partner or module, e.g. `smtp`, `webhooks`.",
-                "type": "string"
-              },
-              "reason": {
-                "description": "`simulated` (partners are always simulated in a sandbox), `recipient_not_allowed` (mail\nto someone who cannot enter the sandbox) or `url_not_allowed` (webhook URL not listed in\nthe tenant setting `kernel.sandbox.webhook_urls`).",
-                "example": "recipient_not_allowed",
-                "type": "string"
-              },
-              "recipient": {
-                "description": "Address, phone number or URL it was meant for.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "subject": {
-                "description": "Subject or short title.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "channel",
-              "provider",
-              "reason",
-              "body",
-              "created_at"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "One page of a list.",
-        "properties": {
-          "data": {
-            "description": "The items of this page, in the requested order.",
-            "items": {
-              "$ref": "#/$defs/SandboxMessage"
-            },
-            "type": "array"
-          },
-          "pagination": {
-            "$ref": "#/$defs/Pagination"
-          }
-        },
-        "required": [
-          "data",
-          "pagination"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "kernel.sandboxes.read"
-      ],
-      "stability": "official",
-      "title": "List sandbox messages"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": true,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "List the sandboxes (test copies) of your tenant, newest first.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "Which sandboxes to list.",
-        "maxProperties": 1000,
-        "properties": {
-          "count": {
-            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "cursor": {
-            "description": "The `next_cursor` of the previous page.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "limit": {
-            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "order": {
-            "description": "`desc` (newest first, the default) or `asc`.",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "type": "object"
-      },
-      "name": "kernel.list_sandboxes",
-      "output_schema": {
-        "$defs": {
-          "Pagination": {
-            "description": "How to get the next page.",
-            "properties": {
-              "limit": {
-                "description": "The limit that was applied to this page.",
-                "example": 50,
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "next_cursor": {
-                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "resume_cursor": {
-                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "total": {
-                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
-                "example": 1234,
-                "format": "int64",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "limit"
-            ],
-            "type": "object"
-          },
-          "Sandbox": {
-            "description": "A sandbox: a test copy of a tenant with its configuration and no personal data. Partners are\nalways simulated there and mail and webhooks do not leave it.",
-            "properties": {
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "expires_at": {
-                "description": "When it is deleted unless extended.",
-                "format": "date-time",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "id": {
-                "description": "Id of the sandbox tenant: send it in `Autoxide-Tenant` to work inside it.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              },
-              "products": {
-                "description": "Products asked to copy.",
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "role_id": {
-                "description": "Role of the real tenant whose holders may enter the sandbox; `null`: the `admin` role.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "sandbox_of": {
-                "description": "The real tenant it was made from.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "slug": {
-                "type": "string"
-              },
-              "status": {
-                "description": "`provisioning` (being copied), `active`, `suspended` (expired, being deleted) or `deleted`.",
-                "example": "active",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "slug",
-              "name",
-              "status",
-              "sandbox_of",
-              "products",
-              "created_at"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "One page of a list.",
-        "properties": {
-          "data": {
-            "description": "The items of this page, in the requested order.",
-            "items": {
-              "$ref": "#/$defs/Sandbox"
-            },
-            "type": "array"
-          },
-          "pagination": {
-            "$ref": "#/$defs/Pagination"
-          }
-        },
-        "required": [
-          "data",
-          "pagination"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "kernel.sandboxes.read"
-      ],
-      "stability": "official",
-      "title": "List sandboxes"
     },
     {
       "annotations": {
@@ -30077,7 +27600,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the tenants of the platform, newest first (platform staff only); filter by state, parent, placement, subscription or use of their limits, and add related records with `expand`.",
+      "description": "List the tenants of the platform, newest first (platform staff only); filter by state, subscription or use of their limits, and add related records with `expand`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which tenants to list, and what to add to each.",
@@ -30098,8 +27621,8 @@
             ]
           },
           "expand": {
-            "description": "Related records to add to each tenant under `expanded`, comma-separated: `placement`, `subscription`, `usage`.",
-            "example": "placement,usage",
+            "description": "Related records to add to each tenant under `expanded`, comma-separated: `subscription`, `usage`.",
+            "example": "subscription,usage",
             "type": [
               "string",
               "null"
@@ -30128,32 +27651,10 @@
               "null"
             ]
           },
-          "parent_id": {
-            "description": "Only children of this tenant.",
-            "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "placement_kind": {
-            "description": "Only tenants whose placement is of this kind: `shared` or `dedicated`.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "read_only": {
             "description": "Only read-only tenants (`true`) or writable ones (`false`).",
             "type": [
               "boolean",
-              "null"
-            ]
-          },
-          "schema_state": {
-            "description": "Only tenants whose placement is in this state: `ready`, `behind` (migrations pending) or `migrating`.",
-            "type": [
-              "string",
               "null"
             ]
           },
@@ -30217,110 +27718,6 @@
             ],
             "type": "object"
           },
-          "Placement": {
-            "description": "Where tenants' data is kept: one database. Connection URLs are never shown.",
-            "properties": {
-              "backend": {
-                "description": "`sqlite` or `postgres`.",
-                "type": "string"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "kind": {
-                "description": "`shared` (many tenants) or `dedicated` (one tenant).",
-                "type": "string"
-              },
-              "name": {
-                "example": "main",
-                "type": "string"
-              },
-              "schema_state": {
-                "description": "`ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`.",
-                "type": "string"
-              },
-              "storage": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/PlacementStorage",
-                    "description": "The placement's own file storage; `null` when its tenants' files are kept in the\nplatform's storage (the `files` module settings). Set with `autoxide placement storage`."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "kind",
-              "backend",
-              "schema_state",
-              "created_at"
-            ],
-            "type": "object"
-          },
-          "PlacementStorage": {
-            "description": "Where a placement keeps its tenants' files. Access keys are never shown.",
-            "properties": {
-              "bucket": {
-                "description": "Bucket (`s3`).",
-                "example": "acme-files",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "credentials": {
-                "description": "Whether an access key is stored (`s3`); its value is never shown.",
-                "type": "boolean"
-              },
-              "dir": {
-                "description": "Directory on the server (`local`).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "endpoint": {
-                "description": "Address of the S3-compatible service (`s3`); `null` for Amazon S3.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "kind": {
-                "description": "`local` (a directory on the server), `s3` (an S3 or S3-compatible bucket), or\n`unreadable` (the stored settings cannot be decrypted with the configured secret key).",
-                "example": "s3",
-                "type": "string"
-              },
-              "prefix": {
-                "description": "Folder inside the bucket (`s3`).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "region": {
-                "description": "Region of the bucket (`s3`).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "kind",
-              "credentials"
-            ],
-            "type": "object"
-          },
           "Tenant": {
             "description": "A customer (tenant) of the platform.",
             "properties": {
@@ -30344,19 +27741,6 @@
                 "type": "string"
               },
               "name": {
-                "type": "string"
-              },
-              "parent_id": {
-                "description": "Parent tenant, when the tenant belongs to a chain.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "placement": {
-                "description": "Name of the placement (database) that keeps its data.",
-                "example": "main",
                 "type": "string"
               },
               "read_only": {
@@ -30384,26 +27768,14 @@
               "name",
               "status",
               "read_only",
-              "placement",
               "created_at",
               "updated_at"
             ],
             "type": "object"
           },
           "TenantExpanded": {
-            "description": "Related records of a tenant, asked for with `expand`. All three fields are always present\n(`null` when not asked for or when there is nothing).",
+            "description": "Related records of a tenant, asked for with `expand`. Both fields are always present\n(`null` when not asked for or when there is nothing).",
             "properties": {
-              "placement": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/Placement",
-                    "description": "The placement that keeps the tenant's data (`expand=placement`); `null` when not asked for."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "subscription": {
                 "description": "The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,\n`default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own\ndescribes its subscription its own way. `null` when not asked for.",
                 "type": [
@@ -30423,7 +27795,6 @@
               }
             },
             "required": [
-              "placement",
               "subscription",
               "usage"
             ],
@@ -30597,192 +27968,6 @@
       "permissions": [],
       "stability": "official",
       "title": "List work"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": false,
-        "open_world": false,
-        "read_only": false,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": {
-        "cancel_tool": null,
-        "status_tool": "kernel.get_migration_run"
-      },
-      "deprecation": null,
-      "description": "Migrate the tenant databases (placements), or with `dry_run` only list the pending migrations. A run goes on in the background; follow it with `kernel.get_migration_run` until `done` or `failed`. Platform staff only.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "What to migrate.",
-        "maxProperties": 1000,
-        "properties": {
-          "dry_run": {
-            "description": "`true`: only list the migrations that would run, change nothing. Default `false`.",
-            "type": "boolean"
-          },
-          "placement": {
-            "description": "Name of one placement; omitted: every placement (not `main`, which the server migrates\nbefore it starts).",
-            "example": "eu-1",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "type": "object"
-      },
-      "name": "kernel.migrate_placements",
-      "output_schema": {
-        "$defs": {
-          "MigrationDryRun": {
-            "description": "The pending migrations a dry run found.",
-            "properties": {
-              "dry_run": {
-                "description": "Always `true`.",
-                "type": "boolean"
-              },
-              "pending": {
-                "description": "Per placement, the migrations that would run (empty: up to date).",
-                "items": {
-                  "$ref": "#/$defs/PlacementMigrationList"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "dry_run",
-              "pending"
-            ],
-            "type": "object"
-          },
-          "MigrationRun": {
-            "description": "A run of the migrations of the tenant databases (placements).",
-            "properties": {
-              "applied": {
-                "description": "Migrations applied, per placement done (also when a later placement failed).",
-                "items": {
-                  "$ref": "#/$defs/PlacementMigrationList"
-                },
-                "type": "array"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "error": {
-                "description": "Why it failed: the placement and its error. Fix it and start a new run; what is already\napplied is skipped.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "from_version": {
-                "description": "The release a rollback goes from; `null` for a placement run.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "kind": {
-                "description": "`placements` (migrations of the tenant databases) or `rollback` (`autoxide rollback --to`).",
-                "example": "placements",
-                "type": "string"
-              },
-              "placement": {
-                "description": "The placement it runs on; `null`: every placement, by name.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "requested_by": {
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "status": {
-                "description": "`pending`, `running`, `done` or `failed`.",
-                "example": "done",
-                "type": "string"
-              },
-              "to_version": {
-                "description": "The release a rollback goes to; `null` for a placement run.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "updated_at": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "status",
-              "kind",
-              "applied",
-              "created_at",
-              "updated_at"
-            ],
-            "type": "object"
-          },
-          "PlacementMigrationList": {
-            "description": "Migrations of one placement.",
-            "properties": {
-              "migrations": {
-                "description": "`<module>/<migration>`: pending ones for a dry run, applied ones for a run.",
-                "example": [
-                  "notes/m0002_add_tags"
-                ],
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "placement": {
-                "example": "eu-1",
-                "type": "string"
-              }
-            },
-            "required": [
-              "placement",
-              "migrations"
-            ],
-            "type": "object"
-          }
-        },
-        "properties": {
-          "data": {
-            "description": "What a request to migrate gives: a dry run or the run just queued (also the result of the tool\n`kernel.migrate_placements`).",
-            "oneOf": [
-              {
-                "$ref": "#/$defs/MigrationDryRun"
-              },
-              {
-                "$ref": "#/$defs/MigrationRun"
-              }
-            ]
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "kernel.tenants.operate"
-      ],
-      "stability": "official",
-      "title": "Migrate placements"
     },
     {
       "annotations": {
@@ -31159,7 +28344,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "See the job and event backlogs, the dead-letter queue, the database connections and the newest backup of every database (platform staff only). Use it to find out why mail, webhooks or reports are late.",
+      "description": "See the job and event backlogs, the dead-letter queue, the database connections and the newest backup (platform staff only). Use it to find out why mail, webhooks or reports are late.",
       "input_schema": {
         "additionalProperties": false,
         "description": "The tool takes no arguments.",
@@ -31170,10 +28355,10 @@
       "output_schema": {
         "$defs": {
           "DatabaseBacklog": {
-            "description": "Backlog of one database.",
+            "description": "Backlog of the database.",
             "properties": {
               "database": {
-                "description": "`main`, or the placement of tenants with their own database.",
+                "description": "`main`.",
                 "example": "main",
                 "type": "string"
               },
@@ -31216,7 +28401,7 @@
             "type": "object"
           },
           "ModuleQueue": {
-            "description": "Jobs and events of one module on one database.",
+            "description": "Jobs and events of one module.",
             "properties": {
               "events_dead": {
                 "description": "Events whose delivery failed for good.",
@@ -31304,13 +28489,14 @@
         },
         "properties": {
           "data": {
-            "description": "Backlogs of every database this server handles.",
+            "description": "Backlogs of the installation.",
             "properties": {
               "checked_at": {
                 "format": "date-time",
                 "type": "string"
               },
               "databases": {
+                "description": "One entry: the database that holds every tenant.",
                 "items": {
                   "$ref": "#/$defs/DatabaseBacklog"
                 },
@@ -31712,14 +28898,14 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the recent API and MCP calls made in this tenant (who, which route or tool, status, error code), newest first. Filter by `actor_kind` (e.g. `agent`), `api_key_id`, `access_id` (a support grant or delegation), `view_session_id` (a \"view as\" session), exact `path` (e.g. `mcp:notes.create_note`), `status` or `status_class` (e.g. `5xx`).",
+      "description": "List the recent API and MCP calls made in this tenant (who, which route or tool, status, error code), newest first. Filter by `actor_kind` (e.g. `agent`), `api_key_id`, `access_id` (a support grant), `view_session_id` (a \"view as\" session), exact `path` (e.g. `mcp:notes.create_note`), `status` or `status_class` (e.g. `5xx`).",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which calls to list (the same filters as the REST endpoint).",
         "maxProperties": 1000,
         "properties": {
           "access_id": {
-            "description": "Only calls made under this delegation or support grant.",
+            "description": "Only calls made under this support grant.",
             "format": "uuid",
             "type": [
               "string",
@@ -31821,12 +29007,12 @@
             "description": "One call in the log of the tenant.",
             "properties": {
               "access": {
-                "description": "How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform\nstaff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.",
+                "description": "How the caller entered the tenant: `direct` or `support` (platform\nstaff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.",
                 "example": "support",
                 "type": "string"
               },
               "access_id": {
-                "description": "The delegation or support grant the caller entered through; filter by it to see every call made under\none grant.",
+                "description": "The support grant the caller entered through; filter by it to see every call made under\none grant.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -33582,7 +30768,7 @@
                     "null"
                   ]
                 },
-                "description": "Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.\nA limit the plan does not list does not limit the tenant (a limit with a server default, like\n`kernel.sandboxes`, keeps that default).",
+                "description": "Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.\nA limit the plan does not list does not limit the tenant (a limit with a server default, like\n`kernel.api_rate_per_minute`, keeps that default).",
                 "example": {
                   "auth.members": 5,
                   "files.storage_bytes": 1073741824
@@ -33700,124 +30886,9 @@
       "name": "kernel.update_tenant",
       "output_schema": {
         "$defs": {
-          "Placement": {
-            "description": "Where tenants' data is kept: one database. Connection URLs are never shown.",
-            "properties": {
-              "backend": {
-                "description": "`sqlite` or `postgres`.",
-                "type": "string"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "kind": {
-                "description": "`shared` (many tenants) or `dedicated` (one tenant).",
-                "type": "string"
-              },
-              "name": {
-                "example": "main",
-                "type": "string"
-              },
-              "schema_state": {
-                "description": "`ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`.",
-                "type": "string"
-              },
-              "storage": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/PlacementStorage",
-                    "description": "The placement's own file storage; `null` when its tenants' files are kept in the\nplatform's storage (the `files` module settings). Set with `autoxide placement storage`."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "kind",
-              "backend",
-              "schema_state",
-              "created_at"
-            ],
-            "type": "object"
-          },
-          "PlacementStorage": {
-            "description": "Where a placement keeps its tenants' files. Access keys are never shown.",
-            "properties": {
-              "bucket": {
-                "description": "Bucket (`s3`).",
-                "example": "acme-files",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "credentials": {
-                "description": "Whether an access key is stored (`s3`); its value is never shown.",
-                "type": "boolean"
-              },
-              "dir": {
-                "description": "Directory on the server (`local`).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "endpoint": {
-                "description": "Address of the S3-compatible service (`s3`); `null` for Amazon S3.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "kind": {
-                "description": "`local` (a directory on the server), `s3` (an S3 or S3-compatible bucket), or\n`unreadable` (the stored settings cannot be decrypted with the configured secret key).",
-                "example": "s3",
-                "type": "string"
-              },
-              "prefix": {
-                "description": "Folder inside the bucket (`s3`).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "region": {
-                "description": "Region of the bucket (`s3`).",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "kind",
-              "credentials"
-            ],
-            "type": "object"
-          },
           "TenantExpanded": {
-            "description": "Related records of a tenant, asked for with `expand`. All three fields are always present\n(`null` when not asked for or when there is nothing).",
+            "description": "Related records of a tenant, asked for with `expand`. Both fields are always present\n(`null` when not asked for or when there is nothing).",
             "properties": {
-              "placement": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/Placement",
-                    "description": "The placement that keeps the tenant's data (`expand=placement`); `null` when not asked for."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "subscription": {
                 "description": "The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,\n`default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own\ndescribes its subscription its own way. `null` when not asked for.",
                 "type": [
@@ -33837,7 +30908,6 @@
               }
             },
             "required": [
-              "placement",
               "subscription",
               "usage"
             ],
@@ -33870,19 +30940,6 @@
               "name": {
                 "type": "string"
               },
-              "parent_id": {
-                "description": "Parent tenant, when the tenant belongs to a chain.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "placement": {
-                "description": "Name of the placement (database) that keeps its data.",
-                "example": "main",
-                "type": "string"
-              },
               "read_only": {
                 "description": "Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data\ndeleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.",
                 "type": "boolean"
@@ -33908,7 +30965,6 @@
               "name",
               "status",
               "read_only",
-              "placement",
               "created_at",
               "updated_at"
             ],
@@ -53711,7 +50767,7 @@
                 ]
               },
               "status": {
-                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`\n(kept in the sandbox message box) — the same values as a delivery's `status`.",
+                "description": "`pending` (sending or waiting for a retry), `succeeded` or `failed` (gave up)\n— the same values as a delivery's `status`.",
                 "example": "succeeded",
                 "type": "string"
               }
@@ -53910,7 +50966,7 @@
                 ]
               },
               "status": {
-                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`\n(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox\nmessage box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see\n`POST /api/v1/webhooks/{id}/replay-skipped`).",
+                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up)\nor `skipped` (the endpoint was turned off when the event happened: not sent; see\n`POST /api/v1/webhooks/{id}/replay-skipped`).",
                 "example": "succeeded",
                 "type": "string"
               }
@@ -53957,7 +51013,7 @@
               {
                 "properties": {
                   "payload": {
-                    "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and\nonce removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for\ngood or was skipped.",
+                    "description": "The exact JSON body sent (the signed event: `type`, `timestamp`, `data`); `null` when `withheld`, and\nonce removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for\ngood or was skipped.",
                     "type": [
                       "object",
                       "null"
@@ -54063,7 +51119,7 @@
                 ]
               },
               "status": {
-                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`\n(kept in the sandbox message box) — the same values as a delivery's `status`.",
+                "description": "`pending` (sending or waiting for a retry), `succeeded` or `failed` (gave up)\n— the same values as a delivery's `status`.",
                 "example": "succeeded",
                 "type": "string"
               }
@@ -54220,7 +51276,7 @@
             "description": "An example of the body sent for one kind of event.",
             "properties": {
               "body": {
-                "description": "A body exactly as an endpoint receives it for this event (`type`, `timestamp`, `sandbox`, `data`), with\n`data.payload` filled from the event's payload schema (example values, every field present). Not signed.",
+                "description": "A body exactly as an endpoint receives it for this event (`type`, `timestamp`, `data`), with\n`data.payload` filled from the event's payload schema (example values, every field present). Not signed.",
                 "type": "object"
               },
               "name": {
@@ -54321,7 +51377,7 @@
                 "type": "string"
               },
               "duration_ms": {
-                "description": "Milliseconds from sending the request to reading the answer (or the failure); `null` when nothing was sent\n(the endpoint was off, the address not allowed, a sandbox).",
+                "description": "Milliseconds from sending the request to reading the answer (or the failure); `null` when nothing was sent\n(the endpoint was off, the address not allowed).",
                 "example": 182,
                 "format": "int32",
                 "type": [
@@ -54435,7 +51491,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List webhook deliveries of every endpoint you manage, newest first (`order`: `asc` for oldest first); filter by `status` (`pending`, `succeeded`, `failed`, `sandboxed`, `skipped`), `endpoint_id`, `event_name` and the creation time (`from` inclusive, `to` exclusive).",
+      "description": "List webhook deliveries of every endpoint you manage, newest first (`order`: `asc` for oldest first); filter by `status` (`pending`, `succeeded`, `failed`, `skipped`), `endpoint_id`, `event_name` and the creation time (`from` inclusive, `to` exclusive).",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which deliveries to list.",
@@ -54495,7 +51551,7 @@
             ]
           },
           "status": {
-            "description": "`pending`, `succeeded`, `failed`, `sandboxed` or `skipped`.",
+            "description": "`pending`, `succeeded`, `failed` or `skipped`.",
             "type": [
               "string",
               "null"
@@ -54571,7 +51627,7 @@
                 ]
               },
               "status": {
-                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`\n(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox\nmessage box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see\n`POST /api/v1/webhooks/{id}/replay-skipped`).",
+                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up)\nor `skipped` (the endpoint was turned off when the event happened: not sent; see\n`POST /api/v1/webhooks/{id}/replay-skipped`).",
                 "example": "succeeded",
                 "type": "string"
               }
@@ -54851,7 +51907,7 @@
                 ]
               },
               "status": {
-                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`\n(kept in the sandbox message box) — the same values as a delivery's `status`.",
+                "description": "`pending` (sending or waiting for a retry), `succeeded` or `failed` (gave up)\n— the same values as a delivery's `status`.",
                 "example": "succeeded",
                 "type": "string"
               }
@@ -55256,7 +52312,7 @@
                 ]
               },
               "status": {
-                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`\n(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox\nmessage box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see\n`POST /api/v1/webhooks/{id}/replay-skipped`).",
+                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up)\nor `skipped` (the endpoint was turned off when the event happened: not sent; see\n`POST /api/v1/webhooks/{id}/replay-skipped`).",
                 "example": "succeeded",
                 "type": "string"
               }
@@ -55496,7 +52552,7 @@
                 ]
               },
               "status": {
-                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`\n(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox\nmessage box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see\n`POST /api/v1/webhooks/{id}/replay-skipped`).",
+                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up)\nor `skipped` (the endpoint was turned off when the event happened: not sent; see\n`POST /api/v1/webhooks/{id}/replay-skipped`).",
                 "example": "succeeded",
                 "type": "string"
               }
@@ -55641,7 +52697,7 @@
                 ]
               },
               "status": {
-                "description": "`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`\n(kept in the sandbox message box) — the same values as a delivery's `status`.",
+                "description": "`pending` (sending or waiting for a retry), `succeeded` or `failed` (gave up)\n— the same values as a delivery's `status`.",
                 "example": "succeeded",
                 "type": "string"
               }

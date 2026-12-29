@@ -79,13 +79,14 @@ pub(super) async fn allow(
     body["data"]["id"].as_str().unwrap().to_owned()
 }
 
-/// Dòng audit `(action, details)` của khách `tenant`.
+/// Dòng audit của khách `tenant`: hành động, rồi `details` (đường vào) liền với `after` (giá trị mới).
 async fn audit(tenant: &TenantContext) -> Vec<(String, String)> {
     let read = tenant.database().read();
     let rows = read
         .query_all_raw(autoxide_kernel::database::statement(
             read.get_database_backend(),
-            "SELECT action, details FROM audit_entry WHERE tenant_id = $1 ORDER BY id",
+            "SELECT action, COALESCE(details, '') || COALESCE(\"after\", '') AS details \
+             FROM audit_entry WHERE tenant_id = $1 ORDER BY id",
             [tenant.id().as_uuid().into()],
         ))
         .await
@@ -93,8 +94,7 @@ async fn audit(tenant: &TenantContext) -> Vec<(String, String)> {
     rows.iter()
         .map(|row| {
             let action: String = row.try_get("", "action").unwrap();
-            let details: Option<String> = row.try_get("", "details").unwrap();
-            (action, details.unwrap_or_default())
+            (action, row.try_get("", "details").unwrap())
         })
         .collect()
 }

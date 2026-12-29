@@ -196,7 +196,7 @@ async fn event_khach_a_khong_gui_toi_endpoint_khach_b() {
             assert_eq!(answer.status_code(), StatusCode::CREATED, "{}", answer.json());
             ids.push(answer.json()["data"]["id"].as_str().unwrap().to_owned());
         }
-        let (a, b) = (app.tenant("a").await.unwrap(), app.tenant("b").await.unwrap());
+        let a = app.tenant("a").await.unwrap();
         let stored = all_tenants(a.database()).read().find::<EndpointRow>().all().await.unwrap();
         let mine: Vec<_> = stored.iter().filter(|row| row.tenant_id == TenantKey::new(a.id())).collect();
         assert_eq!(mine.len(), 1);
@@ -215,11 +215,11 @@ async fn event_khach_a_khong_gui_toi_endpoint_khach_b() {
             keep_bodies_days: crate::config::DEFAULT_KEEP_BODIES_DAYS,
         };
         fanout.handle(&event).await.unwrap();
-        let in_a = deliveries(a.database()).await;
-        let in_a: Vec<_> = in_a.into_iter().filter(|row| row.tenant_id == TenantKey::new(a.id())).collect();
-        assert_eq!(in_a.len(), 1);
-        assert_eq!(in_a[0].endpoint_id.to_string(), ids[0]);
-        assert!(deliveries(b.database()).await.is_empty());
+        // Cả bảng chỉ có một lần gửi: của khách `a`, tới endpoint của `a`.
+        let all = deliveries(app.database()).await;
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].tenant_id, TenantKey::new(a.id()));
+        assert_eq!(all[0].endpoint_id.to_string(), ids[0]);
 
         let seeded = [("id", ids[0].clone())];
         let violations = autoxide_testkit::leak_check(&app, "admin-b", marker, &seeded).await.unwrap();

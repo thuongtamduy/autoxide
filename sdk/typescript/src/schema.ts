@@ -280,17 +280,6 @@ export type ApiKeyResponse = {
   status: string;
 };
 
-/** The guardrails that limit this tenant. */
-export type AppliedGuardrailsResponse = {
-  /** Every guardrail on the way from the top tenant to this one. */
-  guardrails: GuardrailResponse[];
-  /**
-   * The most permissions anyone can use in this tenant: what every guardrail allows together,
-   * sorted by name. `null` when no guardrail limits this tenant.
-   */
-  max_permissions?: string[] | null;
-};
-
 /** What the command would do, for the person who decides. */
 export type ApprovalDetails = {
   /**
@@ -386,7 +375,7 @@ export type AttemptResponse = {
   attempted_at: string;
   /**
    * Milliseconds from sending the request to reading the answer (or the failure); `null` when nothing was sent
-   * (the endpoint was off, the address not allowed, a sandbox).
+   * (the endpoint was off, the address not allowed).
    */
   duration_ms?: number | null;
   /** Why it failed, in a few words; `null` when it succeeded. */
@@ -428,7 +417,7 @@ export type AuditEntryResponse = {
   before?: unknown;
   /**
    * Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
-   * the actor reached the tenant: delegation or support; `via: "mcp"` when an agent or client called through MCP) when
+   * the actor reached the tenant, e.g. `support`; `via: "mcp"` when an agent or client called through MCP) when
    * you lack its `personal_permission`.
    */
   details?: unknown;
@@ -708,7 +697,7 @@ export type CanAnswer = {
 export type CanCheck = {
   /** A plan feature the action needs (as a navigation item's `required_feature`), e.g. `shop.pos`. */
   feature?: string | null;
-  /** A counted limit the action uses one more of, e.g. `kernel.sandboxes`. */
+  /** A counted limit the action uses one more of, e.g. `auth.users`. */
   limit?: string | null;
   /** The organization unit; omitted: the whole tenant. */
   org_id?: string | null;
@@ -758,19 +747,6 @@ export type ChangePasswordRequest = {
    * working.
    */
   revoke_other_credentials?: boolean;
-};
-
-/** A tenant below this one (a child, or a child of a child…). */
-export type ChildTenantResponse = {
-  /** Levels below this tenant: 1 for a child, 2 for a grandchild… */
-  depth: number;
-  id: string;
-  name: string;
-  /** The tenant right above it (this tenant for a direct child). */
-  parent_id: string;
-  slug: string;
-  /** `provisioning`, `active` or `suspended`. */
-  status: string;
 };
 
 /** Who must consent to the processing of a child's personal data, by age in full years on the day (Vietnam time). */
@@ -1422,11 +1398,6 @@ export type Currency = string;
 /** The tenant of the caller. */
 export type CurrentTenant = {
   id: string;
-  /**
-   * `production` (a real tenant) or `sandbox` (a test copy: partners are simulated, mail and
-   * webhooks do not leave, nothing done here counts in the real tenant).
-   */
-  kind?: string;
   /** `single` (one tenant) or `multi` (many tenants on one installation). */
   mode: string;
   name: string;
@@ -1438,10 +1409,6 @@ export type CurrentTenant = {
    * Always present.
    */
   read_only: boolean;
-  /** Sandbox only: when it is deleted unless extended. */
-  sandbox_expires_at?: string | null;
-  /** Sandbox only: the real tenant it was made from. */
-  sandbox_of?: string | null;
   slug: string;
   status: string;
 };
@@ -1623,20 +1590,6 @@ export type Data_ApiKeyResponse = {
 };
 
 /** Envelope of a single result. */
-export type Data_AppliedGuardrailsResponse = {
-  /** The guardrails that limit this tenant. */
-  data: {
-    /** Every guardrail on the way from the top tenant to this one. */
-    guardrails: GuardrailResponse[];
-    /**
-     * The most permissions anyone can use in this tenant: what every guardrail allows together,
-     * sorted by name. `null` when no guardrail limits this tenant.
-     */
-    max_permissions?: string[] | null;
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_ApprovalRequest = {
   /** A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person. */
   data: {
@@ -1724,7 +1677,7 @@ export type Data_AuditEntryResponse = {
     before?: unknown;
     /**
      * Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
-     * the actor reached the tenant: delegation or support; `via: "mcp"` when an agent or client called through MCP) when
+     * the actor reached the tenant, e.g. `support`; `via: "mcp"` when an agent or client called through MCP) when
      * you lack its `personal_permission`.
      */
     details?: unknown;
@@ -2059,11 +2012,6 @@ export type Data_CurrentTenant = {
   /** The tenant of the caller. */
   data: {
     id: string;
-    /**
-     * `production` (a real tenant) or `sandbox` (a test copy: partners are simulated, mail and
-     * webhooks do not leave, nothing done here counts in the real tenant).
-     */
-    kind?: string;
     /** `single` (one tenant) or `multi` (many tenants on one installation). */
     mode: string;
     name: string;
@@ -2075,10 +2023,6 @@ export type Data_CurrentTenant = {
      * Always present.
      */
     read_only: boolean;
-    /** Sandbox only: when it is deleted unless extended. */
-    sandbox_expires_at?: string | null;
-    /** Sandbox only: the real tenant it was made from. */
-    sandbox_of?: string | null;
     slug: string;
     status: string;
   };
@@ -2105,36 +2049,11 @@ export type Data_DeadDeliveryView = {
 };
 
 /** Envelope of a single result. */
-export type Data_DelegationResponse = {
-  /** A delegation: holders of a role of the parent tenant work in a child tenant with it. */
-  data: {
-    /** The tenant they may enter, with the header `Autoxide-Tenant`. */
-    child_tenant_id: string;
-    created_at: string;
-    /** When it stops working by itself; `null`: until revoked. */
-    expires_at?: string | null;
-    id: string;
-    /** The unit of the child tenant the permissions apply at. */
-    org_id: string;
-    /** The tenant that granted it (owner of the role). */
-    parent_tenant_id: string;
-    reason: string;
-    /** When it was revoked; `null` while in force. */
-    revoked_at?: string | null;
-    /**
-     * The role of the parent tenant; its holders (at the parent's root unit) get its
-     * permissions in the child.
-     */
-    role_id: string;
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_DeliveryDetailResponse = {
   /** One delivery with what was sent and the start of the last answer. */
   data: DeliveryResponse & {
     /**
-     * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and
+     * The exact JSON body sent (the signed event: `type`, `timestamp`, `data`); `null` when `withheld`, and
      * once removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for
      * good or was skipped.
      */
@@ -2171,9 +2090,8 @@ export type Data_DeliveryResponse = {
     /** HTTP status of the last answer; `null` when there was none. */
     response_status?: number | null;
     /**
-     * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
-     * (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-     * message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+     * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up)
+     * or `skipped` (the endpoint was turned off when the event happened: not sent; see
      * `POST /api/v1/webhooks/{id}/replay-skipped`).
      */
     status: string;
@@ -2350,7 +2268,7 @@ export type Data_EventExampleResponse = {
   /** An example of the body sent for one kind of event. */
   data: {
     /**
-     * A body exactly as an endpoint receives it for this event (`type`, `timestamp`, `sandbox`, `data`), with
+     * A body exactly as an endpoint receives it for this event (`type`, `timestamp`, `data`), with
      * `data.payload` filled from the event's payload schema (example values, every field present). Not signed.
      */
     body: Record<string, unknown>;
@@ -2540,30 +2458,6 @@ export type Data_GroupResponse = {
     /**
      * Version of the group (it changes with every edit, its units included): the `ETag` of the REST responses. Send it
      * back as `version` of the MCP tools that change or delete the group.
-     */
-    version: string;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_GuardrailResponse = {
-  /** The most permissions a tenant below this one can use. */
-  data: {
-    /**
-     * The permissions roles there may still grant, sorted by name. Any other permission is
-     * refused with `permission_denied` and `reason: outside_guardrail`, even for administrators.
-     */
-    max_permissions: string[];
-    /** The tenant above it that set the guardrail. */
-    set_by_tenant_id: string;
-    /** The tenant limited by the guardrail (and every tenant below it). */
-    tenant_id: string;
-    updated_at: string;
-    /** Who set it last, and when. */
-    updated_by: string;
-    /**
-     * Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or
-     * removing it.
      */
     version: string;
   };
@@ -2790,9 +2684,8 @@ export type Data_MeResponse = {
   /** The signed-in user and what they may do. */
   data: {
     /**
-     * How you are in that tenant: `direct` (your own tenant), `delegation` (a parent tenant's
-     * delegation, `GET /api/v1/auth/me/tenants`) or `support` (platform staff with a support
-     * grant).
+     * How you are in that tenant: `direct` (your own tenant) or `support` (platform staff with a
+     * support grant, `GET /api/v1/auth/me/tenants`).
      */
     access: string;
     /**
@@ -2814,7 +2707,7 @@ export type Data_MeResponse = {
      */
     has_password: boolean;
     /**
-     * With `delegation` or `support`: the tenant your account belongs to (the profile fields
+     * With `support`: the tenant your account belongs to (the profile fields
      * above are of that account); `null` when `direct`.
      */
     home_tenant_id?: string | null;
@@ -2827,8 +2720,7 @@ export type Data_MeResponse = {
     /**
      * `true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that
      * role's permissions are left out of `permissions` until you turn on an authenticator app
-     * (`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the
-     * delegated roles and the `auth.require_mfa` setting of your own tenant or of this one.
+     * (`POST /api/v1/auth/me/mfa/totp`) or add a passkey.
      */
     mfa_required: boolean;
     /** Display name. */
@@ -2867,45 +2759,6 @@ export type Data_MfaStatusResponse = {
     recovery_codes_remaining: number;
     /** Sign-in asks for a code from an authenticator app. */
     totp_enabled: boolean;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_MigrationDryRun = {
-  /** The pending migrations a dry run found. */
-  data: {
-    /** Always `true`. */
-    dry_run: boolean;
-    /** Per placement, the migrations that would run (empty: up to date). */
-    pending: PlacementMigrationList[];
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_MigrationRun = {
-  /** A run of the migrations of the tenant databases (placements). */
-  data: {
-    /** Migrations applied, per placement done (also when a later placement failed). */
-    applied: PlacementMigrationList[];
-    created_at: string;
-    /**
-     * Why it failed: the placement and its error. Fix it and start a new run; what is already
-     * applied is skipped.
-     */
-    error?: string | null;
-    /** The release a rollback goes from; `null` for a placement run. */
-    from_version?: string | null;
-    id: string;
-    /** `placements` (migrations of the tenant databases) or `rollback` (`autoxide rollback --to`). */
-    kind: string;
-    /** The placement it runs on; `null`: every placement, by name. */
-    placement?: string | null;
-    requested_by?: string | null;
-    /** `pending`, `running`, `done` or `failed`. */
-    status: string;
-    /** The release a rollback goes to; `null` for a placement run. */
-    to_version?: string | null;
-    updated_at: string;
   };
 };
 
@@ -3354,9 +3207,10 @@ export type Data_OAuthRequest = {
 
 /** Envelope of a single result. */
 export type Data_OpsBacklog = {
-  /** Backlogs of every database this server handles. */
+  /** Backlogs of the installation. */
   data: {
     checked_at: string;
+    /** One entry: the database that holds every tenant. */
     databases: DatabaseBacklog[];
   };
 };
@@ -3439,7 +3293,7 @@ export type Data_Plan = {
     /**
      * Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.
      * A limit the plan does not list does not limit the tenant (a limit with a server default, like
-     * `kernel.sandboxes`, keeps that default).
+     * `kernel.api_rate_per_minute`, keeps that default).
      */
     limits: {
       [key: string]: number | null;
@@ -3822,43 +3676,6 @@ export type Data_RoleResponse = {
 };
 
 /** Envelope of a single result. */
-export type Data_Sandbox = {
-  /**
-   * A sandbox: a test copy of a tenant with its configuration and no personal data. Partners are
-   * always simulated there and mail and webhooks do not leave it.
-   */
-  data: {
-    created_at: string;
-    /** When it is deleted unless extended. */
-    expires_at?: string | null;
-    /** Id of the sandbox tenant: send it in `Autoxide-Tenant` to work inside it. */
-    id: string;
-    name: string;
-    /** Products asked to copy. */
-    products: number;
-    /** Role of the real tenant whose holders may enter the sandbox; `null`: the `admin` role. */
-    role_id?: string | null;
-    /** The real tenant it was made from. */
-    sandbox_of: string;
-    slug: string;
-    /** `provisioning` (being copied), `active`, `suspended` (expired, being deleted) or `deleted`. */
-    status: string;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_SandboxCreated = {
-  /** A new sandbox and the job copying the configuration into it. */
-  data: Sandbox & {
-    /**
-     * The background job copying the configuration; follow it at
-     * `GET /api/v1/kernel/jobs/{id}`. The sandbox becomes `active` when it is done.
-     */
-    job_id?: string | null;
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_SecretResponse = {
   /** A new signing secret, shown only once. */
   data: {
@@ -4155,10 +3972,6 @@ export type Data_Tenant = {
     expanded?: TenantExpanded | null;
     id: string;
     name: string;
-    /** Parent tenant, when the tenant belongs to a chain. */
-    parent_id?: string | null;
-    /** Name of the placement (database) that keeps its data. */
-    placement: string;
     /**
      * Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
      * deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
@@ -4782,9 +4595,9 @@ export type Data_WorkView = {
   };
 };
 
-/** Backlog of one database. */
+/** Backlog of the database. */
 export type DatabaseBacklog = {
-  /** `main`, or the placement of tenants with their own database. */
+  /** `main`. */
   database: string;
   /** When the newest successful scheduled backup of this database finished; `null` when none. */
   last_backup_at?: string | null;
@@ -4831,45 +4644,6 @@ export type DeadJobView = {
   module: string;
 };
 
-/** A new delegation to a child tenant. */
-export type DelegationRequest = {
-  /** A tenant below this one (its child, or a child of a child). */
-  child_tenant_id: string;
-  /** When it stops working by itself; omit for "until revoked". */
-  expires_at?: string | null;
-  /** The unit of the child tenant the permissions apply at; omit for its root unit. */
-  org_id?: string | null;
-  /** Why, 1 to 500 characters; kept in both audit logs. */
-  reason: string;
-  /**
-   * A role of this tenant. A role with every permission can only be delegated at the root
-   * unit of the child.
-   */
-  role_id: string;
-};
-
-/** A delegation: holders of a role of the parent tenant work in a child tenant with it. */
-export type DelegationResponse = {
-  /** The tenant they may enter, with the header `Autoxide-Tenant`. */
-  child_tenant_id: string;
-  created_at: string;
-  /** When it stops working by itself; `null`: until revoked. */
-  expires_at?: string | null;
-  id: string;
-  /** The unit of the child tenant the permissions apply at. */
-  org_id: string;
-  /** The tenant that granted it (owner of the role). */
-  parent_tenant_id: string;
-  reason: string;
-  /** When it was revoked; `null` while in force. */
-  revoked_at?: string | null;
-  /**
-   * The role of the parent tenant; its holders (at the parent's root unit) get its
-   * permissions in the child.
-   */
-  role_id: string;
-};
-
 /** Confirms deleting your own account. */
 export type DeleteAccountRequest = {
   /** Your current password. */
@@ -4884,7 +4658,7 @@ export type DeleteAccountRequest = {
 /** One delivery with what was sent and the start of the last answer. */
 export type DeliveryDetailResponse = DeliveryResponse & {
   /**
-   * The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and
+   * The exact JSON body sent (the signed event: `type`, `timestamp`, `data`); `null` when `withheld`, and
    * once removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for
    * good or was skipped.
    */
@@ -4918,9 +4692,8 @@ export type DeliveryResponse = {
   /** HTTP status of the last answer; `null` when there was none. */
   response_status?: number | null;
   /**
-   * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
-   * (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-   * message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+   * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up)
+   * or `skipped` (the endpoint was turned off when the event happened: not sent; see
    * `POST /api/v1/webhooks/{id}/replay-skipped`).
    */
   status: string;
@@ -5180,7 +4953,7 @@ export type EventDeprecation = {
 /** An example of the body sent for one kind of event. */
 export type EventExampleResponse = {
   /**
-   * A body exactly as an endpoint receives it for this event (`type`, `timestamp`, `sandbox`, `data`), with
+   * A body exactly as an endpoint receives it for this event (`type`, `timestamp`, `data`), with
    * `data.payload` filled from the event's payload schema (example values, every field present). Not signed.
    */
   body: Record<string, unknown>;
@@ -5578,36 +5351,6 @@ export type GuardianInput = {
   relation: string;
 };
 
-/** A guardrail to set. */
-export type GuardrailRequest = {
-  /**
-   * The permissions roles of that tenant may grant at most (see
-   * `GET /api/v1/auth/permissions`). `[]` leaves no permission.
-   */
-  max_permissions: string[];
-};
-
-/** The most permissions a tenant below this one can use. */
-export type GuardrailResponse = {
-  /**
-   * The permissions roles there may still grant, sorted by name. Any other permission is
-   * refused with `permission_denied` and `reason: outside_guardrail`, even for administrators.
-   */
-  max_permissions: string[];
-  /** The tenant above it that set the guardrail. */
-  set_by_tenant_id: string;
-  /** The tenant limited by the guardrail (and every tenant below it). */
-  tenant_id: string;
-  updated_at: string;
-  /** Who set it last, and when. */
-  updated_by: string;
-  /**
-   * Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or
-   * removing it.
-   */
-  version: string;
-};
-
 /** Health of the service. */
 export type Health = {
   /** Always `ok`; a service that is not healthy answers with an error instead. */
@@ -5826,8 +5569,8 @@ export type LastDelivery = {
   /** HTTP status the endpoint answered with, on the last attempt; `null` when it did not answer. */
   response_status?: number | null;
   /**
-   * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
-   * (kept in the sandbox message box) — the same values as a delivery's `status`.
+   * `pending` (sending or waiting for a retry), `succeeded` or `failed` (gave up)
+   * — the same values as a delivery's `status`.
    */
   status: string;
 };
@@ -5892,12 +5635,12 @@ export type LinkStartRequest = {
 /** One call in the log of the tenant. */
 export type LoggedRequest = {
   /**
-   * How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform
+   * How the caller entered the tenant: `direct` or `support` (platform
    * staff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.
    */
   access: string;
   /**
-   * The delegation or support grant the caller entered through; filter by it to see every call made under
+   * The support grant the caller entered through; filter by it to see every call made under
    * one grant.
    */
   access_id?: string | null;
@@ -6044,9 +5787,8 @@ export type ManagedApiKeyResponse = ApiKeyResponse & {
 /** The signed-in user and what they may do. */
 export type MeResponse = {
   /**
-   * How you are in that tenant: `direct` (your own tenant), `delegation` (a parent tenant's
-   * delegation, `GET /api/v1/auth/me/tenants`) or `support` (platform staff with a support
-   * grant).
+   * How you are in that tenant: `direct` (your own tenant) or `support` (platform staff with a
+   * support grant, `GET /api/v1/auth/me/tenants`).
    */
   access: string;
   /**
@@ -6068,7 +5810,7 @@ export type MeResponse = {
    */
   has_password: boolean;
   /**
-   * With `delegation` or `support`: the tenant your account belongs to (the profile fields
+   * With `support`: the tenant your account belongs to (the profile fields
    * above are of that account); `null` when `direct`.
    */
   home_tenant_id?: string | null;
@@ -6081,8 +5823,7 @@ export type MeResponse = {
   /**
    * `true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that
    * role's permissions are left out of `permissions` until you turn on an authenticator app
-   * (`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the
-   * delegated roles and the `auth.require_mfa` setting of your own tenant or of this one.
+   * (`POST /api/v1/auth/me/mfa/totp`) or add a passkey.
    */
   mfa_required: boolean;
   /** Display name. */
@@ -6195,50 +5936,6 @@ export type MfaStatusResponse = {
   recovery_codes_remaining: number;
   /** Sign-in asks for a code from an authenticator app. */
   totp_enabled: boolean;
-};
-
-/** The pending migrations a dry run found. */
-export type MigrationDryRun = {
-  /** Always `true`. */
-  dry_run: boolean;
-  /** Per placement, the migrations that would run (empty: up to date). */
-  pending: PlacementMigrationList[];
-};
-
-/** A run of the migrations of the tenant databases (placements). */
-export type MigrationRun = {
-  /** Migrations applied, per placement done (also when a later placement failed). */
-  applied: PlacementMigrationList[];
-  created_at: string;
-  /**
-   * Why it failed: the placement and its error. Fix it and start a new run; what is already
-   * applied is skipped.
-   */
-  error?: string | null;
-  /** The release a rollback goes from; `null` for a placement run. */
-  from_version?: string | null;
-  id: string;
-  /** `placements` (migrations of the tenant databases) or `rollback` (`autoxide rollback --to`). */
-  kind: string;
-  /** The placement it runs on; `null`: every placement, by name. */
-  placement?: string | null;
-  requested_by?: string | null;
-  /** `pending`, `running`, `done` or `failed`. */
-  status: string;
-  /** The release a rollback goes to; `null` for a placement run. */
-  to_version?: string | null;
-  updated_at: string;
-};
-
-/** What to migrate. */
-export type MigrationRunRequest = {
-  /** `true`: only list the migrations that would run, change nothing. Default `false`. */
-  dry_run?: boolean;
-  /**
-   * Name of one placement; omitted: every placement (not `main`, which the server migrates
-   * before it starts).
-   */
-  placement?: string | null;
 };
 
 /** Where an item goes on a phone. */
@@ -6454,7 +6151,7 @@ export type ModulePromptArgument = {
   required: boolean;
 };
 
-/** Jobs and events of one module on one database. */
+/** Jobs and events of one module. */
 export type ModuleQueue = {
   /** Events whose delivery failed for good. */
   events_dead: number;
@@ -6555,19 +6252,16 @@ export type MyPermission = {
 
 /** A tenant you can work in. */
 export type MyTenantResponse = {
-  /**
-   * `direct` (your own tenant), `delegation` (a parent tenant let your role in) or
-   * `support` (time-limited platform support access).
-   */
+  /** `direct` (your own tenant) or `support` (time-limited platform support access). */
   access: string;
-  /** The delegation or support grant; `null` for `direct`. */
+  /** The support grant; `null` for `direct`. */
   access_id?: string | null;
   /** Send it in the header `Autoxide-Tenant` to work there. */
   id: string;
   /**
    * `true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a
-   * passkey) before your roles there work: some of them (`direct`, `delegation`) or all of them
-   * (`support`, which cannot be entered until then) are held back.
+   * passkey) before your roles there work: some of them (`direct`) or all of them (`support`,
+   * which cannot be entered until then) are held back.
    */
   mfa_required: boolean;
   name: string;
@@ -6629,24 +6323,10 @@ export type NewPlan = {
   name: string;
 };
 
-/** A new sandbox. */
-export type NewSandbox = {
-  /** 1 to 200 characters. */
-  name: string;
-  /** Products to copy (0 by default), at most `AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS`. */
-  products?: number | null;
-  /** Role of your tenant whose holders may enter the sandbox; the `admin` role when omitted. */
-  role_id?: string | null;
-};
-
 /** A new tenant. */
 export type NewTenant = {
   /** 1 to 200 characters. */
   name: string;
-  /** Parent tenant, for chains. */
-  parent_id?: string | null;
-  /** Name of the placement for its data; `main` (the platform's database) when omitted. */
-  placement?: string | null;
   /** 1 to 63 lower-case letters, digits and `-`, not starting or ending with `-`. */
   slug: string;
 };
@@ -7418,9 +7098,10 @@ export type OAuthTokenResponse = {
   token_type: string;
 };
 
-/** Backlogs of every database this server handles. */
+/** Backlogs of the installation. */
 export type OpsBacklog = {
   checked_at: string;
+  /** One entry: the database that holds every tenant. */
   databases: DatabaseBacklog[];
 };
 
@@ -7623,7 +7304,7 @@ export type Page_AttemptResponse = {
     attempted_at: string;
     /**
      * Milliseconds from sending the request to reading the answer (or the failure); `null` when nothing was sent
-     * (the endpoint was off, the address not allowed, a sandbox).
+     * (the endpoint was off, the address not allowed).
      */
     duration_ms?: number | null;
     /** Why it failed, in a few words; `null` when it succeeded. */
@@ -7669,7 +7350,7 @@ export type Page_AuditEntryResponse = {
     before?: unknown;
     /**
      * Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
-     * the actor reached the tenant: delegation or support; `via: "mcp"` when an agent or client called through MCP) when
+     * the actor reached the tenant, e.g. `support`; `via: "mcp"` when an agent or client called through MCP) when
      * you lack its `personal_permission`.
      */
     details?: unknown;
@@ -7791,23 +7472,6 @@ export type Page_BreachResponse = {
     subjects_notified_at?: string | null;
     title: string;
     updated_at: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_ChildTenantResponse = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** Levels below this tenant: 1 for a child, 2 for a grandchild… */
-    depth: number;
-    id: string;
-    name: string;
-    /** The tenant right above it (this tenant for a direct child). */
-    parent_id: string;
-    slug: string;
-    /** `provisioning`, `active` or `suspended`. */
-    status: string;
   }[];
   pagination: Pagination;
 };
@@ -7953,32 +7617,6 @@ export type Page_DeadJobView = {
 };
 
 /** One page of a list. */
-export type Page_DelegationResponse = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** The tenant they may enter, with the header `Autoxide-Tenant`. */
-    child_tenant_id: string;
-    created_at: string;
-    /** When it stops working by itself; `null`: until revoked. */
-    expires_at?: string | null;
-    id: string;
-    /** The unit of the child tenant the permissions apply at. */
-    org_id: string;
-    /** The tenant that granted it (owner of the role). */
-    parent_tenant_id: string;
-    reason: string;
-    /** When it was revoked; `null` while in force. */
-    revoked_at?: string | null;
-    /**
-     * The role of the parent tenant; its holders (at the parent's root unit) get its
-     * permissions in the child.
-     */
-    role_id: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
 export type Page_DeliveryResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -8000,9 +7638,8 @@ export type Page_DeliveryResponse = {
     /** HTTP status of the last answer; `null` when there was none. */
     response_status?: number | null;
     /**
-     * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
-     * (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-     * message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+     * `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up)
+     * or `skipped` (the endpoint was turned off when the event happened: not sent; see
      * `POST /api/v1/webhooks/{id}/replay-skipped`).
      */
     status: string;
@@ -8339,31 +7976,6 @@ export type Page_GroupResponse = {
 };
 
 /** One page of a list. */
-export type Page_GuardrailResponse = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /**
-     * The permissions roles there may still grant, sorted by name. Any other permission is
-     * refused with `permission_denied` and `reason: outside_guardrail`, even for administrators.
-     */
-    max_permissions: string[];
-    /** The tenant above it that set the guardrail. */
-    set_by_tenant_id: string;
-    /** The tenant limited by the guardrail (and every tenant below it). */
-    tenant_id: string;
-    updated_at: string;
-    /** Who set it last, and when. */
-    updated_by: string;
-    /**
-     * Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or
-     * removing it.
-     */
-    version: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
 export type Page_IdentityResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -8528,12 +8140,12 @@ export type Page_LoggedRequest = {
   /** The items of this page, in the requested order. */
   data: {
     /**
-     * How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform
+     * How the caller entered the tenant: `direct` or `support` (platform
      * staff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.
      */
     access: string;
     /**
-     * The delegation or support grant the caller entered through; filter by it to see every call made under
+     * The support grant the caller entered through; filter by it to see every call made under
      * one grant.
      */
     access_id?: string | null;
@@ -8697,35 +8309,6 @@ export type Page_MembershipRowResponse = {
 };
 
 /** One page of a list. */
-export type Page_MigrationRun = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** Migrations applied, per placement done (also when a later placement failed). */
-    applied: PlacementMigrationList[];
-    created_at: string;
-    /**
-     * Why it failed: the placement and its error. Fix it and start a new run; what is already
-     * applied is skipped.
-     */
-    error?: string | null;
-    /** The release a rollback goes from; `null` for a placement run. */
-    from_version?: string | null;
-    id: string;
-    /** `placements` (migrations of the tenant databases) or `rollback` (`autoxide rollback --to`). */
-    kind: string;
-    /** The placement it runs on; `null`: every placement, by name. */
-    placement?: string | null;
-    requested_by?: string | null;
-    /** `pending`, `running`, `done` or `failed`. */
-    status: string;
-    /** The release a rollback goes to; `null` for a placement run. */
-    to_version?: string | null;
-    updated_at: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
 export type Page_ModuleInfo = {
   /** The items of this page, in the requested order. */
   data: {
@@ -8810,19 +8393,16 @@ export type Page_MyPermission = {
 export type Page_MyTenantResponse = {
   /** The items of this page, in the requested order. */
   data: {
-    /**
-     * `direct` (your own tenant), `delegation` (a parent tenant let your role in) or
-     * `support` (time-limited platform support access).
-     */
+    /** `direct` (your own tenant) or `support` (time-limited platform support access). */
     access: string;
-    /** The delegation or support grant; `null` for `direct`. */
+    /** The support grant; `null` for `direct`. */
     access_id?: string | null;
     /** Send it in the header `Autoxide-Tenant` to work there. */
     id: string;
     /**
      * `true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a
-     * passkey) before your roles there work: some of them (`direct`, `delegation`) or all of them
-     * (`support`, which cannot be entered until then) are held back.
+     * passkey) before your roles there work: some of them (`direct`) or all of them (`support`,
+     * which cannot be entered until then) are held back.
      */
     mfa_required: boolean;
     name: string;
@@ -9094,24 +8674,6 @@ export type Page_PermissionResponse = {
 };
 
 /** One page of a list. */
-export type Page_Placement = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** `sqlite` or `postgres`. */
-    backend: string;
-    created_at: string;
-    id: string;
-    /** `shared` (many tenants) or `dedicated` (one tenant). */
-    kind: string;
-    name: string;
-    /** `ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`. */
-    schema_state: string;
-    storage?: PlacementStorage | null;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
 export type Page_Plan = {
   /** The items of this page, in the requested order. */
   data: {
@@ -9126,7 +8688,7 @@ export type Page_Plan = {
     /**
      * Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.
      * A limit the plan does not list does not limit the tenant (a limit with a server default, like
-     * `kernel.sandboxes`, keeps that default).
+     * `kernel.api_rate_per_minute`, keeps that default).
      */
     limits: {
       [key: string]: number | null;
@@ -9429,55 +8991,6 @@ export type Page_RuleVersion = {
     };
     /** The legal texts this version follows. */
     sources: string[];
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_Sandbox = {
-  /** The items of this page, in the requested order. */
-  data: {
-    created_at: string;
-    /** When it is deleted unless extended. */
-    expires_at?: string | null;
-    /** Id of the sandbox tenant: send it in `Autoxide-Tenant` to work inside it. */
-    id: string;
-    name: string;
-    /** Products asked to copy. */
-    products: number;
-    /** Role of the real tenant whose holders may enter the sandbox; `null`: the `admin` role. */
-    role_id?: string | null;
-    /** The real tenant it was made from. */
-    sandbox_of: string;
-    slug: string;
-    /** `provisioning` (being copied), `active`, `suspended` (expired, being deleted) or `deleted`. */
-    status: string;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_SandboxMessage = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** Details of the call (amounts, text, payload). */
-    body: unknown;
-    /** `sms`, `push`, `mail` or `webhook`. */
-    channel: string;
-    created_at: string;
-    id: string;
-    /** The partner or module, e.g. `smtp`, `webhooks`. */
-    provider: string;
-    /**
-     * `simulated` (partners are always simulated in a sandbox), `recipient_not_allowed` (mail
-     * to someone who cannot enter the sandbox) or `url_not_allowed` (webhook URL not listed in
-     * the tenant setting `kernel.sandbox.webhook_urls`).
-     */
-    reason: string;
-    /** Address, phone number or URL it was meant for. */
-    recipient?: string | null;
-    /** Subject or short title. */
-    subject?: string | null;
   }[];
   pagination: Pagination;
 };
@@ -9827,10 +9340,6 @@ export type Page_Tenant = {
     expanded?: TenantExpanded | null;
     id: string;
     name: string;
-    /** Parent tenant, when the tenant belongs to a chain. */
-    parent_id?: string | null;
-    /** Name of the placement (database) that keeps its data. */
-    placement: string;
     /**
      * Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
      * deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
@@ -10310,48 +9819,6 @@ export type PhoneResponse = {
   version?: string | null;
 };
 
-/** Where tenants' data is kept: one database. Connection URLs are never shown. */
-export type Placement = {
-  /** `sqlite` or `postgres`. */
-  backend: string;
-  created_at: string;
-  id: string;
-  /** `shared` (many tenants) or `dedicated` (one tenant). */
-  kind: string;
-  name: string;
-  /** `ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`. */
-  schema_state: string;
-  storage?: PlacementStorage | null;
-};
-
-/** Migrations of one placement. */
-export type PlacementMigrationList = {
-  /** `<module>/<migration>`: pending ones for a dry run, applied ones for a run. */
-  migrations: string[];
-  placement: string;
-};
-
-/** Where a placement keeps its tenants' files. Access keys are never shown. */
-export type PlacementStorage = {
-  /** Bucket (`s3`). */
-  bucket?: string | null;
-  /** Whether an access key is stored (`s3`); its value is never shown. */
-  credentials: boolean;
-  /** Directory on the server (`local`). */
-  dir?: string | null;
-  /** Address of the S3-compatible service (`s3`); `null` for Amazon S3. */
-  endpoint?: string | null;
-  /**
-   * `local` (a directory on the server), `s3` (an S3 or S3-compatible bucket), or
-   * `unreadable` (the stored settings cannot be decrypted with the configured secret key).
-   */
-  kind: string;
-  /** Folder inside the bucket (`s3`). */
-  prefix?: string | null;
-  /** Region of the bucket (`s3`). */
-  region?: string | null;
-};
-
 /** A plan: the modules, features and limit levels a tenant on it may use. */
 export type Plan = {
   /** Stable code, unique (`basic`, `pro`). */
@@ -10365,7 +9832,7 @@ export type Plan = {
   /**
    * Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.
    * A limit the plan does not list does not limit the tenant (a limit with a server default, like
-   * `kernel.sandboxes`, keeps that default).
+   * `kernel.api_rate_per_minute`, keeps that default).
    */
   limits: {
     [key: string]: number | null;
@@ -11238,62 +10705,6 @@ export type RuleVersion = {
   sources: string[];
 };
 
-/**
- * A sandbox: a test copy of a tenant with its configuration and no personal data. Partners are
- * always simulated there and mail and webhooks do not leave it.
- */
-export type Sandbox = {
-  created_at: string;
-  /** When it is deleted unless extended. */
-  expires_at?: string | null;
-  /** Id of the sandbox tenant: send it in `Autoxide-Tenant` to work inside it. */
-  id: string;
-  name: string;
-  /** Products asked to copy. */
-  products: number;
-  /** Role of the real tenant whose holders may enter the sandbox; `null`: the `admin` role. */
-  role_id?: string | null;
-  /** The real tenant it was made from. */
-  sandbox_of: string;
-  slug: string;
-  /** `provisioning` (being copied), `active`, `suspended` (expired, being deleted) or `deleted`. */
-  status: string;
-};
-
-/** A new sandbox and the job copying the configuration into it. */
-export type SandboxCreated = Sandbox & {
-  /**
-   * The background job copying the configuration; follow it at
-   * `GET /api/v1/kernel/jobs/{id}`. The sandbox becomes `active` when it is done.
-   */
-  job_id?: string | null;
-};
-
-/**
- * Something the sandbox would have sent out and kept instead: an SMS, a push notification, a mail to
- * someone who is not staff of the tenant, or a webhook to a URL not allowed.
- */
-export type SandboxMessage = {
-  /** Details of the call (amounts, text, payload). */
-  body: unknown;
-  /** `sms`, `push`, `mail` or `webhook`. */
-  channel: string;
-  created_at: string;
-  id: string;
-  /** The partner or module, e.g. `smtp`, `webhooks`. */
-  provider: string;
-  /**
-   * `simulated` (partners are always simulated in a sandbox), `recipient_not_allowed` (mail
-   * to someone who cannot enter the sandbox) or `url_not_allowed` (webhook URL not listed in
-   * the tenant setting `kernel.sandbox.webhook_urls`).
-   */
-  reason: string;
-  /** Address, phone number or URL it was meant for. */
-  recipient?: string | null;
-  /** Subject or short title. */
-  subject?: string | null;
-};
-
 /** A SCIM error (`urn:ietf:params:scim:api:messages:2.0:Error`, RFC 7644 §3.12). */
 export type ScimErrorBody = {
   /** What went wrong, for people. */
@@ -12017,10 +11428,6 @@ export type Tenant = {
   expanded?: TenantExpanded | null;
   id: string;
   name: string;
-  /** Parent tenant, when the tenant belongs to a chain. */
-  parent_id?: string | null;
-  /** Name of the placement (database) that keeps its data. */
-  placement: string;
   /**
    * Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
    * deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
@@ -12129,11 +11536,10 @@ export type TenantErasure = {
 };
 
 /**
- * Related records of a tenant, asked for with `expand`. All three fields are always present
+ * Related records of a tenant, asked for with `expand`. Both fields are always present
  * (`null` when not asked for or when there is nothing).
  */
 export type TenantExpanded = {
-  placement: Placement | null;
   /**
    * The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,
    * `default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own
@@ -12918,17 +12324,12 @@ export type WebhookActor = {
 };
 
 /**
- * One event sent to a webhook endpoint (Standard Webhooks payload: `type`, `timestamp`, `data`, plus `sandbox`). The
+ * One event sent to a webhook endpoint (Standard Webhooks payload: `type`, `timestamp`, `data`). The
  * body is signed: verify `webhook-signature` over `webhook-id.webhook-timestamp.body` with the endpoint's secret
  * before trusting it.
  */
 export type WebhookEvent = {
   data: WebhookEventData;
-  /**
-   * `true` when the event comes from a sandbox (test data, e.g. a trial run): never act on it as real.
-   * Part of the signed body, unlike the `Autoxide-Sandbox` header, so trust this field.
-   */
-  sandbox: boolean;
   /** When the event happened (UTC, RFC 3339). */
   timestamp: string;
   /**
@@ -13376,64 +12777,6 @@ export interface paths {
       };
     };
   };
-  "/api/v1/auth/delegations": {
-    /** List the delegations of this tenant. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { direction?: "outgoing" | "incoming"; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_DelegationResponse;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Let holders of a role work in a child tenant. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: DelegationRequest;
-      responses: {
-        201: Data_DelegationResponse;
-        202: Record<string, unknown>;
-        401: Problem;
-        403: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/delegations/tenants": {
-    /** List the tenants below this one, to choose where a delegation goes. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_ChildTenantResponse;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/delegations/{id}": {
-    /** Revoke a delegation. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        200: Data_DelegationResponse;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/auth/email-change/report": {
     /** Report an email change you did not make. */
     post: {
@@ -13524,71 +12867,6 @@ export interface paths {
     /** Delete an end-user account and everything it owns. */
     delete: {
       parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        202: Record<string, unknown>;
-        204: void;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        412: Problem;
-        422: Problem;
-        428: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/guardrails": {
-    /** List the guardrails this tenant set for tenants below it. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_GuardrailResponse;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/guardrails/applied": {
-    /** See the guardrails that limit this tenant. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; };
-      responses: {
-        200: Data_AppliedGuardrailsResponse;
-        401: Problem;
-        403: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/auth/guardrails/{tenant_id}": {
-    /** Set the most permissions a tenant below this one can use. */
-    put: {
-      parameters: { header: { "If-Match"?: string | null; "If-None-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { tenant_id: string }; };
-      requestBody: GuardrailRequest;
-      responses: {
-        200: Data_GuardrailResponse;
-        202: Record<string, unknown>;
-        401: Problem;
-        403: Problem;
-        409: Problem;
-        412: Problem;
-        422: Problem;
-        428: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-    /** Remove the guardrail this tenant set for a tenant below it. */
-    delete: {
-      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { tenant_id: string }; };
       responses: {
         202: Record<string, unknown>;
         204: void;
@@ -16982,70 +16260,13 @@ export interface paths {
     };
   };
   "/api/v1/kernel/ops/backlog": {
-    /** See the job and event backlogs of every database. */
+    /** See the job and event backlogs. */
     get: {
       parameters: { header: { "Accept-Language"?: string }; };
       responses: {
         200: Data_OpsBacklog;
         401: Problem;
         403: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/placements": {
-    /** List the placements. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_Placement;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/placements/migrations": {
-    /** List the recent migration runs. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_MigrationRun;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Migrate the tenant databases (placements), or see what would run. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: MigrationRunRequest;
-      responses: {
-        200: Data_MigrationDryRun;
-        201: Data_MigrationRun;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/placements/migrations/{id}": {
-    /** Get a migration run. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
-      responses: {
-        200: Data_MigrationRun;
-        401: Problem;
-        403: Problem;
-        404: Problem;
         429: Problem;
         default: Problem;
       };
@@ -17161,53 +16382,6 @@ export interface paths {
         401: Problem;
         404: Problem;
         422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/sandbox/messages": {
-    /** List what this sandbox kept instead of sending out. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { channel?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_SandboxMessage;
-        401: Problem;
-        403: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/sandboxes/{id}": {
-    /** Delete a sandbox. */
-    delete: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        202: Record<string, unknown>;
-        204: void;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/sandboxes/{id}/extend": {
-    /** Extend a sandbox. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
-      responses: {
-        200: Data_Sandbox;
-        401: Problem;
-        403: Problem;
-        404: Problem;
         429: Problem;
         default: Problem;
       };
@@ -17375,7 +16549,7 @@ export interface paths {
   "/api/v1/kernel/tenants": {
     /** List the tenants of the platform. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean; status?: string; parent_id?: string; read_only?: boolean; placement_kind?: string; schema_state?: string; subscription_status?: string; near_limit?: boolean; expand?: string }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean; status?: string; read_only?: boolean; subscription_status?: string; near_limit?: boolean; expand?: string }; };
       responses: {
         200: Page_Tenant;
         401: Problem;
@@ -17393,7 +16567,6 @@ export interface paths {
         201: Data_Tenant;
         401: Problem;
         403: Problem;
-        404: Problem;
         409: Problem;
         422: Problem;
         429: Problem;
@@ -17588,36 +16761,6 @@ export interface paths {
         428: Problem;
         429: Problem;
         503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/tenants/{id}/sandboxes": {
-    /** List the sandboxes of a tenant. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_Sandbox;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Create a sandbox of a tenant. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
-      requestBody: NewSandbox;
-      responses: {
-        201: Data_SandboxCreated;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
         default: Problem;
       };
     };

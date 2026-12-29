@@ -478,7 +478,7 @@ async fn loc_nhom_cho_nhan_su_nen_tang_va_tool_mcp() {
         let first = first.structured_content.unwrap();
         assert_eq!(first["data"], rest["data"]);
         assert_eq!(first["pagination"], rest["pagination"]);
-        assert_eq!(first["pagination"]["total"], 5);
+        assert_eq!(first["pagination"]["total"], 4);
         let mut names: Vec<String> = Vec::new();
         let mut page = first;
         loop {
@@ -498,7 +498,7 @@ async fn loc_nhom_cho_nhan_su_nen_tang_va_tool_mcp() {
                 .unwrap();
             page = next.structured_content.unwrap();
         }
-        assert_eq!(names.len(), 5);
+        assert_eq!(names.len(), 4);
         let mut sorted = names.clone();
         sorted.sort();
         assert_eq!(names, sorted);

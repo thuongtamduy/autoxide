@@ -164,8 +164,6 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="kernel.migration_rebuild_lossy"></a>`kernel.migration_rebuild_lossy` | [400](#status-400) | rebuilding table `{table}` would lose its {features}: use `Plan::alter_table` for it on Postgres, or remove them in an earlier step and add them back after the rebuild |
 | <a id="kernel.migration_rebuild_missing"></a>`kernel.migration_rebuild_missing` | [400](#status-400) | `Plan::rebuild_table` cannot rebuild table `{table}`: it does not exist; create it with `Plan::create_table` |
 | <a id="kernel.migration_rebuild_used"></a>`kernel.migration_rebuild_used` | [400](#status-400) | rebuilding table `{table}` drops column(s) {columns}, but these still use them: {users}; drop them in an earlier step (`Plan::drop_index` for an index) |
-| <a id="kernel.migration_run_busy"></a>`kernel.migration_run_busy` | [409](#status-409) | A migration run is already in progress (`{run}`); wait for it to finish. |
-| <a id="kernel.migration_run_not_found"></a>`kernel.migration_run_not_found` | [404](#status-404) | There is no migration run `{run}`. |
 | <a id="kernel.migrations_pending"></a>`kernel.migrations_pending` | [409](#status-409) | {count} migration(s) have not been applied to the database (first: {first}); run `{program} migrate up` first, or `{program} migrate status` to list them |
 | <a id="kernel.module_not_found"></a>`kernel.module_not_found` | [404](#status-404) | No module named `{name}` is installed. `GET /api/v1/kernel/modules` lists the installed modules. |
 | <a id="kernel.public_url_not_allowed"></a>`kernel.public_url_not_allowed` | [422](#status-422) | must start with `https://`<br>`{host}` is a verified domain of another tenant<br>`{host}` is not a verified domain of this tenant: add it with `POST /api/v1/kernel/domains` and verify it first<br>use `{host}` without a port: a verified domain is trusted on its default port only<br>must start with `https://` (`http://` only for `localhost` or `127.0.0.1`) |
@@ -245,13 +243,6 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="task_refused"></a>`task_refused` | [400](#status-400) | The task refused to run: {reason}. |
 | <a id="template.limit_exceeded"></a>`template.limit_exceeded` | [422](#status-422) | The template goes over a limit ({what}, at most {limit}). Make it shorter or simpler. |
 | <a id="template.render_failed"></a>`template.render_failed` | [422](#status-422) | The template cannot be rendered at line {line}: {reason} |
-| <a id="tenancy.sandbox_database_behind"></a>`tenancy.sandbox_database_behind` | [409](#status-409) | The database that keeps the tenant's data is being upgraded, so no sandbox can be made yet. Try again later; if it stays so, tell the platform staff. |
-| <a id="tenancy.sandbox_forbidden"></a>`tenancy.sandbox_forbidden` | [403](#status-403) | A sandbox cannot do `{action}`; do it in the real tenant. |
-| <a id="tenancy.sandbox_needs_tenant_access"></a>`tenancy.sandbox_needs_tenant_access` | [403](#status-403) | Making a sandbox copies data of the tenant: get a support access grant in force for it, then call with the header `Autoxide-Tenant: {tenant}`. |
-| <a id="tenancy.sandbox_nested"></a>`tenancy.sandbox_nested` | [422](#status-422) | A sandbox cannot be made from a sandbox; make it from the real tenant. |
-| <a id="tenancy.sandbox_not_found"></a>`tenancy.sandbox_not_found` | [404](#status-404) | There is no sandbox `{id}` of this tenant. |
-| <a id="tenancy.sandbox_only"></a>`tenancy.sandbox_only` | [409](#status-409) | This only works inside a sandbox; send `Autoxide-Tenant: <sandbox id>`. |
-| <a id="tenancy.sandbox_role_not_found"></a>`tenancy.sandbox_role_not_found` | [422](#status-422) | Your tenant has no role `{role}`: choose one from `GET /api/v1/auth/roles`, or leave `role_id` out to let the `admin` role in. |
 | <a id="tenant_domain_dns_failed"></a>`tenant_domain_dns_failed` | [503](#status-503) | The DNS lookup failed: {error} |
 | <a id="tenant_domain_invalid"></a>`tenant_domain_invalid` | [422](#status-422) | `{domain}` is not a domain that can be used: send a name such as `shop.example` (punycode for international names), not an IP address, `localhost` or the platform's own domain. |
 | <a id="tenant_domain_not_found"></a>`tenant_domain_not_found` | [404](#status-404) | This domain is not one of the current tenant's domains. |
@@ -259,18 +250,12 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="tenant_domain_revoked"></a>`tenant_domain_revoked` | [409](#status-409) | This domain was removed from the tenant and cannot be changed. Add it again with `POST /api/v1/kernel/domains`. |
 | <a id="tenant_domain_taken"></a>`tenant_domain_taken` | [409](#status-409) | The domain `{domain}` belongs to another tenant. |
 | <a id="tenant_domains_unavailable"></a>`tenant_domains_unavailable` | [503](#status-503) | The tenants' domains could not be read just now. Retry in a moment. |
-| <a id="tenant_erase_provisioning"></a>`tenant_erase_provisioning` | [409](#status-409) | The tenant is still being set up, or its data is being deleted already ({by}). Delete it again once that is over: a sandbox setup job stops as soon as it sees the tenant set aside; a provisioning or a deletion that stopped half-way counts as over 10 minutes after it last made progress. |
-| <a id="tenant_has_children"></a>`tenant_has_children` | [409](#status-409) | Other tenants are below this tenant (`GET /api/v1/kernel/tenants?parent_id=…` lists them). Delete them first. |
-| <a id="tenant_maintenance"></a>`tenant_maintenance` | [503](#status-503) | The data of this tenant is under maintenance. Retry in {seconds} seconds. |
+| <a id="tenant_erase_provisioning"></a>`tenant_erase_provisioning` | [409](#status-409) | The tenant is still being set up, or its data is being deleted already ({by}). Delete it again once that is over: a provisioning or a deletion that stopped half-way counts as over 10 minutes after it last made progress. |
+| <a id="tenant_maintenance"></a>`tenant_maintenance` | [503](#status-503) | This tenant is still being prepared. Retry in {seconds} seconds. |
 | <a id="tenant_mismatch"></a>`tenant_mismatch` | [403](#status-403) | These credentials cannot act in the tenant this request names (header `Autoxide-Tenant` or the domain): it is not their tenant, or there is no such tenant. Name your own tenant, or drop the header. |
 | <a id="tenant_not_found"></a>`tenant_not_found` | [404](#status-404) | There is no tenant `{tenant}`. |
 | <a id="tenant_not_suspended"></a>`tenant_not_suspended` | [409](#status-409) | Only a suspended tenant (or one never provisioned) can be deleted: suspend it first (`PATCH` the tenant with `status: suspended`), export its data if needed, then delete it. |
 | <a id="tenant_origin_mismatch"></a>`tenant_origin_mismatch` | [403](#status-403) | This request comes from a web page on another tenant's domain. A page on a tenant's domain may only call the API for that tenant: call from that tenant's own page, or add the page's origin to AUTOXIDE_HTTP_CORS_ORIGINS. |
-| <a id="tenant_parent_unavailable"></a>`tenant_parent_unavailable` | [409](#status-409) | The parent tenant `{slug}` is `{status}`: a tenant is created only below one that is set up and is neither deleted nor set aside to be deleted. Choose another parent. |
-| <a id="tenant_placement_behind"></a>`tenant_placement_behind` | [409](#status-409) | The placement `{placement}` has migrations to apply: run `{program} migrate up --all` first. |
-| <a id="tenant_placement_not_found"></a>`tenant_placement_not_found` | [404](#status-404) | There is no placement `{placement}`. |
-| <a id="tenant_placement_storage_in_use"></a>`tenant_placement_storage_in_use` | [409](#status-409) | {tenants} tenant(s) keep their data on the placement `{placement}`; changing its file storage would hide their files. Copy the files to the new storage first, then pass `--force`: it says that the new storage already holds the same files (also when only the access key changes). |
-| <a id="tenant_placement_taken"></a>`tenant_placement_taken` | [409](#status-409) | There is already a placement named `{placement}`. |
 | <a id="tenant_platform_only"></a>`tenant_platform_only` | [403](#status-403) | Only administrators of the platform can do this. |
 | <a id="tenant_provisioning_busy"></a>`tenant_provisioning_busy` | [409](#status-409) | A provisioning of this tenant, or the deletion of its data, is running. Try again once it is over; one that stopped half-way gives the tenant up 10 minutes after it last made progress. |
 | <a id="tenant_provisioning_lost"></a>`tenant_provisioning_lost` | [503](#status-503) | The provisioning lost its hold on the tenant (the database could not be reached to renew it in time) and stopped. Run it again: provisioning is safe to repeat. |
@@ -283,7 +268,6 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="tenant_status_final"></a>`tenant_status_final` | [409](#status-409) | The tenant is `{status}`: that status is final (its data is deleted, or the tenant was set aside to be deleted), so the tenant cannot be changed, reopened or put on a plan. Create a new tenant instead. |
 | <a id="tenant_status_locked"></a>`tenant_status_locked` | [409](#status-409) | The tenant is `{status}` and cannot be set to `{wanted}` by hand: a provisioning tenant becomes active only once provisioned (`{program} tenant provision <tenant>`), or can be deleted as it is. |
 | <a id="tenant_suspended"></a>`tenant_suspended` | [403](#status-403) | This tenant is suspended. Contact the service provider. |
-| <a id="tenant_too_deep"></a>`tenant_too_deep` | [409](#status-409) | The tenant tree is at most {max} levels deep, and this change would go deeper. Choose a parent tenant higher up the tree. |
 | <a id="too_many_items"></a>`too_many_items` | [422](#status-422) | `{field}` has more than {max} items (array elements or object keys), the most this endpoint accepts in one request. Send fewer items (split the work over several requests). |
 | <a id="too_many_requests"></a>`too_many_requests` | [429](#status-429) | _Varies with the cause._ Too many calls, or a quota is used up. |
 | <a id="unauthenticated"></a>`unauthenticated` | [401](#status-401) | _Varies with the cause._ Sign in again or refresh the access token (`WWW-Authenticate` says how), then retry. |
@@ -329,7 +313,6 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.api_key_not_found"></a>`auth.api_key_not_found` | [404](#status-404) | You have no API key with id `{id}`. |
 | <a id="auth.api_key_not_pending"></a>`auth.api_key_not_pending` | [409](#status-409) | The API key `{id}` does not wait for approval: it already works. |
 | <a id="auth.api_key_pending"></a>`auth.api_key_pending` | [401](#status-401) | This API key waits for an administrator's approval and does not work yet. |
-| <a id="auth.delegation_not_found"></a>`auth.delegation_not_found` | [404](#status-404) | There is no delegation `{id}`. |
 | <a id="auth.email_already_verified"></a>`auth.email_already_verified` | [409](#status-409) | This email address is already verified. |
 | <a id="auth.email_change_throttled"></a>`auth.email_change_throttled` | [429](#status-429) | Too many email change requests for this account. Wait {seconds} seconds, then try again. |
 | <a id="auth.email_taken"></a>`auth.email_taken` | [409](#status-409) | A user with the email `{email}` already exists. Use another email, or sign in with this one. |
@@ -340,9 +323,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.end_user_registration_closed"></a>`auth.end_user_registration_closed` | [403](#status-403) | This tenant does not let end users create their own accounts. |
 | <a id="auth.form_rate_limited"></a>`auth.form_rate_limited` | [429](#status-429) | Too many requests from this network or for this email. Wait {seconds} seconds, then try again. |
 | <a id="auth.form_token_used"></a>`auth.form_token_used` | [400](#status-400) | This form token was already used. Get a new one from `GET /api/v1/antispam/token?scope={scope}` and send the form again. |
-| <a id="auth.guardrail_not_a_child"></a>`auth.guardrail_not_a_child` | [403](#status-403) | Only a tenant above `{tenant}` in the tenant tree can set its guardrail, from its own account (not while working in another tenant). |
-| <a id="auth.guardrail_not_found"></a>`auth.guardrail_not_found` | [404](#status-404) | This tenant has set no guardrail for the tenant `{tenant}`. |
-| <a id="auth.home_account_required"></a>`auth.home_account_required` | [403](#status-403) | Only a staff account of this tenant can do this; you entered it through a delegation or support access. Sign in with an account of this tenant. |
+| <a id="auth.home_account_required"></a>`auth.home_account_required` | [403](#status-403) | Only a staff account of this tenant can do this; you entered it through a support access. Sign in with an account of this tenant. |
 | <a id="auth.identity_last_method"></a>`auth.identity_last_method` | [409](#status-409) | This is your last way to sign in, so it cannot be removed. Set a password or add a passkey first, or link another provider. |
 | <a id="auth.identity_not_found"></a>`auth.identity_not_found` | [404](#status-404) | You have no sign-in link with id `{id}`. |
 | <a id="auth.identity_self_verification"></a>`auth.identity_self_verification` | [403](#status-403) | You cannot verify your own identity. Ask another member of staff to check your documents. |
@@ -462,7 +443,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.view_as_consent_invalid"></a>`auth.view_as_consent_invalid` | [403](#status-403) | The consent code is wrong, used or expired. Ask the end user for a new one. |
 | <a id="auth.view_as_consent_required"></a>`auth.view_as_consent_required` | [403](#status-403) | Viewing as an end user needs the 6-digit code they made in their account ("Allow support to view my account"); send it as `consent_code`. |
 | <a id="auth.view_as_legal_request"></a>`auth.view_as_legal_request` | [403](#status-403) | Access granted for a request of a competent authority cannot view as another user. |
-| <a id="auth.view_as_not_allowed"></a>`auth.view_as_not_allowed` | [403](#status-403) | View as is opened by a person signed in to this workspace (or platform staff under a support grant), not from inside another view-as session, a read-only grant or a delegation. |
+| <a id="auth.view_as_not_allowed"></a>`auth.view_as_not_allowed` | [403](#status-403) | View as is opened by a person signed in to this workspace (or platform staff under a support grant), not from inside another view-as session or a read-only grant. |
 | <a id="auth.view_as_owner"></a>`auth.view_as_owner` | [403](#status-403) | Nobody views as an owner of the workspace (role `admin` at the root unit). |
 | <a id="auth.view_as_self"></a>`auth.view_as_self` | [403](#status-403) | You cannot view as yourself; you already see what you see. |
 | <a id="auth.view_as_session_ended"></a>`auth.view_as_session_ended` | [401](#status-401) | This view-as session has ended or expired. Open a new one if you still need it. |

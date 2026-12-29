@@ -530,21 +530,6 @@ type ApiKeyResponseEdge {
 }
 
 """
-The guardrails that limit this tenant.
-"""
-type AppliedGuardrailsResponse {
-	"""
-	Every guardrail on the way from the top tenant to this one.
-	"""
-	guardrails: [GuardrailResponse]
-	"""
-	The most permissions anyone can use in this tenant: what every guardrail allows together,
-	sorted by name. `null` when no guardrail limits this tenant.
-	"""
-	max_permissions: [String]
-}
-
-"""
 What the command would do, for the person who decides.
 """
 type ApprovalDetails {
@@ -689,7 +674,7 @@ type AttemptResponse {
 	attempted_at: String
 	"""
 	Milliseconds from sending the request to reading the answer (or the failure); `null` when nothing was sent
-	(the endpoint was off, the address not allowed, a sandbox).
+	(the endpoint was off, the address not allowed).
 	"""
 	duration_ms: Int
 	"""
@@ -767,7 +752,7 @@ type AuditEntryResponse {
 	before: JSON
 	"""
 	Other facts about the change. Like `before`, an event that carries personal data shows only `access` (how
-	the actor reached the tenant: delegation or support; `via: "mcp"` when an agent or client called through MCP) when
+	the actor reached the tenant, e.g. `support`; `via: "mcp"` when an agent or client called through MCP) when
 	you lack its `personal_permission`.
 	"""
 	details: JSON
@@ -1267,7 +1252,7 @@ input CanCheckInput {
 	"""
 	feature: String
 	"""
-	A counted limit the action uses one more of, e.g. `kernel.sandboxes`.
+	A counted limit the action uses one more of, e.g. `auth.users`.
 	"""
 	limit: String
 	"""
@@ -1338,51 +1323,6 @@ input ChangePasswordRequestInput {
 	working.
 	"""
 	revoke_other_credentials: Boolean
-}
-
-"""
-A tenant below this one (a child, or a child of a child…).
-"""
-type ChildTenantResponse {
-	"""
-	Levels below this tenant: 1 for a child, 2 for a grandchild…
-	"""
-	depth: Int
-	id: ID
-	name: String
-	"""
-	The tenant right above it (this tenant for a direct child).
-	"""
-	parent_id: ID
-	slug: String
-	"""
-	`provisioning`, `active` or `suspended`.
-	"""
-	status: String
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type ChildTenantResponseConnection {
-	edges: [ChildTenantResponseEdge!]!
-	nodes: [ChildTenantResponse]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type ChildTenantResponseEdge {
-	node: ChildTenantResponse
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
 }
 
 """
@@ -2249,11 +2189,6 @@ The tenant of the caller.
 type CurrentTenant {
 	id: ID
 	"""
-	`production` (a real tenant) or `sandbox` (a test copy: partners are simulated, mail and
-	webhooks do not leave, nothing done here counts in the real tenant).
-	"""
-	kind: String
-	"""
 	`single` (one tenant) or `multi` (many tenants on one installation).
 	"""
 	mode: String
@@ -2268,24 +2203,16 @@ type CurrentTenant {
 	Always present.
 	"""
 	read_only: Boolean
-	"""
-	Sandbox only: when it is deleted unless extended.
-	"""
-	sandbox_expires_at: String
-	"""
-	Sandbox only: the real tenant it was made from.
-	"""
-	sandbox_of: ID
 	slug: String
 	status: String
 }
 
 """
-Backlog of one database.
+Backlog of the database.
 """
 type DatabaseBacklog {
 	"""
-	`main`, or the placement of tenants with their own database.
+	`main`.
 	"""
 	database: String
 	"""
@@ -2408,91 +2335,6 @@ type DeadJobViewEdge {
 }
 
 """
-A new delegation to a child tenant.
-"""
-input DelegationRequestInput {
-	"""
-	A tenant below this one (its child, or a child of a child).
-	"""
-	child_tenant_id: ID!
-	"""
-	When it stops working by itself; omit for "until revoked".
-	"""
-	expires_at: String
-	"""
-	The unit of the child tenant the permissions apply at; omit for its root unit.
-	"""
-	org_id: ID
-	"""
-	Why, 1 to 500 characters; kept in both audit logs.
-	"""
-	reason: String!
-	"""
-	A role of this tenant. A role with every permission can only be delegated at the root
-	unit of the child.
-	"""
-	role_id: ID!
-}
-
-"""
-A delegation: holders of a role of the parent tenant work in a child tenant with it.
-"""
-type DelegationResponse {
-	"""
-	The tenant they may enter, with the header `Autoxide-Tenant`.
-	"""
-	child_tenant_id: ID
-	created_at: String
-	"""
-	When it stops working by itself; `null`: until revoked.
-	"""
-	expires_at: String
-	id: ID
-	"""
-	The unit of the child tenant the permissions apply at.
-	"""
-	org_id: ID
-	"""
-	The tenant that granted it (owner of the role).
-	"""
-	parent_tenant_id: ID
-	reason: String
-	"""
-	When it was revoked; `null` while in force.
-	"""
-	revoked_at: String
-	"""
-	The role of the parent tenant; its holders (at the parent's root unit) get its
-	permissions in the child.
-	"""
-	role_id: ID
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type DelegationResponseConnection {
-	edges: [DelegationResponseEdge!]!
-	nodes: [DelegationResponse]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type DelegationResponseEdge {
-	node: DelegationResponse
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
 Confirms deleting your own account.
 """
 input DeleteAccountRequestInput {
@@ -2535,9 +2377,8 @@ type DeliveryResponse {
 	"""
 	response_status: Int
 	"""
-	`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
-	(in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-	message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+	`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up)
+	or `skipped` (the endpoint was turned off when the event happened: not sent; see
 	`POST /api/v1/webhooks/{id}/replay-skipped`).
 	"""
 	status: String
@@ -2941,7 +2782,7 @@ An example of the body sent for one kind of event.
 """
 type EventExampleResponse {
 	"""
-	A body exactly as an endpoint receives it for this event (`type`, `timestamp`, `sandbox`, `data`), with
+	A body exactly as an endpoint receives it for this event (`type`, `timestamp`, `data`), with
 	`data.payload` filled from the event's payload schema (example values, every field present). Not signed.
 	"""
 	body: JSON
@@ -3563,70 +3404,6 @@ input GuardianInputInput {
 }
 
 """
-A guardrail to set.
-"""
-input GuardrailRequestInput {
-	"""
-	The permissions roles of that tenant may grant at most (see
-	`GET /api/v1/auth/permissions`). `[]` leaves no permission.
-	"""
-	max_permissions: [String]!
-}
-
-"""
-The most permissions a tenant below this one can use.
-"""
-type GuardrailResponse {
-	"""
-	The permissions roles there may still grant, sorted by name. Any other permission is
-	refused with `permission_denied` and `reason: outside_guardrail`, even for administrators.
-	"""
-	max_permissions: [String]
-	"""
-	The tenant above it that set the guardrail.
-	"""
-	set_by_tenant_id: ID
-	"""
-	The tenant limited by the guardrail (and every tenant below it).
-	"""
-	tenant_id: ID
-	updated_at: String
-	"""
-	Who set it last, and when.
-	"""
-	updated_by: ID
-	"""
-	Version of the guardrail: the tenant that set it sends it as it is in `If-Match` (MCP: `version`) when changing or
-	removing it.
-	"""
-	version: String
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type GuardrailResponseConnection {
-	edges: [GuardrailResponseEdge!]!
-	nodes: [GuardrailResponse]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type GuardrailResponseEdge {
-	node: GuardrailResponse
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
 A sign-in with an outside provider linked to your account.
 """
 type IdentityResponse {
@@ -4101,8 +3878,8 @@ type LastDelivery {
 	"""
 	response_status: Int
 	"""
-	`pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
-	(kept in the sandbox message box) — the same values as a delivery's `status`.
+	`pending` (sending or waiting for a retry), `succeeded` or `failed` (gave up)
+	— the same values as a delivery's `status`.
 	"""
 	status: String
 }
@@ -4207,12 +3984,12 @@ One call in the log of the tenant.
 """
 type LoggedRequest {
 	"""
-	How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform
+	How the caller entered the tenant: `direct` or `support` (platform
 	staff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.
 	"""
 	access: String
 	"""
-	The delegation or support grant the caller entered through; filter by it to see every call made under
+	The support grant the caller entered through; filter by it to see every call made under
 	one grant.
 	"""
 	access_id: ID
@@ -4449,9 +4226,8 @@ The signed-in user and what they may do.
 """
 type MeResponse {
 	"""
-	How you are in that tenant: `direct` (your own tenant), `delegation` (a parent tenant's
-	delegation, `GET /api/v1/auth/me/tenants`) or `support` (platform staff with a support
-	grant).
+	How you are in that tenant: `direct` (your own tenant) or `support` (platform staff with a
+	support grant, `GET /api/v1/auth/me/tenants`).
 	"""
 	access: String
 	"""
@@ -4475,7 +4251,7 @@ type MeResponse {
 	"""
 	has_password: Boolean
 	"""
-	With `delegation` or `support`: the tenant your account belongs to (the profile fields
+	With `support`: the tenant your account belongs to (the profile fields
 	above are of that account); `null` when `direct`.
 	"""
 	home_tenant_id: ID
@@ -4488,8 +4264,7 @@ type MeResponse {
 	"""
 	`true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that
 	role's permissions are left out of `permissions` until you turn on an authenticator app
-	(`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the
-	delegated roles and the `auth.require_mfa` setting of your own tenant or of this one.
+	(`POST /api/v1/auth/me/mfa/totp`) or add a passkey.
 	"""
 	mfa_required: Boolean
 	"""
@@ -4699,98 +4474,6 @@ type MfaStatusResponse {
 	Sign-in asks for a code from an authenticator app.
 	"""
 	totp_enabled: Boolean
-}
-
-"""
-The pending migrations a dry run found.
-"""
-type MigrationDryRun {
-	"""
-	Always `true`.
-	"""
-	dry_run: Boolean
-	"""
-	Per placement, the migrations that would run (empty: up to date).
-	"""
-	pending: [PlacementMigrationList]
-}
-
-"""
-A run of the migrations of the tenant databases (placements).
-"""
-type MigrationRun {
-	"""
-	Migrations applied, per placement done (also when a later placement failed).
-	"""
-	applied: [PlacementMigrationList]
-	created_at: String
-	"""
-	Why it failed: the placement and its error. Fix it and start a new run; what is already
-	applied is skipped.
-	"""
-	error: String
-	"""
-	The release a rollback goes from; `null` for a placement run.
-	"""
-	from_version: String
-	id: ID
-	"""
-	`placements` (migrations of the tenant databases) or `rollback` (`autoxide rollback --to`).
-	"""
-	kind: String
-	"""
-	The placement it runs on; `null`: every placement, by name.
-	"""
-	placement: String
-	requested_by: ID
-	"""
-	`pending`, `running`, `done` or `failed`.
-	"""
-	status: String
-	"""
-	The release a rollback goes to; `null` for a placement run.
-	"""
-	to_version: String
-	updated_at: String
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type MigrationRunConnection {
-	edges: [MigrationRunEdge!]!
-	nodes: [MigrationRun]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type MigrationRunEdge {
-	node: MigrationRun
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
-What to migrate.
-"""
-input MigrationRunRequestInput {
-	"""
-	`true`: only list the migrations that would run, change nothing. Default `false`.
-	"""
-	dry_run: Boolean
-	"""
-	Name of one placement; omitted: every placement (not `main`, which the server migrates
-	before it starts).
-	"""
-	placement: String
 }
 
 """
@@ -5125,7 +4808,7 @@ type ModulePromptArgument {
 }
 
 """
-Jobs and events of one module on one database.
+Jobs and events of one module.
 """
 type ModuleQueue {
 	"""
@@ -6145,30 +5828,6 @@ type Mutation {
 		idempotency_key: String,		input: CallbackRequestInput!
 	): TokenResponse
 	"""
-	Let holders of a role work in a child tenant.
-	
-	Requires `auth.delegations.manage` in the parent tenant, and every permission of the role at
-	least as widely as the role gives it (as for giving the role). People holding the role at this
-	tenant's root unit then call the API with their usual credentials and the header
-	`Autoxide-Tenant: <child id>`; they get the role's permissions at the given unit of the
-	child. Every change they make there is recorded with the delegation as the way in.
-	Revoking takes effect at their next request.
-	
-	An AI agent's call waits for a person's approval (202, see `x-approval`).
-	
-	REST: `POST /api/v1/auth/delegations`. Permission: `auth.delegations.manage`.
-	"""
-	auth_grant_delegation(
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,
-		"""
-		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
-		"""
-		approval: ID,		input: DelegationRequestInput!
-	): DelegationResponse
-	"""
 	Grant platform staff time-limited access to a tenant's data (platform).
 	
 	Requires `auth.support.grant`, in the platform tenant. The staff member then calls the API
@@ -6373,33 +6032,6 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: CodeRequestInput!
 	): RecoveryCodesResponse
-	"""
-	Remove the guardrail this tenant set for a tenant below it.
-	
-	Requires `auth.guardrails.manage`. Guardrails set by other tenants above stay.
-	
-	An AI agent's call waits for a person's approval (202, see `x-approval`).
-	
-	REST: `DELETE /api/v1/auth/guardrails/{tenant_id}`. Permission: `auth.guardrails.manage`.
-	"""
-	auth_remove_guardrail(
-		"""
-		Id of the tenant below this one.
-		"""
-		tenant_id: ID!,
-		"""
-		The `version` you read. When given, it is removed only if nobody changed the guardrail since; otherwise `412`.
-		"""
-		if_match: String,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,
-		"""
-		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
-		"""
-		approval: ID
-	): Boolean
 	"""
 	Remove your phone number.
 	
@@ -6847,24 +6479,6 @@ type Mutation {
 		idempotency_key: String
 	): Boolean
 	"""
-	Revoke a delegation.
-	
-	Requires `auth.delegations.manage` in the parent tenant that granted it, or in the child tenant that received
-	it. The people it let in lose access at their next request. Revoking again changes nothing.
-	
-	REST: `DELETE /api/v1/auth/delegations/{id}`. Permission: `auth.delegations.manage`.
-	"""
-	auth_revoke_delegation(
-		"""
-		Id of the delegation.
-		"""
-		id: ID!,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String
-	): DelegationResponse
-	"""
 	Revoke an invitation.
 	
 	Requires `auth.invitations.manage` at its unit. Its link stops working. Revoking again
@@ -7045,43 +6659,6 @@ type Mutation {
 		"""
 		idempotency_key: String
 	): Boolean
-	"""
-	Set the most permissions a tenant below this one can use.
-	
-	Requires `auth.guardrails.manage`, from this tenant's own accounts (not while working in another
-	tenant). The tenant must be below this one in the tenant tree. Takes effect for that tenant
-	and every tenant below it, for every role including administrators, within 30 seconds on every
-	server. Guardrails set by several tenants above all apply: a tenant cannot widen what a tenant
-	above it allowed. Widening a guardrail does not bring back a ban the tenant lifted while the
-	permission was outside it: anyone there could lift such a ban (it gave nobody anything), so
-	check that tenant's roles for bans you want back before widening.
-	
-	An AI agent's call waits for a person's approval (202, see `x-approval`).
-	
-	REST: `PUT /api/v1/auth/guardrails/{tenant_id}`. Permission: `auth.guardrails.manage`.
-	"""
-	auth_set_guardrail(
-		"""
-		Id of the tenant below this one.
-		"""
-		tenant_id: ID!,
-		"""
-		The `version` you read. When given, the change is made only if nobody changed the guardrail since; otherwise `412`.
-		"""
-		if_match: String,
-		"""
-		`*`: there was no guardrail when you looked. When given, the guardrail is created only if there is still none; otherwise `412`.
-		"""
-		if_none_match: String,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,
-		"""
-		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
-		"""
-		approval: ID,		input: GuardrailRequestInput!
-	): GuardrailResponse
 	"""
 	Let a role be activated just in time.
 	
@@ -7911,31 +7488,6 @@ type Mutation {
 		approval: ID
 	): TenantExportLink
 	"""
-	Create a sandbox of a tenant.
-	
-	Requires `kernel.sandboxes.manage`, called inside the tenant `{id}` (platform staff enter it
-	first under a support access grant in force). A sandbox is a test copy with the configuration of the
-	tenant and no personal data (no users, end users, business records, documents, notifications,
-	secrets or domains). Partners are always simulated in it, mail only reaches staff who may enter
-	it, and every response carries `Autoxide-Sandbox: true` and `X-Robots-Tag: noindex, nofollow`.
-	It is `provisioning` until the copy job (`job_id`) is done, then holders of `role_id` (the
-	`admin` role by default) enter it with the header `Autoxide-Tenant: <sandbox id>`. It is
-	deleted after `AUTOXIDE_TENANCY_SANDBOX_DAYS` days unless extended. Send an `Idempotency-Key`
-	to retry safely.
-	
-	REST: `POST /api/v1/kernel/tenants/{id}/sandboxes`. Permission: `kernel.sandboxes.manage`.
-	"""
-	kernel_create_tenant_sandbox(
-		"""
-		Id of the real tenant.
-		"""
-		id: ID!,
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,		input: NewSandboxInput!
-	): JSON
-	"""
 	Delete a bulk export.
 	
 	Your own export, or any with `kernel.exports.manage`: its file is deleted now instead of at `expires_at`, and an
@@ -7976,30 +7528,6 @@ type Mutation {
 		The `ETag` you read. When given, the plan is deleted only if nobody changed it since; otherwise `412`.
 		"""
 		if_match: String,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,
-		"""
-		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
-		"""
-		approval: ID
-	): Boolean
-	"""
-	Delete a sandbox.
-	
-	Requires `kernel.sandboxes.manage`, in the real tenant of the sandbox. Everything tried in it is
-	deleted now and cannot be recovered.
-	
-	An AI agent's call waits for a person's approval (202, see `x-approval`).
-	
-	REST: `DELETE /api/v1/kernel/sandboxes/{id}`. Permission: `kernel.sandboxes.manage`.
-	"""
-	kernel_delete_sandbox(
-		"""
-		Id of the sandbox.
-		"""
-		id: ID!,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -8094,7 +7622,7 @@ type Mutation {
 	Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The
 	tenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`; a tenant never
 	provisioned can be deleted as it is); export its data
-	before if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant in its database
+	before if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant
 	and every file of it is deleted, except the tables modules must keep (accounting records); its
 	domains are released. The tenant stays listed with status `deleted`, and every request to it
 	answers `404 tenant_not_found`.
@@ -8117,24 +7645,6 @@ type Mutation {
 		"""
 		approval: ID,		input: EraseRequestInput!
 	): TenantErasure
-	"""
-	Extend a sandbox.
-	
-	Requires `kernel.sandboxes.manage`, in the real tenant of the sandbox. It is then deleted
-	`AUTOXIDE_TENANCY_SANDBOX_DAYS` days from now.
-	
-	REST: `POST /api/v1/kernel/sandboxes/{id}/extend`. Permission: `kernel.sandboxes.manage`.
-	"""
-	kernel_extend_sandbox(
-		"""
-		Id of the sandbox.
-		"""
-		id: ID!,
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!
-	): Sandbox
 	"""
 	Reject an agent's command.
 	
@@ -8411,23 +7921,6 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: TenantSettingValueInput!
 	): TenantSettingState
-	"""
-	Migrate the tenant databases (placements), or see what would run.
-	
-	Platform staff with `kernel.tenants.operate`. With `dry_run: true` the answer (200) lists the
-	pending migrations of each placement and nothing changes. Otherwise a run starts in the
-	background (201, `Location` is its status): placements by name, each `migrating` then `ready`;
-	the first failure marks that placement `behind` and stops the run — fix it and start again,
-	what is already applied is skipped. One run at a time.
-	
-	REST: `POST /api/v1/kernel/placements/migrations`. Permission: `kernel.tenants.operate`.
-	"""
-	kernel_start_placement_migrations(
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,		input: MigrationRunRequestInput!
-	): MigrationDryRun
 	"""
 	Send writes queued while offline.
 	
@@ -10525,12 +10018,11 @@ A tenant you can work in.
 """
 type MyTenantResponse {
 	"""
-	`direct` (your own tenant), `delegation` (a parent tenant let your role in) or
-	`support` (time-limited platform support access).
+	`direct` (your own tenant) or `support` (time-limited platform support access).
 	"""
 	access: String
 	"""
-	The delegation or support grant; `null` for `direct`.
+	The support grant; `null` for `direct`.
 	"""
 	access_id: ID
 	"""
@@ -10539,8 +10031,8 @@ type MyTenantResponse {
 	id: ID
 	"""
 	`true` when you must turn on two-step sign-in (`POST /api/v1/auth/me/mfa/totp`, or add a
-	passkey) before your roles there work: some of them (`direct`, `delegation`) or all of them
-	(`support`, which cannot be entered until then) are held back.
+	passkey) before your roles there work: some of them (`direct`) or all of them (`support`,
+	which cannot be entered until then) are held back.
 	"""
 	mfa_required: Boolean
 	name: String
@@ -10661,24 +10153,6 @@ input NewPlanInput {
 }
 
 """
-A new sandbox.
-"""
-input NewSandboxInput {
-	"""
-	1 to 200 characters.
-	"""
-	name: String!
-	"""
-	Products to copy (0 by default), at most `AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS`.
-	"""
-	products: Int
-	"""
-	Role of your tenant whose holders may enter the sandbox; the `admin` role when omitted.
-	"""
-	role_id: ID
-}
-
-"""
 A domain to add to the tenant.
 """
 input NewTenantDomainInput {
@@ -10697,14 +10171,6 @@ input NewTenantInput {
 	1 to 200 characters.
 	"""
 	name: String!
-	"""
-	Parent tenant, for chains.
-	"""
-	parent_id: ID
-	"""
-	Name of the placement for its data; `main` (the platform's database) when omitted.
-	"""
-	placement: String
 	"""
 	1 to 63 lower-case letters, digits and `-`, not starting or ending with `-`.
 	"""
@@ -11943,10 +11409,13 @@ type OAuthTokenResponse {
 }
 
 """
-Backlogs of every database this server handles.
+Backlogs of the installation.
 """
 type OpsBacklog {
 	checked_at: String
+	"""
+	One entry: the database that holds every tenant.
+	"""
 	databases: [DatabaseBacklog]
 }
 
@@ -12152,98 +11621,6 @@ type PhoneResponse {
 }
 
 """
-Where tenants' data is kept: one database. Connection URLs are never shown.
-"""
-type Placement {
-	"""
-	`sqlite` or `postgres`.
-	"""
-	backend: String
-	created_at: String
-	id: ID
-	"""
-	`shared` (many tenants) or `dedicated` (one tenant).
-	"""
-	kind: String
-	name: String
-	"""
-	`ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`.
-	"""
-	schema_state: String
-	storage: PlacementStorage
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type PlacementConnection {
-	edges: [PlacementEdge!]!
-	nodes: [Placement]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type PlacementEdge {
-	node: Placement
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
-Migrations of one placement.
-"""
-type PlacementMigrationList {
-	"""
-	`<module>/<migration>`: pending ones for a dry run, applied ones for a run.
-	"""
-	migrations: [String]
-	placement: String
-}
-
-"""
-Where a placement keeps its tenants' files. Access keys are never shown.
-"""
-type PlacementStorage {
-	"""
-	Bucket (`s3`).
-	"""
-	bucket: String
-	"""
-	Whether an access key is stored (`s3`); its value is never shown.
-	"""
-	credentials: Boolean
-	"""
-	Directory on the server (`local`).
-	"""
-	dir: String
-	"""
-	Address of the S3-compatible service (`s3`); `null` for Amazon S3.
-	"""
-	endpoint: String
-	"""
-	`local` (a directory on the server), `s3` (an S3 or S3-compatible bucket), or
-	`unreadable` (the stored settings cannot be decrypted with the configured secret key).
-	"""
-	kind: String
-	"""
-	Folder inside the bucket (`s3`).
-	"""
-	prefix: String
-	"""
-	Region of the bucket (`s3`).
-	"""
-	region: String
-}
-
-"""
 A plan: the modules, features and limit levels a tenant on it may use.
 """
 type Plan {
@@ -12264,7 +11641,7 @@ type Plan {
 	"""
 	Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.
 	A limit the plan does not list does not limit the tenant (a limit with a server default, like
-	`kernel.sandboxes`, keeps that default).
+	`kernel.api_rate_per_minute`, keeps that default).
 	"""
 	limits: JSON
 	"""
@@ -13082,15 +12459,6 @@ type Query {
 		count: Boolean
 	): AuditEntryResponseConnection
 	"""
-	See the guardrails that limit this tenant.
-	
-	Requires `auth.roles.read`. Tenants above this one may set the most permissions anyone here can
-	use; this lists them and what they allow together.
-	
-	REST: `GET /api/v1/auth/guardrails/applied`. Permission: `auth.roles.read`.
-	"""
-	auth_applied_guardrails: AppliedGuardrailsResponse
-	"""
 	Count the people of every organization unit.
 	
 	Requires `auth.users.read`. One entry per unit of the tree, by unit id (`order=desc` reverses
@@ -13498,64 +12866,6 @@ type Query {
 		count: Boolean
 	): ApiKeyResponseConnection
 	"""
-	List the tenants below this one, to choose where a delegation goes.
-	
-	Requires `auth.delegations.read` or `auth.delegations.manage`. In tree order: each tenant right
-	after its parent, the children of one parent by tenant id; `depth` says how far below
-	(`order=desc` reverses the whole list); paged with `limit` / `cursor`. Only names and states —
-	nothing of their data.
-	
-	REST: `GET /api/v1/auth/delegations/tenants`. Permission: `auth.delegations.read` or `auth.delegations.manage`.
-	"""
-	auth_list_child_tenants(
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): ChildTenantResponseConnection
-	"""
-	List the delegations of this tenant.
-	
-	Requires `auth.delegations.read`. `outgoing`: given to child tenants; `incoming`: received
-	from the tenants above. Newest first unless `order=asc`; paged with `limit` / `cursor`.
-	
-	REST: `GET /api/v1/auth/delegations`. Permission: `auth.delegations.read`.
-	"""
-	auth_list_delegations(
-		"""
-		`outgoing` (default) or `incoming`.
-		"""
-		direction: String,
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): DelegationResponseConnection
-	"""
 	List the emergency (break-glass) accounts.
 	
 	Requires `auth.users.read`. Oldest first unless `order=desc`.
@@ -13614,31 +12924,6 @@ type Query {
 		"""
 		count: Boolean
 	): EndUserResponseConnection
-	"""
-	List the guardrails this tenant set for tenants below it.
-	
-	Requires `auth.guardrails.read` or `auth.guardrails.manage`. Newest first unless `order=asc`.
-	
-	REST: `GET /api/v1/auth/guardrails`. Permission: `auth.guardrails.read` or `auth.guardrails.manage`.
-	"""
-	auth_list_guardrails(
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): GuardrailResponseConnection
 	"""
 	List invitations.
 	
@@ -13792,9 +13077,9 @@ type Query {
 	"""
 	List the tenants you can work in.
 	
-	Any signed-in user. Your own tenant first, then the ones you may enter through a delegation,
-	then through a support grant (send the header `Autoxide-Tenant: <id>` with your usual
-	credentials); `order=desc` reverses the list; paged with `limit` / `cursor`.
+	Any signed-in user. Your own tenant first, then the ones platform staff may enter through a
+	support grant (send the header `Autoxide-Tenant: <id>` with your usual credentials);
+	`order=desc` reverses the list; paged with `limit` / `cursor`.
 	
 	REST: `GET /api/v1/auth/me/tenants`.
 	"""
@@ -14333,7 +13618,7 @@ type Query {
 	Get the signed-in user and their permissions.
 	
 	Answers for the caller of the access token, in the tenant of the request: their account, the
-	permissions of their roles there and how they got in (their own tenant, a delegation or a support
+	permissions of their roles there and how they got in (their own tenant or a support
 	grant). A client reads it after signing in to know what to show; it needs no permission.
 	
 	REST: `GET /api/v1/auth/me`.
@@ -14791,29 +14076,16 @@ type Query {
 		device: String
 	): NavigationView
 	"""
-	See the job and event backlogs of every database.
+	See the job and event backlogs.
 	
 	Requires `kernel.ops.read`, as staff of the platform tenant. Counts what waits in the job queue
 	and the event outbox of each module, the dead-letter queue, the connections in use and the
-	newest scheduled backup of every database — the figures behind the alerts in
-	`deploy/prometheus/autoxide-alerts.yml`. Counts cover every tenant on a database.
+	newest scheduled backup — the figures behind the alerts in
+	`deploy/prometheus/autoxide-alerts.yml`. Counts cover every tenant.
 	
 	REST: `GET /api/v1/kernel/ops/backlog`. Permission: `kernel.ops.read`.
 	"""
 	kernel_get_ops_backlog: OpsBacklog
-	"""
-	Get a migration run.
-	
-	Platform staff with `kernel.tenants.operate`. Poll it until `done` or `failed`.
-	
-	REST: `GET /api/v1/kernel/placements/migrations/{id}`. Permission: `kernel.tenants.operate`.
-	"""
-	kernel_get_placement_migration(
-		"""
-		Id of the run.
-		"""
-		id: ID!
-	): MigrationRun
 	"""
 	Get a plan.
 	
@@ -15278,7 +14550,7 @@ type Query {
 	
 	Requires `kernel.devtools.read`. Signed-in REST calls and MCP tool calls (path `mcp:<tool>`),
 	newest first, kept `AUTOXIDE_REQUEST_LOG_DAYS` days (14 by default). `access_id` lists every
-	call made under one support grant or delegation, `view_session_id` every call of one "view as"
+	call made under one support grant, `view_session_id` every call of one "view as"
 	session. Paths are route templates without real ids; bodies, tokens and query strings are
 	never logged. Calls are written a moment after they finish.
 	
@@ -15310,7 +14582,7 @@ type Query {
 		"""
 		api_key_id: ID,
 		"""
-		Only calls made under this delegation or support grant.
+		Only calls made under this support grant.
 		"""
 		access_id: ID,
 		"""
@@ -15384,59 +14656,6 @@ type Query {
 		refresh: Boolean
 	): AlertsResponse
 	"""
-	List the recent migration runs.
-	
-	Platform staff with `kernel.tenants.operate`. Newest first unless `order=asc`; paged with
-	`limit` / `cursor`.
-	
-	REST: `GET /api/v1/kernel/placements/migrations`. Permission: `kernel.tenants.operate`.
-	"""
-	kernel_list_placement_migrations(
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): MigrationRunConnection
-	"""
-	List the placements.
-	
-	Requires `kernel.placements.read` and an account of the platform tenant. Where tenants' data
-	is kept; connection URLs are never shown (placements are added with `autoxide placement add`).
-	By name (`order=desc` reverses it); paged with `limit` / `cursor`.
-	
-	REST: `GET /api/v1/kernel/placements`. Permission: `kernel.placements.read`.
-	"""
-	kernel_list_placements(
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): PlacementConnection
-	"""
 	List the plans.
 	
 	Requires `kernel.plans.read` and an account of the platform tenant. Oldest first unless `order=desc`.
@@ -15489,39 +14708,6 @@ type Query {
 		"""
 		count: Boolean
 	): RecordTypeConnection
-	"""
-	List what this sandbox kept instead of sending out.
-	
-	Requires `kernel.sandboxes.read`, called inside a sandbox (`Autoxide-Tenant: <sandbox id>`).
-	Partners are always simulated in a sandbox: SMS and push notifications get receipts starting
-	with `SANDBOX-` and are listed here instead of being sent. Mail to anyone but staff who may enter the sandbox, and
-	webhooks to URLs not listed in the tenant setting `kernel.sandbox.webhook_urls`, are listed
-	here too instead of being sent. Newest first unless `order=asc`.
-	
-	REST: `GET /api/v1/kernel/sandbox/messages`. Permission: `kernel.sandboxes.read`.
-	"""
-	kernel_list_sandbox_messages(
-		"""
-		Only this channel: `sms`, `push`, `mail` or `webhook`.
-		"""
-		channel: String,
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): SandboxMessageConnection
 	"""
 	List a tenant's settings (platform staff).
 	
@@ -15706,36 +14892,6 @@ type Query {
 		count: Boolean
 	): TenantExportConnection
 	"""
-	List the sandboxes of a tenant.
-	
-	Requires `kernel.sandboxes.read`. `{id}` is your own tenant (platform staff with
-	`kernel.tenants.manage` may name any tenant). Newest first unless `order=asc`.
-	
-	REST: `GET /api/v1/kernel/tenants/{id}/sandboxes`. Permission: `kernel.sandboxes.read`.
-	"""
-	kernel_list_tenant_sandboxes(
-		"""
-		Id of the real tenant.
-		"""
-		id: ID!,
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): SandboxConnection
-	"""
 	List this tenant's settings.
 	
 	Requires `kernel.settings.manage`. Every setting the installed modules take per tenant, with
@@ -15801,22 +14957,9 @@ type Query {
 		"""
 		status: String,
 		"""
-		Only children of this tenant.
-		"""
-		parent_id: ID,
-		"""
 		Only read-only tenants (`true`) or writable ones (`false`).
 		"""
 		read_only: Boolean,
-		"""
-		Only tenants whose placement is of this kind: `shared` or `dedicated`.
-		"""
-		placement_kind: String,
-		"""
-		Only tenants whose placement is in this state: `ready`, `behind` (migrations pending) or
-		`migrating`.
-		"""
-		schema_state: String,
 		"""
 		Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`,
 		`suspended`, `canceled` or `deleted`. Subscriptions come with a billing module of your own;
@@ -15829,8 +14972,8 @@ type Query {
 		"""
 		near_limit: Boolean,
 		"""
-		Related records to add to each tenant under `expanded`, comma-separated: `placement`,
-		`subscription`, `usage`. Fetched for the whole page at once.
+		Related records to add to each tenant under `expanded`, comma-separated: `subscription`,
+		`usage`. Fetched for the whole page at once.
 		"""
 		expand: String
 	): TenantConnection
@@ -17254,7 +16397,7 @@ type Query {
 		"""
 		count: Boolean,
 		"""
-		`pending`, `succeeded`, `failed`, `sandboxed` or `skipped`.
+		`pending`, `succeeded`, `failed` or `skipped`.
 		"""
 		status: String,
 		"""
@@ -18218,123 +17361,6 @@ One item of a page, with where to continue after it.
 """
 type RuleVersionEdge {
 	node: RuleVersion
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
-A sandbox: a test copy of a tenant with its configuration and no personal data. Partners are
-always simulated there and mail and webhooks do not leave it.
-"""
-type Sandbox {
-	created_at: String
-	"""
-	When it is deleted unless extended.
-	"""
-	expires_at: String
-	"""
-	Id of the sandbox tenant: send it in `Autoxide-Tenant` to work inside it.
-	"""
-	id: ID
-	name: String
-	"""
-	Products asked to copy.
-	"""
-	products: Int
-	"""
-	Role of the real tenant whose holders may enter the sandbox; `null`: the `admin` role.
-	"""
-	role_id: ID
-	"""
-	The real tenant it was made from.
-	"""
-	sandbox_of: ID
-	slug: String
-	"""
-	`provisioning` (being copied), `active`, `suspended` (expired, being deleted) or `deleted`.
-	"""
-	status: String
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type SandboxConnection {
-	edges: [SandboxEdge!]!
-	nodes: [Sandbox]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type SandboxEdge {
-	node: Sandbox
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
-Something the sandbox would have sent out and kept instead: an SMS, a push notification, a mail to
-someone who is not staff of the tenant, or a webhook to a URL not allowed.
-"""
-type SandboxMessage {
-	"""
-	Details of the call (amounts, text, payload).
-	"""
-	body: JSON
-	"""
-	`sms`, `push`, `mail` or `webhook`.
-	"""
-	channel: String
-	created_at: String
-	id: ID
-	"""
-	The partner or module, e.g. `smtp`, `webhooks`.
-	"""
-	provider: String
-	"""
-	`simulated` (partners are always simulated in a sandbox), `recipient_not_allowed` (mail
-	to someone who cannot enter the sandbox) or `url_not_allowed` (webhook URL not listed in
-	the tenant setting `kernel.sandbox.webhook_urls`).
-	"""
-	reason: String
-	"""
-	Address, phone number or URL it was meant for.
-	"""
-	recipient: String
-	"""
-	Subject or short title.
-	"""
-	subject: String
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type SandboxMessageConnection {
-	edges: [SandboxMessageEdge!]!
-	nodes: [SandboxMessage]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type SandboxMessageEdge {
-	node: SandboxMessage
 	"""
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
@@ -19590,14 +18616,6 @@ type Tenant {
 	id: ID
 	name: String
 	"""
-	Parent tenant, when the tenant belongs to a chain.
-	"""
-	parent_id: ID
-	"""
-	Name of the placement (database) that keeps its data.
-	"""
-	placement: String
-	"""
 	Read-only: its data can be read (and its users can sign in, export, withdraw consent and have their data
 	deleted), but other changes are refused with `403 tenant_read_only`. Independent of `status`. Always present.
 	"""
@@ -19787,11 +18805,10 @@ type TenantErasure {
 }
 
 """
-Related records of a tenant, asked for with `expand`. All three fields are always present
+Related records of a tenant, asked for with `expand`. Both fields are always present
 (`null` when not asked for or when there is nothing).
 """
 type TenantExpanded {
-	placement: Placement
 	"""
 	The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,
 	`default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own
