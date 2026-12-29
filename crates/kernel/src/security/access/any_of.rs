@@ -10,14 +10,6 @@ use crate::error::Error;
 // "`, `": danh sách vẫn nằm gọn trong cặp dấu `…` của câu (cả bản dịch).
 const LISTED: &str = "`, `";
 
-/// The permissions a refusal names (its `permission` parameter); empty when it names none.
-pub(crate) fn named_permissions(refused: &Error) -> impl Iterator<Item = &str> {
-    refused
-        .params()
-        .filter(|(name, _)| *name == "permission")
-        .flat_map(|(_, names)| names.split(LISTED))
-}
-
 impl Principal {
     /// `Ok` when the caller has at least one of `permissions` (at any depth) and can use one of those it has: like
     /// [`Principal::require`], a high-risk permission (destructive, money) needs a recent sign-in (step-up), so the
@@ -27,6 +19,10 @@ impl Principal {
     /// This only says the caller may start the action. Where the service actually does the high-risk part, it must
     /// still call [`Principal::require`] for that permission, which asks for the step-up there.
     pub fn require_any(&self, permissions: &[&Permission]) -> Result<(), Error> {
+        self.ask(|who| who.require_any_alone(permissions))
+    }
+
+    fn require_any_alone(&self, permissions: &[&Permission]) -> Result<(), Error> {
         let mut refusal = None;
         for permission in permissions.iter().filter(|permission| self.has(permission)) {
             // Permission đầu tiên không cần xác nhận lại (hay phiên vừa xác nhận) là đủ; mọi permission đang có đều
@@ -49,6 +45,10 @@ impl Principal {
     /// permissions the tenant marked sensitive (`auth.step_up_permissions`), since services often decide
     /// those with `has`: refused only when every listed permission the caller has is marked and the sign-in is old.
     pub(crate) fn require_any_named(&self, names: &[String]) -> Result<(), Error> {
+        self.ask(|who| who.require_any_named_alone(names))
+    }
+
+    fn require_any_named_alone(&self, names: &[String]) -> Result<(), Error> {
         let mut refusal = None;
         for name in names.iter().filter(|name| self.allows(name)) {
             match self.fresh_if_marked(name) {

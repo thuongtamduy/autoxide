@@ -257,7 +257,7 @@ pub mod http {
 pub mod access {
     pub use crate::ops::shares::{KeyShares, Shares};
     pub use crate::security::access::authenticator::Authenticator;
-    pub use crate::security::access::behind::BEYOND_CALLER;
+    pub use crate::security::access::behind::who_lacks;
     pub use crate::security::access::catalog::{PermissionCatalog, PermissionConflict};
     pub use crate::security::access::holders::{
         Holder, HolderKind, HolderQuery, MemberQuery, PermissionHolders, Reach, ReachQuery,

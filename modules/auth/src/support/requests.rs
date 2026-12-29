@@ -18,6 +18,7 @@ use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantId, root_of};
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::access::who_lacks;
 use autoxide_kernel::unstable::approvals::{ApprovalDecided, NewApproval};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -599,25 +600,33 @@ pub(super) async fn check_role(
         problems.push(FieldError::new("role_id", "not_found", "no such role in this tenant"));
         return Ok(Vec::new());
     };
-    let (covered, names) = if *all {
-        (principal.has_all_permissions(), vec![ALL_PERMISSIONS.to_owned()])
-    } else {
-        // So cả độ sâu (ở gốc khách nền tảng), không chỉ tên: lần cấp trao role ở gốc khách đích.
-        let root = autoxide_kernel::tenancy::root_of(platform.id());
-        let covered = rules
+    // So cả độ sâu (ở gốc khách nền tảng), không chỉ tên: lần cấp trao role ở gốc khách đích.
+    let root = autoxide_kernel::tenancy::root_of(platform.id());
+    let covered = |who: &Principal| {
+        if *all {
+            return who.has_all_permissions();
+        }
+        rules
             .grants
             .iter()
-            .all(|(name, scope)| crate::role::covers_at_root(principal, root, name, *scope));
-        (covered, rules.grants.iter().map(|(name, _)| name.clone()).collect())
+            .all(|(name, scope)| crate::role::covers_at_root(who, root, name, *scope))
     };
-    if !covered {
-        problems.push(FieldError::new(
+    if !covered(principal) {
+        let beyond = FieldError::new(
             "role_id",
             "exceeds_own",
             "is a role with permissions you do not have yourself",
-        ));
+        );
+        // Riêng agent trao được: không phải đầu vào sai mà là lần duyệt này không đủ.
+        if principal.alone().is_some_and(covered) {
+            return Err(who_lacks(Error::validation(vec![beyond]), Ok::<(), Error>(())));
+        }
+        problems.push(beyond);
     }
-    Ok(names)
+    if *all {
+        return Ok(vec![ALL_PERMISSIONS.to_owned()]);
+    }
+    Ok(rules.grants.iter().map(|(name, _)| name.clone()).collect())
 }
 
 /// Bộ permission chốt của lần cấp: role toàn quyền.

@@ -5,6 +5,8 @@
 //! `/api/v1/webhooks`. Module nhận mọi event qua `StartContext::subscribe`, mỗi lần gửi là
 //! một job trong `webhooks_jobs`.
 
+#[cfg(test)]
+mod agent_tests;
 pub mod api;
 #[cfg(any(test, feature = "bench-seed"))]
 mod bench_seed;

@@ -98,7 +98,8 @@ Create / use / revoke / rate limits: [`guides/api-keys.md`](guides/api-keys.md).
 - `kind` `human` (default) / `service` / `agent`. An `x-approval: agent` endpoint answers an agent key 202 with an
   approval request ([flow](guides/mcp.md#commands-that-wait-for-a-person)). One approval = one run, valid 24 hours,
   that credential only (409 `kernel.approval_invalid`), never reaching further than the agent did when it asked or than
-  the approver does, both as they decided and now (403 `kernel.approval_too_narrow`: the approval is used up, ask again), and,
+  the approver does, both as they decided and now (403 `kernel.approval_too_narrow`: the approval is used up, ask again;
+  what the agent itself lacks keeps its own error), and,
   where the endpoint takes `If-Match`, for that version of the record, or for "no record yet" with `If-None-Match: *`
   where it takes that (412 `kernel.approval_outdated`). The approver must still be able to approve when the agent
   resends (409 `kernel.approval_approver_revoked`, the approval expires). MCP
@@ -269,8 +270,10 @@ Walk-through: [`MODULE_GUIDE.md`](MODULE_GUIDE.md); example: `modules/notes` (`s
 - **Rules that are not permissions** ("the caller's own", "someone of this tenant", "not for yourself"): ask them of
   everyone behind an approved agent command, `principal.each_behind(|who| …)?` (the caller alone otherwise); a rule about
   one account wraps its error in `principal.refusal_about(user_id, error)`. Permissions are already narrowed to both, and
-  `require_on` / `scope_on` ask both. A 403 that means "you hold less than this needs" but names no `permission`
-  parameter carries `.with_reason(BEYOND_CALLER)`.
+  `require_on` / `scope_on` ask both.
+- **Your own rules about how much the caller holds** ("you cannot give more than you have"): `principal.ask(|who| …)?`, or
+  `unstable::access::who_lacks` with `principal.alone()` when the rule reads the database. When an approved agent command is
+  refused, the answer then says whether the agent or the approval falls short. `require*` / `scope*` already do.
 - **Field classes**: `#[schema(extensions(("x-data-class" = json!("personal"))))]`; mask in the service (never the
   handler) unless `principal.sees_personal(&READ_PERSONAL)?` (`sees_personal_at` per unit), with
   `autoxide_kernel::privacy` (`mask_email`, `mask_phone`, `mask_url`, `mask_text`; `SensitiveReads::record` for the

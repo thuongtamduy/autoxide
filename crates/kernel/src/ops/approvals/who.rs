@@ -149,22 +149,13 @@ pub(super) fn may_decide(principal: &Principal, approval: &ApprovalView) -> bool
     approval.permissions.iter().any(|permission| principal.allows(permission))
 }
 
-/// Who approved an agent's command, with what they may do: the command runs with no more than that.
+/// The person who approved the agent's command `approval`, with what they could do both when they decided (`decider`) and now:
+/// the command runs with no more than that. `None` when they could no longer approve it, asked when the agent sends the
+/// command: an active account, still holding what [`may_decide`] and [`uncovered`] ask. Someone who came in from another
+/// tenant (delegation, support, platform staff) is as they were when they decided: they are not asked again.
 //
 // Handler xét gì cũng xét trên phần chung của agent và người duyệt, nên không ai duyệt được việc chính họ bị từ chối, và module
 // không phải khai hay nhớ gì. Không chọn cách khai trước "lệnh này xét thêm quyền kia": quên khai là hở.
-pub(super) enum Approver {
-    /// The agent's own owner, for a command that needs no permission.
-    Owner,
-    /// Someone else: of the tenant, with what they could do both when they decided and now; or who came in from another
-    /// tenant, as they were when they decided.
-    Person(Box<Principal>),
-}
-
-/// The person who approved the agent's command `approval`, when they could still approve it, asked when the agent sends the
-/// command: an active account, still holding what [`may_decide`] and [`uncovered`] ask. `decider` is who they were
-/// when they decided (`None`: approved before that was kept): the command gets no more than that either. Someone who came in
-/// from another tenant (delegation, support, platform staff) is not asked again.
 //
 // Quyền THƯỜNG TRỰC (`principal_of`), không phải "lúc này": người duyệt ngoài giờ làm việc lúc agent gửi lại thì lần duyệt vẫn
 // đứng. Nhưng quyền thường trực gồm cả role mà điều kiện (giờ, địa chỉ) lúc duyệt không cho họ dùng, nên cắt thêm theo bản chụp
@@ -177,21 +168,17 @@ pub(super) async fn approver_still_decides(
     approval: &ApprovalView,
     requester: Option<&str>,
     decider: Option<&str>,
-) -> Result<Option<Approver>, Error> {
-    // Lệnh không đòi permission nào: người duyệt là chính chủ của agent (`may_decide`), và credential của họ vừa xác thực
-    // xong ở request này. Hỏi `principal_of` thì sai: người dùng cuối luôn là `None` ở đó.
-    if approval.permissions.is_empty() {
-        return Ok(Some(Approver::Owner));
-    }
-    let decider = decider
-        .map(serde_json::from_str::<crate::access::PrincipalSnapshot>)
-        .transpose()
+) -> Result<Option<Principal>, Error> {
+    // Không biết lúc duyệt họ là ai (duyệt bằng bản cũ hơn, chưa giữ điều này) thì không đoán: agent xin lại.
+    let Some(decider) = decider else { return Ok(None) };
+    let decider = serde_json::from_str::<crate::access::PrincipalSnapshot>(decider)
         .map_err(Error::internal)?
-        .map(|decider| decider.restore());
-    if let Some(decider) = &decider
-        && came_from_elsewhere(decider)
-    {
-        return Ok(Some(Approver::Person(Box::new(decider.clone()))));
+        .restore();
+    // Lệnh không đòi permission nào: người duyệt là chính chủ của agent (`may_decide`), và credential của họ vừa xác thực xong ở
+    // request này, nên quyền họ có LÚC NÀY đã nằm trong principal của agent; còn thiếu phần LÚC DUYỆT. Hỏi `principal_of` thì
+    // sai: người dùng cuối luôn là `None` ở đó.
+    if approval.permissions.is_empty() || came_from_elsewhere(&decider) {
+        return Ok(Some(decider));
     }
     // Không có ai để hỏi thì không coi là còn quyền (phía chặt).
     let (Some(authenticator), Some(approver)) = (authenticator, approval.decided_by) else {
@@ -207,11 +194,7 @@ pub(super) async fn approver_still_decides(
     if !still {
         return Ok(None);
     }
-    let approver = match decider {
-        Some(decider) => common(&latest, approver, &decider, catalog).await?,
-        None => approver,
-    };
-    Ok(Some(Approver::Person(Box::new(approver))))
+    Ok(Some(common(&latest, approver, &decider, catalog).await?))
 }
 
 /// What `principal` and `limit` may both do: the permissions, and the roles records are shared with.

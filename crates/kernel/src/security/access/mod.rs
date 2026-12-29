@@ -52,9 +52,8 @@ mod verification;
 // Phần ngoài tập ổn định: trong kernel vẫn gọi `crate::access::…`; bên ngoài đi qua
 // `autoxide_kernel::unstable::access::…` (feature `unstable`).
 pub(crate) use crate::ops::shares::Shares;
-pub(crate) use any_of::named_permissions;
 pub(crate) use authenticator::Authenticator;
-pub(crate) use behind::{BEYOND_CALLER, approval_too_narrow};
+pub(crate) use behind::who_lacks;
 pub(crate) use bound::{covered, within_fence};
 pub(crate) use catalog::{PermissionCatalog, PermissionConflict};
 pub use decision::Decision;
@@ -462,11 +461,6 @@ impl Principal {
 
     /// Whether this caller, narrowed from `other`, lost nothing of it: every grant, the fences, the roles of record shares.
     pub(crate) fn covers_grants_of(&self, other: &Principal) -> bool {
-        self.keeps_grants_of(other) && self.keeps_shares_of(other)
-    }
-
-    /// [`covers_grants_of`](Self::covers_grants_of) without what is shared with the caller.
-    pub(crate) fn keeps_grants_of(&self, other: &Principal) -> bool {
         let grants = match (&self.grants, &other.grants) {
             (Grants::All, _) => true,
             (Grants::Only(_), Grants::All) => false,
@@ -474,11 +468,11 @@ impl Principal {
                 theirs.keys().all(|name| self.keeps_permission_of(other, name))
             }
         };
-        grants && self.fence == other.fence
+        grants && self.fence == other.fence && self.keeps_shares_of(other)
     }
 
     /// Whether this caller, narrowed from `other`, still holds `permission` as `other` does (or `other` does not hold it).
-    pub(crate) fn keeps_permission_of(&self, other: &Principal, permission: &str) -> bool {
+    fn keeps_permission_of(&self, other: &Principal, permission: &str) -> bool {
         let everywhere = [Grant::new(root_of(other.tenant), Scope::Tenant)];
         let held: &[Grant] = match &other.grants {
             Grants::All => &everywhere,
@@ -666,10 +660,12 @@ impl Principal {
     /// [`awaiting_mfa`](Self::awaiting_mfa)). Node-scoped data is checked further with [`require_at`](Self::require_at) or
     /// [`scope`](Self::scope).
     pub fn require(&self, permission: &Permission) -> Result<(), Error> {
-        if self.has(permission) {
-            return self.fresh_for(permission);
-        }
-        Err(self.refuse(permission))
+        self.ask(|who| {
+            if who.has(permission) {
+                return who.fresh_for(permission);
+            }
+            Err(who.refuse(permission))
+        })
     }
 }
 

@@ -1318,7 +1318,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không đưa lệnh đã duyệt lên gốc. Grant giữ nguyên là phần chung đúng về bản ghi, "không tính là ở gốc" ghi riêng
   (`Principal::off_root`): dời grant về nút khác thì có lúc rộng ra (`own`), có lúc mất nhánh (`subtree`).
 - **Lệnh đã duyệt chạy với phần chung của ba bên:** agent lúc này, agent lúc xin, người duyệt (thứ họ có ở cả lúc duyệt lẫn lúc
-  này; người vào từ khách khác: như lúc họ duyệt) (`within_approved`, `Principal::bounded_by`). Vì: lúc duyệt chỉ biết permission
+  này; người vào từ khách khác: như lúc họ duyệt; chủ agent tự duyệt lệnh không khai permission: cũng vậy)
+  (`within_approved`, `Principal::bounded_by`). Vì: lúc duyệt chỉ biết permission
   endpoint khai; handler còn xét thêm (quyền của role được trao, địa chỉ ngoài, bản ghi của ai), nên xét trên phần chung thì
   không ai duyệt được việc chính họ bị từ chối. Cần cả bản chụp lúc duyệt: quyền thường trực gồm cả role mà điều kiện (giờ, địa
   chỉ) lúc đó không cho dùng. Không chọn khai trước ở permission "lệnh này xét cả người gọi": quên khai là hở, mà khai thì
@@ -1331,11 +1332,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `access_on` của kernel tự hỏi cả hai. Dùng ở `auth` (`require_home_account`, rào khách con, `role::behind`) và `files`
   (`visible`). Giới hạn: job do lệnh đó tạo ra mang phần chung và role chung; bản ghi chia sẻ thẳng cho chủ agent thì job vẫn
   tới được (chưa lệnh chờ duyệt nào trong repo đi đường này).
-- **403 của lệnh đã duyệt nói đúng ai thiếu, và không giữ theo `Idempotency-Key`:** thứ agent có lúc này mà phần chung không có →
-  `kernel.approval_too_narrow` (agent có thêm quyền sau lúc xin, hay người duyệt thiếu); còn lại giữ câu của handler. Nhận ra
-  bằng tham số `permission` của lỗi (một hay nhiều tên), hay lý do `BEYOND_CALLER` khi lỗi không nêu permission. Lượt duyệt
-  đã dùng, agent xin lại được bằng cùng key. Vì: agent đọc "bạn thiếu quyền" trong khi nó có thì đi xin quyền vô ích; người khác
-  duyệt là được, nên lời từ chối không phải câu cuối.
+- **Lệnh đã duyệt bị từ chối thì nói đúng ai thiếu:** luật vừa từ chối phần chung được hỏi lại với riêng agent lúc này
+  (`Principal::alone`); agent qua được → 403 `kernel.approval_too_narrow` (agent có thêm quyền sau lúc xin, hay người duyệt
+  thiếu: xin lại là có ích); agent cũng không qua → câu từ chối của chính agent. Quyết định vẫn chỉ xét phần chung. Mọi hàm kiểm quyền
+  của kernel tự làm; service có luật riêng về "người gọi có tới đâu" thì hỏi bằng `Principal::ask`, luật chạm database thì
+  `who_lacks`. Vì: đoán từ mã lỗi hay tên permission sau khi handler chạy xong thì sai khi cả hai cùng thiếu, hay khi lời từ chối
+  không nêu permission (422, 404). Giới hạn: module ngoài tự viết luật mà không hỏi như vậy thì vẫn an toàn, chỉ là agent
+  đọc câu của module.
+- **403 và 404 của lệnh đã duyệt không giữ theo `Idempotency-Key`:** lượt duyệt đã dùng, agent xin lại bằng cùng key. Vì: người
+  khác duyệt thì có thể được (bản ghi ngoài tầm người duyệt là 404), nên không phải câu cuối.
 - **Xét duyệt đọc bản vừa commit:** yêu cầu và phạm vi của agent đọc cùng một câu, lúc quyết thì qua kết nối ghi: thiếu phạm vi nghĩa là "yêu cầu cũ, không so",
   nên đọc riêng trên bản sao trễ sẽ nới quyền người duyệt. Cây tổ chức lúc quyết, lúc dùng lượt duyệt và lúc
   cắt quyền của agent theo phạm vi lúc xin cũng đọc bản vừa commit.
@@ -1345,7 +1350,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `expired` hẳn, agent xin lại. Không để dành cho lúc người đó có lại quyền: agent đã xin lượt khác, lệnh sẽ chạy hai lần.
   Bộ xác thực không trả lời được thì coi là không còn. Vì: lệnh chạy tới 24 giờ sau lúc duyệt; người bị khoá hay hạ quyền
   trong lúc đó không để lại lệnh chạy bằng thẩm quyền đã mất.
-  Lệnh không đòi permission thì không hỏi: người duyệt là chính chủ agent, credential của họ vừa xác thực.
+  Lệnh không đòi permission thì không hỏi: người duyệt là chính chủ agent, credential của họ vừa xác thực nên quyền lúc này đã nằm
+  trong quyền của agent; chỉ xét thêm quyền họ có lúc duyệt. Lượt duyệt không có bản chụp người duyệt (duyệt bằng bản cũ hơn) cũng
+  là không còn duyệt được: 409, agent xin lại.
   Giới hạn (giữ có chủ ý): người duyệt vào từ khách khác (nhân sự nền tảng, hỗ trợ, uỷ quyền) không bị hỏi lại; quyền của họ
   chỉ có qua lối vào của một request (`Authenticator::enter`, xét cả địa chỉ máy khách), không hỏi được khi không có request
   của họ. Lối vào của họ ghi ở `decider` lúc quyết. Hỏi xong mới đánh `used`, không chung transaction (dữ liệu tài khoản thuộc

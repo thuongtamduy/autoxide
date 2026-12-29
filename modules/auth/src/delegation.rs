@@ -14,6 +14,7 @@ use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination};
 use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::access::who_lacks;
 use uuid::Uuid;
 
 use crate::events;
@@ -185,9 +186,17 @@ impl DelegationService {
         // Rào của khách cha cắt bớt quyền của người cấp: phần ngoài rào xét theo quyền lâu dài của chính họ.
         let unrailed =
             crate::role::unrailed_of(&transaction, parent, &self.catalog, principal).await?;
-        if !self.covers_role(principal, unrailed.as_ref(), parent_root, granted) {
+        let may_give = |who: &Principal, unrailed: Option<&Principal>| {
+            if self.covers_role(who, unrailed, parent_root, granted) {
+                return Ok(());
+            }
+            Err(crate::role::role_beyond_you(parent_root.as_uuid(), input.role_id))
+        };
+        if let Err(refused) = may_give(principal, unrailed.as_ref()) {
             transaction.rollback().await?;
-            return Err(crate::role::role_beyond_you(parent_root.as_uuid(), input.role_id));
+            // Agent chỉ có API key hay grant OAuth nên không có phần "quyền lâu dài chưa qua rào" (`unrailed_of`).
+            let Some(alone) = principal.alone() else { return Err(refused) };
+            return Err(who_lacks(refused, may_give(alone, None)));
         }
         // Người có membership giới hạn (điều kiện, role đủ điều kiện) không uỷ quyền role chính mình giữ:
         // uỷ quyền mở cho người giữ role đó (kể cả mình) quyền ở khách con, còn mãi sau lần kích hoạt có hạn.

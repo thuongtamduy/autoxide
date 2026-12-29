@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::decision::Purpose;
-use super::{Decision, Grants, OrgTarget, Permission, Principal, org_out_of_scope};
+use super::{Decision, Grants, OrgTarget, Permission, Principal, org_out_of_scope, who_lacks};
 use crate::error::Error;
 use crate::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of};
 use crate::time::Timestamp;
@@ -473,15 +473,33 @@ impl Principal {
         purpose: Purpose,
     ) -> Result<(), Error> {
         for (position, who) in self.behind().into_iter().enumerate() {
-            let source = who.source_alone(db, permission, record, target, purpose).await?;
-            let refused = match decision_of(&source) {
-                Decision::Allow => continue,
-                Decision::Missing => who.refuse(permission),
-                Decision::OutOfScope => org_out_of_scope(target.org, permission),
-            };
-            return Err(if position == 0 { refused } else { super::behind::of_approver(refused) });
+            let asked = who.require_on_alone(db, permission, record, target, purpose).await;
+            let Err(refused) = asked else { continue };
+            if position > 0 {
+                return Err(super::behind::of_approver(refused));
+            }
+            let Some(alone) = self.alone() else { return Err(refused) };
+            let own = alone.require_on_alone(db, permission, record, target, purpose).await;
+            return Err(who_lacks(refused, own));
         }
         Ok(())
+    }
+
+    // `require_on_for` cho riêng người này.
+    async fn require_on_alone<D: crate::db::Executor>(
+        &self,
+        db: &D,
+        permission: &Permission,
+        record: (&ShareKind, Uuid),
+        target: OrgTarget,
+        purpose: Purpose,
+    ) -> Result<(), Error> {
+        let source = self.source_alone(db, permission, record, target, purpose).await?;
+        match decision_of(&source) {
+            Decision::Allow => Ok(()),
+            Decision::Missing => Err(self.refuse(permission)),
+            Decision::OutOfScope => Err(org_out_of_scope(target.org, permission)),
+        }
     }
 
     /// [`require_on`](Self::require_on) for WRITING the record: depth `own` reaches the caller's own records only
@@ -531,7 +549,12 @@ impl Principal {
         );
         let mut condition = crate::db::Cond::all();
         for who in self.behind() {
-            condition = condition.with(who.scope_alone(tenant, permission, kind, id, org, owner)?);
+            let rows = who.scope_alone(tenant, permission, kind, id, org, owner);
+            // Có người thiếu hẳn permission: hỏi lại từng người để nói đúng ai thiếu.
+            condition = condition.with(rows.map_err(|refused| {
+                let asked = self.each_behind(|who| who.reach_or_refuse(permission).map(|_| ()));
+                asked.err().unwrap_or(refused)
+            })?);
         }
         Ok(condition)
     }
@@ -551,8 +574,7 @@ impl Principal {
         T: crate::db::DbValue,
         U: crate::db::DbValue,
     {
-        let reach = self.reach(permission).ok_or_else(|| self.refuse(permission))?;
-        self.fresh_for(permission)?;
+        let reach = self.reach_or_refuse(permission)?;
         let relations = kind.relations_giving(permission);
         let now = Timestamp::now();
         let base = crate::db::Cond::from_condition(

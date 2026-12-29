@@ -374,10 +374,16 @@ impl RoleService {
             return Err(crate::user::user_not_found(target));
         }
         let target = self.principal(tenant, target).await?;
-        if super::grants::covers_all(&read, tenant, &self.catalog, actor, &target).await? {
+        let covers = async |who: &Principal| {
+            super::grants::covers_all(&read, tenant, &self.catalog, who, &target).await
+        };
+        if covers(actor).await? {
             return Ok(());
         }
-        Err(target_has_more_permissions())
+        let refused = target_has_more_permissions();
+        let Some(alone) = actor.alone() else { return Err(refused) };
+        let own = if covers(alone).await? { Ok(()) } else { Err(target_has_more_permissions()) };
+        Err(autoxide_kernel::unstable::access::who_lacks(refused, own))
     }
 }
 
@@ -388,7 +394,6 @@ pub(crate) fn target_has_more_permissions() -> Error {
         "This user has permissions that you do not have, so you cannot change their \
          account this way. Ask someone who has all of their permissions.",
     )
-    .with_reason(autoxide_kernel::unstable::access::BEYOND_CALLER)
 }
 
 /// Giá trị cờ "phiên còn sống" trong câu của [`RoleService::session_principal`].

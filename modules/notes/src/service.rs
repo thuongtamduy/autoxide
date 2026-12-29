@@ -607,9 +607,9 @@ async fn writable_in_trash(
 ) -> Result<(), Error> {
     let target = target(note);
     if principal.require_at(transaction, &NOTES_READ, target).await.is_err()
-        && principal.require_at(transaction, &NOTES_WRITE, target).await.is_err()
+        && let refused @ Err(_) = principal.require_at(transaction, &NOTES_WRITE, target).await
     {
-        return Err(not_found(note.id));
+        return hidden(refused, note.id);
     }
     principal.require_write_at(transaction, &NOTES_WRITE, target).await
 }

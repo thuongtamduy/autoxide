@@ -247,6 +247,21 @@ impl Shares {
         Ok(target)
     }
 
+    // Được trao `relation` trên bản ghi `id`: quản lý được chia sẻ của nó, qua rào của loại, và tự có mọi thứ quan hệ cho.
+    async fn require_grant(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        kind: &ShareKind,
+        id: Uuid,
+        relation: &crate::access::ShareRelation,
+    ) -> Result<crate::access::OrgTarget, Error> {
+        let target = self.require_manage(tenant, principal, kind, id).await?;
+        require_guard(principal, kind, target)?;
+        self.require_relation(tenant, principal, target, relation).await?;
+        Ok(target)
+    }
+
     // Không trao quyền mình không có: người chia sẻ (hay chủ key) phải tự có mọi permission của quan hệ trên bản ghi.
     async fn require_relation(
         &self,
@@ -332,9 +347,15 @@ impl Shares {
         else {
             return Err(Error::validation(problems));
         };
-        let target = self.require_manage(tenant, principal, &kind, input.object_id).await?;
-        require_guard(principal, &kind, target)?;
-        self.require_relation(tenant, principal, target, relation).await?;
+        let object = input.object_id;
+        let target = match self.require_grant(tenant, principal, &kind, object, relation).await {
+            Ok(target) => target,
+            Err(refused) => {
+                let Some(alone) = principal.alone() else { return Err(refused) };
+                let own = self.require_grant(tenant, alone, &kind, object, relation).await;
+                return Err(crate::access::who_lacks(refused, own));
+            }
+        };
         // Chia sẻ permission nhạy cảm (`destructive` / `money` / `sensitive_data` / khách đánh dấu) là trao nó: vừa xác
         // nhận lại (step-up).
         if let Some(permission) =

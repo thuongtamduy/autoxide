@@ -33,7 +33,7 @@ impl Shop {
         (id, own)
     }
 
-    async fn members(&self, id: uuid::Uuid, memberships: Value) {
+    pub(super) async fn members(&self, id: uuid::Uuid, memberships: Value) {
         let path = format!("/users/{id}/memberships");
         let body = json!({"memberships": memberships});
         let (status, _, set) = call(&self.app, "PUT", &path, Some(&self.admin), Some(body)).await;
@@ -237,6 +237,21 @@ async fn quyen_tam_khong_uy_quyen_duoc() {
             if temporary {
                 assert_eq!(ran.1["code"], "kernel.approval_too_narrow", "{}", ran.1);
             }
+        }
+        // Role rộng hơn người duyệt: agent uỷ quyền được thì là vì lần duyệt, agent cũng không thì là agent thiếu.
+        let wide = RoleInput { denies: vec![], requires_mfa: false, name: "wide".into(), description: String::new(), permissions: vec!["auth.end_users.read".into()], grants: vec![] };
+        let wide = services.roles.create(&grand, Actor::system(), wide).await.unwrap();
+        for (more, code) in [("auth.end_users.read", "kernel.approval_too_narrow"), ("auth.scim.manage", "auth.role_beyond_you")] {
+            let key = json!({"name": "robot", "kind": "agent", "permissions": ["auth.delegations.manage", more], "current_password": PASSWORD});
+            let k = post(Method::POST, format!("{auth}/api-keys"), &boss, None, Some(key)).await;
+            let agent = k.1["data"]["key"].as_str().unwrap().to_owned();
+            let body = json!({"child_tenant_id": parent.id().as_uuid(), "role_id": wide.id, "reason": "Work for the child"});
+            let asked = post(Method::POST, format!("{auth}/delegations"), &agent, None, Some(body.clone())).await;
+            let id = asked.1["data"]["id"].as_str().unwrap().to_owned();
+            let ok = post(Method::POST, format!("/api/v1/kernel/approvals/{id}/approve"), &lasting_in, None, None).await;
+            assert_eq!(ok.0, StatusCode::OK, "{}", ok.1);
+            let ran = post(Method::POST, format!("{auth}/delegations"), &agent, Some(&id), Some(body)).await;
+            assert_eq!(ran.1["code"], code, "{}", ran.1);
         }
     }).await.unwrap();
 }

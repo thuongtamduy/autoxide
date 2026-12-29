@@ -23,6 +23,8 @@ use uuid::Uuid;
 const WRITE: ScopedPermission = ScopedPermission::new("probe.write", "Edit probes.");
 const EXTRA: Permission = Permission::new("probe.extra", "Extra.");
 const OTHER: Permission = Permission::new("probe.other", "Unrelated.");
+/// Theo đơn vị, và không lệnh nào khai: chỉ handler xét.
+const FAR: ScopedPermission = ScopedPermission::new("probe.far", "Reach a unit.");
 const ITEMS: ShareKind = ShareKind::new(
     "probe.item",
     WRITE.permission(),
@@ -92,9 +94,49 @@ async fn erase(
 #[endpoint(post, path = "/act/{what}", permission = "probe.write", approval = "agent",
     params(("what" = String, Path, description = "What to do.")),
     responses((status = 204, description = "Done.")))]
-async fn act(principal: Principal, Path(what): Path<String>) -> Result<NoContent, Error> {
+async fn act(
+    principal: Principal,
+    tenant: TenantContext,
+    Path(what): Path<String>,
+) -> Result<NoContent, Error> {
     principal.may_attempt(&WRITE)?;
-    match what.as_str() {
+    done(&principal, &tenant, &what).await
+}
+
+/// Act on something of your own; an AI agent's call waits for its owner.
+#[endpoint(post, path = "/mine/{what}", signed_in, approval = "agent",
+    params(("what" = String, Path, description = "What to do.")),
+    responses((status = 204, description = "Done.")))]
+async fn mine(
+    principal: Principal,
+    tenant: TenantContext,
+    Path(what): Path<String>,
+) -> Result<NoContent, Error> {
+    done(&principal, &tenant, &what).await
+}
+
+async fn done(
+    principal: &Principal,
+    tenant: &TenantContext,
+    what: &str,
+) -> Result<NoContent, Error> {
+    let read = tenant.db().read_latest();
+    match what {
+        "root" => principal.require_at_root(&FAR)?,
+        "list" => {
+            principal.scope(
+                &FAR,
+                Shared::OBJECT_ID,
+                None::<autoxide_kernel::db::Col<Shared, Uuid>>,
+            )?;
+        }
+        "unit" => {
+            principal.default_unit(&read, &FAR).await?;
+        }
+        "at-72" | "at-73" => {
+            let org = unit(if what == "at-72" { 72 } else { 73 });
+            principal.require_at(&read, &FAR, OrgTarget::unowned(org)).await?;
+        }
         "extra" => principal.require(&EXTRA)?,
         "any" => principal.require_any(&[&EXTRA, &OTHER])?,
         "closed" => return Err(Error::forbidden("probe.closed_today", "Closed today.")),
@@ -103,9 +145,9 @@ async fn act(principal: Principal, Path(what): Path<String>) -> Result<NoContent
                 .require(&EXTRA)
                 .map_err(|_| Error::forbidden("tenant_read_only", "Locked."))?;
         }
-        "beyond" => principal.require(&EXTRA).map_err(|_| {
-            Error::forbidden("probe.beyond_you", "More than you may do.")
-                .with_reason(autoxide_kernel::unstable::access::BEYOND_CALLER)
+        "beyond" => principal.ask(|who| {
+            who.require(&EXTRA)
+                .map_err(|_| Error::forbidden("probe.beyond_you", "More than you may do."))
         })?,
         _ => {}
     }
@@ -116,12 +158,12 @@ struct Probe;
 
 impl Module for Probe {
     fn manifest(&self) -> Manifest {
-        Manifest::new("probe", "").permissions([WRITE.permission(), EXTRA, OTHER])
+        Manifest::new("probe", "").permissions([WRITE.permission(), EXTRA, OTHER, FAR.permission()])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         context.shareable(ITEMS, Arc::new(Items))?;
-        context.routes(routes![erase, act])
+        context.routes(routes![erase, act, mine])
     }
 }
 
@@ -139,13 +181,16 @@ fn robot(principal: Principal) -> Principal {
 }
 
 const W: &str = "probe.write";
-const ALL: [&str; 3] = [W, "probe.extra", "probe.other"];
+const F: &str = "probe.far";
+const ALL: [&str; 4] = [W, "probe.extra", "probe.other", F];
 
 async fn app(test: &TestDatabase) -> TestApp {
     let root = root_of(DEFAULT_TENANT);
     let store: Arc<dyn IdempotencyStore> = Arc::new(MemoryIdempotencyStore::default());
     let app = TestApp::builder(test)
         .provide::<dyn IdempotencyStore>(store)
+        // Một key gửi hàng chục lệnh liền nhau.
+        .setting("AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_BURST", "1000")
         .principal("robot", robot(who(9, unit(71), &[W])))
         // Cùng quyền thường trực với agent; khác nhau ở chỗ bản ghi được chia sẻ cho ai.
         .principal("plain", who(3, unit(71), &[W]))
@@ -157,7 +202,7 @@ async fn app(test: &TestDatabase) -> TestApp {
         .unwrap();
     let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-    for id in [71, 72] {
+    for id in [71, 72, 73] {
         OrgTree::insert(&write, DEFAULT_TENANT, unit(id), root, 8).await.unwrap();
     }
     write.commit().await.unwrap();
@@ -169,8 +214,12 @@ async fn send(
     (method, path): (Method, &str),
     token: &str,
     headers: &[(&str, &str)],
+    body: Option<&Value>,
 ) -> (u16, Value) {
     let mut request = app.request(method, path).token(token);
+    if let Some(body) = body {
+        request = request.json(body.clone());
+    }
     for (name, value) in headers {
         request = request.header(name, value);
     }
@@ -186,23 +235,40 @@ async fn through(
     approver: &str,
     after: impl FnOnce(),
 ) -> String {
+    through_with(app, (method, path), None, approver, after).await
+}
+
+/// [`through`] cho lệnh có thân.
+async fn through_with(
+    app: &TestApp,
+    (method, path): (Method, &str),
+    body: Option<&Value>,
+    approver: &str,
+    after: impl FnOnce(),
+) -> String {
     let key = Uuid::now_v7().to_string();
     let key = ("idempotency-key", key.as_str());
-    let (status, asked) = send(app, (method.clone(), path), "robot", &[key]).await;
+    let (status, asked) = send(app, (method.clone(), path), "robot", &[key], body).await;
     assert_eq!(status, 202, "{asked}");
     let id = asked["data"]["id"].as_str().unwrap();
     let approve = format!("/api/v1/kernel/approvals/{id}/approve");
-    let (status, decided) = send(app, (Method::POST, &approve), approver, &[]).await;
+    let (status, decided) = send(app, (Method::POST, &approve), approver, &[], None).await;
     assert_eq!(status, 200, "{decided}");
     after();
     let headers = [key, ("autoxide-approval", id)];
-    let (status, ran) = send(app, (method.clone(), path), "robot", &headers).await;
-    if status == 204 {
+    let (status, ran) = send(app, (method.clone(), path), "robot", &headers, body).await;
+    if status < 300 {
         return String::new();
     }
-    assert_eq!(status, 403, "{ran}");
-    let (status, again) = send(app, (method, path), "robot", &[key]).await;
+    assert!(status == 403 || status == 404, "{ran}");
+    let (status, again) = send(app, (method, path), "robot", &[key], body).await;
     assert_eq!(status, 202, "xin lại cùng key: {again}");
+    // Quyết luôn yêu cầu mới: để nó chờ thì lần xin sau của cùng lệnh nhận lại nó, với quyền của agent lúc này.
+    let id = again["data"]["id"].as_str().unwrap();
+    let reject = format!("/api/v1/kernel/approvals/{id}/reject");
+    let reason = json!({"reason": "Not needed"});
+    let (status, decided) = send(app, (Method::POST, &reject), approver, &[], Some(&reason)).await;
+    assert_eq!(status, 200, "{decided}");
     ran["code"].as_str().unwrap().to_owned()
 }
 
@@ -225,7 +291,7 @@ async fn ban_ghi_chia_se_xet_tung_nguoi() {
             let set = |principal| app.users().set("robot", principal);
             set(holding(kind == "role"));
             // Người không được chia sẻ và phạm vi không phủ: tự làm thì bị từ chối, duyệt cho agent cũng không chạy.
-            assert_eq!(send(&app, erase(), "plain", &[]).await.0, 403);
+            assert_eq!(send(&app, erase(), "plain", &[], None).await.0, 403);
             assert_eq!(through(&app, erase(), "plain", || ()).await, "kernel.approval_too_narrow");
             // Người tới nó bằng phạm vi thì được.
             assert_eq!(through(&app, erase(), "chief", || ()).await, "");
@@ -234,11 +300,11 @@ async fn ban_ghi_chia_se_xet_tung_nguoi() {
                 // Agent chỉ có role đó SAU lúc xin.
                 set(holding(false));
                 let late = through(&app, erase(), "sharer", || set(holding(true))).await;
-                assert_eq!(late, "org_out_of_scope");
+                assert_eq!(late, "kernel.approval_too_narrow");
             }
             let id = made.json()["data"]["id"].as_str().unwrap().to_owned();
             let gone = format!("/api/v1/kernel/shares/{id}");
-            assert!(send(&app, (Method::DELETE, &gone), "chief", &[]).await.0 < 300);
+            assert!(send(&app, (Method::DELETE, &gone), "chief", &[], None).await.0 < 300);
         }
     })
     .await
@@ -289,6 +355,21 @@ async fn tu_choi_noi_dung_ai_thieu() {
             // Chính agent thiếu.
             (few(&[W]), few(&[W]), "extra", "plain", "permission_denied"),
             (full(), few(&[W, "probe.other"]), "extra", "plain", "permission_denied"),
+            // Cả hai cùng thiếu: người duyệt thiếu thêm thứ khác cũng không đổi được là chính agent không làm được.
+            (
+                few(&[W, "probe.other"]),
+                few(&[W, "probe.other"]),
+                "beyond",
+                "plain",
+                "probe.beyond_you",
+            ),
+            (
+                few(&[W, "probe.other"]),
+                few(&[W, "probe.other"]),
+                "extra",
+                "plain",
+                "permission_denied",
+            ),
             // Không vì quyền của ai.
             (full(), full(), "closed", "plain", "probe.closed_today"),
             (full(), full(), "busy", "plain", "tenant_read_only"),
@@ -299,6 +380,87 @@ async fn tu_choi_noi_dung_ai_thieu() {
             let code = through(&app, command, approver, || app.users().set("robot", now)).await;
             assert_eq!(code, expected, "{what} do {approver} duyệt");
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai người cùng giữ một quyền theo đơn vị ở những nhánh khác nhau: đơn vị agent không tới thì là agent thiếu, đơn vị chỉ người
+/// duyệt không tới thì là vì lần duyệt.
+#[tokio::test]
+async fn ngoai_pham_vi_noi_dung_ai_thieu() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let root = root_of(DEFAULT_TENANT);
+        let at = |user: u128, units: &[OrgId]| {
+            let write = (W.to_owned(), Grant::new(unit(71), Scope::Subtree));
+            let far = units.iter().map(|org| (F.to_owned(), Grant::new(*org, Scope::Subtree)));
+            Principal::with_grants(Uuid::from_u128(user), std::iter::once(write).chain(far))
+        };
+        let narrow = "kernel.approval_too_narrow";
+        for (agent, approver, what, expected) in [
+            (vec![unit(71), unit(72)], vec![unit(71)], "at-72", narrow),
+            (vec![unit(71), unit(72)], vec![unit(71)], "at-73", "org_out_of_scope"),
+            (vec![unit(71), unit(72)], vec![unit(72)], "at-72", ""),
+            (vec![unit(71), unit(72)], vec![unit(71)], "root", "org_out_of_scope"),
+            (vec![root], vec![unit(71)], "root", narrow),
+            (vec![unit(71)], vec![unit(72)], "list", narrow),
+            (vec![], vec![unit(72)], "list", "permission_denied"),
+            (vec![unit(71)], vec![unit(72)], "unit", narrow),
+            (vec![], vec![unit(72)], "unit", "permission_denied"),
+            (vec![unit(71)], vec![root], "unit", ""),
+        ] {
+            app.users().set("robot", robot(at(9, &agent)));
+            app.users().set("plain", at(3, &approver));
+            let path = format!("/api/v1/probe/act/{what}");
+            let code = through(&app, (Method::POST, &path), "plain", || ()).await;
+            assert_eq!(code, expected, "{what}: agent {agent:?}, người duyệt {approver:?}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Lệnh không khai permission, chủ agent tự duyệt: lệnh chỉ được phần họ có cả LÚC DUYỆT, như lệnh có khai permission.
+#[tokio::test]
+async fn chu_tu_duyet_van_xet_quyen_luc_duyet() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let root = root_of(DEFAULT_TENANT);
+        let narrow = "kernel.approval_too_narrow";
+        let owner = |org: OrgId, names: &[&str]| app.users().set("owner", who(9, org, names));
+        app.users().set("robot", robot(who(9, root, &ALL)));
+        // Việc handler xét quyền riêng: permission, permission ở gốc, đơn vị.
+        for (what, names, expected) in [
+            ("extra", &[W][..], narrow),
+            ("extra", &ALL[..], ""),
+            ("root", &ALL[..], narrow),
+            ("at-72", &ALL[..], narrow),
+            ("nothing", &[][..], ""),
+        ] {
+            owner(unit(71), names);
+            let path = format!("/api/v1/probe/mine/{what}");
+            let code = through(&app, (Method::POST, &path), "owner", || ()).await;
+            assert_eq!(code, expected, "{what} với {names:?}");
+        }
+        // Chia sẻ một bản ghi ở nhánh 72.
+        let share = json!({"object_kind": "probe.item", "object_id": ITEM, "subject_kind": "user", "subject_id": Uuid::from_u128(3), "relation": "editor"});
+        let shares = || (Method::POST, "/api/v1/kernel/shares");
+        for names in [&[][..], &ALL[..]] {
+            owner(unit(71), names);
+            let (alone, _) = send(&app, shares(), "owner", &[], Some(&share)).await;
+            assert_eq!(alone, if names.is_empty() { 403 } else { 404 });
+            assert_eq!(through_with(&app, shares(), Some(&share), "owner", || ()).await, narrow);
+        }
+        // Chính agent không tới bản ghi thì nói như với mọi người gọi khác.
+        app.users().set("robot", robot(who(9, unit(71), &ALL)));
+        assert_eq!(
+            through_with(&app, shares(), Some(&share), "owner", || ()).await,
+            "kernel.share_object_not_found"
+        );
+        app.users().set("robot", robot(who(9, root, &ALL)));
+        owner(root, &ALL);
+        assert_eq!(through_with(&app, shares(), Some(&share), "owner", || ()).await, "");
     })
     .await
     .unwrap();

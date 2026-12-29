@@ -209,7 +209,7 @@ async fn xoa_sandbox_cua_khach_khac_theo_quyen_nguoi_duyet() {
         let id = made.json()["data"]["id"].as_str().unwrap().to_owned();
         while app.run_jobs().await.unwrap() > 0 {}
         let path = format!("/api/v1/kernel/sandboxes/{id}");
-        for (who, expected) in [("few", StatusCode::NOT_FOUND), ("staff", StatusCode::NO_CONTENT)] {
+        for (who, expected) in [("few", StatusCode::FORBIDDEN), ("staff", StatusCode::NO_CONTENT)] {
             let asked = app.request(Method::DELETE, &path).token("robot").send().await.unwrap();
             assert_eq!(asked.status_code(), StatusCode::ACCEPTED, "{}", asked.text());
             let approval = asked.json()["data"]["id"].as_str().unwrap().to_owned();

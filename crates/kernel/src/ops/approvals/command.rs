@@ -196,7 +196,7 @@ pub(super) struct Used {
     /// The agent as it asked ([`requester_snapshot`]); empty for an older request.
     pub requester: String,
     pub approval: CommandApproval,
-    pub approver: Approver,
+    pub approver: Principal,
 }
 
 /// Uses approval `id` for the command with hash `hash` of `user_id` through `credential`: once, within the
