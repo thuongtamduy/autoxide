@@ -195,7 +195,7 @@ async fn an_erasure_that_stalls_at_the_key_leaves_the_key_of_the_later_tenant() 
             let store = KeyStore(std::env::temp_dir().join(format!("keys-{}", Uuid::now_v7())));
             let files = Arc::new(MemoryStorage::default());
             let builder = TestApp::builder(test)
-                .setting("AUTOXIDE_SECRET_KEY", "q8Vt0m3nYc2Lw9Rk5Jx1Hb7Df4Gs6Pa0Ze2Ui8Oy")
+                .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123")
                 .setting("AUTOXIDE_KEY_STORE", store.0.to_str().unwrap())
                 .provide::<dyn Storage>(files.clone());
             let app = app_built(builder, Shop::default()).await;
