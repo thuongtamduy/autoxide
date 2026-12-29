@@ -1,6 +1,6 @@
 //! Xuất dữ liệu hàng loạt chạy nền: đọc theo trang bằng quyền của người xuất, file CSV chặn công thức và nhập lại được đúng
 //! giá trị, chỉ người xuất tải được, quyền bị thu hồi hay thu hẹp giữa chừng / sau đó thì không giao file, cách ly khách, xoá
-//! theo người, hết hạn, file mồ côi, lần chạy bị thay, tách khách, MCP cùng service. Chạy trên cả SQLite và Postgres.
+//! theo người, hết hạn, file mồ côi, lần chạy bị thay, MCP cùng service. Chạy trên cả SQLite và Postgres.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

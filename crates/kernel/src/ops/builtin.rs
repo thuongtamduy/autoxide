@@ -651,6 +651,7 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
         Box::new(schema::RowExports),
         Box::new(schema::RowExportFilters),
         Box::new(crate::inbound::InboundDeliveries),
+        Box::new(schema::DropRelocation),
     ]
 }
 

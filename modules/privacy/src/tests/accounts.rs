@@ -28,8 +28,6 @@ pub(crate) struct Gate {
     pub elsewhere: Mutex<HashSet<Uuid>>,
     /// Module tài khoản đang lỗi.
     pub broken: AtomicBool,
-    /// Có khách đang dời: chưa biết ai còn tài khoản ở khách khác.
-    pub moving: AtomicBool,
     /// Phiên của những người này đã bị cắt.
     pub signed_out: Mutex<HashSet<Uuid>>,
     /// Số lần được hỏi ai không còn tài khoản.
@@ -78,12 +76,6 @@ impl Gate {
 impl AccountPresence for Accounts {
     async fn gone(&self, _: &TenantContext, ids: &[Uuid]) -> Result<Vec<Uuid>, Error> {
         self.0.questions.fetch_add(1, Ordering::SeqCst);
-        if self.0.moving.load(Ordering::SeqCst) {
-            return Err(Error::unavailable(
-                crate::accounts::TENANTS_MOVING,
-                "A tenant is being moved.",
-            ));
-        }
         let gone = ids.iter().copied().filter(|id| self.0.is_gone(*id)).collect();
         self.0.answered().await?;
         Ok(gone)

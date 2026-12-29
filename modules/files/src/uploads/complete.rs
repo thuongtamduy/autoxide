@@ -253,7 +253,6 @@ impl FileService {
             deleted_by: None,
             published_at: None,
             withheld_at: None,
-            copied_from: None,
             width: None,
             height: None,
             expires_at: None,

@@ -111,11 +111,10 @@ impl Probe for UnkeyedProbe {
         Finding::warning(format!(
             "{total} audit entries still hold SHA-256 hashes written by an older version (their tenant's audit chain \
              or chain key did not verify when the data upgrade ran, its chain keys kept changing while the task \
-             ran, or the tenant was deleted or merged and its entries are not cleared yet)."
+             ran, or the tenant was deleted and its entries are not cleared yet)."
         ))
         .with_hint(format!(
-            "For a deleted tenant, the daily `audit.purge` job clears them; for a merged tenant whose merge stopped \
-             while cleaning, run that merge again. If the task reported the tenant as not finished (its chain keys \
+            "For a deleted tenant, the daily `audit.purge` job clears them. If the task reported the tenant as not finished (its chain keys \
              kept changing), just run it again. Otherwise repair that audit chain (see the `audit.chain` check), then \
              stop every server and run `{program} task audit.clear_unkeyed_hashes confirm=true`.", program = autoxide_kernel::program::name(),
         ))

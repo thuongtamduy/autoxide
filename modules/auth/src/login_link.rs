@@ -353,8 +353,8 @@ impl LoginLinks {
             tracing::info!(%user_id, "unverified account kept: it has TOTP");
             return Ok(Claim::Unchanged);
         }
-        // Nhận tài khoản đổi dữ liệu của khách (email đã xác minh, gỡ mọi cửa vào cũ): khách chỉ đọc (dời database,
-        // sao lưu, gói chỉ đọc) thì không — khách lấy từ token (request không nêu khách) không qua chốt của kernel.
+        // Nhận tài khoản đổi dữ liệu của khách (email đã xác minh, gỡ mọi cửa vào cũ): khách chỉ đọc (sao lưu,
+        // gói chỉ đọc) thì không — khách lấy từ token (request không nêu khách) không qua chốt của kernel.
         // Đăng nhập thường (tài khoản đã xác minh) vẫn được, như `/login`. Lỗi ở đây: bên gọi huỷ transaction, token
         // còn nguyên. `read_only`: kết quả kiểm bên gọi làm trước transaction.
         claim_unverified_in(&self.users, tenant, transaction, user_id, read_only).await

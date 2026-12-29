@@ -96,29 +96,7 @@ pub(super) fn create(plan: &mut Plan) {
             .on("kernel_tenant_domains", ["domain"])
             .filter(r#""status" = 'verified'"#),
     );
-    // `kernel_tenant_moves`: Lượt dời khách giữa các placement.
-    plan.create_table(
-        Table::new("kernel_tenant_moves")
-            .column(schema::pk_uuid("id"))
-            .column(schema::uuid("tenant_id"))
-            .column(schema::uuid("from_placement_id"))
-            .column(schema::uuid("to_placement_id"))
-            .column(schema::boolean("keep_source"))
-            .column(schema::string_len("state", 16))
-            .column(schema::text("tables"))
-            .column(schema::text_null("error"))
-            .column(schema::string_len_null("runner", 64))
-            .column(schema::timestamp_with_time_zone_null("runner_until"))
-            .column(schema::timestamp_with_time_zone("moving_since"))
-            .column(schema::uuid_null("requested_by"))
-            .column(schema::timestamp_with_time_zone("created_at"))
-            .column(schema::timestamp_with_time_zone("updated_at"))
-            .column(schema::timestamp_with_time_zone_null("finished_at"))
-            .column(schema::boolean("gave_up").default(false)),
-    );
-    plan.create_index(
-        Index::new("kernel_tenant_moves_tenant_idx").on("kernel_tenant_moves", ["tenant_id", "id"]),
-    );
+    moves(plan);
     // `kernel_tenant_exports`: Lượt xuất toàn bộ dữ liệu một khách; mỗi khách nhiều nhất một lượt chưa xong (index unique một phần).
     plan.create_table(
         Table::new("kernel_tenant_exports")
@@ -170,40 +148,7 @@ pub(super) fn create(plan: &mut Plan) {
         Index::unique("kernel_migration_runs_active_key_idx")
             .on("kernel_migration_runs", ["active_key"]),
     );
-    // `kernel_relocations`: Lượt tách / gộp khách.
-    plan.create_table(
-        Table::new("kernel_relocations")
-            .column(schema::pk_uuid("id"))
-            .column(schema::string_len("kind", 16))
-            .column(schema::string_len("state", 16))
-            .column(schema::uuid("source_tenant_id"))
-            .column(schema::uuid_null("target_tenant_id"))
-            .column(schema::uuid_null("org_id"))
-            .column(schema::uuid_null("placement_id"))
-            .column(schema::text("options"))
-            .column(schema::text_null("plan"))
-            .column(schema::text("tables"))
-            .column(schema::text_null("error"))
-            .column(schema::string_len_null("runner", 64))
-            .column(schema::timestamp_with_time_zone_null("runner_until"))
-            .column(schema::uuid_null("requested_by"))
-            .column(schema::uuid_null("created_by"))
-            .column(schema::timestamp_with_time_zone("created_at"))
-            .column(schema::timestamp_with_time_zone("updated_at"))
-            .column(schema::timestamp_with_time_zone_null("finished_at")),
-    );
-    plan.create_index(
-        Index::new("kernel_relocations_source_idx")
-            .on("kernel_relocations", ["source_tenant_id", "state"]),
-    );
-    plan.create_index(
-        Index::new("kernel_relocations_state_idx")
-            .on("kernel_relocations", ["state", "created_at"]),
-    );
-    plan.create_index(
-        Index::new("kernel_relocations_target_idx")
-            .on("kernel_relocations", ["target_tenant_id", "state"]),
-    );
+    relocations(plan);
     // `kernel_backups`: Sổ các lượt backup theo lịch; `active_key` unique: mỗi database một lượt đang chạy.
     plan.create_table(
         Table::new("kernel_backups")
@@ -352,6 +297,71 @@ fn flags(plan: &mut Plan) {
             .column(schema::uuid_null("updated_by"))
             .column(schema::timestamp_with_time_zone("updated_at"))
             .primary_key(["key"]),
+    );
+}
+
+/// `kernel_tenant_moves`: dropped again by [`super::dropped`], whose `down` creates it.
+pub(super) fn moves(plan: &mut Plan) {
+    // `kernel_tenant_moves`: Lượt dời khách giữa các placement.
+    plan.create_table(
+        Table::new("kernel_tenant_moves")
+            .column(schema::pk_uuid("id"))
+            .column(schema::uuid("tenant_id"))
+            .column(schema::uuid("from_placement_id"))
+            .column(schema::uuid("to_placement_id"))
+            .column(schema::boolean("keep_source"))
+            .column(schema::string_len("state", 16))
+            .column(schema::text("tables"))
+            .column(schema::text_null("error"))
+            .column(schema::string_len_null("runner", 64))
+            .column(schema::timestamp_with_time_zone_null("runner_until"))
+            .column(schema::timestamp_with_time_zone("moving_since"))
+            .column(schema::uuid_null("requested_by"))
+            .column(schema::timestamp_with_time_zone("created_at"))
+            .column(schema::timestamp_with_time_zone("updated_at"))
+            .column(schema::timestamp_with_time_zone_null("finished_at"))
+            .column(schema::boolean("gave_up").default(false)),
+    );
+    plan.create_index(
+        Index::new("kernel_tenant_moves_tenant_idx").on("kernel_tenant_moves", ["tenant_id", "id"]),
+    );
+}
+
+/// `kernel_relocations`: dropped again by [`super::dropped`], whose `down` creates it.
+pub(super) fn relocations(plan: &mut Plan) {
+    // `kernel_relocations`: Lượt tách / gộp khách.
+    plan.create_table(
+        Table::new("kernel_relocations")
+            .column(schema::pk_uuid("id"))
+            .column(schema::string_len("kind", 16))
+            .column(schema::string_len("state", 16))
+            .column(schema::uuid("source_tenant_id"))
+            .column(schema::uuid_null("target_tenant_id"))
+            .column(schema::uuid_null("org_id"))
+            .column(schema::uuid_null("placement_id"))
+            .column(schema::text("options"))
+            .column(schema::text_null("plan"))
+            .column(schema::text("tables"))
+            .column(schema::text_null("error"))
+            .column(schema::string_len_null("runner", 64))
+            .column(schema::timestamp_with_time_zone_null("runner_until"))
+            .column(schema::uuid_null("requested_by"))
+            .column(schema::uuid_null("created_by"))
+            .column(schema::timestamp_with_time_zone("created_at"))
+            .column(schema::timestamp_with_time_zone("updated_at"))
+            .column(schema::timestamp_with_time_zone_null("finished_at")),
+    );
+    plan.create_index(
+        Index::new("kernel_relocations_source_idx")
+            .on("kernel_relocations", ["source_tenant_id", "state"]),
+    );
+    plan.create_index(
+        Index::new("kernel_relocations_state_idx")
+            .on("kernel_relocations", ["state", "created_at"]),
+    );
+    plan.create_index(
+        Index::new("kernel_relocations_target_idx")
+            .on("kernel_relocations", ["target_tenant_id", "state"]),
     );
 }
 

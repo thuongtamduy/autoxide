@@ -1,6 +1,6 @@
 //! Chế độ "nghỉ": module có trong chương trình nhưng đang tắt
 //! vẫn góp phần vào bản xuất dữ liệu cá nhân, vẫn xoá dữ liệu khi tài khoản bị xoá, và bảng của nó đi
-//! theo khách khi xoá hẳn / dời khách. Database chưa từng có bảng của nó thì không có gì để làm (và không
+//! theo khách khi xoá hẳn khách. Database chưa từng có bảng của nó thì không có gì để làm (và không
 //! lỗi). Chạy trên cả SQLite và Postgres.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
@@ -130,8 +130,7 @@ impl autoxide_kernel::unstable::tenancy::BeforeTenantErased for LegacyPrivacy {
 
 impl Module for Legacy {
     fn manifest(&self) -> Manifest {
-        Manifest::new("legacy", "")
-            .migrations(|| vec![Box::new(CreateLegacyNotes)])
+        Manifest::new("legacy", "").migrations(|| vec![Box::new(CreateLegacyNotes)])
     }
 
     fn dormant(&self, context: &mut DormantContext<'_>) -> Result<(), Error> {

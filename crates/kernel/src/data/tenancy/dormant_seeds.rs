@@ -284,7 +284,7 @@ impl JobHandler for SeedTenantRunner {
             .as_ref()
             .ok_or_else(|| Error::internal("the seed job of a tenant has no tenant"))?;
         let module = payload.module.as_str();
-        // Trạng thái đọc lại từ kết nối ghi, không qua cache của registry (như lượt quét): khách vừa bị dời / tạm
+        // Trạng thái đọc lại từ kết nối ghi, không qua cache của registry (như lượt quét): khách vừa bị tạm
         // khoá thì không ghi. Job kết thúc `Ok` mà chưa gieo thì dòng ở lại và lượt quét của giờ sau xếp job mới.
         let status = plane(self.registry.control())
             .read_latest()

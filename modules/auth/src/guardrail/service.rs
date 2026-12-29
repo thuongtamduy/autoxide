@@ -117,8 +117,8 @@ impl GuardrailService {
         Ok(allowed)
     }
 
-    /// Như [`allowed`](Self::allowed), đọc bản vừa commit, không qua cache: cho quyết định dẫn tới một lần ghi (gộp khách).
-    pub(crate) async fn latest(&self, tenant: TenantId) -> Result<Allowed, Error> {
+    /// Như [`allowed`](Self::allowed), đọc bản vừa commit, không qua cache.
+    async fn latest(&self, tenant: TenantId) -> Result<Allowed, Error> {
         if self.tenants.tenancy_mode() == TenancyMode::Single {
             return Ok(None);
         }
@@ -154,42 +154,7 @@ impl GuardrailService {
             .await
     }
 
-    /// Tách khách: khách mới nhận bản sao mọi rào đang áp cho khách nguồn (rào đặt cho chính nó và
-    /// cho tổ tiên của nó), giữ nguyên khách đặt rào. Không có bước này, khách mới tách ra làm
-    /// khách gốc sẽ thoát mọi rào. Chạy lại được: cặp đã có thì giữ nguyên.
-    pub(crate) async fn carry_on_split(&self, source: Uuid, target: Uuid) -> Result<(), Error> {
-        let transaction = self.rails()?.begin_write().await?;
-        self.carry_on_split_in(&transaction, source, target).await?;
-        transaction.commit().await?;
-        self.forget();
-        Ok(())
-    }
-
-    /// Như [`carry_on_split`](Self::carry_on_split), ghi qua `control` — chính transaction của bước chuyển khi
-    /// tách (`SwitchHook`), để rào có hiệu lực cùng lúc khách mới hoạt động.
-    pub(crate) async fn carry_on_split_in(
-        &self,
-        control: &AllTenantsTx,
-        source: Uuid,
-        target: Uuid,
-    ) -> Result<(), Error> {
-        let rails = self.rails_over_in(control, TenantId::from_uuid(source)).await?;
-        for rail in rails {
-            control
-                .insert(copy_for(&rail, target))
-                .on_conflict_do_nothing([
-                    GuardrailRow::TENANT_ID.key(),
-                    GuardrailRow::SET_BY_TENANT_ID.key(),
-                ])
-                .exec()
-                .await?;
-        }
-        self.forget();
-        tracing::info!(source = %source, target = %target, "tenant guardrails carried to a split tenant");
-        Ok(())
-    }
-
-    /// Rào vừa đổi (gọi SAU commit; bước chuyển khi tách gọi trước commit của kernel, rồi [`ForgetAfterRelocation`] gọi lại): bỏ mọi kết quả đang giữ và không giữ kết quả của lần đọc đang chạy dở.
+    /// Rào vừa đổi (gọi SAU commit): bỏ mọi kết quả đang giữ và không giữ kết quả của lần đọc đang chạy dở.
     fn forget(&self) {
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
         cache.changes = cache.changes.wrapping_add(1);
@@ -208,8 +173,8 @@ impl GuardrailService {
         if ancestors.contains(&caller.tenant_id()) {
             return Ok(());
         }
-        // Khách đã đặt rào luôn sửa / gỡ được rào của mình, kể cả khi khách bị rào đã tách ra khỏi
-        // nhánh của nó (rào được chép theo khi tách, xem `carry_on_split`).
+        // Khách đã đặt rào luôn sửa / gỡ được rào của mình, kể cả khi khách bị rào không còn ở
+        // nhánh của nó (bản 0.9 tách khách ra thì chép rào theo).
         let own = self
             .rails()?
             .read_latest()
@@ -403,18 +368,6 @@ fn intersect(rails: &[GuardrailRow]) -> Allowed {
     allowed.map(Arc::new)
 }
 
-/// Bản sao của rào `rail` cho khách `target`.
-fn copy_for(rail: &GuardrailRow, target: Uuid) -> GuardrailRow {
-    GuardrailRow {
-        id: Uuid::now_v7(),
-        tenant_id: TenantKey::new(TenantId::from_uuid(target)),
-        set_by_tenant_id: rail.set_by_tenant_id,
-        max_permissions: rail.max_permissions.clone(),
-        updated_by: rail.updated_by,
-        updated_at: Timestamp::now(),
-    }
-}
-
 fn not_a_child(child: Uuid) -> Error {
     Error::forbidden(
         "auth.guardrail_not_a_child",
@@ -427,70 +380,9 @@ fn not_a_child(child: Uuid) -> Error {
 /// Khách bị xoá hẳn: bỏ rào đặt cho nó và rào nó đặt.
 const TENANT_DELETED: &str = "kernel.tenant_deleted";
 
-/// Bắt đầu tách / gộp khách (kernel ghi trước khi chép dữ liệu).
-const RELOCATION_STARTED: &str = "kernel.relocation_started";
-
-/// Tách / gộp xong: cây khách đã đổi, mọi rào đã tính bỏ đi.
-const RELOCATION_FINISHED: &str = "kernel.relocation_finished";
-
 /// `service`: có sau `Module::start` (bộ phát event dựng sau đó).
 pub(crate) fn subscriptions(service: Option<Arc<GuardrailService>>) -> Vec<Subscription> {
-    let forget = Arc::new(ForgetDeletedTenant(service.clone()));
-    let mut subscriptions = vec![Subscription::new(TENANT_DELETED, forget)];
-    if let Some(service) = service {
-        let recount = Arc::new(ForgetAfterRelocation(service.clone()));
-        subscriptions.push(Subscription::new(RELOCATION_FINISHED, recount));
-        subscriptions.push(Subscription::new(RELOCATION_STARTED, Arc::new(CarryOnSplit(service))));
-    }
-    subscriptions
-}
-
-/// Hook đồng bộ của bước chuyển khi tách: chép rào sang khách
-/// mới trong transaction mở khách mới — không có lúc nào khách mới chạy mà chưa có rào.
-pub(crate) struct GuardrailSwitch(pub(crate) Arc<GuardrailService>);
-
-#[autoxide_kernel::async_trait]
-impl autoxide_kernel::unstable::tenancy::SwitchHook for GuardrailSwitch {
-    async fn switch(
-        &self,
-        control: &AllTenantsTx,
-        relocation: &autoxide_kernel::unstable::tenancy::RelocationSwitch,
-    ) -> Result<(), Error> {
-        if relocation.kind != autoxide_kernel::unstable::tenancy::RelocationKind::Split {
-            return Ok(());
-        }
-        let (source, target) = (relocation.source.as_uuid(), relocation.target.as_uuid());
-        self.0.carry_on_split_in(control, source, target).await
-    }
-}
-
-/// Lưới an toàn sau hook trên (chạy lại được, cặp đã có thì giữ): tách khách thì chép rào sang
-/// khách mới. Gộp: khách bị gộp mất cùng rào của nó; dữ liệu của nó theo rào của khách nhận.
-struct CarryOnSplit(Arc<GuardrailService>);
-
-#[autoxide_kernel::async_trait]
-impl EventHandler for CarryOnSplit {
-    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
-        if event.payload["kind"].as_str() != Some("split") {
-            return Ok(());
-        }
-        let id =
-            |field: &str| event.payload[field].as_str().and_then(|raw| raw.parse::<Uuid>().ok());
-        let (Some(source), Some(target)) = (id("source_tenant_id"), id("target_tenant_id")) else {
-            return Err(Error::internal("a split event without source or target tenant"));
-        };
-        self.0.carry_on_split(source, target).await
-    }
-}
-
-struct ForgetAfterRelocation(Arc<GuardrailService>);
-
-#[autoxide_kernel::async_trait]
-impl EventHandler for ForgetAfterRelocation {
-    async fn handle(&self, _: &Delivered) -> Result<(), Error> {
-        self.0.forget();
-        Ok(())
-    }
+    vec![Subscription::new(TENANT_DELETED, Arc::new(ForgetDeletedTenant(service)))]
 }
 
 // `None` trước `Module::start`: event chỉ được giao sau khi module đã chạy.

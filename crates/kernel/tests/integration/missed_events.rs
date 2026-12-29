@@ -27,7 +27,6 @@ use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Order, Query};
 use serde::Serialize;
 
-
 const RECONCILE: &str = "engage.reconcile";
 
 #[derive(Serialize)]
@@ -248,7 +247,7 @@ async fn count(database: &Database, table: &str) -> usize {
     database.write().query_all(&select).await.unwrap().len()
 }
 
-/// Khách của các job đối chiếu còn chờ ở `database`, trừ khách nền tảng (lượt tách / gộp ghi event của kernel ở đó).
+/// Khách của các job đối chiếu còn chờ ở `database`, trừ khách nền tảng.
 async fn waiting(database: &Database) -> Vec<TenantId> {
     let select = Query::select()
         .column(Alias::new("tenant_id"))

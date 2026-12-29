@@ -1,5 +1,5 @@
 //! Phần đăng ký của `Module::start` cần service đã dựng (tách khỏi `lib.rs`): endpoint, tool MCP, job, event nghe, exporter,
-//! kiểm tra của `doctor`, bản sao sandbox, hook tách khách, cấu hình cho giao diện.
+//! kiểm tra của `doctor`, bản sao sandbox, cấu hình cho giao diện.
 
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ use super::*;
 
 impl AuthModule {
     // Phần đăng ký của `start` cần service đã dựng: endpoint, tool MCP, job, kiểm tra của `doctor`, event nghe, bản
-    // sao sandbox, hook tách khách, cấu hình cho giao diện.
+    // sao sandbox, cấu hình cho giao diện.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn register(
         &self,
@@ -137,10 +137,6 @@ impl AuthModule {
         context.contribute::<dyn autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy>(
             Arc::new(sandbox::RoleCopy { roles: state.roles.clone() }),
         )?;
-        // Rào quyền chép sang khách mới ngay trong bước mở nó.
-        context.contribute::<dyn autoxide_kernel::unstable::tenancy::SwitchHook>(Arc::new(
-            guardrail::GuardrailSwitch(state.guardrails.clone()),
-        ))?;
         // Passkey và tự đăng ký là cấu hình theo khách: request xác định được khách thì lấy của khách.
         if let Some(section) = client_config::section(config)? {
             context.client_config(section.per_tenant(Arc::new(client_config::TenantSignIn {

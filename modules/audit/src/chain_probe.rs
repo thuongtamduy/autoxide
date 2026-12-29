@@ -41,7 +41,7 @@ impl ChainProbe {
         self.tenants.every_database(&VERIFY_CHAINS).await
     }
 
-    /// Khách `id` trong sổ khách (kể cả khách đã xoá / gộp), để biết placement và trạng thái.
+    /// Khách `id` trong sổ khách (kể cả khách đã xoá), để biết placement và trạng thái.
     async fn registered(&self, id: TenantId) -> Result<TenantContext, Error> {
         self.tenants.open_other_tenant(id, &VERIFY_CHAINS).await
     }
@@ -56,7 +56,7 @@ impl ChainProbe {
         let placement = sweep.placement();
         let all = sweep.all_tenants();
         // Sổ khách đọc TRƯỚC khi mở snapshot: trong lúc snapshot mở, một kết nối đọc đã bận (pool đọc có thể chỉ có
-        // một kết nối). Tra cả khách đã xoá / gộp (không có trong `all_tenants`) để biết placement và trạng thái của
+        // một kết nối). Tra cả khách đã xoá (không có trong `all_tenants`) để biết placement và trạng thái của
         // họ; khách tra lỗi thì coi như đang phục vụ ở đây (đóng khi lỗi).
         let mut registry: std::collections::HashMap<
             Uuid,
@@ -149,8 +149,8 @@ impl ChainProbe {
             }
             let Some(anchor) = &anchor else { continue };
             let id = TenantId::from_uuid(tenant.as_uuid());
-            // Bản sao cũ để lại trên placement nguồn sau khi dời khách (`--keep-source`): checkpoint mới hơn thuộc
-            // placement hiện tại của khách, không so ở đây.
+            // Dòng nằm ở một placement không phải của khách (khôi phục nhầm chỗ…): checkpoint thuộc placement của khách,
+            // không so ở đây.
             let current = registry.get(&tenant.as_uuid()).copied();
             if current.is_some_and(|(at, _)| at != placement) {
                 continue;
@@ -175,7 +175,7 @@ impl ChainProbe {
             let anchored_up_to = checkpoints.last().map_or(0, |checkpoint| checkpoint.sequence);
             // Job ký bị chặn (lịch nằm trong chính database) thì cửa sổ tấn công dài ra: dòng đầu tiên chưa được neo
             // đã ghi quá ba chu kỳ mà vẫn chưa có checkpoint là đáng ngờ. Giờ ghi của dòng nằm trong HMAC của chuỗi nên
-            // không sửa được. Khách đã xoá / gộp (job không ký nữa) không tính; khách đang dời / khởi tạo có hạn dài hơn.
+            // không sửa được. Khách đã xoá (job không ký nữa) không tính; khách đang khởi tạo có hạn dài hơn.
             if head_sequence > anchored_up_to && checked.stale.is_none() {
                 let first = snapshot
                     .find::<AuditEntry>()
@@ -183,16 +183,14 @@ impl ChainProbe {
                     .filter(AuditEntry::SEQUENCE.eq(Some(anchored_up_to.max(pruned) + 1)))
                     .one()
                     .await?;
-                // Job bỏ qua khách đang dời / đang khởi tạo: với khách đó cho hạn dài hơn, không bỏ hẳn (đổi trạng thái
+                // Job bỏ qua khách đang khởi tạo: với khách đó cho hạn dài hơn, không bỏ hẳn (đổi trạng thái
                 // trong sổ không được thành cách tắt bước kiểm).
                 let limit = match current.map(|(_, status)| status) {
-                    Some(TenantStatus::Moving | TenantStatus::Provisioning) => {
-                        Some(crate::anchor::LATE_WHILE_MOVING)
+                    Some(TenantStatus::Provisioning) => {
+                        Some(crate::anchor::LATE_WHILE_PROVISIONING)
                     }
-                    // Khách bỏ dở chờ xoá hẳn (`abandoned`): như khách đã xoá, không còn ai neo chuỗi của nó.
-                    Some(
-                        TenantStatus::Deleted | TenantStatus::Merged | TenantStatus::Abandoned,
-                    ) => None,
+                    // Khách chờ xoá hẳn (`abandoned`): như khách đã xoá, không còn ai neo chuỗi của nó.
+                    Some(TenantStatus::Deleted | TenantStatus::Abandoned) => None,
                     _ => Some(self.late),
                 };
                 if let Some(first) = first
@@ -376,7 +374,7 @@ impl autoxide_kernel::unstable::task::TaskRun for VerifyAnchors {
                 .select((ChainHead::TENANT_ID,))
                 .all()
                 .await?;
-            // Chỉ đầu chuỗi ở placement hiện tại của khách: bản sao cũ sau khi dời khách không che việc xoá chuỗi thật.
+            // Chỉ đầu chuỗi ở placement của khách: dòng nằm nhầm chỗ không che việc xoá chuỗi thật.
             for (tenant,) in heads {
                 let id = TenantId::from_uuid(tenant.as_uuid());
                 match self.probe.registered(id).await {
@@ -387,7 +385,8 @@ impl autoxide_kernel::unstable::task::TaskRun for VerifyAnchors {
                 }
             }
         }
-        // Khách có checkpoint ở nơi lưu mà không còn chuỗi: chỉ hợp lệ khi khách đã bị xoá hẳn / gộp (bia mộ trong sổ).
+        // Khách có checkpoint ở nơi lưu mà không còn chuỗi: chỉ hợp lệ khi khách đã bị xoá hẳn (bia mộ trong sổ) hay
+        // chờ xoá hẳn (bản 0.9 đã gộp nó đi).
         let mut gone = Vec::new();
         for id in anchor.tenants().await? {
             if chained.contains(&id.as_uuid()) {
@@ -396,7 +395,7 @@ impl autoxide_kernel::unstable::task::TaskRun for VerifyAnchors {
             let erased = matches!(
                 self.probe.registered(id).await.map(|tenant| tenant.status()),
                 Ok(autoxide_kernel::unstable::tenancy::TenantStatus::Deleted
-                    | autoxide_kernel::unstable::tenancy::TenantStatus::Merged)
+                    | autoxide_kernel::unstable::tenancy::TenantStatus::Abandoned)
             );
             if !erased {
                 return Err(Error::internal(format!(

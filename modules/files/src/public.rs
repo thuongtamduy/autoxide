@@ -41,7 +41,7 @@ use uuid::Uuid;
 
 use crate::api::{PublicFile, PublicThumbnail};
 use crate::downloads::Download;
-use crate::entity::{AttachmentRow, FileRow, VariantRow};
+use crate::entity::{FileRow, VariantRow};
 use crate::events;
 use crate::permissions::{FILES_SHARE, FILES_SHARE_PERMANENT};
 use crate::range::RangeRequest;
@@ -160,14 +160,6 @@ impl FileService {
             .into_iter()
             .next()
             .ok_or_else(|| Error::internal("locked file row vanished"))?;
-        // Rút lại là rút với mọi bản ghi mượn, kể cả bản ghi được đọc tiếp sau một lượt gộp khách.
-        transaction
-            .update::<AttachmentRow>()
-            .set(AttachmentRow::LENT_ELSEWHERE, None)
-            .filter(AttachmentRow::FILE_ID.eq(id))
-            .filter(AttachmentRow::BORROWED.is_not_null())
-            .exec()
-            .await?;
         let event = events::FileUnpublished {
             file_id: file.id,
             file: details(&file),

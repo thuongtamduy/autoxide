@@ -33,18 +33,16 @@ pub(crate) struct Presence {
 impl AccountPresence for Presence {
     async fn gone(&self, tenant: &TenantContext, user_ids: &[Uuid]) -> Result<Vec<Uuid>, Error> {
         // Cần bằng chứng đã xoá: không thấy tài khoản có thể chỉ vì khách của nó bị xoá hẳn. Hỏi trước vì rẻ, và hầu như luôn là không ai.
-        if user_ids.is_empty()
-            || counting_for(&self.tenants, tenant, user_ids).await?.people.is_empty()
-        {
+        if user_ids.is_empty() {
             return Ok(Vec::new());
         }
-        // Không đoán khách nhà theo cây khách: khách có thể đã gộp hay tách từ lúc dữ liệu được ghi. Mỗi database một lần tra theo khoá
-        // chính (`auth_user.id`). Bằng chứng đọc lại sau khi mở: một lượt gộp vừa xong trước đó có thể đã làm nó hết tính.
-        let homes = self.tenants.tenant_homes(&HOME_TENANT).await?;
         let counting = counting_for(&self.tenants, tenant, user_ids).await?;
         if counting.people.is_empty() {
             return Ok(Vec::new());
         }
+        // Không đoán khách nhà theo cây khách: bản 0.9 có thể đã tách hay gộp khách từ lúc dữ liệu được ghi. Mỗi database một lần tra theo
+        // khoá chính (`auth_user.id`).
+        let homes = self.tenants.tenant_homes(&HOME_TENANT).await?;
         let people: Vec<Uuid> =
             user_ids.iter().copied().filter(|id| counting.people.contains(id)).collect();
         let gone = without_account(homes, people.clone()).await?;
@@ -93,7 +91,7 @@ impl AccountPresence for Presence {
             return Ok(false);
         }
         // Dấu để lại thì lượt quét dọn cả thứ ghi muộn. Còn tài khoản ở đâu đó thì không để: mai kia họ trở lại đây làm việc hay mua hàng, rồi
-        // xoá tài khoản ở khách kia, dấu cũ sẽ xoá luôn dữ liệu mới. Chưa biết (khách đang dời, một database lỗi) thì coi như còn tài khoản,
+        // xoá tài khoản ở khách kia, dấu cũ sẽ xoá luôn dữ liệu mới. Chưa biết (một database lỗi) thì coi như còn tài khoản,
         // không bắt người xin xoá phải chờ.
         let nowhere = match self.nowhere(user_id).await {
             Ok(nowhere) => nowhere,

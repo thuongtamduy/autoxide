@@ -3,7 +3,7 @@
 use super::*;
 use crate::data::tenancy::directory::DatabaseSweep;
 
-/// Every place a tenant with data lives, one database at a time, for a question whose answer "nowhere" leads to
+/// Every place a tenant in use lives, one database at a time, for a question whose answer "nowhere" leads to
 /// something that cannot be undone. From [`TenantDirectory::tenant_homes`](crate::tenancy::TenantDirectory::tenant_homes).
 ///
 /// Look the rows up in each [`next`](Self::next) database, count only those of the tenants [`living`](Self::living)
@@ -23,8 +23,9 @@ impl std::fmt::Debug for TenantHomes {
     }
 }
 
-// Trạng thái của khách không còn dữ liệu.
-const EMPTY: &str = "deleted";
+// Trạng thái của khách không còn ai sống ở đó: đã xoá hẳn, hay đặt riêng chờ xoá hẳn và không bao giờ mở lại (database của
+// nó có thể đã gỡ: khách mà bản 0.9 đã gộp đi).
+const EMPTY: [&str; 2] = ["deleted", "abandoned"];
 
 impl TenantHomes {
     pub(crate) async fn open(
@@ -38,7 +39,7 @@ impl TenantHomes {
             .distinct()
             .column(Alias::new("placement_id"))
             .from(Alias::new("kernel_tenants"))
-            .and_where(Expr::col(Alias::new("status")).ne(EMPTY))
+            .and_where(Expr::col(Alias::new("status")).is_not_in(EMPTY))
             .order_by(Alias::new("placement_id"), sea_orm::sea_query::Order::Asc)
             .to_owned();
         // Database điều khiển luôn được hỏi: khách mặc định ở đó.
@@ -68,7 +69,7 @@ impl TenantHomes {
     }
 
     /// Which of `tenants` have their data at `place` now: not a tenant whose data is elsewhere, nor one
-    /// erased.
+    /// erased or set aside to be.
     pub async fn living(
         &self,
         place: &DatabaseSweep,
@@ -83,7 +84,7 @@ impl TenantHomes {
             .from(Alias::new("kernel_tenants"))
             .and_where(Expr::col(Alias::new("id")).is_in(tenants))
             .and_where(Expr::col(Alias::new("placement_id")).eq(place.placement().as_uuid()))
-            .and_where(Expr::col(Alias::new("status")).ne(EMPTY))
+            .and_where(Expr::col(Alias::new("status")).is_not_in(EMPTY))
             .to_owned();
         let rows = self.registry.control().write().query_all(&select).await?;
         rows.iter().map(|row| Ok(row.try_get::<Uuid>("", "id")?)).collect()

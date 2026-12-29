@@ -174,7 +174,7 @@ pub(crate) async fn holds_any_role(
 }
 
 /// Bộ đếm thật cho job đối soát của `plans`: số người khác nhau giữ role ở khách. Đọc bản vừa commit: kernel đếm lại
-/// ngay sau khi gộp khách hay đổi ghế, bản sao trễ thì đếm thiếu và sổ hạn mức nhận số sai.
+/// ngay sau khi đổi ghế, bản sao trễ thì đếm thiếu và sổ hạn mức nhận số sai.
 pub(crate) struct MemberCounter;
 
 #[autoxide_kernel::async_trait]

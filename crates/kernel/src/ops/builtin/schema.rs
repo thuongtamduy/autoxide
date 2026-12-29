@@ -7,17 +7,19 @@
 
 mod bulk;
 mod control;
+mod dropped;
 mod tenant;
 
 use crate::db::{MigrationDb, SqlQueries as _};
 use crate::error::Error;
-use crate::migration::{Alter, DataStep, HelperTable, Index, Migration, Plan, Table, schema};
+use crate::migration::{Alter, DataStep, HelperTable, Index, Migration, Plan, schema};
 use crate::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT};
 use crate::time::Timestamp;
 
 use super::NAME;
 
 pub(crate) use bulk::{ImportErrorParams, RowExportFilters, RowExports};
+pub(crate) use dropped::DropRelocation;
 
 /// Helper tables of the kernel module itself: `kernel.setting_changed` and the other kernel events, the kernel's jobs
 /// (`kernel.verify_domains`…), the shared rate-limit counters.
@@ -246,8 +248,8 @@ impl Migration for RetainedDataKeys {
     }
 }
 
-/// The marks of merges whose copy is committed (`tenancy::relocate::combine`), with the rows per table (`tables`, JSON):
-/// written in the transaction that copies them, deleted when the merge ends.
+/// The marks of merges whose copy is committed, with the rows per table (`tables`, JSON). Dropped again by
+/// [`DropRelocation`].
 pub(crate) struct RelocationMerges;
 
 impl Migration for RelocationMerges {
@@ -256,14 +258,7 @@ impl Migration for RelocationMerges {
     }
 
     fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new("kernel_relocation_merges")
-                .column(schema::uuid("tenant_id"))
-                .column(schema::uuid("relocation_id"))
-                .column(schema::text("tables"))
-                .column(schema::timestamp_with_time_zone("created_at"))
-                .primary_key(["tenant_id", "relocation_id"]),
-        );
+        dropped::merges(plan);
     }
 
     fn down(&self, plan: &mut Plan) {

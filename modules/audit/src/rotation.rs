@@ -91,10 +91,7 @@ impl TaskRun for RotateChainKeys {
         }
         let (mut rotated, mut resumed, mut resigned, mut failed) = (0, Vec::new(), 0, Vec::new());
         for tenant in self.probe.tenants.every_tenant(&ROTATE_CHAIN_KEYS).await? {
-            if !matches!(
-                tenant.status(),
-                TenantStatus::Active | TenantStatus::Suspended | TenantStatus::Maintenance
-            ) {
+            if !matches!(tenant.status(), TenantStatus::Active | TenantStatus::Suspended) {
                 continue;
             }
             // Một khách lỗi không chặn khách khác: báo ở cuối (chạy lại thì khách đã xong chỉ xoay thêm lần nữa).

@@ -31,7 +31,6 @@ mod permissions;
 mod processors;
 mod public;
 mod range;
-mod relocation;
 mod retention;
 mod scan;
 mod service;
@@ -57,7 +56,6 @@ use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::unstable::storage::Storage;
-use autoxide_kernel::unstable::tenancy::RelocationCheck;
 
 use crate::config::{Backend, FilesConfig};
 use crate::service::FileService;
@@ -139,9 +137,6 @@ impl Module for FilesModule {
             RecordInfo::of::<entity::AttachmentRow>(),
             RecordInfo::of::<entity::EvidenceRow>(),
         ])
-        // Tách / gộp khách: file đi theo bản ghi giữ nó; nội dung được kernel chép theo khoá
-        // `tenants/<khách>/<thư mục>/<ID file>/…` (`relocation.rs`).
-        .relocation(relocation::relocation())
         .permissions(permissions::all())
         .tenant_settings([tenant_limits::ALLOWED_TYPES, tenant_limits::MAX_BYTES])
         .retention(retention::policies(self.config.as_ref()))
@@ -231,7 +226,6 @@ impl Module for FilesModule {
         // Một lần quét chạy tới hạn cấu hình (gửi cả file); cho job thêm một phút để ghi kết quả.
         let scan_limit = config.scan.timeout + std::time::Duration::from_secs(60);
         let trash = service.trash.clone();
-        context.contribute::<dyn RelocationCheck>(Arc::new(relocation::FilesFollowRecords))?;
         context.usage_counter(&service::STORAGE_LIMIT, Arc::new(service::StorageCounter))?;
         // Ô tìm chung (`GET /api/v1/kernel/find`) và trang tổng quan (`GET /api/v1/kernel/figures`).
         context.contribute::<dyn autoxide_kernel::find::FinderSource>(Arc::new(find::Files))?;
@@ -359,8 +353,6 @@ impl Module for FilesModule {
             let opener = store::Opener { ambient: config.s3_ambient.clone() };
             context.share_storage(storage.clone(), Some(Arc::new(opener)));
         }
-        // Bảng của module tắt vẫn đi theo lượt tách / gộp: trạng thái ẩn, công khai vẫn phải đúng.
-        context.relocation_check(Arc::new(relocation::FilesFollowRecords));
         context.personal_data(Arc::new(service::DormantPrivacy { storage: storage.clone() }))?;
         context.on_user_deleted(Arc::new(service::DormantPrivacy { storage }))
     }

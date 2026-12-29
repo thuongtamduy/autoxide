@@ -93,8 +93,6 @@ mod member_export;
 mod member_export_tests;
 #[cfg(test)]
 mod member_seat_tests;
-mod merge_access;
-mod merge_providers;
 mod mfa;
 mod migration;
 mod navigation;
@@ -140,7 +138,6 @@ mod recovery;
 #[cfg(test)]
 pub(crate) mod registration_tests;
 mod registrations;
-mod relocation;
 mod reset;
 mod resource;
 mod retention;
@@ -165,7 +162,6 @@ mod session;
 #[cfg(test)]
 mod session_lifetime_tests;
 mod settings;
-mod split_access;
 #[cfg(test)]
 mod sso_only_tests;
 mod step_up;
@@ -225,7 +221,7 @@ struct AuthModule {
 }
 
 // Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
-// gì cần service (endpoint, tool MCP, job, event nghe, kiểm tra của `doctor`, hook tách khách, trait cho module khác).
+// gì cần service (endpoint, tool MCP, job, event nghe, kiểm tra của `doctor`, trait cho module khác).
 impl Module for AuthModule {
     fn manifest(&self) -> Manifest {
         Manifest::new(
@@ -274,8 +270,18 @@ impl Module for AuthModule {
             )
         })
         .navigation(navigation::navigation())
-        // Tách / gộp khách: chính sách ở `relocation.rs`; hook chép rào quyền đóng góp trong `start`.
-        .relocation(relocation::relocation())
+        // Nút của các bảng này quyết định ai được làm gì: lệnh gắn lại bản ghi ngoài cây không bao giờ đụng tới chúng.
+        .access_scoped([
+            "auth_api_key",
+            "auth_user_role",
+            "auth_invitation",
+            "auth_delegation",
+            "auth_scim_group_mappings",
+            "auth_scim_grants",
+            "auth_role_activations",
+        ])
+        .sealed("auth_totp", "secret", "auth.totp_secret", "id")
+        .sealed("auth_oidc_provider", "client_secret", "auth.oidc_client_secret", "id")
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -473,14 +479,6 @@ impl Module for AuthModule {
             context.permissions().clone(),
             outbox.clone(),
         ));
-        // Gộp khách không mở rộng quyền hay cách đăng nhập của khách nhận, không đưa nó vượt trần tài khoản dịch vụ.
-        context.contribute::<dyn autoxide_kernel::unstable::tenancy::RelocationCheck>(Arc::new(
-            merge_access::MergeAccess {
-                catalog: context.permissions().clone(),
-                guardrails: guardrails.clone(),
-                policy: policy.clone(),
-            },
-        ))?;
         // Máy chủ uỷ quyền OAuth cho client MCP: bật khi có public URL và trang
         // consent; kernel phục vụ tài liệu khám phá từ metadata nó công bố.
         let public_url = context

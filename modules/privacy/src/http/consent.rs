@@ -70,8 +70,7 @@ pub(crate) struct PurposeRequest {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdatePurposeRequest {
-    /// A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before
-    /// merging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same
+    /// A new key, 1 to 100 lowercase letters, digits, `_` or `.`: only for a purpose turned off (or turned off in the same
     /// request). Modules that ask by the old key get `privacy.purpose_not_found` afterwards. Every consent stops
     /// counting: publish a new notice version, then ask again.
     pub key: Option<String>,
@@ -96,8 +95,8 @@ pub(crate) struct NoticeRequest {
     /// `true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so
     /// consents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier
     /// consents keep counting, unless the key changed after the previous version (then the stored `reconsent` is
-    /// `true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a
-    /// merged tenant, or changes `legal_basis`.
+    /// `true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use was published by
+    /// another tenant (`inherited`), or changes `legal_basis`.
     pub reconsent: Option<bool>,
     /// See `legal_basis` of `POST /api/v1/privacy/purposes`; omitted: the basis of the notice in use.
     pub legal_basis: Option<String>,
@@ -212,7 +211,7 @@ pub(crate) struct PublicNoticeResponse {
     params(("key" = String, Path, description = "Key of the purpose.")),
     responses(
         (status = 200, description = "The notice in use.", body = Data<PublicNoticeResponse>),
-        (status = 404, description = "No purpose with this key, it is turned off, or its notice cannot take consent yet (published by a merged tenant, or the key changed since); code `privacy.purpose_not_found`.", body = Problem),
+        (status = 404, description = "No purpose with this key, it is turned off, or its notice cannot take consent yet (published by another tenant, or the key changed since); code `privacy.purpose_not_found`.", body = Problem),
     )
 )]
 pub(super) async fn get_public_notice(
@@ -506,7 +505,7 @@ pub(super) async fn list_my_consent_history(
         (status = 401, description = "Not signed in.", body = Problem),
         (status = 403, description = "The caller is a service account, which has no personal data of its own; code `privacy.not_a_person`. Or consent was given while the tenant is read-only; code `tenant_read_only`.", body = Problem),
         (status = 404, description = "No purpose with this id; code `privacy.purpose_not_found`.", body = Problem),
-        (status = 409, description = "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), a request of theirs to restrict or object still holds (`privacy.restriction_in_force`), or the approval cannot be used (`kernel.approval_invalid`).", body = Problem),
+        (status = 409, description = "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), another tenant published its notice (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), a request of theirs to restrict or object still holds (`privacy.restriction_in_force`), or the approval cannot be used (`kernel.approval_invalid`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -597,7 +596,7 @@ pub(super) async fn list_user_consent_history(
         (status = 200, description = "The person's consent to the purpose now.", body = Data<ConsentStateResponse>),
         (status = 403, description = "Missing permission `privacy.consents.record` (`permission_denied`), or held only below the root unit (`org_out_of_scope`). Or consent was given while the tenant is read-only; code `tenant_read_only`.", body = Problem),
         (status = 404, description = "No purpose with this id (`privacy.purpose_not_found`), or nobody known with this `user_id`: no account or registered subject, and no module of the tenant holds data about them, or the account was deleted (`privacy.subject_not_found`).", body = Problem),
-        (status = 409, description = "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), a request of theirs to restrict or object still holds (`privacy.restriction_in_force`), or the approval cannot be used (`kernel.approval_invalid`).", body = Problem),
+        (status = 409, description = "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), another tenant published its notice (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), a request of theirs to restrict or object still holds (`privacy.restriction_in_force`), or the approval cannot be used (`kernel.approval_invalid`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]

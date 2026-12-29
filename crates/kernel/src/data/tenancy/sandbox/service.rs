@@ -424,8 +424,8 @@ impl TenantSandboxes {
         let source_id = row.sandbox_of.ok_or_else(|| Error::internal("a sandbox has no source"))?;
         let source = self.registry.tenant(TenantId::from_uuid(source_id)).await?;
         if let Err(error) = self.admin.provision(Actor::system(), &sandbox_id.to_string()).await {
-            // Bị bỏ dở giữa chừng (tạm khoá để xoá hẳn, đã xoá / gộp): job xong, không thử lại. Trạng thái tạm khác
-            // (đang dời, tách / gộp): lỗi, job thử lại sau.
+            // Bị bỏ dở giữa chừng (tạm khoá để xoá hẳn, đã xoá): job xong, không thử lại. Trạng thái khác: lỗi, job
+            // thử lại sau.
             let now = self
                 .plane()
                 .read_latest()
@@ -509,13 +509,10 @@ impl TenantSandboxes {
     async fn remove(&self, row: SandboxRow, actor: Actor, reason: &str) -> Result<(), Error> {
         let id = row.id;
         // Khách chưa dựng xong xoá hẳn được ngay (không đổi trạng thái tay được); khách khác tạm khoá trước.
-        let erasable_now = [
-            TenantStatus::Suspended,
-            TenantStatus::Provisioning,
-            TenantStatus::Abandoned,
-        ]
-        .iter()
-        .any(|status| row.status == status.as_str());
+        let erasable_now =
+            [TenantStatus::Suspended, TenantStatus::Provisioning, TenantStatus::Abandoned]
+                .iter()
+                .any(|status| row.status == status.as_str());
         if !erasable_now {
             let changes = TenantChanges {
                 status: Some(TenantStatus::Suspended.as_str().to_owned()),

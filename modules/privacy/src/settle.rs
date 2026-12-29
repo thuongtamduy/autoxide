@@ -22,7 +22,6 @@ use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::held::put_off;
 use crate::service::PrivacyService;
 
 /// Loại job.
@@ -66,6 +65,6 @@ impl JobHandler for Settler {
             .tenant
             .as_ref()
             .ok_or_else(|| Error::internal("privacy: a settle job without a tenant"))?;
-        self.0.forget_gone(tenant, &[user_id]).await.map_err(put_off).map(|_| ())
+        self.0.forget_gone(tenant, &[user_id]).await.map(|_| ())
     }
 }

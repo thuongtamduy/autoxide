@@ -16,7 +16,6 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::accounts::AccountPresence;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
-use autoxide_kernel::unstable::job::Deferred;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -310,31 +309,28 @@ async fn goi_khong_co_module_van_don_va_dong() {
     .unwrap();
 }
 
-/// Không hỏi được ai còn tài khoản (khách đang dời, module tài khoản lỗi): yêu cầu của người đã xoá, không còn job nào của nó, vẫn được lượt
+/// Không hỏi được ai còn tài khoản (module tài khoản lỗi): yêu cầu của người đã xoá, không còn job nào của nó, vẫn được lượt
 /// quét đóng, dù lượt đó đã hỏi và không được trả lời.
 #[tokio::test]
 async fn khong_hoi_duoc_tai_khoan_van_dong_yeu_cau() {
-    for broken in [false, true] {
-        TestDatabase::run(async |test| {
-            let (app, _, gate) = start(test, Shelf::default()).await;
-            // Như module đang tắt lúc event tới: dọn mà không xếp job.
-            let (tenant, ada) = (app.tenant("acme").await.unwrap(), Uuid::from_u128(ADA));
-            let event = Uuid::now_v7();
-            crate::forget::forget_user(None, None, &tenant, ada, event).await.unwrap();
-            assert_eq!(requests(&app, ADA).await[0].1, "received");
-            let held = if broken { &gate.broken } else { &gate.moving };
-            held.store(true, Ordering::SeqCst);
-            // Dòng của Bob phải cũ hơn một ngày thì lượt quét mới hỏi tới; giờ máy đang chạy test không được quyết điều đó.
-            app.clock().advance(Duration::from_hours(25));
-            let asked = gate.questions.load(Ordering::SeqCst);
-            hours(&app, 30).await;
-            assert!(gate.questions.load(Ordering::SeqCst) > asked, "lượt quét đã hỏi");
-            assert_eq!(requests(&app, ADA).await[0].1, "completed", "broken: {broken}");
-            assert_eq!(requests(&app, BOB).await[0].1, "received", "chưa biết Bob còn không");
-        })
-        .await
-        .unwrap();
-    }
+    TestDatabase::run(async |test| {
+        let (app, _, gate) = start(test, Shelf::default()).await;
+        // Như module đang tắt lúc event tới: dọn mà không xếp job.
+        let (tenant, ada) = (app.tenant("acme").await.unwrap(), Uuid::from_u128(ADA));
+        let event = Uuid::now_v7();
+        crate::forget::forget_user(None, None, &tenant, ada, event).await.unwrap();
+        assert_eq!(requests(&app, ADA).await[0].1, "received");
+        gate.broken.store(true, Ordering::SeqCst);
+        // Dòng của Bob phải cũ hơn một ngày thì lượt quét mới hỏi tới; giờ máy đang chạy test không được quyết điều đó.
+        app.clock().advance(Duration::from_hours(25));
+        let asked = gate.questions.load(Ordering::SeqCst);
+        hours(&app, 30).await;
+        assert!(gate.questions.load(Ordering::SeqCst) > asked, "lượt quét đã hỏi");
+        assert_eq!(requests(&app, ADA).await[0].1, "completed");
+        assert_eq!(requests(&app, BOB).await[0].1, "received", "chưa biết Bob còn không");
+    })
+    .await
+    .unwrap();
 }
 
 /// Nhiều người chờ mà bản xuất của ai cũng rất chậm: lượt quét không đợi ai, xếp cho mỗi người một job, và vẫn đi tìm người không còn tài
@@ -432,21 +428,14 @@ async fn luot_quet_xep_lai_mot_job_cho() {
     .unwrap();
 }
 
-/// Chờ lâu thì hỏi thưa dần; lỗi "khách đang dời" nêu lúc bắt đầu thì tính từ lúc đó, lỗi khác không thành hoãn.
+/// Chờ lâu thì hỏi thưa dần.
 #[test]
 fn hoan_thua_dan() {
     let wait = |ago: Duration| {
         let now = Timestamp::now();
-        let at = crate::held::wait(crate::held::MODULES, now - ago).at();
-        at.as_unix_seconds() - now.as_unix_seconds()
+        crate::held::wait(now - ago).at().as_unix_seconds() - now.as_unix_seconds()
     };
     assert!((14..=16).contains(&wait(Duration::ZERO)));
     assert!((599..=601).contains(&wait(Duration::from_hours(2))));
     assert!((3599..=3601).contains(&wait(Duration::from_hours(25))));
-    let since = Timestamp::now() - Duration::from_hours(30);
-    let moving = Error::unavailable(crate::accounts::TENANTS_MOVING, "Moving since {since}.")
-        .with_param("since", format!("{since:?}"));
-    let put_off = Deferred::of(&crate::held::put_off(moving)).unwrap();
-    assert!(put_off.at() > Timestamp::now() + Duration::from_mins(50));
-    assert!(Deferred::of(&crate::held::put_off(Error::internal("down"))).is_none());
 }

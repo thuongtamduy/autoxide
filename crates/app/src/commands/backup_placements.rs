@@ -35,8 +35,7 @@ pub(crate) const PLACEMENTS_DIR: &str = "placements";
 /// đã backup (ghi vào manifest của database chính, viết sau cùng).
 ///
 /// Đọc sổ placement của database chính: database chính đi sau chương trình này quá xa (sổ có cột chương trình chưa
-/// biết hay thiếu cột) thì báo rõ. Đừng chuyển / tách / gộp khách trong lúc chạy: một khách chuyển giữa hai placement
-/// có thể có mặt ở cả hai bản hay ở không bản nào.
+/// biết hay thiếu cột) thì báo rõ.
 pub(crate) async fn write_all(
     runtime: &Runtime,
     modules: &[&str],

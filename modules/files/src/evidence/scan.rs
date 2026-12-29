@@ -76,9 +76,9 @@ impl FileService {
 
     /// Trên database của `sweep` (mọi khách), xếp lượt quét cho thứ chưa rõ kết quả mà không lượt quét nào sẽ tới ([`settle_waiting`]):
     ///
-    /// - file chờ quét mà chưa ai xếp job (đóng lại lúc gộp khách, `scan/merge.rs`);
+    /// - file chờ quét mà chưa ai xếp job (dòng từ bản 0.9: `scan_id` trống);
     /// - chứng cứ chưa rõ ([`UNRESOLVED`]) mà file gốc có mặt với một kết quả khác;
-    /// - chứng cứ chờ quét mà file gốc không có ở khách này, và không biết job nào sẽ tới ([`await_new_scans`]) hay lần quét nó chờ đã quá hạn
+    /// - chứng cứ chờ quét mà file gốc không có ở khách này, và không biết job nào sẽ tới hay lần quét nó chờ đã quá hạn
     ///   lúc `now` (tiến trình chết).
     ///
     /// [`settle_waiting`]: Self::settle_waiting
@@ -287,7 +287,7 @@ impl FileService {
 }
 
 /// Khoá mọi bản giữ của file `file` theo ID, trước một lệnh sửa nhiều bản: mọi lệnh sửa chứng cứ khoá theo cùng thứ tự nên không khoá chéo
-/// nhau trên Postgres (một `UPDATE` khoá theo thứ tự nó gặp dòng). Lượt gộp khách thì không cần: hai khách đang đóng băng, không ai khác ghi.
+/// nhau trên Postgres (một `UPDATE` khoá theo thứ tự nó gặp dòng).
 async fn lock_held(transaction: &TenantTx, file: Uuid) -> Result<(), Error> {
     let held = transaction.find::<EvidenceRow>().filter(EvidenceRow::FILE_ID.eq(file));
     held.order_asc(EvidenceRow::ID).for_update().all().await.map(drop)
@@ -351,18 +351,6 @@ pub(crate) async fn await_scan(
         .update::<EvidenceRow>()
         .set(EvidenceRow::SCAN_ID, Some(scan_id))
         .filter(EvidenceRow::FILE_ID.eq(file))
-        .filter(EvidenceRow::SCAN_STATUS.is_in(UNRESOLVED.map(str::to_owned)))
-        .exec()
-        .await
-        .map(drop)
-}
-
-/// Tách / gộp khách, trong transaction ở khách `side`: job quét đi theo dòng file, nên không biết chứng cứ chưa rõ kết quả còn job của nó hay
-/// không; và kết quả sạch của lần quét xin trước lượt gộp không nói gì về điều khách kia biết. Bỏ mã lần quét: file gốc có ở đây thì kết quả
-/// của nó đi theo, không thì lượt dọn kế tiếp xếp một lần quét mới cho bản chờ quét, còn bản quét hỏng chờ người quản lý.
-pub(crate) async fn await_new_scans(side: &TenantTx) -> Result<(), Error> {
-    side.update::<EvidenceRow>()
-        .set(EvidenceRow::SCAN_ID, None::<Uuid>)
         .filter(EvidenceRow::SCAN_STATUS.is_in(UNRESOLVED.map(str::to_owned)))
         .exec()
         .await

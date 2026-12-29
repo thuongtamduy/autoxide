@@ -278,10 +278,9 @@ impl TenantAdmin {
         if let Some(keys) = self.data_keys() {
             keys.retain(&database, tenant_id, &retained_keys).await?;
         }
-        let tables =
-            crate::transfer::TenantTables::read(&database, &modules, &control_plane)
-                .await
-                .map_err(|error| Error::internal(error.to_string()))?;
+        let tables = crate::transfer::TenantTables::read(&database, &modules, &control_plane)
+            .await
+            .map_err(|error| Error::internal(error.to_string()))?;
         let keep = |table: &str| retained.contains(&table);
         let data_keys = crate::security::keys::schema::DATA_KEYS;
         let at_control = self.at_control(&database).await?;
@@ -334,8 +333,7 @@ impl TenantAdmin {
         held.check(&tx).await?;
         tx.execute(&exports).await?;
         tx.commit().await?;
-        let files =
-            delete_tenant_files(self.registry(), row.id, row.placement_id, held).await?;
+        let files = delete_tenant_files(self.registry(), row.id, row.placement_id, held).await?;
         // Huỷ khoá của khách: dữ liệu mã hoá bằng nó trong mọi bản backup cũ không mở được nữa. Sau khi
         // xoá dòng: lỗi ở đây thì khách vẫn `suspended`, gọi xoá lần nữa làm tiếp.
         if let Some(keys) = self.data_keys() {

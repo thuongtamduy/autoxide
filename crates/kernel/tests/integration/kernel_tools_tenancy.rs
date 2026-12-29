@@ -23,13 +23,12 @@ impl Module for Demo {
     }
 }
 
-const STAFF: [&str; 6] = [
+const STAFF: [&str; 5] = [
     "kernel.tenants.read",
     "kernel.tenants.manage",
     "kernel.tenants.delete",
     "kernel.tenants.operate",
     "kernel.placements.read",
-    "kernel.tenants.relocate",
 ];
 
 async fn call(client: &McpClient, name: &str, arguments: Value) -> Value {

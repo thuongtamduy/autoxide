@@ -19,8 +19,7 @@ impl TenantAdmin {
             return keys.init_tenant(self.registry.default_tenant().database(), id).await;
         }
         let row = self.latest(id.as_uuid()).await?;
-        let at =
-            self.registry.placement_database(PlacementId::from_uuid(row.placement_id)).await?;
+        let at = self.registry.placement_database(PlacementId::from_uuid(row.placement_id)).await?;
         // Đã ghi nhận khoá: lần khởi tạo chỉ kiểm, không ghi gì.
         if keys.tenant_key_state(&at, id).await? != TenantKeyState::None {
             return keys.init_tenant(&at, id).await;

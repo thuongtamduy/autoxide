@@ -408,7 +408,7 @@ async fn khach_da_bo_khong_con_giu_goi() {
             .await
             .unwrap();
         assert_eq!(assign.json()["code"], "tenant_not_found");
-        // Sandbox bị xoá: xoá gói của khách đã gộp được, dòng gán gói của nó đi theo.
+        // Sandbox bị xoá: xoá gói của khách đã bỏ được, dòng gán gói của nó đi theo.
         sql("UPDATE kernel_tenants SET status = 'deleted' WHERE slug = 'b2' AND sandbox_of = :origin").await;
         send(&app, "DELETE", "/api/v1/kernel/plans/one", None).await;
         // Job bảo trì gỡ gán gói và sổ của b1: không còn khách nào gần hạn mức, gói `two` xoá được.
@@ -428,7 +428,7 @@ async fn khach_da_bo_khong_con_giu_goi() {
             .all()
             .await
             .unwrap();
-        assert_eq!(left, [(0,)], "sổ lượng dùng của khách đã gộp đã gỡ");
+        assert_eq!(left, [(0,)], "sổ lượng dùng của khách đã bỏ đã gỡ");
         let assigned: Vec<(i64,)> = autoxide_testkit::all_tenants(app.database())
             .read()
             .sql("SELECT COUNT(*) FROM kernel_tenant_plans")
@@ -557,9 +557,7 @@ async fn khach_da_di_hay_bo_do_khong_nhan_goi_ke_ca_khi_ban_doc_tre() {
         // Bản đọc dừng ở đây: mọi khách còn `active` với `read()`.
         test.freeze_reads(app.database()).await.unwrap();
         let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
-        for (slug, status) in
-            [("acme", "abandoned"), ("b1", "abandoned"), ("b2", "deleted")]
-        {
+        for (slug, status) in [("acme", "abandoned"), ("b1", "abandoned"), ("b2", "deleted")] {
             write
                 .sql("UPDATE kernel_tenants SET status = :status WHERE slug = :slug")
                 .bind("status", status.to_owned())

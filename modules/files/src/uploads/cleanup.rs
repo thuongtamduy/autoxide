@@ -212,7 +212,7 @@ impl FileService {
         Ok(removed)
     }
 
-    /// Xoá dòng của lượt đã kết thúc quá [`KEEP_ENDED`], mỗi khách một transaction: khách đang dời thì để lần sau ([`open_to_sweep`]), khách lỗi
+    /// Xoá dòng của lượt đã kết thúc quá [`KEEP_ENDED`], mỗi khách một transaction: khách đang nâng cấp thì để lần sau ([`open_to_sweep`]), khách lỗi
     /// không chặn khách khác.
     async fn sweep_ended(
         &self,
@@ -300,8 +300,8 @@ impl Swept {
     }
 }
 
-/// Khách `tenant` để một lượt dọn của cả máy chủ ghi vào. `None`: để lần sau, khách đang tách, gộp, dời — dòng (kể cả job) thêm hay xoá lúc
-/// đó làm số dòng hai bên lệch nhau và lượt dời phải chép lại. Khách tạm khoá thì vẫn dọn. Lỗi: khách không còn trong sổ, hay chưa mở được
+/// Khách `tenant` để một lượt dọn của cả máy chủ ghi vào. `None`: để lần sau, khách đang tạo dở hay database của nó đang
+/// nâng cấp. Khách tạm khoá thì vẫn dọn. Lỗi: khách không còn trong sổ, hay chưa mở được
 /// database của nó.
 pub(crate) async fn open_to_sweep(
     tenants: &TenantDirectory,

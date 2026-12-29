@@ -73,7 +73,7 @@ impl EventHandler for ErasedTenant {
             )));
         }
         let cleared = clear(&tenant, BATCH).await?;
-        // Khách không còn dòng audit nào (đã gộp đi, hay chưa từng có dòng): job dọn không tìm lại nó (chỉ theo đầu chuỗi có
+        // Khách không còn dòng audit nào (bản 0.9 đã gộp nó đi, hay chưa từng có dòng): job dọn không tìm lại nó (chỉ theo đầu chuỗi có
         // dòng), nên bỏ khoá giữ lại và đầu chuỗi ngay.
         finish_if_empty(&tenant, &self.keys.for_tenant(&tenant)).await?;
         tracing::info!(tenant_id = %gone, rows = cleared, "audit entries of an erased tenant cleared");

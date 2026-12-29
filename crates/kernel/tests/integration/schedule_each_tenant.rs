@@ -151,7 +151,7 @@ fn once(tenants: &[TenantId]) -> BTreeMap<TenantId, usize> {
     tenants.iter().map(|tenant| (*tenant, 1)).collect()
 }
 
-/// Sửa thẳng một cột của khách trong sổ khách (thay cho bước của lượt dời / người vận hành).
+/// Sửa thẳng một cột của khách trong sổ khách (thay cho người vận hành).
 async fn change(app: &TestApp, tenant: TenantId, column: &str, value: sea_orm::Value) {
     let update = Query::update()
         .table(Alias::new("kernel_tenants"))

@@ -25,7 +25,6 @@ pub mod secrets;
 pub mod serve;
 pub mod task;
 pub mod tenant;
-mod tenant_relocate;
 mod tenant_settings;
 pub mod upgrade;
 pub mod user;

@@ -70,9 +70,8 @@ pub trait AccountPresence: Send + Sync {
     /// Whoever has an account again (a database was restored from an older backup) did not leave: the deletion recorded before stops
     /// counting, also once that account is gone with its tenant.
     ///
-    /// Reads the last commit of every database a tenant lives on: one that does not answer is an error, and so is a tenant
-    /// being moved, split or merged meanwhile (`503 kernel.tenants_moving`: ask again later). Ask in batches (up to about a
-    /// thousand), outside a transaction.
+    /// Reads the last commit of every database a tenant lives on: one that does not answer is an error. Ask in batches (up
+    /// to about a thousand), outside a transaction.
     async fn gone(&self, tenant: &TenantContext, user_ids: &[Uuid]) -> Result<Vec<Uuid>, Error>;
 
     /// Has every module of `tenant` delete what it keeps about those of `user_ids` who are [`gone`](Self::gone), and

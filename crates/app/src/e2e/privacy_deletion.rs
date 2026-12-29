@@ -9,7 +9,6 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::accounts::{AccountLockOut, AccountPresence};
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::tenancy::TenantMoves;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
 use sea_orm::ConnectionTrait as _;
@@ -417,53 +416,4 @@ pub(super) async fn deleted_account(tenant: &TenantContext, user: Uuid) {
         .values_panic([id.into(), user.into(), true.into(), true.into(), Timestamp::now().into()])
         .to_owned();
     write.execute(&insert).await.unwrap();
-}
-
-/// Lượt dời đang chạy thì chưa biết ai còn tài khoản; job của nó đã bỏ cuộc thì không dòng nào di chuyển nữa, và nơi khách đang đặt vẫn nói
-/// đúng ai còn: người còn sống không bị dọn, người đã mất thì được dọn. Chạy tiếp lượt dời thì lại chờ.
-#[tokio::test]
-async fn luot_doi_da_bo_cuoc_khong_giu_viec_don() {
-    TestDatabase::run(async |test| {
-        let app =
-            build(builder(test).tenant_dedicated("far").tenant_dedicated("other").principal_in(
-                "far",
-                "dpo",
-                all(0xd90),
-            ))
-            .await;
-        app.skip_move_wait().await.unwrap();
-        let far = app.tenant("far").await.unwrap();
-        let alive = person(&app, &far, "alive", false).await;
-        let nobody = Uuid::now_v7();
-        let presence = app.api::<dyn AccountPresence>().unwrap();
-        let tenant = app.default_tenant();
-        deleted_account(&tenant, nobody).await;
-        let ask = async || presence.gone(&tenant, &[alive, nobody]).await;
-        assert_eq!(ask().await.unwrap(), [nobody]);
-
-        let moves = app.api::<TenantMoves>().unwrap();
-        let started = moves.start(Actor::system(), "far", "main", false, false).await.unwrap();
-        let moving = ask().await.unwrap_err();
-        assert_eq!(moving.code(), "kernel.tenants_moving", "{moving}");
-        let give_up = |gave_up: bool| {
-            Query::update()
-                .table(Alias::new("kernel_tenant_moves"))
-                .value(Alias::new("gave_up"), gave_up)
-                .value(Alias::new("updated_at"), Timestamp::now())
-                .and_where(Expr::col(Alias::new("id")).eq(started.id))
-                .to_owned()
-        };
-        app.database().write().execute(&give_up(true)).await.unwrap();
-        assert_eq!(ask().await.unwrap(), [nobody], "còn ở nơi cũ");
-        // Chép xong rồi mới bỏ cuộc: hai nơi cùng có dòng, sổ khách nói nơi nào đúng.
-        moves.step(started.id, "test").await.unwrap();
-        assert_eq!(ask().await.unwrap_err().code(), "kernel.tenants_moving", "đã chạy tiếp");
-        app.database().write().execute(&give_up(true)).await.unwrap();
-        assert_eq!(ask().await.unwrap(), [nobody]);
-        let done = moves.run(started.id, "test").await.unwrap();
-        assert_eq!(done.state, "done");
-        assert_eq!(ask().await.unwrap(), [nobody], "đã sang nơi mới");
-    })
-    .await
-    .unwrap();
 }

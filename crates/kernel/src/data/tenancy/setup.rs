@@ -109,7 +109,9 @@ impl TenantSetup {
     }
 
     fn get(&self) -> Result<&Setup, Error> {
-        self.0.get().ok_or_else(|| Error::internal("the tenant setup is used before modules started"))
+        self.0
+            .get()
+            .ok_or_else(|| Error::internal("the tenant setup is used before modules started"))
     }
 
     /// Every module's names, the turned-off modules too, and the control-plane tables: what deleting and exporting a

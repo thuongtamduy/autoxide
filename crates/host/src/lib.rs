@@ -10,7 +10,7 @@ pub mod logging;
 pub mod metrics;
 pub mod telemetry;
 
-// Phần chỉ binary dùng mà chính kernel còn chạy (backup theo lịch, dời / tách khách, quản lý placement và migration
+// Phần chỉ binary dùng mà chính kernel còn chạy (backup theo lịch, quản lý placement và migration
 // của chúng, khoá migration) nên code nằm ở kernel, sau
 // feature `host` (`autoxide_kernel::host`). Binary viết `autoxide_host::backup::…`: chuyển code sang crate này về sau
 // không đổi đường dẫn nào của binary.

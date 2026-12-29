@@ -360,8 +360,7 @@ impl Dispatcher {
                 }
             };
             if event.tenant.placement() != placement {
-                let error =
-                    "the tenant's data is on another placement; this copy of the retry is not delivered";
+                let error = "the tenant's data is on another placement; this copy of the retry is not delivered";
                 deliveries::mark_dead(database, retry.id, error).await?;
                 continue;
             }

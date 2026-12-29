@@ -48,7 +48,7 @@ pub(crate) struct NewNotice {
 /// Thay đổi một mục đích; trường `None` giữ nguyên.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PurposeChanges {
-    /// Khoá mới: để gỡ trùng khoá trước khi gộp khách (module khác hỏi theo khoá cũ sẽ nhận `purpose_not_found`).
+    /// Khoá mới (module khác hỏi theo khoá cũ sẽ nhận `purpose_not_found`).
     pub key: Option<String>,
     pub name: Option<String>,
     pub description: Option<String>,
@@ -177,8 +177,8 @@ impl PrivacyService {
 
     /// Thông báo đang dùng của mục đích khoá `key`, cho người sắp đồng ý — kể cả người không đăng nhập (Luật 91/2025
     /// Điều 9 khoản 2: thông báo trước khi xử lý). `privacy.purpose_not_found`, như nhau (không cho biết khoá nào từng
-    /// có), khi không có, đã tắt, hay thông báo chưa dùng để đồng ý được (`consent::check_grantable`): do khách đã gộp
-    /// đăng (nêu bên kiểm soát khác) hay khoá đã đổi sau khi đăng.
+    /// có), khi không có, đã tắt, hay thông báo chưa dùng để đồng ý được (`consent::check_grantable`): do khách khác
+    /// đăng (`Purpose::controller_id`) hay khoá đã đổi sau khi đăng.
     pub(crate) async fn notice_in_use(
         &self,
         tenant: &TenantContext,
@@ -306,7 +306,7 @@ impl PrivacyService {
         if reconsent {
             after.consent_from_version = after.version;
         }
-        // Khách đăng thông báo thì là bên kiểm soát nêu trong đó (cả với mục đích chuyển sang từ khách đã gộp).
+        // Khách đăng thông báo thì là bên kiểm soát nêu trong đó.
         after.controller_id = controller;
         after.legal_basis = legal_basis.clone();
         after.updated_at = Timestamp::now();

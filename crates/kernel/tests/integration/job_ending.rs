@@ -201,7 +201,7 @@ async fn khach_dang_dung_khong_giu_cho_cua_khach_khac() {
         let app = TestApp::builder(test)
             .tenant("t")
             .tenant("other")
-                .module(Demo(queue.clone(), runner.clone()))
+            .module(Demo(queue.clone(), runner.clone()))
             .build()
             .await
             .unwrap();

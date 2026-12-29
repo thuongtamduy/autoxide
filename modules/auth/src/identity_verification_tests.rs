@@ -1,6 +1,6 @@
 //! Xác thực danh tính: hợp đồng `IdentityRecorder` (module nối nhà cung cấp ghi) và `AccountVerification::identities`
 //! (module khác hỏi) do `auth` cài; event không mang mã tham chiếu; khoá / xoá tài khoản, cách ly khách, đọc bản vừa
-//! commit, ghi đồng thời, đổi khoá gốc, gộp khách. REST và MCP: `identity_verification_http_tests`. Chạy trên SQLite và Postgres.
+//! commit, ghi đồng thời, đổi khoá gốc. REST và MCP: `identity_verification_http_tests`. Chạy trên SQLite và Postgres.
 
 use std::sync::Arc;
 
@@ -447,70 +447,6 @@ async fn ban_xuat_du_lieu_ca_nhan_co_xac_thuc_danh_tinh() {
                 "provider_reference_hash_kept": true,
             }])
         );
-    })
-    .await
-    .unwrap();
-}
-
-/// Gộp khách: xác thực đi theo tài khoản; mã tham chiếu băm bằng khoá của khách cũ nên không khớp ở khách mới.
-#[tokio::test]
-async fn gop_khach_thi_xac_thuc_di_theo_tai_khoan() {
-    use crate::service_account::merge_cap_tests::{SOURCE, TARGET, app, settle};
-    use autoxide_kernel::unstable::tenancy::{RelocationInput, RelocationKind, TenantRelocations};
-    TestDatabase::run(async |test| {
-        let app = app(test).await;
-        let (target, source) =
-            (app.tenant(TARGET).await.unwrap(), app.tenant(SOURCE).await.unwrap());
-        let users = crate::user::UserService::new(
-            crate::password::Passwords::new(),
-            autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-        );
-        let input = new_user("ada@example.com");
-        let ada = users.create(&source, Actor::system(), input).await.unwrap().id;
-        let identities = app.api::<dyn IdentityRecorder>().unwrap();
-        let accounts = app.api::<dyn AccountVerification>().unwrap();
-        let identity = owner(IdentityMethod::ElectronicId2, 0);
-        let (system, reference) = (Actor::system(), unattended(Some(REFERENCE)));
-        identities.record(&source, system, ada, identity.clone(), reference).await.unwrap();
-        assert!(identities.matches_reference(&source, ada, "acme", REFERENCE).await.unwrap());
-        assert_eq!(accounts.identities(&target, ada).await.unwrap(), []);
-        settle(&app).await;
-        // Tài khoản có ở cả hai khách (chép khi tách trước đó), mỗi bên tự xác thực lại: gộp không bị chặn, khách nhận
-        // giữ lần của mình.
-        let copied = users.create(&source, system, new_user("bob@example.com")).await.unwrap();
-        let mut row = {
-            use crate::user::entity::UserRow;
-            let read = source.db().read_latest();
-            read.find::<UserRow>().filter(UserRow::ID.eq(copied.id)).one().await.unwrap().unwrap()
-        };
-        row.tenant_id = autoxide_kernel::db::TenantKey::new(target.id());
-        let write = target.db().begin_write().await.unwrap();
-        write.insert(row).exec().await.unwrap();
-        write.commit().await.unwrap();
-        let later = owner(IdentityMethod::ElectronicId2, 30);
-        for (tenant, identity) in [(&source, &identity), (&target, &later)] {
-            identities
-                .record(tenant, system, copied.id, identity.clone(), unattended(None))
-                .await
-                .unwrap();
-        }
-        settle(&app).await;
-
-        let root = autoxide_kernel::tenancy::root_of(target.id()).as_uuid();
-        let merge = RelocationInput::new(
-            RelocationKind::Merge,
-            SOURCE.to_owned(),
-            "Beta joins Alpha.".to_owned(),
-        )
-        .into(Some(TARGET.to_owned()))
-        .under_org(Some(root));
-        let service = app.api::<TenantRelocations>().unwrap();
-        let started = service.start(Actor::system(), &merge, None, false).await.unwrap();
-        let done = service.run(started.id, "test").await.unwrap();
-        assert_eq!(done.state, "done", "{done:?}");
-        assert_eq!(accounts.identities(&target, ada).await.unwrap(), [identity]);
-        assert_eq!(accounts.identities(&target, copied.id).await.unwrap(), [later]);
-        assert!(!identities.matches_reference(&target, ada, "acme", REFERENCE).await.unwrap());
     })
     .await
     .unwrap();

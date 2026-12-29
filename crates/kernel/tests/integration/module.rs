@@ -251,8 +251,7 @@ async fn bang_khong_xuat_phai_cua_chinh_module() {
         struct Hides(&'static str);
         impl Module for Hides {
             fn manifest(&self) -> Manifest {
-                Manifest::new("shop", "")
-                    .unexported_tables([self.0])
+                Manifest::new("shop", "").unexported_tables([self.0])
             }
         }
         let db = connect(database).await;

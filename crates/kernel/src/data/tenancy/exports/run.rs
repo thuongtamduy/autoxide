@@ -237,14 +237,8 @@ impl TenantExports {
             return Ok(false);
         }
         if let Err(error) = self.record_requested(tenant, requester, row).await {
-            // Khách vừa bắt đầu dời: không phải lỗi, hàng đợi trả job về chờ.
-            if error.code() != "tenant_moving" {
-                let message: String = format!("the audit event could not be recorded: {error}")
-                    .chars()
-                    .take(2000)
-                    .collect();
-                self.fail_unfinished(row.id, message, false).await?;
-            }
+            let message = format!("the audit event could not be recorded: {error}");
+            self.fail_unfinished(row.id, message.chars().take(2000).collect(), false).await?;
             return Err(error);
         }
         Ok(true)
@@ -301,10 +295,9 @@ impl TenantExports {
         let hidden = self.setup.secret_columns()?;
         let unexported = self.setup.unexported_tables()?;
         let database = context.database().clone();
-        let tables =
-            crate::transfer::TenantTables::read(&database, &modules, &control_plane)
-                .await
-                .map_err(|error| Error::internal(error.to_string()))?;
+        let tables = crate::transfer::TenantTables::read(&database, &modules, &control_plane)
+            .await
+            .map_err(|error| Error::internal(error.to_string()))?;
         let (sender, receiver) = tokio::sync::mpsc::channel(8);
         let header = super::format::header(tenant, Timestamp::now());
         let mut first = serde_json::to_vec(&header).map_err(Error::internal)?;
@@ -327,10 +320,7 @@ impl TenantExports {
         let (stored, exported) = tokio::join!(store.put(&key, Box::pin(stream)), producer);
         let exported = exported.map_err(|error| Error::internal(error.to_string()))?;
         let size = stored?;
-        let tables = exported
-            .into_iter()
-            .map(Into::into)
-            .collect();
+        let tables = exported.into_iter().map(Into::into).collect();
         Ok((tables, i64::try_from(size).unwrap_or(i64::MAX)))
     }
 }

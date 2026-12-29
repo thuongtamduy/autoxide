@@ -1,0 +1,260 @@
+//! Nâng cấp từ sổ của bản 0.9: dừng khi còn việc chỉ bản 0.9 làm được, giữ lại điều các lượt đã xong còn nói về dữ liệu. Cả SQLite và Postgres.
+
+use autoxide_testkit::TestDatabase;
+use uuid::Uuid;
+
+use crate::config::{Config, ConfigReader, ConfigSource};
+use crate::database::Database;
+use crate::db::{GlobalTx, SqlQueries as _};
+use crate::migration::{Migrator, ModuleMigrations};
+use crate::tenancy::MAIN_PLACEMENT;
+use crate::time::{Duration, Timestamp};
+
+struct Old {
+    database: Database,
+    migrator: Migrator,
+    other: Uuid,
+}
+
+impl Old {
+    /// Database của bản 0.9: mọi migration của kernel trước `m0014`, và một placement `other`.
+    async fn new(test: &TestDatabase) -> Self {
+        let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+        let mut reader = ConfigReader::new(&source);
+        let config = Config::read(&mut reader);
+        let (config, _) = reader.finish(config).unwrap();
+        let database = Database::connect(&config.database).await.unwrap();
+        let migrations = crate::ops::builtin::migrations();
+        let migrator = Migrator::new(vec![ModuleMigrations::new("kernel", migrations)]).unwrap();
+        migrator.up(&database).await.unwrap();
+        let old = Old { database, migrator, other: Uuid::now_v7() };
+        old.back().await;
+        let write = old.write().await;
+        let sql = "INSERT INTO kernel_placements (id, name, kind, backend, schema_state, created_at, updated_at) \
+                   VALUES (:id, 'other', 'dedicated', 'sqlite', 'ready', :now, :now)";
+        let insert = write.sql(sql).bind("id", old.other).bind("now", Timestamp::now());
+        insert.execute().await.unwrap();
+        write.commit().await.unwrap();
+        old
+    }
+
+    /// Lùi tới trước `m0014` (mọi migration sau nó lùi theo).
+    async fn back(&self) {
+        let steps = crate::ops::builtin::migrations()
+            .iter()
+            .rev()
+            .position(|migration| migration.name() == "m0014_drop_relocation")
+            .unwrap()
+            + 1;
+        let steps = u32::try_from(steps).unwrap();
+        self.migrator.down(&self.database, "kernel", steps).await.unwrap();
+    }
+
+    async fn write(&self) -> GlobalTx {
+        crate::tenancy::admin::plane(&self.database).begin_write().await.unwrap()
+    }
+
+    async fn run(&self, sql: &str) {
+        let write = self.write().await;
+        write.sql(sql).execute().await.unwrap();
+        write.commit().await.unwrap();
+    }
+
+    async fn tenant(&self, slug: &str, status: &str) -> Uuid {
+        let id = Uuid::now_v7();
+        let write = self.write().await;
+        let sql = "INSERT INTO kernel_tenants (id, slug, name, status, placement_id, path, created_at, updated_at) \
+                   VALUES (:id, :slug, :slug, :status, :place, :path, :now, :now)";
+        let insert = write.sql(sql).bind("id", id).bind("slug", slug.to_owned());
+        let insert = insert.bind("status", status.to_owned()).bind("now", Timestamp::now());
+        let insert = insert.bind("place", MAIN_PLACEMENT.as_uuid());
+        insert.bind("path", id.simple().to_string()).execute().await.unwrap();
+        write.commit().await.unwrap();
+        id
+    }
+
+    /// Một lượt dời `tenant`, như bản 0.9 ghi.
+    async fn moved(&self, tenant: Uuid, ends: (Uuid, Uuid), state: &str, left: (bool, bool)) {
+        let write = self.write().await;
+        let sql = "INSERT INTO kernel_tenant_moves (id, tenant_id, from_placement_id, to_placement_id, keep_source, \
+                   state, tables, error, moving_since, created_at, updated_at, gave_up) \
+                   VALUES (:id, :tenant, :from, :to, :keep, :state, '[]', :error, :now, :now, :now, :no)";
+        let insert = write.sql(sql).bind("id", Uuid::now_v7()).bind("tenant", tenant);
+        let insert = insert.bind("from", ends.0).bind("to", ends.1).bind("keep", left.0);
+        let insert = insert.bind("state", state.to_owned()).bind("no", false);
+        let insert = insert.bind("error", left.1.then(|| "unreachable".to_owned()));
+        insert.bind("now", Timestamp::now()).execute().await.unwrap();
+        write.commit().await.unwrap();
+    }
+
+    /// Một lượt tách / gộp, như bản 0.9 ghi; trả về ID.
+    async fn relocated(&self, kind: &str, state: &str, ends: (Uuid, Uuid), at: Timestamp) -> Uuid {
+        let id = Uuid::now_v7();
+        let write = self.write().await;
+        let sql = "INSERT INTO kernel_relocations (id, kind, state, source_tenant_id, target_tenant_id, options, \
+                   tables, created_at, updated_at, finished_at) \
+                   VALUES (:id, :kind, :state, :source, :target, '{}', '[]', :at, :at, :end)";
+        let insert = write.sql(sql).bind("id", id).bind("kind", kind.to_owned());
+        let insert = insert.bind("source", ends.0).bind("target", ends.1).bind("at", at);
+        let insert = insert.bind("end", (state == "done").then_some(at));
+        insert.bind("state", state.to_owned()).execute().await.unwrap();
+        write.commit().await.unwrap();
+        id
+    }
+
+    /// Lỗi của lần nâng cấp phải nói `todo`, và không được đổi gì: cột mới chưa có, sổ cũ còn nguyên.
+    async fn refused(&self, todo: &str) {
+        let error = self.migrator.up(&self.database).await.unwrap_err().to_string();
+        assert!(error.contains(todo), "{todo}\n{error}");
+        assert!(error.contains("go back to version 0.9"), "{error}");
+        let pending = self.migrator.pending(&self.database).await.unwrap();
+        assert_eq!(pending[0].name, "m0014_drop_relocation");
+        let write = self.write().await;
+        write.sql("SELECT id FROM kernel_relocations").all::<(Uuid,)>().await.unwrap();
+        let column = write.sql("SELECT data_shared_until FROM kernel_tenants");
+        assert!(column.all::<(Option<Timestamp>,)>().await.is_err());
+    }
+}
+
+/// Migration đầu tiên của bản mới: dừng ở nó thì bản 0.9 vẫn mở được database để làm nốt.
+#[test]
+fn dung_ngay_sau_migration_cuoi_cua_ban_0_9() {
+    let names: Vec<&str> =
+        crate::ops::builtin::migrations().iter().map(|migration| migration.name()).collect();
+    let here = names.iter().position(|name| *name == "m0014_drop_relocation").unwrap();
+    assert_eq!(names[here - 1], "m0013_inbound_deliveries");
+}
+
+#[tokio::test]
+async fn luot_dang_do_thi_dung_nang_cap() {
+    TestDatabase::run(async |test| {
+        let old = Old::new(test).await;
+        let (main, other) = (MAIN_PLACEMENT.as_uuid(), old.other);
+        let acme = old.tenant("acme", "moving").await;
+        let half = old.tenant("half", "active").await;
+        for state in ["copying", "copied"] {
+            old.moved(acme, (main, other), state, (false, false)).await;
+            let todo = "`tenant move acme --to other` (or give it up: `tenant move acme --abort`)";
+            old.refused(todo).await;
+            old.run("DELETE FROM kernel_tenant_moves").await;
+        }
+        old.moved(acme, (main, other), "switched", (false, false)).await;
+        old.refused("`tenant move acme --to other`").await;
+        let error = old.migrator.up(&old.database).await.unwrap_err().to_string();
+        assert!(!error.contains("--abort"), "{error}");
+        old.run("DELETE FROM kernel_tenant_moves").await;
+        for kind in ["split", "merge"] {
+            for state in ["planned", "frozen", "copied", "verified", "switched", "cleaned"] {
+                let run = old.relocated(kind, state, (acme, half), Timestamp::now()).await;
+                old.refused(&format!("`tenant {kind} --resume {run}`")).await;
+                old.run("DELETE FROM kernel_relocations").await;
+            }
+        }
+        // Không lượt nào giữ mà khách vẫn ở trạng thái của một lượt.
+        old.refused("tenant `acme` is still `moving`").await;
+        old.run("UPDATE kernel_tenants SET status = 'maintenance' WHERE slug = 'acme'").await;
+        old.refused("tenant `acme` is still `maintenance`").await;
+        old.run("UPDATE kernel_tenants SET status = 'active' WHERE slug = 'acme'").await;
+        old.migrator.up(&old.database).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn ban_sao_hay_khach_dung_do_thi_dung_nang_cap() {
+    TestDatabase::run(async |test| {
+        let old = Old::new(test).await;
+        let (main, other) = (MAIN_PLACEMENT.as_uuid(), old.other);
+        let acme = old.tenant("acme", "active").await;
+        let purge = "`tenant purge-copy acme --placement other`";
+        // Dời từ `other` về, giữ bản cũ; dời sang `other` bị huỷ mà chưa dọn được đích.
+        old.moved(acme, (other, main), "done", (true, false)).await;
+        old.refused(purge).await;
+        old.run("DELETE FROM kernel_tenant_moves").await;
+        old.moved(acme, (main, other), "aborted", (false, true)).await;
+        old.refused(purge).await;
+        old.run("DELETE FROM kernel_tenant_moves").await;
+        // Không còn bản sao nào: đã dọn, là chỗ khách đang ở, khách đã xoá hẳn, hay placement đã gỡ khỏi sổ.
+        let gone = old.tenant("gone", "deleted").await;
+        old.moved(acme, (other, main), "done", (false, false)).await;
+        old.moved(acme, (main, other), "aborted", (false, false)).await;
+        old.moved(acme, (main, other), "done", (true, false)).await;
+        old.moved(gone, (other, main), "done", (true, false)).await;
+        old.moved(acme, (Uuid::now_v7(), main), "done", (true, false)).await;
+        // Khách do một lượt tách hỏng để lại; khách đang dựng bình thường thì không sao.
+        let made = old.tenant("half-made", "provisioning").await;
+        old.tenant("new", "provisioning").await;
+        old.relocated("split", "failed", (acme, made), Timestamp::now()).await;
+        old.refused("tenant `half-made` was left half-made").await;
+        let error = old.migrator.up(&old.database).await.unwrap_err().to_string();
+        assert!(!error.contains("`new`") && !error.contains("purge-copy"), "{error}");
+        old.run("UPDATE kernel_tenants SET status = 'deleted' WHERE slug = 'half-made'").await;
+        old.migrator.up(&old.database).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn luot_da_xong_de_lai_gio_va_khach_da_gop_cho_xoa_han() {
+    TestDatabase::run(async |test| {
+        let old = Old::new(test).await;
+        let ids = [
+            old.tenant("parent", "active").await,
+            old.tenant("spinoff", "active").await,
+            old.tenant("merged", "merged").await,
+            old.tenant("asked", "suspended").await,
+        ];
+        let [parent, spinoff, merged, asked] = ids;
+        let now = Timestamp::now();
+        let (first, last) = (now - Duration::from_hours(72), now - Duration::from_hours(24));
+        old.relocated("split", "done", (parent, spinoff), first).await;
+        old.relocated("merge", "done", (merged, parent), last).await;
+        old.relocated("merge", "failed", (asked, parent), now).await;
+        old.relocated("split", "requested", (asked, Uuid::now_v7()), now).await;
+        let write = old.write().await;
+        for kind in ["kernel.relocate", "kernel.move_tenant", "kernel.erase_tenant"] {
+            let sql = "INSERT INTO kernel_jobs (id, kind, payload, tenant_id, attempts, max_attempts, run_at, created_at) \
+                       VALUES (:id, :kind, '{}', :tenant, 0, 3, :now, :now)";
+            let insert = write.sql(sql).bind("id", Uuid::now_v7()).bind("kind", kind.to_owned());
+            insert.bind("tenant", parent).bind("now", now).execute().await.unwrap();
+        }
+        write.commit().await.unwrap();
+
+        old.migrator.up(&old.database).await.unwrap();
+        let write = old.write().await;
+        let mut found = Vec::new();
+        for id in ids {
+            let sql = "SELECT status, data_shared_until FROM kernel_tenants WHERE id = :id";
+            let rows = write.sql(sql).bind("id", id).all::<(String, Option<Timestamp>)>();
+            found.extend(rows.await.unwrap());
+        }
+        let row = |status: &str, at: Option<Timestamp>| (status.to_owned(), at);
+        let expect = [
+            row("active", Some(last)),
+            row("active", Some(first)),
+            row("abandoned", Some(last)),
+            row("suspended", None),
+        ];
+        assert_eq!(found, expect);
+        let jobs = write.sql("SELECT kind FROM kernel_jobs").all::<(String,)>().await.unwrap();
+        assert_eq!(jobs, [("kernel.erase_tenant".to_owned(),)]);
+        for table in ["kernel_relocations", "kernel_tenant_moves", "kernel_relocation_merges"] {
+            assert!(!crate::migration::has_table(old.database.write(), table).await.unwrap());
+        }
+        write.commit().await.unwrap();
+
+        // Lùi về bản 0.9: các bảng trở lại, trống; khách đã gộp vẫn chỉ xoá hẳn được. Nâng lên lần nữa vẫn được.
+        old.back().await;
+        let write = old.write().await;
+        for table in ["kernel_relocations", "kernel_tenant_moves"] {
+            let rows = write.sql(&format!("SELECT id FROM {table}")).all::<(Uuid,)>().await;
+            assert!(rows.unwrap().is_empty());
+        }
+        write.commit().await.unwrap();
+        old.migrator.up(&old.database).await.unwrap();
+    })
+    .await
+    .unwrap();
+}

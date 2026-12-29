@@ -81,7 +81,6 @@ const RISKY: &[&str] = &[
     "purge",
     "refunds",
     "release",
-    "relocations",
     "replace",
     "retire",
     "reverse",

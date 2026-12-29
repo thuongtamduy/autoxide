@@ -73,7 +73,7 @@ impl Migration for Tables {
 /// Một lần module bị hỏi: hàm nào, khách nào.
 pub(crate) type Asked = (&'static str, TenantId);
 
-/// Module mẫu: secret của từng khách nằm trong một bảng của test (cài đặt của khách không đi theo lượt tách / gộp).
+/// Module mẫu: secret của từng khách nằm trong một bảng của test.
 #[derive(Clone, Default)]
 pub(crate) struct Pay {
     pub(crate) secrets: Arc<Mutex<HashMap<TenantId, String>>>,

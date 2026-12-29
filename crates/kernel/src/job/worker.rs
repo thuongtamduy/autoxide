@@ -612,7 +612,7 @@ impl Worker {
             // luồng event của khách sẽ lộ có job đó) — chỉ log vận hành.
             let hidden =
                 hides && row.try_get::<Option<bool>>("", super::migration::HIDDEN)? == Some(true);
-            // Job của cả database (dời khách, tách / gộp…) không thuộc khách nào: không có outbox của khách để ghi event.
+            // Job của cả database (dọn, quét mọi khách…) không thuộc khách nào: không có outbox của khách để ghi event.
             if tenant_id == NO_TENANT {
                 if !super::queue::retry(database.write(), module, id, Some(NO_TENANT)).await? {
                     continue;

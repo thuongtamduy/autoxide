@@ -157,12 +157,9 @@ impl JobHandler for PurgeJob {
                 .open_other_tenant(id, &crate::cross_tenant::PURGE_EXPIRED)
                 .await
             {
-                // Khách đang dời / khởi tạo: để lượt sau. Khách đã gộp: dòng của nó đã ghi lại ở khách nhận và bị dọn
-                // lúc gộp (`relocation.rs`).
+                // Khách đang khởi tạo: để lượt sau.
                 Ok(tenant) => match tenant.status() {
-                    TenantStatus::Active | TenantStatus::Suspended | TenantStatus::Maintenance => {
-                        tenant
-                    }
+                    TenantStatus::Active | TenantStatus::Suspended => tenant,
                     // Khách đã xoá hẳn: phần giữ lại theo luật xoá theo tuổi, không kiểm chuỗi (`erased.rs`).
                     TenantStatus::Deleted => {
                         let done = match crate::erased::clear(&tenant, BATCH).await {

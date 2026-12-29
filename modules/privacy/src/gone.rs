@@ -8,14 +8,11 @@
 //! - dòng một module ghi muộn, sau khi event xoá đã tới nó.
 //!
 //! Chỉ dọn khi có bằng chứng người đó đã xoá tài khoản, bằng một lệnh tính cho dữ liệu của khách này. Không tìm thấy tài khoản KHÔNG phải là bằng
-//! chứng: khách của nó có thể đã bị xoá hẳn, ở lại phía bên kia một lượt tách, hay database vừa khôi phục từ bản cũ. Người như vậy giữ
+//! chứng: khách của nó có thể đã bị xoá hẳn, là một khách khác (bản 0.9 tách khách này ra từ đó), hay database vừa khôi phục từ bản cũ. Người như vậy giữ
 //! nguyên; họ yêu cầu khách này xoá thì nhân sự xoá (`subject_data.rs`).
 //!
 //! Hỏi theo lô; chạy lại, hay hai máy cùng chạy, không đổi gì thêm. Module tài khoản không trả lời chắc chắn được (một
-//! database không mở được, một khách đang dời) thì không dọn ai; lượt sau quét lại.
-//!
-//! Trước khi một khách đóng băng để tách hay gộp ([`BeforeRelocation`]) cũng quét như vậy: sau đó dấu của lần xoá không còn tính cho dữ liệu đã đi
-//! hay vừa tới, nên thứ đang chờ đêm nay sẽ ở lại mãi.
+//! database không mở được) thì không dọn ai; lượt sau quét lại.
 //!
 //! Đầu lượt, xếp lại job cho yêu cầu của người đã xoá tài khoản mà còn mở (`finishing.rs`: module tắt lúc event tới, job hỏng hẳn). Mỗi người
 //! một job riêng, nên một người lỗi hay chậm không chặn người sau.
@@ -28,12 +25,10 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, Schedule};
 use autoxide_kernel::privacy::PeoplePage;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::tenancy::{RelocationCheck, RelocationContext, RelocationKind};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::entity::{Consent, ConsentState, Request, Subject};
-use crate::held::put_off;
 use crate::service::PrivacyService;
 
 /// Loại job (cũng là tên lịch).
@@ -97,12 +92,12 @@ impl JobHandler for ForgetGone {
         if let Some(after) = sweep.after {
             return self.find_gone(tenant, after).await;
         }
-        // Trước, và không tuỳ phần sau: đóng yêu cầu của người đã xoá không cần hỏi module tài khoản, nên khách đang dời hay module tài
+        // Trước, và không tuỳ phần sau: đóng yêu cầu của người đã xoá không cần hỏi module tài khoản, nên module tài
         // khoản lỗi không được giữ nó lại.
         let queued = self.0.finish_all_later(tenant).await;
         let found = self.find_gone(tenant, Uuid::nil()).await;
         if let Err(error) = &queued {
-            // Chỉ trả được một lỗi: lỗi hoãn của phần sau quyết lúc chạy lại.
+            // Chỉ trả được một lỗi: lỗi của phần sau quyết lúc chạy lại.
             tracing::error!(%error, "requests of deleted users cannot be queued to finish");
         }
         found.and(queued)
@@ -124,12 +119,12 @@ impl ForgetGone {
                 self.go_on_later(tenant, page.after()).await?;
                 break;
             }
-            let Some(next) = swept.page(&self.0, tenant, &page).await.map_err(put_off)? else {
+            let Some(next) = swept.page(&self.0, tenant, &page).await? else {
                 break;
             };
             page = next;
         }
-        swept.finish().map(|_| ())
+        swept.finish()
     }
 
     /// Xếp job quét tiếp những người có ID sau `after`.
@@ -166,8 +161,8 @@ impl Swept {
         Ok(Some(page.next(*last)))
     }
 
-    /// Có ai được dọn không; lỗi khi có module không trả lời.
-    fn finish(self) -> Result<bool, Error> {
+    /// Lỗi khi có module không trả lời.
+    fn finish(self) -> Result<(), Error> {
         if self.forgotten > 0 {
             tracing::info!(
                 people = self.forgotten,
@@ -175,38 +170,12 @@ impl Swept {
             );
         }
         if self.failed.is_empty() {
-            return Ok(self.forgotten > 0);
+            return Ok(());
         }
         // Người của các module khác đã dọn xong; vẫn báo lỗi để được chạy lại và để người vận hành thấy.
         let modules = self.failed.into_iter().collect::<Vec<_>>().join(", ");
         Err(Error::internal(format!(
             "these modules could not list the people they hold data about: {modules}"
         )))
-    }
-}
-
-/// Quét khách sắp đóng băng để tách hay gộp. Không quét được thì lượt chưa bắt đầu: bỏ qua là dữ liệu người đã xin xoá ở lại mãi.
-pub(crate) struct BeforeRelocation(pub(crate) Arc<PrivacyService>);
-
-#[autoxide_kernel::async_trait]
-impl RelocationCheck for BeforeRelocation {
-    fn applies(&self, _kind: RelocationKind) -> bool {
-        false
-    }
-
-    async fn refusals(&self, _context: &RelocationContext) -> Result<Vec<Error>, Error> {
-        Ok(Vec::new())
-    }
-
-    async fn before_freeze(&self, tenant: &TenantContext) -> Result<bool, Error> {
-        if self.0.accounts()?.is_none() {
-            return Ok(false);
-        }
-        let mut swept = Swept::default();
-        let mut page = PeoplePage::new(Uuid::nil(), BATCH);
-        while let Some(next) = swept.page(&self.0, tenant, &page).await? {
-            page = next;
-        }
-        swept.finish()
     }
 }

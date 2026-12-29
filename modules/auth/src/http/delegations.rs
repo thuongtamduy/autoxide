@@ -142,7 +142,7 @@ pub(crate) struct ChildTenantResponse {
     #[schema(example = "store-hanoi")]
     slug: String,
     name: String,
-    /// `provisioning`, `active`, `suspended`, `maintenance` or `moving`.
+    /// `provisioning`, `active` or `suspended`.
     #[schema(example = "active")]
     status: String,
 }

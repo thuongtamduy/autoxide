@@ -1,6 +1,6 @@
 //! Lệnh `autoxide secrets reseal`: mã hoá lại mọi secret đã lưu bằng khoá hiện tại sau khi xoay `AUTOXIDE_SECRET_KEY`
-//! (khoá cũ ở `AUTOXIDE_SECRET_KEY_PREVIOUS`). Kernel tự biết mọi cột niêm phong (cột module khai cho tách / gộp khách,
-//! URL placement), làm theo lô, chạy lại được ([`SecretKey::reseal_stored`]). Rồi báo từng khoá `_PREVIOUS` còn được
+//! (khoá cũ ở `AUTOXIDE_SECRET_KEY_PREVIOUS`). Kernel tự biết mọi cột niêm phong (cột module khai bằng `Manifest::sealed`, URL
+//! placement), làm theo lô, chạy lại được ([`SecretKey::reseal_stored`]). Rồi báo từng khoá `_PREVIOUS` còn được
 //! giá trị nào cần không — chỉ gỡ khoá cũ khi lệnh báo không còn gì cần nó.
 //!
 //! Lệnh `autoxide secrets remove-generated-key`: khi đã đặt `AUTOXIDE_SECRET_KEY`, gỡ khoá gốc chương trình từng tự
@@ -169,14 +169,7 @@ async fn previous_keys(modules: &Modules) -> Result<Vec<String>, String> {
     let registry = modules.tenancy().ok_or("the kernel did not start its tenant registry")?;
     let keys = modules.api::<DataKeys>();
     let store = keys.as_ref().and_then(|keys| keys.store());
-    let uses = match key.previous_key_uses(&registry, store).await {
-        Ok(uses) => uses,
-        // Đang dời khách: chưa nói chắc được; lệnh (mã hoá lại) vẫn thành công.
-        Err(error) if error.code() == "kernel.stored_root_key_busy" => {
-            return Ok(vec![error.message()]);
-        }
-        Err(error) => return Err(error.message()),
-    };
+    let uses = key.previous_key_uses(&registry, store).await.map_err(|error| error.message())?;
     Ok(uses
         .iter()
         .enumerate()

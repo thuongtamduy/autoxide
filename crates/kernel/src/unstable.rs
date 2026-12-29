@@ -316,11 +316,11 @@ pub mod tenancy {
     pub use crate::data::tenancy::settings::{
         CONNECTION_GROUP, StaleReport, StaleSetting, StaleTenantSettings,
     };
-    pub use crate::data::tenancy::stray_units::StrayUnit;
     pub use crate::data::tenancy::status::{
         DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, PlacementKind, TenancyMode,
         TenantStatus, ensure_serving,
     };
+    pub use crate::data::tenancy::stray_units::StrayUnit;
 
     /// Errors of multi-tenancy that a module or a test raises or compares with.
     pub mod errors {

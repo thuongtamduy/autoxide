@@ -226,7 +226,7 @@ impl JobHandler for Finisher {
             .ok_or_else(|| Error::internal("privacy: a finishing job without a tenant"))?;
         match self.0.finish_deletion(tenant, user_id).await? {
             Finished::Yes => Ok(()),
-            Finished::NotYet(since) => Err(crate::held::wait(crate::held::MODULES, since).into()),
+            Finished::NotYet(since) => Err(crate::held::wait(since).into()),
         }
     }
 }

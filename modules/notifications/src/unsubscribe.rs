@@ -101,8 +101,7 @@ impl NotificationsService {
         token: &str,
     ) -> Result<(), Error> {
         let (named, raw) = split_link_token(token.trim()).ok_or_else(invalid)?;
-        let issuer =
-            named.or_else(|| request.map(TenantContext::id)).unwrap_or(DEFAULT_TENANT);
+        let issuer = named.or_else(|| request.map(TenantContext::id)).unwrap_or(DEFAULT_TENANT);
         let secret = self.secret.as_ref().ok_or_else(invalid)?;
         if ![RAW_LEN, RAW_LEN_UNDATED].contains(&raw.len())
             || !raw.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -161,7 +160,8 @@ impl NotificationsService {
         issuer: TenantId,
     ) -> Result<TenantContext, Error> {
         let reason = &crate::cross_tenant::UNSUBSCRIBE;
-        if let Some((tenant, _)) = self.directory.resolve_link_token(reason, request, token).await? {
+        if let Some((tenant, _)) = self.directory.resolve_link_token(reason, request, token).await?
+        {
             return Ok(tenant);
         }
         let gone = |error: Error| {

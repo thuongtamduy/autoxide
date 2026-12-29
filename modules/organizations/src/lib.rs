@@ -69,7 +69,6 @@ struct OrganizationsModule {
 impl Module for OrganizationsModule {
     fn manifest(&self) -> Manifest {
         use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
-        use autoxide_kernel::unstable::tenancy::TablePolicy;
         let navigation = Navigation::default()
             .group(NavGroup::new("organization", "Organization", "sitemap", 90))
             .item(

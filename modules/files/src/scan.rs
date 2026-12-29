@@ -15,8 +15,6 @@
 //!   `DELETE /api/v1/files/{id}` như mọi file. Quét lại (`POST /api/v1/files/{id}/scan`) cho file quét hỏng, file tải
 //!   lên trước khi bật máy quét, hay khi mẫu virus mới ra; cả loạt theo trạng thái (`POST /api/v1/files/scan`,
 //!   `bulk`). Quét lại khi lần trước còn đang chờ (kể cả chờ thử lại theo backoff) không tạo job thứ hai; mỗi kết quả chỉ ghi cho đúng mã quét của nó (`scan_id`), không đè lần khác.
-//! - Gộp khách đóng một file mà hai bên biết khác nhau (`merge.rs`): `pending_scan` chưa có `scan_id`; job cũ của nó hay job dọn mỗi giờ xếp
-//!   lần quét.
 //! - Không bao giờ kẹt `pending_scan`: tiến trình chết đúng trước khi job kịp đánh dấu `scan_failed` thì file chờ quá
 //!   [`scan_deadline`](FileService::scan_deadline) (mọi lượt thử cộng backoff, ít nhất một ngày) bị job dọn mỗi giờ
 //!   đánh dấu `scan_failed` với lý do rõ, và quét lại được ngay cả khi còn `pending_scan` quá hạn.
@@ -25,7 +23,6 @@
 pub(crate) mod bulk;
 mod clamd;
 pub(crate) mod http;
-pub(crate) mod merge;
 
 use std::sync::Arc;
 
@@ -166,7 +163,7 @@ impl FileService {
         let current =
             |file: &FileRow| file.scan_status == SCAN_PENDING && file.scan_id == Some(scan_id);
         let stored = match &file {
-            // Job quét chứng cứ xếp khi file chưa có ở khách này, nay file đã sang; hay chỉ là job cũ của file (không còn gì chờ).
+            // Job cũ của file (đã có lần quét mới hơn, hay không còn gì chờ).
             Some(file) if !current(file) => {
                 return self.settle_waiting(tenant, id, Timestamp::now()).await.map(drop);
             }
@@ -495,34 +492,6 @@ async fn record<E: autoxide_kernel::event::Event>(
 ) -> Result<(), Error> {
     outbox.record(transaction, tenant, Actor::system(), subject, event).await
 }
-
-/// Gộp khách (`merge.rs`): một bản của file `id` đã bị báo nhiễm, nên file ở đây (nếu còn dòng) vào khu cách ly, thôi công khai, và mọi bản
-/// giữ làm chứng cứ bị chặn. Không event: đây không phải một lần quét; người quản lý thấy file ở khu cách ly. File đã bị báo nhiễm sẵn thì giữ
-/// kết quả của nó, chỉ thu hồi link vừa sang.
-async fn quarantine(
-    transaction: &TenantTx,
-    id: Uuid,
-    threat: Option<String>,
-    scanned_at: Option<Timestamp>,
-) -> Result<(), Error> {
-    transaction
-        .update::<FileRow>()
-        .with_deleted()
-        .set(FileRow::SCAN_STATUS, SCAN_INFECTED.to_owned())
-        .set(FileRow::SCAN_THREAT, Some(threat.unwrap_or_else(|| FOUND_IN_COPY.to_owned())))
-        .set(FileRow::SCANNED_AT, scanned_at)
-        .set(FileRow::SCAN_ID, None)
-        .set(FileRow::UPDATED_AT, Timestamp::now())
-        .filter(FileRow::ID.eq(id))
-        .filter(FileRow::SCAN_STATUS.ne(SCAN_INFECTED.to_owned()))
-        .exec()
-        .await?;
-    crate::share::close_public_access(transaction, id).await?;
-    crate::evidence::record_scan(transaction, id, SCAN_INFECTED).await
-}
-
-/// `scan_threat` của file bị cách ly vì một bản giữ của nó: bản giữ không nhớ tên virus.
-const FOUND_IN_COPY: &str = "found in a copy of this file held as evidence";
 
 /// Tên mẫu / lý do, cắt cho vừa cột.
 fn threat_name(name: &str) -> String {

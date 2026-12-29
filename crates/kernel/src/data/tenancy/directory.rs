@@ -11,12 +11,16 @@
 
 use std::sync::Arc;
 
+use sea_orm::sea_query::{Alias, Expr, Query};
+use sea_orm::{ConnectionTrait as _, ExprTrait as _};
+
 use super::registry::homes::TenantHomes;
 use super::registry::{ChildTenant, FileStore};
 use super::{DatabaseRegistry, PlacementId, TenancyMode, TenantContext, TenantId};
 use crate::database::Database;
 use crate::error::Error;
 use crate::storage::Storage;
+use crate::time::Timestamp;
 
 /// Why a module reaches data of other tenants: a key `<module>.<reason>` and one sentence for people. Declared in
 /// [`Manifest::cross_tenant`](crate::module::Manifest::cross_tenant) and passed to every cross-tenant call, so each
@@ -304,6 +308,22 @@ impl TenantDirectory {
             .collect())
     }
 
+    /// Until when tenant `id` held rows in common with another tenant; `None`: never. Version 0.9 could divide a tenant in
+    /// two or join two into one. Two tenants that both have a time may each hold rows about the same person, although no
+    /// one there worked in the other: what a person asks one of them says nothing about the rows of the other.
+    #[autoxide_macros::unstable_pub]
+    pub async fn data_shared_until(&self, id: TenantId) -> Result<Option<Timestamp>, Error> {
+        let select = Query::select()
+            .column(Alias::new("data_shared_until"))
+            .from(Alias::new("kernel_tenants"))
+            .and_where(Expr::col(Alias::new("id")).eq(id.as_uuid()))
+            .to_owned();
+        match self.registry.control().write().query_one(&select).await? {
+            Some(row) => Ok(row.try_get("", "data_shared_until")?),
+            None => Ok(None),
+        }
+    }
+
     /// Every place a tenant with data lives, also on databases this server runs no jobs for: to look someone up in the
     /// whole installation when "nowhere" must be right. See [`TenantHomes`] for how to read it.
     #[autoxide_macros::unstable_pub]
@@ -313,8 +333,7 @@ impl TenantDirectory {
     }
 
     /// Handles across every tenant on the database of `tenant` (a tenant this module already opened): for work that
-    /// must change rows of several tenants on that one database in one transaction (moving a tenant's report
-    /// figures between two root tenants' stores that share a database). Counted like
+    /// must change rows of several tenants on that one database in one transaction. Counted like
     /// [`ControlPlane::sweep_all_tenants`](crate::db::ControlPlane::sweep_all_tenants).
     #[autoxide_macros::unstable_pub]
     pub fn sweep_database_of<'t>(

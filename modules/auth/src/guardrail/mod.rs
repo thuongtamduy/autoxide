@@ -13,6 +13,4 @@
 pub(crate) mod entity;
 mod service;
 
-pub(crate) use service::{
-    Allowed, GuardrailService, GuardrailSwitch, GuardrailView, subscriptions,
-};
+pub(crate) use service::{Allowed, GuardrailService, GuardrailView, subscriptions};

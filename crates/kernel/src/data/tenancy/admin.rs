@@ -203,7 +203,7 @@ pub(crate) fn tenant_path(parent: Option<&str>, id: Uuid) -> String {
 
 // Trần độ sâu cây khách. Đường dẫn dài 32 ký tự mỗi tầng; index `(path, id)` của Postgres giới hạn một khoá B-tree
 // khoảng 2700 byte (~84 tầng), quá thì ghi lỗi giữa chừng. 32 tầng (đường dẫn 1024 byte) xa ngưỡng đó, mà dư cho mọi cây
-// thật (tập đoàn → công ty → chi nhánh … hiếm khi quá chục tầng). Kiểm ở service khi tạo khách, tách giữ cha, gộp.
+// thật (tập đoàn → công ty → chi nhánh … hiếm khi quá chục tầng). Kiểm ở service khi tạo khách.
 /// Most levels the tenant tree has, the root tenant included: a tenant at this level cannot get a child.
 pub(crate) const MAX_TENANT_DEPTH: usize = 32;
 

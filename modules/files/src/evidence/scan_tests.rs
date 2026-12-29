@@ -304,7 +304,7 @@ async fn ban_mat_noi_dung_khong_che_ban_con_nguyen() {
     .unwrap();
 }
 
-/// Chứng cứ chờ quét mà không biết job nào sẽ tới (tách / gộp khách chép job theo dòng file; dòng có từ trước khi bản giữ nhớ lần quét) hay
+/// Chứng cứ chờ quét mà không biết job nào sẽ tới (dòng có từ trước khi bản giữ nhớ lần quét) hay
 /// lần quét nó chờ đã quá hạn: lượt dọn xếp một job, chỉ một, và chỉ khi file gốc không còn.
 #[tokio::test]
 async fn luot_don_xep_lai_job_quet_da_mat() {
@@ -376,7 +376,7 @@ async fn sach_cua_lan_quet_cu_khong_mo_chung_cu_khi_file_da_mat() {
     .unwrap();
 }
 
-/// Hai khách ở cùng một database giữ hai dòng chứng cứ cùng ID (chép lúc tách, rồi dời về một chỗ), rơi đúng vào ranh giới một trang của
+/// Hai khách ở cùng một database giữ hai dòng chứng cứ cùng ID (dữ liệu từ bản 0.9), rơi đúng vào ranh giới một trang của
 /// lượt dọn: không dòng nào bị sót. Khách ở đây không có trong sổ, nên mỗi dòng lượt dọn thấy được đếm là một dòng lỗi.
 #[tokio::test]
 async fn luot_don_khong_sot_dong_cung_id_o_ranh_gioi_trang() {

@@ -33,7 +33,7 @@ use crate::subjects::{CONTACT, EMAIL, Identifier, USER, live_for_update, subject
 pub(crate) struct Reach {
     /// Email / số điện thoại của chủ thể, như người gọi gõ.
     pub value: Option<String>,
-    /// Bỏ qua các module khác: không ai còn biết giá trị, hay mã băm không kiểm được nữa (khách đã gộp, khoá cũ đã gỡ).
+    /// Bỏ qua các module khác: không ai còn biết giá trị, hay mã băm không kiểm được nữa (khoá cũ đã gỡ).
     /// Không áp cho bản ghi người (`contact`): ID đã biết.
     pub skip_modules: bool,
 }

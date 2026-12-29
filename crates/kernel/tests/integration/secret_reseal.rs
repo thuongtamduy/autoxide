@@ -433,8 +433,7 @@ async fn khoa_cu_bi_danh_dau_nghi_sau_reseal_may_chu_dung_no_tu_choi() {
     .unwrap();
 }
 
-/// Dấu chỉ đặt khi lượt quét trọn và thành công: lượt dừng vì giá trị không mở được, hay vì một lượt dời khách đang
-/// chạy, không đánh dấu khoá cũ nào.
+/// Dấu chỉ đặt khi lượt quét trọn và thành công: lượt dừng vì giá trị không mở được không đánh dấu khoá cũ nào.
 #[tokio::test]
 async fn reseal_hong_khong_danh_dau_khoa_cu() {
     TestDatabase::run(async |test| {

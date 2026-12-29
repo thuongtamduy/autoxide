@@ -6,7 +6,6 @@ pub(crate) fn all() -> Vec<autoxide_kernel::db::RecordInfo> {
         autoxide_kernel::db::RecordInfo::of::<crate::api_key::entity::KeyPermissionRow>(),
         autoxide_kernel::db::RecordInfo::of::<crate::user::entity::UserRow>(),
         autoxide_kernel::db::RecordInfo::of::<crate::deleted_accounts::DeletedAccountRow>(),
-        autoxide_kernel::db::RecordInfo::of::<crate::deleted_accounts::ReceivedRow>(),
         autoxide_kernel::db::RecordInfo::of::<crate::pending_registration::PendingRegistrationRow>(
         ),
         autoxide_kernel::db::RecordInfo::of::<crate::phone::PhoneRow>(),

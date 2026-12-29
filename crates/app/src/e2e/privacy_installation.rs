@@ -1,5 +1,5 @@
-//! Ai đã xoá tài khoản và không còn tài khoản ở khách nào, hỏi trên bản cài nhiều database (`auth` + `privacy` thật): khách dời database giữa lúc hỏi, bản sao để
-//! lại ở nơi cũ, tiến trình chạy nhầm chế độ một khách, placement không có khách nào mà không mở được. Người còn sống không bao giờ bị dọn;
+//! Ai đã xoá tài khoản và không còn tài khoản ở khách nào, hỏi trên bản cài nhiều database (`auth` + `privacy` thật): khách cha
+//! đã mất cả database, tiến trình chạy nhầm chế độ một khách, placement không có khách nào mà không mở được. Người còn sống không bao giờ bị dọn;
 //! người đã mất thì được dọn. Cả SQLite và Postgres.
 
 use autoxide_auth::api::{Accounts, NewAccount};
@@ -12,7 +12,7 @@ use autoxide_kernel::privacy::{
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Date, Duration};
 use autoxide_kernel::unstable::accounts::AccountPresence;
-use autoxide_kernel::unstable::tenancy::{TenantAdmin, TenantChanges, TenantMoves};
+use autoxide_kernel::unstable::tenancy::{TenantAdmin, TenantChanges};
 use autoxide_privacy::api::Subjects;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
@@ -152,104 +152,10 @@ async fn status(app: &TestApp, tenant: &TenantContext, status: &str) {
         .await
         .unwrap();
 }
-/// Khách cha rời `zz` về `main` đúng giữa hai câu hỏi của một lần `gone`: `main` đã hỏi xong (chưa có), `mm` bận, `zz` hỏi sau khi nguồn đã dọn.
+/// Khách cha bị xoá hẳn và database của nó không còn: khách con vẫn dọn hằng đêm, vẫn nhận lời xin xoá của người không có tài khoản ở đó, và
+/// vẫn hỏi được ai uỷ quyền vào mình.
 #[tokio::test]
-async fn doi_khach_giua_luc_hoi() {
-    TestDatabase::run(async |test| {
-        let app = real(
-            base(test)
-                .setting("AUTOXIDE_DATABASE_WAIT_SECONDS", "60")
-                .setting("AUTOXIDE_WORKER_PLACEMENTS", "main")
-                // Có khách ở `mm`, tạo trước `zz`: được hỏi giữa `main` và `zz`.
-                .tenant_dedicated("mm")
-                .tenant_dedicated("zz")
-                .child_tenant("child", "zz", false)
-                .principal_in("child", "dpo", all()),
-        )
-        .build()
-        .await
-        .unwrap();
-        app.skip_move_wait().await.unwrap();
-        let (parent, child) = (fresh(&app, "zz").await, fresh(&app, "child").await);
-        purpose(&app, "child").await;
-        let agent = person(&app, &parent, "agent").await;
-        fill(&app, &child, agent).await;
-        drain(&app).await;
-        // Có dấu đã xoá mà vẫn còn tài khoản (database của khách cha khôi phục từ bản cũ): chỉ câu trả lời "còn ở đâu không" giữ được dữ liệu của họ.
-        // Ghi sau mọi job đang chờ: job nào hỏi xong trước lượt dời thì đã bỏ dấu này.
-        super::privacy_deletion::deleted_account(&parent, agent).await;
-        app.clock().advance(Duration::from_hours(25));
-        let id = app
-            .api::<TenantAdmin>()
-            .unwrap()
-            .placements()
-            .await
-            .unwrap()
-            .into_iter()
-            .find(|p| p.name == "mm")
-            .unwrap()
-            .id;
-        let mm = app
-            .registry()
-            .placement_database(autoxide_kernel::unstable::tenancy::PlacementId::from_uuid(id))
-            .await
-            .unwrap();
-        let mut held = Vec::new();
-        for _ in 0..4 {
-            held.push(mm.begin_snapshot().await.unwrap());
-        }
-        let moves = app.api::<TenantMoves>().unwrap();
-        let sweep = async {
-            for _ in 0..6 {
-                app.clock().advance(Duration::from_hours(4));
-                drain(&app).await;
-                if kept(&child, agent).await != FULL {
-                    break;
-                }
-            }
-        };
-        let relocate = async {
-            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-            let started = moves.start(Actor::system(), "zz", "main", false, false).await.unwrap();
-            let done = moves.run(started.id, "test").await.unwrap();
-            assert_eq!(done.state, "done");
-            drop(held);
-        };
-        let presence = app.api::<dyn AccountPresence>().unwrap();
-        let ask_now = async {
-            let agents = [agent];
-            presence.gone(&child, &agents).await
-        };
-        let ((), (), asked) = tokio::join!(sweep, relocate, ask_now);
-        let moving = asked.unwrap_err();
-        assert_eq!(moving.code(), "kernel.tenants_moving");
-        // Bên hoãn việc đọc được lúc bắt đầu, để báo khi chờ quá lâu.
-        let since = moving.params().find(|(name, _)| *name == "since").unwrap().1;
-        assert!(since.parse::<autoxide_kernel::time::Timestamp>().is_ok(), "{since}");
-        let parent = fresh(&app, "zz").await;
-        assert_eq!(
-            n(parent.database(), "auth_user", "id", agent, "1=1").await,
-            1,
-            "tài khoản còn nguyên ở khách cha"
-        );
-        assert_eq!(kept(&child, agent).await, FULL, "người còn tài khoản bị dọn");
-        // Dời xong: hỏi được, và job đã hoãn không tính là hỏng.
-        assert!(presence.gone(&child, &[agent]).await.unwrap().is_empty());
-        // Hỏi được thì thấy họ còn tài khoản, nên dấu cũ hết giá trị: tài khoản mất mà không ai xin xoá thì không dọn.
-        vanish(&parent, agent).await;
-        days(&app, 2).await;
-        assert_eq!(kept(&child, agent).await, FULL);
-        super::privacy_deletion::deleted_account(&parent, agent).await;
-        days(&app, 2).await;
-        assert_eq!(kept(&child, agent).await, GONE);
-    })
-    .await
-    .unwrap();
-}
-
-/// Bản sao `keep_source` ở placement cũ: người đã xoá tài khoản vẫn được coi là còn.
-#[tokio::test]
-async fn ban_sao_giu_lai_sau_khi_doi() {
+async fn khach_cha_xoa_han_va_mat_ca_database() {
     TestDatabase::run(async |test| {
         let app = real(
             base(test).tenant_dedicated("zz").child_tenant("child", "zz", false).principal_in(
@@ -261,21 +167,29 @@ async fn ban_sao_giu_lai_sau_khi_doi() {
         .build()
         .await
         .unwrap();
-        app.skip_move_wait().await.unwrap();
         let (parent, child) = (fresh(&app, "zz").await, fresh(&app, "child").await);
         purpose(&app, "child").await;
-        let agent = person(&app, &parent, "agent").await;
+        let agent = person(&app, &child, "agent").await;
         fill(&app, &child, agent).await;
-        drain(&app).await;
-        let moves = app.api::<TenantMoves>().unwrap();
-        let started = moves.start(Actor::system(), "zz", "main", true, false).await.unwrap();
-        assert_eq!(moves.run(started.id, "test").await.unwrap().state, "done");
-        let parent = fresh(&app, "zz").await;
-        days(&app, 2).await;
+        days(&app, 1).await;
+        // Còn khách con thì `erase` từ chối khách cha: sổ ghi thẳng, như khách cha đã xoá xong và placement của nó đã gỡ.
+        let update = Query::update()
+            .table(Alias::new("kernel_tenants"))
+            .value(Alias::new("status"), "deleted")
+            .value(Alias::new("placement_id"), Uuid::now_v7())
+            .and_where(Expr::col(Alias::new("id")).eq(parent.id().as_uuid()))
+            .to_owned();
+        app.database().write().execute(&update).await.unwrap();
+        app.registry().invalidate(parent.id());
         assert_eq!(kept(&child, agent).await, FULL);
-        deleted(&parent, agent).await;
-        days(&app, 4).await;
-        assert_eq!(kept(&child, agent).await, GONE, "tài khoản đã xoá ở mọi khách đang phục vụ");
+        deleted(&child, agent).await;
+        days(&app, 2).await;
+        assert_eq!(kept(&child, agent).await, GONE);
+        let presence = app.api::<dyn AccountPresence>().unwrap();
+        assert!(presence.forget_on_request(&child, Actor::system(), Uuid::now_v7()).await.unwrap());
+        let path = "/auth/delegations?direction=incoming";
+        let (status, body) = call(&app, Method::GET, path, "dpo", "child", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
     })
     .await
     .unwrap();

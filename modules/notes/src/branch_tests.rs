@@ -313,8 +313,7 @@ async fn ghi_chu_gan_don_vi_ngoai_cay_bao_cao_va_gan_lai() {
         assert_eq!(error.code(), "validation_failed");
         let tables = ["notes_note".to_owned()];
         let unknown = OrgId::from_uuid(Uuid::now_v7());
-        let error =
-            tenants.attach_stray_units(DEFAULT_TENANT, unknown, &tables).await.unwrap_err();
+        let error = tenants.attach_stray_units(DEFAULT_TENANT, unknown, &tables).await.unwrap_err();
         assert_eq!(error.code(), "org_not_found");
         assert_eq!(tenants.stray_units(DEFAULT_TENANT).await.unwrap().len(), 1);
 

@@ -506,7 +506,7 @@ async fn left_over(
         .and_where(Expr::col(Alias::new("id")).eq(job.id))
         .and_where(Expr::col(Alias::new("claimed_by")).eq(worker));
     database.write().execute(&update).await?;
-    tracing::warn!(job_id = %job.id, tenant_id = %job.tenant, "left-over job of a moved or merged tenant not run");
+    tracing::warn!(job_id = %job.id, tenant_id = %job.tenant, "job of a tenant kept elsewhere not run");
     Ok(())
 }
 

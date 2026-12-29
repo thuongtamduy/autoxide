@@ -1,5 +1,5 @@
 //! Xuất dữ liệu khách — độ bền của lượt xuất: hai lần xin cùng lúc thành một lượt, job hỏng hẳn (kể cả worker chết ở
-//! lượt thử cuối) thì lượt thành `failed`, khách đang dời thì lượt chờ và không ghi event vào nguồn cũ. Chạy trên cả
+//! lượt thử cuối) thì lượt thành `failed`, khách đang được dựng thì lượt chờ và không ghi event. Chạy trên cả
 //! SQLite và Postgres.
 
 use std::sync::Arc;

@@ -1,16 +1,19 @@
 //! Rào quyền tối đa cho khách con, qua REST với module
 //! `auth` thật trên ba khách ông – cha – cháu (cả SQLite và Postgres).
 
-use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 
+use crate::guardrail::entity::GuardrailRow;
 use crate::user::NewUser;
 
 pub(crate) const PASSWORD: &str = "correct horse battery staple";
@@ -153,100 +156,6 @@ async fn rao_khach_con_chan_ca_admin_va_khach_chau() {
         assert_eq!(status, StatusCode::NOT_FOUND);
         let (status, _) = call(&app, "GET", "/users", &young, None).await;
         assert_eq!(status, StatusCode::OK);
-    })
-    .await
-    .unwrap();
-}
-
-// Tách khách đang bị rào (khách mới thành khách gốc, không còn cha): khách mới nhận bản sao mọi rào
-// đang áp cho khách nguồn, nên không thoát rào; khách đặt rào vẫn sửa được rào đã chép.
-#[tokio::test]
-async fn tach_khach_dang_bi_rao_khach_moi_van_bi_rao() {
-    TestDatabase::run(async |test| {
-        let services = crate::testing::services(test).await;
-        let mailer: Arc<dyn Mailer> = services.mails.clone();
-        let app = TestApp::builder(test)
-            .tenant("parent")
-            .tenant("child")
-            .tenant("spinoff")
-            .provide::<dyn Mailer>(mailer)
-            .module(crate::module())
-            .build()
-            .await
-            .unwrap();
-        let parent = app.tenant("parent").await.unwrap();
-        let child = app.tenant("child").await.unwrap();
-        let spinoff = app.tenant("spinoff").await.unwrap();
-        let control = app.database();
-        let tree = autoxide_testkit::all_tenants(control).begin_write().await.unwrap();
-        tree.sql("UPDATE kernel_tenants SET parent_id = :parent, path = (SELECT above.path FROM kernel_tenants above WHERE above.id = :parent_path) || :own WHERE id = :child")
-            .bind("parent", parent.id().as_uuid())
-            .bind("parent_path", parent.id().as_uuid())
-            .bind("own", child.id().as_uuid().simple().to_string())
-            .bind("child", child.id().as_uuid())
-            .execute()
-            .await
-            .unwrap();
-        tree.commit().await.unwrap();
-        let boss = admin_of(&services, &app, &parent, "parent").await;
-        let rail = |tenant: &TenantContext| format!("/guardrails/{}", tenant.id().as_uuid());
-        let body = json!({"max_permissions": ["auth.roles.read"]});
-        let (status, _) = call(&app, "PUT", &rail(&child), &boss, Some(body)).await;
-        assert_eq!(status, StatusCode::OK);
-
-        // Kernel ghi `kernel.relocation_started` khi tách `child` thành `spinoff` (khách gốc mới).
-        let guardrails = crate::guardrail::GuardrailService::new(
-            app.tenant_directory(&crate::testing::manifest()),
-            autoxide_testkit::control_plane(control, "auth"),
-            services.roles.catalog().clone(),
-            autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
-        );
-        let (source, target) = (child.id().as_uuid(), spinoff.id().as_uuid());
-        let rails_of = async |tenant: uuid::Uuid| -> i64 {
-            let rows: Vec<(i64,)> = autoxide_testkit::all_tenants(control)
-                .read()
-                .sql(
-                    "SELECT COUNT(*) AS n FROM auth_tenant_guardrails WHERE tenant_id = :tenant_id",
-                )
-                .bind("tenant_id", tenant)
-                .all()
-                .await
-                .unwrap();
-            rows[0].0
-        };
-        // Đường của hook bước chuyển (`SwitchHook`): ghi trên transaction kernel trao; bước chuyển lỗi (huỷ) thì
-        // khách mới không có rào nào, rào của khách nguồn giữ nguyên.
-        let switch = autoxide_testkit::all_tenants(control).begin_write().await.unwrap();
-        guardrails.carry_on_split_in(&switch, source, target).await.unwrap();
-        switch.rollback().await.unwrap();
-        assert_eq!((rails_of(source).await, rails_of(target).await), (1, 0));
-        // Bước chuyển thành công (commit), rồi lưới an toàn sau event chạy lại: đúng một rào, không nhân đôi.
-        let switch = autoxide_testkit::all_tenants(control).begin_write().await.unwrap();
-        guardrails.carry_on_split_in(&switch, source, target).await.unwrap();
-        switch.commit().await.unwrap();
-        guardrails.carry_on_split(source, target).await.unwrap();
-        guardrails.carry_on_split(source, target).await.unwrap();
-        assert_eq!((rails_of(source).await, rails_of(target).await), (1, 1));
-
-        let young = admin_of(&services, &app, &spinoff, "spinoff").await;
-        let (status, _) = call(&app, "GET", "/roles", &young, None).await;
-        assert_eq!(status, StatusCode::OK);
-        let (status, refused) = call(&app, "GET", "/users", &young, None).await;
-        assert_eq!(
-            (status, refused["reason"].as_str()),
-            (StatusCode::FORBIDDEN, Some("outside_guardrail"))
-        );
-        let (status, applied) = call(&app, "GET", "/guardrails/applied", &young, None).await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(
-            applied["data"]["guardrails"].as_array().unwrap().len(),
-            1,
-            "chạy lại không nhân đôi"
-        );
-
-        // Khách đặt rào không còn ở trên `spinoff` nhưng vẫn gỡ được rào của mình.
-        let (status, _) = call(&app, "DELETE", &rail(&spinoff), &boss, None).await;
-        assert_eq!(status, StatusCode::NO_CONTENT);
     })
     .await
     .unwrap();
@@ -638,6 +547,50 @@ async fn tool_mcp_khach_con_va_rao_theo_cay_khach() {
         assert!(children["data"].as_array().unwrap().is_empty(), "{children}");
         let rails = ok(stranger.call_tool(tool("auth.list_guardrails", json!({}))).await.unwrap());
         assert!(rails["data"].as_array().unwrap().is_empty(), "{rails}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Bản 0.9 tách một khách đang bị rào ra khỏi khách cha thì để lại rào của khách cha: rào còn áp, và khách cha cũ vẫn gỡ được.
+#[tokio::test]
+async fn khach_cha_cu_van_go_duoc_rao_cua_minh() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let mailer: Arc<dyn Mailer> = services.mails.clone();
+        let app = TestApp::builder(test)
+            .tenant("parent")
+            .tenant("spinoff")
+            .provide::<dyn Mailer>(mailer)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let parent = app.tenant("parent").await.unwrap();
+        let spinoff = app.tenant("spinoff").await.unwrap();
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        let rail = GuardrailRow {
+            id: uuid::Uuid::now_v7(),
+            tenant_id: TenantKey::new(spinoff.id()),
+            set_by_tenant_id: parent.id().as_uuid(),
+            max_permissions: "auth.roles.read".to_owned(),
+            updated_by: uuid::Uuid::now_v7(),
+            updated_at: Timestamp::now(),
+        };
+        write.insert(rail).exec().await.unwrap();
+        write.commit().await.unwrap();
+        let boss = admin_of(&services, &app, &parent, "parent").await;
+        let young = admin_of(&services, &app, &spinoff, "spinoff").await;
+        let (status, refused) = call(&app, "GET", "/users", &young, None).await;
+        assert_eq!(
+            (status, refused["reason"].as_str()),
+            (StatusCode::FORBIDDEN, Some("outside_guardrail"))
+        );
+        let rail = format!("/guardrails/{}", spinoff.id().as_uuid());
+        let (status, _) = call(&app, "DELETE", &rail, &boss, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let rails = autoxide_testkit::all_tenants(app.database());
+        assert_eq!(rails.read_latest().find::<GuardrailRow>().count().await.unwrap(), 0);
     })
     .await
     .unwrap();

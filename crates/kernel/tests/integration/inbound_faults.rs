@@ -64,8 +64,7 @@ impl Mart {
 
 impl Module for Mart {
     fn manifest(&self) -> Manifest {
-        Manifest::new("mart", "Orders of marketplaces.")
-            .migrations(|| vec![Box::new(Tables)])
+        Manifest::new("mart", "Orders of marketplaces.").migrations(|| vec![Box::new(Tables)])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

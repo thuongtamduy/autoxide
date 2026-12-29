@@ -43,9 +43,7 @@ mod tests;
 pub(crate) use handler::{Erased, erase};
 pub use handler::{ImportBatch, ImportContext, ImportHandler, ImportRow};
 pub(crate) use personal::WithImports;
-pub(crate) use service::{
-    IMPORT_CANCELLED, IMPORT_CREATED, IMPORT_FINISHED, IMPORTS_MANAGE,
-};
+pub(crate) use service::{IMPORT_CANCELLED, IMPORT_CREATED, IMPORT_FINISHED, IMPORTS_MANAGE};
 #[cfg(feature = "unstable")]
 pub use uploaded::UploadedFile;
 pub use uploaded::UploadedFiles;

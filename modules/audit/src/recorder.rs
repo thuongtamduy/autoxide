@@ -15,7 +15,7 @@ use autoxide_kernel::unstable::security::DataKeys;
 use autoxide_kernel::unstable::tenancy::TenantStatus;
 
 use crate::chain;
-use crate::entity::{AuditEntry, ForgottenSubject};
+use crate::entity::{AuditEntry, ChainHead, ForgottenSubject};
 use crate::payload::{redacted, split, with_access};
 
 /// Ghi audit log. Không giữ database: dòng ghi vào database của khách mang event.
@@ -75,14 +75,21 @@ impl Recorder {
 #[autoxide_kernel::async_trait]
 impl EventHandler for Recorder {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
-        // Khách đã gộp / đã xoá hẳn: chuỗi của nó đã dọn (gộp: dòng đã ghi lại ở khách nhận) hay không còn khoá chuỗi.
-        // Event tới muộn (vd. `kernel.relocation_started` của lượt gộp, kernel cố ý vẫn giao) không ghi được: bỏ qua, có
-        // log, thay vì lỗi lặp lại tới khi thành giao hỏng. Khách nhận đã có `kernel.relocation_finished`.
-        if matches!(event.tenant.status(), TenantStatus::Merged | TenantStatus::Deleted) {
+        // Khách đã xoá hẳn không còn khoá chuỗi; khách bản 0.9 đã gộp đi (nay `abandoned`) không còn chuỗi. Event tới muộn
+        // không ghi được: bỏ qua, có log, thay vì lỗi lặp lại tới khi thành giao hỏng.
+        let gone = match event.tenant.status() {
+            TenantStatus::Deleted => true,
+            TenantStatus::Abandoned => {
+                let read = event.tenant.db().read_latest();
+                !read.find::<ChainHead>().exists().await?
+            }
+            _ => false,
+        };
+        if gone {
             tracing::info!(
                 tenant_id = %event.tenant.id(),
                 event = %event.name,
-                "event of a merged or deleted tenant not recorded in the audit log"
+                "event of a tenant without an audit chain any more not recorded in the audit log"
             );
             return Ok(());
         }
@@ -174,9 +181,8 @@ impl Recorder {
             // `(tenant_id, subject, action)` và dừng ở dòng đầu (`exists`): không phụ thuộc số dòng của tài khoản.
             // Dòng xoá đã bị dọn theo thời hạn lưu thì bằng chứng của nó ở `audit_forgotten` (bước dọn ghi trước khi xoá
             // dòng; tra theo khoá chính) vẫn còn.
-            // Chỉ lần xoá xảy ra SAU event mới xoá dữ liệu của nó: gộp khách đưa tài khoản đã bị xoá ở đây trở lại (người đó
-            // còn tài khoản ở khách kia), và dòng xoá của khách kia sang đây dù tài khoản ở đây còn sống — event về sau của
-            // tài khoản đang sống giữ đủ dữ liệu.
+            // Chỉ lần xoá xảy ra SAU event mới xoá dữ liệu của nó: ở khách mà bản 0.9 đã gộp khách khác vào, một tài khoản
+            // đang sống có thể mang dòng xoá từ trước — event về sau của nó giữ đủ dữ liệu.
             let user_subject = deleted_user(event).is_none()
                 && row.subject.as_deref().is_some_and(|subject| subject.starts_with(USER_SUBJECT));
             let erased = user_subject
@@ -223,7 +229,7 @@ impl Recorder {
             );
             // Thêm dòng, bỏ qua nếu khách này đã có (cùng ID = cùng event): khỏi một câu "đã ghi chưa" riêng mỗi event.
             // Kiểm SAU khi khoá đầu chuỗi: hai lần giao cùng một event không cùng qua được. Khoá chính là (`tenant_id`,
-            // `id`): cùng event ở khách khác (bản ghi lại khi tách / gộp) không đụng tới.
+            // `id`): cùng `id` ở khách khác không đụng tới.
             if transaction
                 .insert(linked)
                 .on_conflict_do_nothing([AuditEntry::TENANT_ID.key(), AuditEntry::ID.key()])
@@ -243,7 +249,7 @@ impl Recorder {
 
     /// Tài khoản bị xoá: bỏ phần dữ liệu (`before`, `after`, `details` — có email, tên) của
     /// mọi dòng cùng `subject` với event xoá (các event về chính tài khoản đó) xảy ra tới lúc xoá,
-    /// chỉ giữ ai làm gì lúc nào. Dòng về sau là của tài khoản có lại (gộp khách): event xoá giao lại không chạm tới.
+    /// chỉ giữ ai làm gì lúc nào. Dòng về sau là của tài khoản có lại (khách mà bản 0.9 đã gộp): event xoá giao lại không chạm tới.
     /// Chạy lại vô hại. `payload_hash` giữ nguyên nên chuỗi băm vẫn kiểm được.
     async fn forget(&self, event: &Delivered) -> Result<(), Error> {
         let Some(subject) = &event.subject else {
@@ -289,7 +295,7 @@ pub(crate) fn occurred_at(event: &Delivered) -> Timestamp {
 const USER_SUBJECT: &str = "auth.user:";
 
 /// Event về tài khoản đã xoá còn được coi là "trước lúc xoá" khi giờ của nó muộn hơn lần xoá từng này: đồng hồ các máy
-/// chủ lệch nhau. Tài khoản có lại ở khách này chỉ qua một lượt gộp, thường lâu hơn thế.
+/// chủ lệch nhau. Tài khoản có lại ở khách này chỉ do bản 0.9 gộp khách, thường lâu hơn thế.
 const DELETION_SKEW: Duration = Duration::from_mins(5);
 
 #[cfg(test)]

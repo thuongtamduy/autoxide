@@ -370,8 +370,7 @@ impl EachTenant {
         {
             return Ok(ids.len());
         }
-        // Đọc lại trạng thái SAU khi có kết nối và ngay trước khi ghi: lượt dời đặt `moving` rồi chờ (thời gian cache + một
-        // request) mới chép, nên job ghi trong khoảng đó vẫn được chép theo.
+        // Đọc lại trạng thái SAU khi có kết nối và ngay trước khi ghi: chờ kết nối có thể lâu, khách có thể vừa bị tạm khoá hay xoá.
         let there = self.still_there(placement, ids).await?;
         if there.is_empty() {
             return Ok(0);

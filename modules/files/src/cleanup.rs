@@ -10,9 +10,7 @@
 //! khác. Khoá của khách không còn trong sổ thì để nguyên.
 //!
 //! Job quét mọi nơi lưu: nơi lưu chung và nơi lưu riêng của từng placement
-//! (`TenantDirectory::every_file_store`); ở mỗi nơi chỉ xét khách đang lưu file ở đó (bản sao còn sót
-//! sau khi dời khách không phải việc của job này — `autoxide tenant purge-copy`). Chạy một lần mỗi
-//! ngày trên database điều khiển.
+//! (`TenantDirectory::every_file_store`); ở mỗi nơi chỉ xét khách đang lưu file ở đó. Chạy một lần mỗi ngày trên database điều khiển.
 
 use autoxide_kernel::time::{Duration, Timestamp};
 use std::collections::HashSet;
@@ -43,9 +41,9 @@ const VARIANTS_PREFIX: &str = "files-variants/";
 /// Chứng cứ (`evidence.rs`): `files-evidence/<id dòng>`, mồ côi khi dòng không còn.
 const EVIDENCE_PREFIX: &str = "files-evidence/";
 
-/// Khách mà dòng và nội dung file không đang được chép đi đâu hay từ đâu tới.
+/// Khách mà dòng và nội dung file đã đủ: khách thử nghiệm (sandbox) đang tạo thì nội dung có thể tới trước dòng của nó.
 fn settled(status: TenantStatus) -> bool {
-    matches!(status, TenantStatus::Active | TenantStatus::Suspended | TenantStatus::Maintenance)
+    matches!(status, TenantStatus::Active | TenantStatus::Suspended)
 }
 
 /// Một khoá có thể mồ côi: nội dung file `files/<id>`, hay phần `files-parts/<lượt>/<id phần>`.
@@ -172,7 +170,7 @@ impl FileService {
                 // Khách không còn trong sổ (hay chưa mở được database của nó): không đoán.
                 continue;
             };
-            // Khách đang được tách, gộp hay dời: nội dung được chép TRƯỚC dòng của nó, có khi cả giờ. Lượt sau dọn.
+            // Khách chưa tạo xong: lượt sau dọn.
             if !store.serves(&tenant) || !settled(tenant.status()) {
                 continue;
             }
