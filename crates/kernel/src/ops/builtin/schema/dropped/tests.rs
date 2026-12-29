@@ -3,7 +3,6 @@
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 
-use crate::access::{AccessPath, Principal};
 use crate::config::{Config, ConfigReader, ConfigSource};
 use crate::database::Database;
 use crate::db::{GlobalTx, SqlQueries as _};
@@ -430,50 +429,18 @@ async fn khach_da_tach_khong_duoc_bao_doi_ve_main() {
         for others in ["`acme`, `south`", "`south`"] {
             old.refused(&format!("{found}a split made it share ids with {others}, so 0.9 cannot"))
                 .await;
-            old.refused("(`tenant merge north --into <tenant> --under-org <unit>`, both active)")
+            old.refused("(`tenant merge north --into <tenant> --under-org <unit> --reason <text>`, both active)")
                 .await;
             old.run("UPDATE kernel_tenants SET status = 'deleted' WHERE slug = 'acme'").await;
         }
-        // Không còn khách nào chung ID: dời được.
+        // Khách đã tách gộp vào khách thứ ba: role sang đó với nguyên ID, nên khách thứ ba cũng trùng.
+        let west = old.tenant("west", "active").await;
+        old.relocated("merge", "done", (south, west), Timestamp::now()).await;
         old.run("UPDATE kernel_tenants SET status = 'merged' WHERE slug = 'south'").await;
+        old.refused(&format!("{found}a split made it share ids with `west`, so 0.9 cannot")).await;
+        old.run("UPDATE kernel_tenants SET status = 'deleted' WHERE slug = 'west'").await;
+        // Không còn khách nào chung ID: dời được.
         old.refused(&format!("{found}`tenant move north --to main`")).await;
-    })
-    .await
-    .unwrap();
-}
-
-// Lệnh của agent do người của khách cha duyệt ở 0.9 mà chưa dùng: người đó không còn quyền ở khách này, nên lượt duyệt hết
-// hiệu lực. Lượt duyệt của người trong khách giữ nguyên.
-#[tokio::test]
-async fn luot_duyet_cua_nguoi_vao_bang_uy_quyen_het_hieu_luc() {
-    TestDatabase::run(async |test| {
-        let old = Old::new(test).await;
-        let tenant = old.tenant("child", "active").await;
-        let write = old.write().await;
-        let snapshot = |access: AccessPath| {
-            let principal = Principal::new(Uuid::now_v7(), ["notes.write".to_owned()]).with_access(access);
-            serde_json::to_string(&principal.snapshot()).unwrap()
-        };
-        let inside = snapshot(AccessPath::Direct);
-        let outside = snapshot(AccessPath::Support(Uuid::now_v7()));
-        let delegated = outside.replace("\"support\"", "\"delegation\"");
-        assert_ne!(outside, delegated);
-        for (name, decider) in [("a", inside), ("b", outside), ("c", delegated)] {
-            let sql = "INSERT INTO kernel_approval_requests (id, tenant_id, requested_by, summary, body_hash, \
-                       permissions, status, expires_at, created_at, decider) \
-                       VALUES (:id, :tenant, :id, :name, :name, '[]', 'approved', :now, :now, :decider)";
-            let insert = write.sql(sql).bind("id", Uuid::now_v7()).bind("tenant", tenant);
-            let insert = insert.bind("name", name.to_owned()).bind("now", Timestamp::now());
-            insert.bind("decider", decider).execute().await.unwrap();
-        }
-        write.commit().await.unwrap();
-        old.migrator.up(&old.database).await.unwrap();
-        let write = old.write().await;
-        let sql = "SELECT summary, status FROM kernel_approval_requests ORDER BY summary";
-        let left = write.sql(sql).all::<(String, String)>().await.unwrap();
-        let row = |name: &str, status: &str| (name.to_owned(), status.to_owned());
-        assert_eq!(left, [row("a", "approved"), row("b", "approved"), row("c", "expired")]);
-        write.commit().await.unwrap();
     })
     .await
     .unwrap();

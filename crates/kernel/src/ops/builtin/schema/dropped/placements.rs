@@ -48,7 +48,7 @@ pub(super) async fn elsewhere(db: &MigrationDb<'_>, todo: &mut Vec<String>) -> R
         .bind("main", MAIN_PLACEMENT)
         .all::<(Uuid, String, String, Uuid, Option<String>)>()
         .await?;
-    let related = split_relatives(db).await?;
+    let related = relatives(db).await?;
     for (id, tenant, status, placement, name) in tenants {
         let place = name.unwrap_or_else(|| placement.to_string());
         let to_main = format!("`tenant move {tenant} --to main`");
@@ -68,7 +68,7 @@ pub(super) async fn elsewhere(db: &MigrationDb<'_>, todo: &mut Vec<String>) -> R
         let way = match relatives {
             Some(relatives) => format!(
                 "a split made it share ids with {relatives}, so 0.9 cannot move it into the same database: merge one into \
-                 the other (`tenant merge {tenant} --into <tenant> --under-org <unit>`, both active) and then delete the \
+                 the other (`tenant merge {tenant} --into <tenant> --under-org <unit> --reason <text>`, both active) and then delete the \
                  merged one for good ({erase}), delete it without merging if its data is no longer needed, or stay on 0.9"
             ),
             None => way,
@@ -94,19 +94,22 @@ pub(super) async fn elsewhere(db: &MigrationDb<'_>, todo: &mut Vec<String>) -> R
     Ok(())
 }
 
-/// For each tenant with data that finished splits tie to other tenants with data (directly or through a third one): their
-/// slugs, for the message.
-async fn split_relatives(db: &MigrationDb<'_>) -> Result<BTreeMap<Uuid, String>, Error> {
-    let splits = db
+/// For each tenant with data that finished splits, and merges after them, tie to other tenants with data (directly or
+/// through a third one): their slugs, for the message.
+//
+// Gộp cũng nối: dòng sang khách nhận với nguyên ID. Hai khách vốn độc lập gộp với nhau không bị nêu nhầm: khách đã gộp
+// không còn dữ liệu nên không có trong kết quả.
+async fn relatives(db: &MigrationDb<'_>) -> Result<BTreeMap<Uuid, String>, Error> {
+    let runs = db
         .sql(
             "SELECT source_tenant_id, target_tenant_id FROM kernel_relocations \
-             WHERE kind = 'split' AND state = 'done' AND target_tenant_id IS NOT NULL ORDER BY id",
+             WHERE state = 'done' AND target_tenant_id IS NOT NULL ORDER BY id",
         )
         .all::<(Uuid, Uuid)>()
         .await?;
-    // Mỗi nhóm: các khách nối với nhau qua các lượt tách.
+    // Mỗi nhóm: các khách nối với nhau qua các lượt tách, gộp.
     let mut groups: Vec<BTreeSet<Uuid>> = Vec::new();
-    for (source, target) in splits {
+    for (source, target) in runs {
         let mut joined = BTreeSet::from([source, target]);
         groups.retain(|group| {
             let apart = group.is_disjoint(&joined);

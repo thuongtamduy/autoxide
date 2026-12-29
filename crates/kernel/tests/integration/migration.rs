@@ -437,3 +437,46 @@ async fn phan_kiem_khong_dung_dau_van_chay_truoc() {
     .await
     .unwrap();
 }
+
+/// Lần cài bị ngắt giữa chừng (module đang làm dở, module sau chưa có gì) và module mới bật bị ngắt (module trước đã đủ)
+/// chạy lại là làm tiếp: không bị coi là database của bản cũ.
+#[tokio::test]
+async fn cai_do_bi_ngat_thi_chay_tiep_duoc() {
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        let rooms = || -> Vec<Box<dyn Migration>> {
+            vec![
+                Box::new(CreateTable { name: "m0001_create_old", table: "rooms_old" }),
+                Box::new(CreateTable { name: "m0001a_between", table: "rooms_between" }),
+                Box::new(DropOld),
+            ]
+        };
+        let all = || {
+            Migrator::new(vec![
+                ModuleMigrations::new("rooms", rooms()),
+                ModuleMigrations::new("notes", notes()),
+            ])
+            .unwrap()
+        };
+        // Ngắt ngay sau migration đầu tiên của module đầu tiên.
+        let first = |module: &str, name: &str| module == "rooms" && name == "m0001_create_old";
+        all().up_where(&database, &first).await.unwrap();
+        all().up(&database).await.unwrap();
+        assert!(all().pending(&database).await.unwrap().is_empty());
+
+        // Module mới bật sau khi các module khác đã đủ.
+        all().down(&database, "rooms", 3).await.unwrap();
+        let later = || {
+            Migrator::new(vec![
+                ModuleMigrations::new("notes", notes()),
+                ModuleMigrations::new("rooms", rooms()),
+            ])
+            .unwrap()
+        };
+        later().up_where(&database, &first).await.unwrap();
+        later().up(&database).await.unwrap();
+        assert!(later().pending(&database).await.unwrap().is_empty());
+    })
+    .await
+    .unwrap();
+}

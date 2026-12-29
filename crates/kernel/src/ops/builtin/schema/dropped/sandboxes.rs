@@ -53,7 +53,7 @@ pub(super) async fn left(db: &MigrationDb<'_>, todo: &mut Vec<String>) -> Result
         let origin = origin.map(|slug| format!(" of tenant `{slug}`")).unwrap_or_default();
         todo.push(format!(
             "sandbox `{sandbox}`{origin} still exists: delete it (`DELETE /api/v1/kernel/sandboxes/{id}`, called in \
-             that tenant by its people or, when nobody there can sign in, by platform staff with support access)"
+             that tenant, or by platform staff with `kernel.tenants.manage`)"
         ));
     }
     Ok(())

@@ -48,7 +48,9 @@ pub(crate) fn check(
     if compare(newest, OLDEST_UPGRADE_FROM) == Ordering::Less {
         return Err(format!(
             "the database is at {newest}, older than {OLDEST_UPGRADE_FROM}, the oldest release this binary \
-             ({current}) upgrades from: upgrade to {OLDEST_UPGRADE_FROM} first"
+             ({current}) upgrades from: upgrade to {OLDEST_UPGRADE_FROM} first (a new installation that was \
+             interrupted looks the same: finish it with `{program} migrate up`)",
+            program = autoxide_kernel::program::name()
         ));
     }
     // Bước tay tính từ bản mà database có ĐỦ migration (hỏi thừa còn hơn bỏ sót); thiếu cả bản cũ nhất: hỏi mọi bước.

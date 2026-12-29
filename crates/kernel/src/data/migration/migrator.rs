@@ -297,20 +297,32 @@ impl Migrator {
         database: &Database,
         wanted: &(dyn Fn(&str, &str) -> bool + Sync),
     ) -> Result<(), MigrationError> {
+        // Lần nâng của database cũ hơn bản ngay trước phải dừng ở đây: để nó chạy tới giữa chừng mới từ chối là lúc bản cũ
+        // không còn mở được database. Lần cài bị ngắt giữa chừng cũng có migration còn thiếu nhưng phải chạy tiếp được.
+        // Phân biệt nhờ thứ tự: một lượt chạy làm xong hết module trước rồi mới sang module sau, nên module trước còn thiếu
+        // mà module sau đã có migration thì các migration đó là của một bản cũ.
+        let mut sets = Vec::new();
         for set in &self.modules {
             if set.skipped_on(database.fresh_connection()).await? {
                 continue;
             }
             let applied = applied_names(set, database.fresh_connection()).await?;
+            let pending: Vec<Entry> = set
+                .entries()
+                .into_iter()
+                .filter(|entry| !applied.contains(entry.name()) && wanted(set.module, entry.name()))
+                .collect();
+            sets.push((set, !applied.is_empty(), pending));
+        }
+        for (index, (set, installed, pending)) in sets.iter().enumerate() {
+            let Some(next) = pending.first() else { continue };
             // Phần kiểm chỉ chạy được khi mọi migration trước nó đã áp: bảng đúng như nó mong đợi.
-            let mut pending = set.entries().into_iter().filter(|entry| {
-                !applied.contains(entry.name()) && wanted(set.module, entry.name())
-            });
-            let Some(next) = pending.next() else { continue };
-            // Database mới tinh không có gì để kiểm. Database của bản cũ hơn bản ngay trước thì dừng ở đây: để nó chạy tới
-            // giữa chừng mới từ chối là lúc bản cũ không còn mở được database.
-            if !applied.is_empty()
-                && let Some(checked) = pending.find(Entry::refuses)
+            let behind =
+                sets[..index].iter().any(|(_, applied, left)| *applied && !left.is_empty());
+            let ahead = index == 0 && sets[1..].iter().any(|(_, applied, _)| *applied);
+            if *installed
+                && (behind || ahead)
+                && let Some(checked) = pending[1..].iter().find(|entry| entry.refuses())
             {
                 return Err(MigrationError::new(format!(
                     "module `{module}`: migration `{checked}` first checks what the release just before it left, and this \

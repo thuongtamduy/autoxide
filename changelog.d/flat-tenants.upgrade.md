@@ -12,7 +12,7 @@
     (when that placement's database is gone for good:
     [runbook](https://github.com/thuongtamduy/autoxide/blob/main/docs/RUNBOOK.md#a-copy-on-a-placement-whose-database-is-gone));
   - a half-made tenant of a split that failed: erase it (`POST /api/v1/kernel/tenants/{id}/erase`);
-  - a sandbox: in its tenant, `DELETE /api/v1/kernel/sandboxes/{id}`. A sandbox holds mail and webhooks back; turned into an ordinary
+  - a sandbox: in its tenant, or as platform staff with `kernel.tenants.manage`, `DELETE /api/v1/kernel/sandboxes/{id}`. A sandbox holds mail and webhooks back; turned into an ordinary
     tenant it would send them for real;
   - a guardrail: the tenant that set it removes it with `DELETE /api/v1/auth/guardrails/{tenant_id}`. Without it people in the child
     tenant can do more, so someone who may decide that has to;
@@ -29,7 +29,8 @@
   longer enter the former child tenant. List them on 0.9 (`GET /api/v1/auth/delegations`) and give whoever still needs to get in an account
   in that tenant. When one of them later deletes the account they have in the former parent tenant, what they left in the former child
   tenant is erased only when they ask that tenant.
-- An AI agent's command that someone of a former parent tenant approved, and the agent did not run yet, has to be approved again.
+- An AI agent's command that someone from outside the tenant approved (a former parent
+  tenant, platform support), and the agent did not run yet, has to be approved again by someone of the tenant.
 - **Remove the settings that are gone** from your configuration: `AUTOXIDE_TENANCY_MAX_OPEN_DATABASES`,
   `AUTOXIDE_TENANCY_WRITE_CONNECTIONS`, `AUTOXIDE_TENANCY_READ_CONNECTIONS`, `AUTOXIDE_TENANCY_SQLITE_DIR`,
   `AUTOXIDE_WORKER_PLACEMENTS`, `AUTOXIDE_UNCHECKED_PLACEMENTS`, `AUTOXIDE_METRICS_MAX_DATABASE_LABELS`, `AUTOXIDE_TENANCY_SANDBOX_DAYS`, `AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS`.
