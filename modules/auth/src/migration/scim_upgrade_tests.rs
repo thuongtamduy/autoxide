@@ -221,7 +221,7 @@ async fn check(database: &Database, seeded: &Seeded) {
 /// Tính quyền thật của một người, với danh mục permission của module này cộng `more` (permission bản cũ còn có).
 fn roles(more: &[&'static str]) -> crate::role::RoleService {
     let mut permissions = crate::permissions::all();
-    permissions.extend(more.iter().map(|name| Permission::new(name, "Of the old release.")));
+    permissions.extend(more.iter().map(|name| Permission::new(name, name)));
     let catalog = PermissionCatalog::new(vec![("auth", permissions)]).unwrap();
     crate::role::RoleService::new(catalog, Outbox::standalone("auth", crate::events::all()))
 }
