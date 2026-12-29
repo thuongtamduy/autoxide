@@ -537,3 +537,6 @@ async fn within_approved(
     let both = common(&latest, agent.clone(), &approver, catalog).await?;
     Ok(both.approved_between(approval, now, agent, approver))
 }
+
+#[cfg(test)]
+mod rules_tests;

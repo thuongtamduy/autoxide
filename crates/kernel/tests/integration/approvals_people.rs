@@ -6,7 +6,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use autoxide_kernel::access::{ActorKind, Permission, Principal};
+use autoxide_kernel::access::{AccessPath, ActorKind, Permission, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
 use autoxide_kernel::http::{ValidJson, Validate, endpoint};
@@ -120,6 +120,11 @@ async fn app(test: &TestDatabase) -> (TestApp, Outbox) {
     let app = TestApp::builder(test)
         .principal("robot", robot(1, 10))
         .user("boss", 2, &["crm.send"])
+        .principal(
+            "guest",
+            Principal::new(Uuid::from_u128(5), ["crm.send".to_owned()])
+                .with_access(AccessPath::Delegation(Uuid::from_u128(6))),
+        )
         .module(Accounts(outbox.clone()))
         .module(Crm)
         .tenant("acme")
@@ -376,6 +381,71 @@ async fn yeu_cau_cua_module_va_ly_do_tu_choi() {
         while app.run_jobs().await.unwrap() > 0 {}
         assert_eq!(column(&app, &rejected, "reason").await, None);
         assert_eq!(status(&app, &rejected).await, "rejected");
+    })
+    .await
+    .unwrap();
+}
+
+// Hộp việc chỉ hiện yêu cầu chính người xem quyết được ngay: yêu cầu do module tạo thì không gồm của chính họ, và không hiện cho
+// người vào từ khách khác. Quá hạn: chờ quyết thành `expired`, đã quyết thì giữ nguyên quyết định.
+#[tokio::test]
+async fn hop_viec_va_han_cua_yeu_cau_do_module_tao() {
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        let (home, _) = tenants(&app).await;
+        let write = home.db().begin_write().await.unwrap();
+        let mut ids = Vec::new();
+        for (reference, by) in [("own", 2), ("asked", 7), ("waiting", 7)] {
+            let new = NewApproval::new(
+                "crm.refund",
+                reference,
+                "Refund",
+                Uuid::from_u128(by),
+                vec!["crm.send".to_owned()],
+            );
+            ids.push(raise(&write, &home, new).await.unwrap().to_string());
+        }
+        write.commit().await.unwrap();
+        let command = ask(&app, "robot", &json!({"to": ["a@example.com"]})).await;
+        let inbox = async |who: &str| {
+            let work = app.get("/api/v1/kernel/work").token(who).send().await.unwrap().json();
+            let items = work["data"]["items"].as_array().unwrap().clone();
+            let mut shown: Vec<String> = items
+                .iter()
+                .filter_map(|item| item["key"].as_str()?.strip_prefix("kernel.approvals:"))
+                .map(str::to_owned)
+                .collect();
+            shown.sort();
+            shown
+        };
+        let sorted = |mut wanted: Vec<String>| {
+            wanted.sort();
+            wanted
+        };
+        let (own, asked, waiting) = (ids[0].clone(), ids[1].clone(), ids[2].clone());
+        assert_eq!(
+            inbox("boss").await,
+            sorted(vec![asked.clone(), waiting.clone(), command.clone()]),
+            "không gồm yêu cầu của chính mình ({own})"
+        );
+        assert_eq!(inbox("guest").await, vec![command.clone()]);
+
+        approve(&app, &asked).await;
+        let path = format!("/api/v1/kernel/approvals/{command}/reject");
+        let answer = app.post(&path).token("boss").json(json!({"reason": "no"}));
+        assert_eq!(answer.send().await.unwrap().status_code(), StatusCode::OK);
+        let old = autoxide_kernel::time::Timestamp::now() - jiff::SignedDuration::from_hours(1);
+        let age = Query::update()
+            .table(Alias::new("kernel_approval_requests"))
+            .value(Alias::new("expires_at"), old)
+            .to_owned();
+        app.database().write().execute(&age).await.unwrap();
+        for (id, expected) in [(&asked, "approved"), (&waiting, "expired"), (&command, "rejected")]
+        {
+            let shown = app.get(&format!("/api/v1/kernel/approvals/{id}")).token("boss");
+            let shown = shown.send().await.unwrap().json();
+            assert_eq!(shown["data"]["status"], expected, "{shown}");
+        }
     })
     .await
     .unwrap();

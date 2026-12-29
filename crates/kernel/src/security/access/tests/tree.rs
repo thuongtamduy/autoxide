@@ -355,6 +355,20 @@ async fn gioi_han_theo_ban_chup_voi_nhanh() {
         assert!(!dropped.allows(READ.name()));
         let dropped = outside.bounded_by(&tree.tenant, &branch, &catalog).await.unwrap();
         assert!(!dropped.allows(READ.name()));
+        // Cùng một người, nay có cả nhánh gốc: "bản ghi của mình" lúc chụp vẫn giữ, theo cả hai chiều; của người khác thì không.
+        let root = holding(&[(READ, root_of(DEFAULT_TENANT), Scope::Subtree)]);
+        let own = holding(&[(READ, tree.a, Scope::Own)]);
+        let mine = vec![Grant::new(tree.a, Scope::Own)];
+        let kept = root.clone().bounded_by(&tree.tenant, &own, &catalog).await.unwrap();
+        assert_eq!(kept.grant_map().unwrap()[READ.name()], mine);
+        let kept = own.clone().bounded_by(&tree.tenant, &root, &catalog).await.unwrap();
+        assert_eq!(kept.grant_map().unwrap()[READ.name()], mine);
+        let theirs = Principal::with_grants(
+            Uuid::from_u128(2),
+            [(READ.name().to_owned(), Grant::new(tree.a, Scope::Own))],
+        );
+        let kept = root.bounded_by(&tree.tenant, &theirs, &catalog).await.unwrap();
+        assert!(!kept.allows(READ.name()));
         // Nhánh lồng nhau: giữ nhánh hẹp hơn.
         let deeper = holding(&[(READ, tree.a1, Scope::Subtree)]);
         let kept = branch.bounded_by(&tree.tenant, &deeper, &catalog).await.unwrap();
