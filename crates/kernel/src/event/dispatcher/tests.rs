@@ -44,7 +44,7 @@ async fn het_thoi_gian_luot_ben_sau_chua_toi_luot() {
             serde_json::json!({}),
         );
 
-        let missed = dispatcher.fan_out(&event, Duration::from_millis(200)).await.missed;
+        let missed = dispatcher.fan_out(&event, Duration::from_millis(200)).await;
         assert_eq!(missed.len(), 2, "{missed:?}");
         assert_eq!(missed[0].0, "stuck");
         assert!(

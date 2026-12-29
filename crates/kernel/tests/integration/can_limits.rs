@@ -1,6 +1,5 @@
-//! Giải thích quyền theo gói: việc cần tính năng gói chưa có → `feature_not_in_plan`,
-//! hạn mức đã dùng hết → `quota_exceeded` (kèm lượng dùng thật). Câu trả lời không nêu gói nào (mã gói là chuyện
-//! nội bộ của nền tảng, không phải thứ mọi người đăng nhập được thấy).
+//! `POST /me/can` với hạn mức: hạn mức đã dùng hết → `quota_exceeded` (kèm lượng dùng thật), chỉ khi người hỏi có
+//! permission của việc đó.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -46,18 +45,13 @@ impl Module for Shop {
     }
 }
 
-/// Gói hiện tại: có module `shop`, không có tính năng `shop.pos`, tối đa 3 mặt hàng.
-struct Basic;
+/// Mọi khách: tối đa 3 mặt hàng.
+struct ThreeItems;
 
 #[async_trait::async_trait]
-impl Entitlements for Basic {
+impl Entitlements for ThreeItems {
     async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        Ok(Arc::new(
-            TenantEntitlements::default()
-                .enable_module("shop")
-                .enable_module("notes")
-                .set_limit("shop.items", Some(3)),
-        ))
+        Ok(Arc::new(TenantEntitlements::default().set_limit("shop.items", Some(3))))
     }
 
     async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
@@ -78,13 +72,13 @@ impl Entitlements for Basic {
 }
 
 #[tokio::test]
-async fn giai_thich_tinh_nang_va_han_muc_cua_goi() {
+async fn giai_thich_han_muc_da_het() {
     TestDatabase::run(async |test| {
-        let plan: Arc<dyn Entitlements> = Arc::new(Basic);
+        let limits: Arc<dyn Entitlements> = Arc::new(ThreeItems);
         let app = TestApp::builder(test)
             .tenant("acme")
             .user_in("acme", "clerk", 1, &["shop.write"])
-            .provide::<dyn Entitlements>(plan)
+            .provide::<dyn Entitlements>(limits)
             .module(Shop::default())
             .build()
             .await
@@ -95,7 +89,6 @@ async fn giai_thich_tinh_nang_va_han_muc_cua_goi() {
             .header("autoxide-tenant", "acme")
             .json(json!({"checks": [
                 {"permission": "shop.write"},
-                {"permission": "shop.write", "feature": "shop.pos"},
                 {"permission": "shop.write", "limit": "shop.items"},
             ]}))
             .send()
@@ -104,16 +97,8 @@ async fn giai_thich_tinh_nang_va_han_muc_cua_goi() {
             .json();
         let data = &answers["data"];
         assert_eq!(data[0]["allowed"], true, "{answers}");
-        assert_eq!(
-            (data[1]["reason"].as_str(), data[1]["required_feature"].as_str()),
-            (Some("feature_not_in_plan"), Some("shop.pos"))
-        );
-        assert_eq!(data[2]["reason"], "quota_exceeded");
-        assert_eq!((data[2]["used"].as_i64(), data[2]["max"].as_i64()), (Some(3), Some(3)));
-        // Không nêu gói nào mở được việc (mã gói là nội bộ của nền tảng).
-        for answer in data.as_array().unwrap() {
-            assert!(answer.get("upgrade_to").is_none(), "{answer}");
-        }
+        assert_eq!(data[1]["reason"], "quota_exceeded");
+        assert_eq!((data[1]["used"].as_i64(), data[1]["max"].as_i64()), (Some(3), Some(3)));
     })
     .await
     .unwrap();
@@ -124,13 +109,13 @@ async fn giai_thich_tinh_nang_va_han_muc_cua_goi() {
 #[tokio::test]
 async fn khong_co_quyen_khong_thay_han_muc_dem_mot_lan() {
     TestDatabase::run(async |test| {
-        let plan: Arc<dyn Entitlements> = Arc::new(Basic);
+        let limits: Arc<dyn Entitlements> = Arc::new(ThreeItems);
         let counted = Arc::new(AtomicUsize::new(0));
         let app = TestApp::builder(test)
             .tenant("acme")
             .user_in("acme", "clerk", 1, &["shop.write"])
             .user_in("acme", "nobody", 2, &[])
-            .provide::<dyn Entitlements>(plan)
+            .provide::<dyn Entitlements>(limits)
             .module(Shop(counted.clone()))
             .build()
             .await
@@ -183,11 +168,11 @@ impl Module for Notes {
 #[tokio::test]
 async fn han_muc_cua_module_khac_khong_duoc_xet() {
     TestDatabase::run(async |test| {
-        let plan: Arc<dyn Entitlements> = Arc::new(Basic);
+        let limits: Arc<dyn Entitlements> = Arc::new(ThreeItems);
         let app = TestApp::builder(test)
             .tenant("acme")
             .user_in("acme", "reader", 1, &["notes.read"])
-            .provide::<dyn Entitlements>(plan)
+            .provide::<dyn Entitlements>(limits)
             .module(Shop::default())
             .module(Notes)
             .build()

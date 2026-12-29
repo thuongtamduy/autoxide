@@ -1,8 +1,6 @@
 //! `GET /api/v1/kernel/navigation`: the navigation registry filtered for the caller in the
-//! tenant and the selected node. An item is hidden when its module is not enabled for the tenant or the
-//! caller has none of the item's permissions at the node; an item is **locked** (still shown, with
-//! `required_feature`) when the module is enabled but the plan lacks the feature. A group left with no items
-//! is dropped. Groups of the platform space are shown only to staff of the platform tenant.
+//! tenant and the selected node. An item is hidden when the caller has none of the item's permissions at the node. A
+//! group left with no items is dropped. Groups of the platform space are shown only to staff of the platform tenant.
 
 use std::sync::Arc;
 
@@ -17,7 +15,6 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::access::{OrgTarget, Principal};
-use crate::entitlement::EntitlementsHandle;
 use crate::error::{Error, FieldError};
 use crate::i18n::{Language, Translations};
 use crate::mcp::Tool;
@@ -59,11 +56,6 @@ pub(crate) struct NavItemView {
     pub label: String,
     /// Label of the sub-group in the row of tabs, when there is one.
     pub section: Option<String>,
-    /// `available`, or `locked` when the tenant's plan lacks `required_feature` (show it with a
-    /// lock and a way to upgrade, do not hide it).
-    #[schema(example = "available")]
-    pub state: String,
-    pub required_feature: Option<String>,
     /// Work source of the inbox that counts pending work for this screen, when there is one.
     pub counter: Option<String>,
     /// Only with `device=mobile`: where the item goes on a phone.
@@ -114,7 +106,6 @@ fn is_mobile(device: Option<&str>) -> Result<bool, Error> {
 #[derive(Clone)]
 pub(crate) struct NavigationState {
     pub catalog: ModuleCatalog,
-    pub entitlements: EntitlementsHandle,
     pub translations: Translations,
 }
 
@@ -132,16 +123,12 @@ impl NavigationState {
             return Ok(NavigationView { groups: Vec::new() });
         };
         let platform = crate::tenancy::require_platform(principal).is_ok();
-        let entitlements = self.entitlements.snapshot(tenant.id()).await?;
         let target = OrgTarget::unowned(org_id.map_or(root_of(tenant.id()), OrgId::from_uuid));
         let read = tenant.database().read();
         let mut groups = Vec::new();
         for group in visible_groups(catalog, platform) {
             let mut items = Vec::new();
-            for (module, item) in catalog.items.iter().filter(|(_, item)| item.group == group.id) {
-                if !self.entitlements.module_enabled(tenant.id(), module).await? {
-                    continue;
-                }
+            for (_, item) in catalog.items.iter().filter(|(_, item)| item.group == group.id) {
                 let mut allowed = item.permissions.is_empty();
                 for permission in &item.permissions {
                     if allowed {
@@ -155,7 +142,6 @@ impl NavigationState {
                 if !allowed {
                     continue;
                 }
-                let locked = item.feature.filter(|feature| !entitlements.has_feature(feature));
                 if mobile && item.mobile.placement == MobilePlacement::Hidden {
                     continue;
                 }
@@ -165,8 +151,6 @@ impl NavigationState {
                     section: item
                         .section
                         .map(|section| self.translations.describe(section, language)),
-                    state: if locked.is_some() { "locked" } else { "available" }.to_owned(),
-                    required_feature: locked.map(str::to_owned),
                     counter: item.counter.map(str::to_owned),
                     mobile: mobile.then(|| MobileView {
                         placement: item.mobile.placement.as_str().to_owned(),
@@ -191,17 +175,15 @@ impl NavigationState {
     }
 }
 
-/// Keeps at most 5 `primary` items (lowest order, only `available` items); the rest become `secondary`; then
-/// sorts items within a group by slot, then order. No error at startup because the set of enabled modules
-/// differs per tenant.
+/// Keeps at most 5 `primary` items (lowest order); the rest become `secondary`; then sorts items within a group by slot,
+/// then order. No error at startup because the items shown differ per caller.
 fn limit_primary(groups: &mut [NavGroupView]) {
     let mut primary: Vec<(u16, String)> = groups
         .iter()
         .flat_map(|group| group.items.iter())
         .filter_map(|item| {
             let hint = item.mobile.as_ref()?;
-            (hint.placement == "primary" && item.state == "available")
-                .then(|| (hint.order, item.id.clone()))
+            (hint.placement == "primary").then(|| (hint.order, item.id.clone()))
         })
         .collect();
     primary.sort();
@@ -240,8 +222,7 @@ pub(crate) fn routes(state: NavigationState) -> OpenApiRouter {
 /// Get the navigation of the admin interface.
 ///
 /// Any signed-in user. The groups and screens modules declare, for the caller in this tenant at
-/// `org_id`: a screen shows when its module is on for the tenant and the caller has one of its
-/// permissions there; it is `locked` (shown, not hidden) when the plan lacks a feature it needs.
+/// `org_id`: a screen shows when the caller has one of its permissions there.
 /// Labels follow `Accept-Language`. With `device=mobile` each item also says whether it belongs in
 /// the bottom bar (`primary`, at most 5) or the "More" menu (`secondary`). Send the `ETag` back in `If-None-Match` to get `304` while
 /// nothing changed for you.
@@ -271,7 +252,7 @@ async fn get_navigation(
     let view = state.view(&tenant, &principal, query.org_id, language, mobile).await?;
     let data = Data { data: view };
     let body = serde_json::to_vec(&data).map_err(Error::internal)?;
-    // Vân tay của chính câu trả lời: gồm bản dựng (nhãn, mục), quyền của người gọi ở nút và gói.
+    // Vân tay của chính câu trả lời: gồm bản dựng (nhãn, mục), quyền của người gọi ở nút.
     // Gồm cả `device`: hai thiết bị không bao giờ dùng chung một ETag.
     let digest = Sha256::new().chain_update(&body).chain_update([u8::from(mobile)]).finalize();
     let etag = format!(
@@ -298,8 +279,7 @@ pub(crate) fn tools(state: NavigationState) -> Vec<Tool> {
         Tool::new(
             "navigation",
             "Get the screens of the admin interface you may use in this tenant, grouped as in the \
-             side bar: `locked` screens need a feature the plan lacks. Use it to tell a person \
-             where to go; pass `device: \"mobile\"` for the phone layout.",
+             side bar. Use it to tell a person where to go; pass `device: \"mobile\"` for the phone layout.",
             move |tenant: TenantContext, principal: Principal, input: NavigationInput| {
                 let state = state.clone();
                 async move {

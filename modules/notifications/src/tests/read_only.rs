@@ -1,8 +1,5 @@
-//! Gói của khách chỉ đọc (thuê bao tạm ngưng): thông báo vẫn đi hết mọi đường — hộp thư, email, gửi theo nhóm, mail tổng
-//! hợp, thử lại khi lỗi. `notifications` là module nền (`Manifest::always_enabled`), nên worker không giữ job của nó theo
-//! gói; bỏ `always_enabled` thì các bài này đỏ. Khách tạm khoá hẳn thì không gửi được. Cả hai database.
-
-use std::sync::atomic::Ordering;
+//! Khách chỉ đọc: thông báo vẫn đi hết mọi đường — hộp thư, email, gửi theo nhóm, mail tổng hợp, thử lại khi lỗi (việc
+//! nền không bị "chỉ đọc" chặn). Khách tạm khoá hẳn thì không gửi được. Cả hai database.
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::tenancy::root_of;
@@ -10,7 +7,6 @@ use autoxide_kernel::unstable::access::{HolderKind, PermissionCatalog, Permissio
 use autoxide_testkit::FakeHolders;
 
 use super::schedule::make_due;
-use super::unsubscribe::Plan;
 use super::*;
 use crate::api::HolderGroup;
 use crate::entity::Message;
@@ -22,17 +18,15 @@ async fn sent(tenant: &TenantContext, kind: &str, channel: Channel) -> Vec<Messa
 }
 
 #[tokio::test]
-async fn goi_chi_doc_van_gui_moi_duong() {
+async fn khach_chi_doc_van_gui_moi_duong() {
     TestDatabase::run(async |test| {
-        let plan = Arc::new(Plan::default());
-        plan.locked.store(true, Ordering::SeqCst);
         let holders = Arc::new(FakeHolders::new());
         let provided: Arc<dyn PermissionHolders> = holders.clone();
-        let extra =
-            Extra { entitlements: Some(plan.clone()), holders: Some(provided), ..Extra::default() };
+        let extra = Extra { holders: Some(provided), ..Extra::default() };
         let site = Some("http://app.example.test");
         let fx = fixture_extra(test, "20", None, true, site, extra).await;
-        // Khách mặc định (nền tảng) không chịu gói: mọi thứ ở khách `other`.
+        // Khách mặc định (nền tảng) không đặt chỉ đọc được: mọi thứ ở khách `other`.
+        fx.app.set_read_only("other", true).await.unwrap();
         let other = fx.app.tenant("other").await.unwrap();
         let root = root_of(other.id());
         let held = crate::permissions::TEMPLATES_MANAGE;

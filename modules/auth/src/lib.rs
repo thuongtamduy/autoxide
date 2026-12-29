@@ -238,14 +238,11 @@ impl Module for AuthModule {
         .essential()
         // Trạng thái nghi thức passkey (challenge đang chờ): không vào bản xuất dữ liệu khách.
         .secret_columns([("auth_passkey_ceremony", "state")])
-        // Module nền: không gói nào tắt được.
-        .always_enabled()
         // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được bật kèm (bước
         // 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
         .depends_on(["mail"])
         // Module dùng "nếu có" (`Manifest::optional`) khởi động sau module này, đăng ký theo thứ tự nào cũng vậy.
         .provides::<dyn autoxide_kernel::unstable::access::PermissionHolders>()
-        .features([api_key::API_KEYS_FEATURE])
         .limits([crate::role::MEMBERS_LIMIT])
         .migrations(migration::all)
         .records(records::all())

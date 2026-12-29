@@ -217,21 +217,20 @@ pub fn build(
             routes = routes.merge(sync::routes(sync_state.clone()));
         }
         openapi::label_module(name, routes.get_openapi_mut());
-        // Các lớp dưới đây xếp từ TRONG ra ngoài (thêm sau = chạy trước): đếm lượng → duyệt của agent → gói → tham số
-        // query → permission → giới hạn theo khách. Gói đứng NGOÀI duyệt: lệnh gói từ chối (module ngoài gói, khách chỉ
-        // đọc, hết lượng) không tạo yêu cầu duyệt và không tiêu lượt duyệt đã có. Đếm đứng trong cùng: lệnh còn chờ
+        // Các lớp dưới đây xếp từ TRONG ra ngoài (thêm sau = chạy trước): đếm lượng → duyệt của agent → hạn mức → tham số
+        // query → permission → giới hạn theo khách. Hạn mức đứng NGOÀI duyệt: lệnh bị từ chối vì hết lượng không tạo
+        // yêu cầu duyệt và không tiêu lượt duyệt đã có. Đếm đứng trong cùng: lệnh còn chờ
         // người duyệt (202) hay bị lớp duyệt từ chối chưa chạy nên không tính vào `kernel.api_requests`.
-        let planned = name != crate::user_flags::ME;
-        let always = extras.entitlements.catalog().is_always_enabled(name);
-        if planned {
-            if !always {
-                let marks = marks.get(name);
-                openapi::document_plan_gate(routes.get_openapi_mut(), |path, method| {
-                    marks
-                        .and_then(|marks| marks.get(&(path.to_owned(), method.clone())))
-                        .is_some_and(|mark| mark.runs_while_read_only())
-                });
-            }
+        let metered = name != crate::user_flags::ME;
+        if metered && !extras.entitlements.quota_exempt(name) {
+            let marks = marks.get(name);
+            openapi::document_read_only(routes.get_openapi_mut(), |path, method| {
+                marks
+                    .and_then(|marks| marks.get(&(path.to_owned(), method.clone())))
+                    .is_some_and(|mark| mark.runs_while_read_only())
+            });
+        }
+        if metered {
             let handle = extras.entitlements.clone();
             routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
                 entitlement::count(handle.clone(), request, next)
@@ -246,11 +245,11 @@ pub fn build(
                 crate::ops::approvals::gate(approvals.clone(), request, next)
             }));
         }
-        // Gói của khách: chặn ở module bị gói chi phối, và khi hết lượng request.
-        if planned {
+        // Khách đã dùng hết lượng request của kỳ.
+        if metered {
             let handle = extras.entitlements.clone();
             routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
-                entitlement::gate(handle.clone(), name, always, request, next)
+                entitlement::gate(handle.clone(), name, request, next)
             }));
         }
         // Tham số query không khai trong OpenAPI: `400 unknown_query_parameter`. Chạy sau permission (người không
@@ -263,7 +262,7 @@ pub fn build(
                 query_gate::check(queries.clone(), request, next)
             }));
         }
-        // Kiểm permission trước gói, duyệt của agent và mọi extractor của handler: người
+        // Kiểm permission trước hạn mức, duyệt của agent và mọi extractor của handler: người
         // không có quyền không học được endpoint cần gì, trường nào sai hay bản ghi nào tồn tại.
         let permissions =
             permission_gate::rules(name, routes.get_openapi(), extras.idempotency.is_some());
@@ -274,9 +273,9 @@ pub fn build(
             }));
         }
         // Giới hạn request theo khách (tầng thứ ba), mọi module, đúng MỘT lớp và ở ngoài
-        // cùng (thêm sau cùng = chạy trước). Thứ tự: giới hạn → permission → tham số query → gói → duyệt của agent → đếm lượng → handler.
-        // Request bị 429 không được lớp gói đếm vào hạn mức `kernel.api_requests`;
-        // request bị lớp permission hay gói từ chối vẫn trừ ngân sách của khách — dò hàng loạt bằng request bị 403
+        // cùng (thêm sau cùng = chạy trước). Thứ tự: giới hạn → permission → tham số query → hạn mức → duyệt của agent → đếm lượng → handler.
+        // Request bị 429 không được đếm vào hạn mức `kernel.api_requests`;
+        // request bị lớp permission từ chối vẫn trừ ngân sách của khách — dò hàng loạt bằng request bị 403
         // cũng bị chặn.
         if let Some(limiter) = tenant_limiter.clone() {
             routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
@@ -287,7 +286,7 @@ pub fn build(
             let prefix = format!("{API_PREFIX}/{name}");
             marked.add(&prefix, &routes.get_openapi().paths, marks);
             // Route chạy cả khi khách chỉ đọc, hay chỉ đọc dù là `POST`: gắn dấu lên request TRƯỚC mọi lớp hỏi khách (thêm sau cùng = chạy trước),
-            // vì lớp gói và chỗ giải khách của request đều đọc nó. Trước `clone` cho đồng bộ.
+            // vì chỗ giải khách của request đọc nó. Trước `clone` cho đồng bộ.
             let mut own = route_marks::Marked::default();
             own.add(&prefix, &routes.get_openapi().paths, marks);
             if own.any_while_read_only() {

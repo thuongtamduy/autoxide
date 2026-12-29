@@ -87,8 +87,6 @@ impl Module for WebhooksModule {
             "Signed webhooks (Standard Webhooks) that send module events to other systems, with \
              retries and delivery history.",
         )
-        // Module nền: không gói nào tắt được.
-        .always_enabled()
         .migrations(migration::all)
         .records([
             RecordInfo::of::<entity::EndpointRow>(),

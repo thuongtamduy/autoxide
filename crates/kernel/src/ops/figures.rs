@@ -16,7 +16,6 @@ use uuid::Uuid;
 
 use crate::access::{Permission, Principal};
 use crate::currency::Currency;
-use crate::entitlement::EntitlementsHandle;
 use crate::error::Error;
 use crate::i18n::{Language, Translations};
 use crate::ops::sources::{Entry, Gate, Sources, TenantWide, ask, units};
@@ -155,7 +154,6 @@ pub(crate) struct FiguresQuery {
 #[derive(Clone)]
 pub(crate) struct FiguresState {
     pub sources: FigureSources,
-    pub entitlements: EntitlementsHandle,
     pub translations: Translations,
     /// Time limit of the sources of one request (`AUTOXIDE_SOURCE_TIMEOUT_MS`).
     pub timeout: Duration,
@@ -184,8 +182,7 @@ impl FiguresState {
             UnitScope::Subtree(unit) => unit == root_of(tenant.id()),
             UnitScope::Unit(_) => false,
         };
-        let mut gate =
-            Gate::new(&self.entitlements, tenant, principal, units, TenantWide::HeldAtRoot);
+        let mut gate = Gate::new(tenant, principal, units, TenantWide::HeldAtRoot);
         let mut allowed: Vec<(Entry<dyn FigureSource>, Figure)> = Vec::new();
         for entry in self.sources.all() {
             let figure = entry.source.figure();
@@ -193,7 +190,7 @@ impl FiguresState {
             if !figure.permission.is_scoped() && !whole_tenant {
                 continue;
             }
-            if gate.admits(entry.module, figure.permission).await? {
+            if gate.admits(figure.permission).await? {
                 allowed.push((entry, figure));
             }
         }

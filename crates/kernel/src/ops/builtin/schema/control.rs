@@ -240,12 +240,13 @@ pub(super) fn create(plan: &mut Plan) {
             .column(schema::timestamp_with_time_zone("marked_at"))
             .primary_key(["module", "tenant_id"]),
     );
-    plans(plan);
+    plan_tables(plan);
+    usage_ledger(plan);
     flags(plan);
 }
 
-/// Plans and the usage ledger of the kernel's default entitlements provider (`entitlement::plans`).
-fn plans(plan: &mut Plan) {
+/// The plans `m0014_tenant_limits` replaced with limit levels (built again when it is rolled back).
+pub(super) fn plan_tables(plan: &mut Plan) {
     // `kernel_plans`: Gói là dữ liệu: module, tính năng, hạn mức (JSON chữ); tối đa một gói mặc định.
     plan.create_table(
         Table::new("kernel_plans")
@@ -282,6 +283,15 @@ fn plans(plan: &mut Plan) {
     plan.create_index(
         Index::new("kernel_tenant_plans_plan_idx").on("kernel_tenant_plans", ["plan_id"]),
     );
+}
+
+pub(super) fn drop_plan_tables(plan: &mut Plan) {
+    plan.drop_table("kernel_tenant_plans");
+    plan.drop_table("kernel_plans");
+}
+
+/// The usage ledger of the limits (`entitlement::provider`).
+fn usage_ledger(plan: &mut Plan) {
     // `kernel_usage`: Lượng đang dùng mỗi hạn mức (kỳ `0000-00-00` cho đếm / lượng, ngày đầu tháng cho đo theo kỳ).
     plan.create_table(
         Table::new("kernel_usage")

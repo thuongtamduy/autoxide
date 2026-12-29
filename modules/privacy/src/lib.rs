@@ -242,30 +242,27 @@ impl Module for PrivacyModule {
             reminders::REMIND,
             Arc::new(reminders::Reminders { service: service.clone(), tenants: context.kernel()? }),
         ))?;
-        // Quyền của chủ thể (rút đồng ý, gửi yêu cầu) dùng được bất cứ lúc nào, kể cả khi khách chỉ đọc: route đánh dấu ở
-        // `http::routes`, job và event làm nốt việc đó đánh dấu ở đây.
         let send_link = autoxide_kernel::job::JobRegistration::new(
             request_links::SEND_REQUEST_LINK,
             Arc::new(request_links::RequestLinkSender(service.clone())),
         );
-        context.job(send_link.allowed_while_read_only())?;
+        context.job(send_link)?;
         let settle = autoxide_kernel::job::JobRegistration::new(
             settle::SETTLE,
             Arc::new(settle::Settler(service.clone())),
         );
-        // Dọn dữ liệu của người đã xoá tài khoản: như event xoá, không gói nào của khách giữ lại được.
-        context.job(settle.allowed_outside_plan())?;
+        context.job(settle)?;
         let finish = autoxide_kernel::job::JobRegistration::new(
             finishing::FINISH,
             Arc::new(finishing::Finisher(service.clone())),
         );
-        context.job(finish.allowed_outside_plan())?;
+        context.job(finish)?;
         let forget_gone = autoxide_kernel::job::JobRegistration::new(
             gone::FORGET_GONE,
             Arc::new(gone::ForgetGone(service.clone())),
         )
         .timeout(gone::TIME_LIMIT);
-        context.job(forget_gone.allowed_outside_plan())?;
+        context.job(forget_gone)?;
         context.contribute::<dyn autoxide_kernel::unstable::tenancy::RelocationCheck>(Arc::new(
             gone::BeforeRelocation(service.clone()),
         ))?;

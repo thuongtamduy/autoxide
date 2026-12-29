@@ -13,7 +13,7 @@ use futures_util::FutureExt as _;
 use jiff::SignedDuration;
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -96,46 +96,6 @@ pub struct Worker {
     share_keep: jiff::SignedDuration,
     /// Starting point that rotates between tenants; increments each slot-sharing round.
     turn: AtomicUsize,
-    /// Per-tenant entitlements: jobs of a module that the tenant's plan lacks are postponed.
-    gate: Gate,
-}
-
-/// Condition for running jobs per the tenant's plan.
-#[derive(Clone, Default)]
-pub(crate) struct Gate {
-    pub entitlements: crate::entitlement::EntitlementsHandle,
-    /// Postpone a blocked job by this much (the attempt is not counted).
-    pub delay: Option<SignedDuration>,
-    /// Job kinds that run while the tenant's plan is read-only (`JobRegistration::allowed_while_read_only`).
-    pub while_read_only: Arc<HashSet<&'static str>>,
-    /// Job kinds no plan holds back (`JobRegistration::allowed_outside_plan`).
-    pub outside_plan: Arc<HashSet<&'static str>>,
-    /// Turned-off modules: no plan includes them, and only their retention jobs are claimed, which no plan holds back.
-    pub dormant: Arc<HashSet<&'static str>>,
-}
-
-impl Gate {
-    /// Whether a job of kind `kind` of module `module` for tenant `tenant` is blocked by the plan: the module is not
-    /// enabled for the tenant, or the tenant is read-only because of its subscription and the kind is not marked to run
-    /// then. A kind marked to run outside the plan is never blocked, nor is a module that is `always_enabled`, or turned off (its retention jobs).
-    pub(super) async fn blocks(
-        &self,
-        module: &str,
-        kind: &str,
-        tenant: TenantId,
-    ) -> Result<bool, Error> {
-        if !self.entitlements.is_enforced()
-            || self.entitlements.catalog().is_always_enabled(module)
-            || self.dormant.contains(module)
-            || self.outside_plan.contains(kind)
-        {
-            return Ok(false);
-        }
-        let snapshot = self.entitlements.snapshot(tenant).await?;
-        Ok(!snapshot.has_module(module)
-            || (snapshot.access == crate::entitlement::TenantAccess::ReadOnly
-                && !self.while_read_only.contains(kind)))
-    }
 }
 
 impl Worker {
@@ -165,7 +125,6 @@ impl Worker {
             sync: Vec::new(),
             share_keep: jiff::SignedDuration::from_hours(24 * 30),
             turn: AtomicUsize::new(0),
-            gate: Gate::default(),
         }
     }
 
@@ -250,18 +209,6 @@ impl Worker {
     #[doc(hidden)]
     pub fn lease(mut self, lease: Duration) -> Self {
         self.lease = lease.max(Duration::from_secs(1));
-        self
-    }
-
-    /// Postpones jobs that the tenant's plan holds back, per `gate`. Called by `Modules::worker`.
-    pub(crate) fn with_gate(mut self, gate: Gate) -> Self {
-        self.gate = gate;
-        self
-    }
-
-    /// Postpones plan-blocked jobs by `delay` (default one hour, `AUTOXIDE_JOBS_BLOCKED_DELAY_SECONDS`).
-    pub fn blocked_delay(mut self, delay: Duration) -> Self {
-        self.gate.delay = SignedDuration::try_from(delay).ok();
         self
     }
 
@@ -536,7 +483,6 @@ impl Worker {
         let sweeps = Arc::clone(&self.sweeps);
         let timeouts = Arc::clone(&self.timeouts);
         let schedules = Arc::clone(&self.schedules);
-        let gate = self.gate.clone();
         let lease = self.lease;
         let bounces = Arc::clone(&self.bounces);
         let (table, worker) = (table_name(module), self.id.clone());
@@ -547,7 +493,6 @@ impl Worker {
                 sweeps: &sweeps,
                 timeouts: &timeouts,
                 schedules: &schedules,
-                gate: &gate,
                 lease,
                 bounces: &bounces,
                 claimed_at,

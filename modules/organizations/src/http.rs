@@ -396,7 +396,7 @@ async fn get_unit(
     responses(
         (status = 200, description = "The unit after the change.", body = Data<UnitResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `organizations.units.write` (`permission_denied`), the unit is not active (`org_frozen`), or the plan allows no more units of the new type (`limit_exceeded`).", body = Problem),
+        (status = 403, description = "Missing permission `organizations.units.write` (`permission_denied`), the unit is not active (`org_frozen`), or the tenant's limits allow no more units of the new type (`limit_exceeded`).", body = Problem),
         (status = 404, description = "No such unit in your scope (`organizations.unit_not_found`), or no such unit type (`organizations.unit_type_not_found`).", body = Problem),
         (status = 409, description = "Another unit has this code (`organizations.unit_code_taken`), the root's type cannot change (`org_root_immutable`), or the unit changed while the request ran (`organizations.unit_changed`: get it again and retry).", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),

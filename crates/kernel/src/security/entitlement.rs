@@ -1,52 +1,25 @@
-//! Per-tenant entitlements: modules declare **features** ([`Feature`]) and **limits** ([`Limit`]); one provider
-//! publishes [`Entitlements`], the current entitlements of each tenant; every module asks through
-//! [`EntitlementsHandle`].
+//! Limits per tenant: modules declare **limits** ([`Limit`]); platform staff set the level of each limit, for every
+//! tenant or for one; every module asks through [`EntitlementsHandle`].
 //!
-//! The model is borrowed from Stripe Entitlements: the application only asks "what is this tenant allowed to
-//! use", and does not infer it from invoices.
-//!
-//! - **The provider**: the kernel's own (plans kept as data in the control plane, assigned per tenant, managed
-//!   under `/api/v1/kernel/plans`), unless a module publishes `dyn Entitlements` (a billing module in another
-//!   repository), which then replaces it.
-//! - A tenant with **no plan assigned and no default plan**: no limits at all, so the single-tenant model (mode
+//! - **The provider**: the kernel's own (levels kept as data in the control plane, managed under
+//!   `/api/v1/kernel/limits` and `/api/v1/kernel/tenants/{id}/limits`), unless a module publishes `dyn Entitlements`
+//!   (a billing module in another repository), which then replaces it.
+//! - **No level set** (neither for every tenant nor for this one): no limits at all, so the single-tenant model (mode
 //!   `single`) is unchanged.
 //! - The **platform tenant** (the operator's tenant) is always unlimited: operators do not lock themselves out.
-//! - A module that is [`always_enabled`](crate::module::Manifest::always_enabled) (foundation: `auth`, `files`,
-//!   ...) is never blocked by a plan.
-//! - A limit a plan does not set does not limit the tenant (a limit with a server default, like
-//!   `kernel.sandboxes` or `kernel.api_rate_per_minute`, keeps that default).
+//! - A limit without a level does not limit the tenant (a limit with a server default, like
+//!   `kernel.api_rate_per_minute`, keeps that default).
+//! - Limits never decide which modules a tenant has: every registered module is on for every tenant.
 //!
 //! The handle exists before the provider starts (a module registered before the provider can still hold it):
 //! the kernel attaches the provider after every module has started.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
 use crate::error::Error;
 use crate::module::WeakSlot;
 use crate::tenancy::{DEFAULT_TENANT, TenantContext, TenantId};
-
-/// A feature switched on / off by plan, key `<module>.<name>` (e.g. `notes.export`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Feature {
-    key: &'static str,
-    description: &'static str,
-}
-
-impl Feature {
-    /// Feature `key` (`<module>.<name>`), described in English for the operator who composes plans.
-    pub const fn new(key: &'static str, description: &'static str) -> Self {
-        Feature { key, description }
-    }
-
-    pub const fn key(&self) -> &'static str {
-        self.key
-    }
-
-    pub const fn description(&self) -> &'static str {
-        self.description
-    }
-}
 
 /// Usage period of a [`LimitKind::Metered`] limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -79,7 +52,7 @@ impl LimitKind {
     }
 }
 
-/// A limit by plan, key `<module>.<name>` (e.g. `files.storage_bytes`).
+/// A limit per tenant, key `<module>.<name>` (e.g. `files.storage_bytes`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Limit {
     key: &'static str,
@@ -116,9 +89,9 @@ impl Limit {
         self.kind
     }
 
-    /// A limit that also has a separate level per part (e.g. per node type): a plan can set the key
+    /// A limit that also has a separate level per part (e.g. per node type): platform staff can set the key
     /// `<key>.<part>` (`organizations.units.store`) in addition to the general level `<key>`. `parts` describes
-    /// what a part is (e.g. `"unit type"`), shown to whoever composes plans. A part with no separate level is
+    /// what a part is (e.g. `"unit type"`), shown to whoever sets the levels. A part with no separate level is
     /// not limited separately, only counted toward the general level. The module reserves a part's slot with
     /// [`EntitlementsHandle::reserve_part`] at the same time as the general slot.
     pub const fn per(self, parts: &'static str) -> Self {
@@ -151,59 +124,19 @@ pub trait UsageCounter: Send + Sync {
     }
 }
 
-/// What a tenant may do with its own data.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum TenantAccess {
-    #[default]
-    Full,
-    /// Subscription temporarily locked or cancelled: read only, no writes.
-    ReadOnly,
-}
-
-/// Current entitlements of a tenant (plans, add-on plans and overrides merged).
+/// The levels of the limits that apply to a tenant now (the levels of every tenant and the tenant's own merged).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub struct TenantEntitlements {
-    /// No limits at all: no subscription and no default plan, or the platform tenant.
-    pub unrestricted: bool,
-    pub access: TenantAccess,
-    /// Enabled modules (not yet including `always_enabled` modules, which are always on).
-    pub modules: BTreeSet<String>,
-    pub features: BTreeSet<String>,
-    /// Limits by key; `None` = unlimited. An absent key: the plan does not set it, so it does not limit the
-    /// tenant (a limit with a server default keeps that default).
+    /// Levels by limit key; `None` = unlimited, and so is an absent key (a limit with a server default keeps that
+    /// default). Empty: nothing limits the tenant, and its usage is not counted.
     pub limits: BTreeMap<String, Option<i64>>,
 }
 
 impl TenantEntitlements {
-    /// Unlimited, with everything written out.
-    pub fn unrestricted() -> Self {
-        TenantEntitlements { unrestricted: true, ..TenantEntitlements::default() }
-    }
-
-    /// Entitlements with limits: `access`, the enabled modules and features, and the limits by key (`None` =
-    /// unlimited; an absent key does not limit the tenant).
-    pub fn limited(
-        access: TenantAccess,
-        modules: BTreeSet<String>,
-        features: BTreeSet<String>,
-        limits: BTreeMap<String, Option<i64>>,
-    ) -> Self {
-        TenantEntitlements { unrestricted: false, access, modules, features, limits }
-    }
-
-    /// Adds an enabled module.
-    #[must_use]
-    pub fn enable_module(mut self, module: impl Into<String>) -> Self {
-        self.modules.insert(module.into());
-        self
-    }
-
-    /// Adds an enabled feature.
-    #[must_use]
-    pub fn enable_feature(mut self, feature: impl Into<String>) -> Self {
-        self.features.insert(feature.into());
-        self
+    /// The levels `limits`, by key (`None` = unlimited).
+    pub fn new(limits: BTreeMap<String, Option<i64>>) -> Self {
+        TenantEntitlements { limits }
     }
 
     /// Sets the limit `key` (`None`: unlimited).
@@ -213,27 +146,23 @@ impl TenantEntitlements {
         self
     }
 
-    /// Whether module `module` is enabled (`always_enabled` not yet considered).
-    pub fn has_module(&self, module: &str) -> bool {
-        self.unrestricted || self.modules.contains(module)
-    }
-
-    pub fn has_feature(&self, feature: &str) -> bool {
-        self.unrestricted || self.features.contains(feature)
+    /// Whether no level is set: nothing is limited nor counted.
+    pub fn is_unrestricted(&self) -> bool {
+        self.limits.is_empty()
     }
 
     /// Maximum of limit `limit`, or of a part's separate level (`<key>.<part>`, see [`Limit::per`]): `None` =
-    /// unlimited, including a key the plan does not set.
+    /// unlimited, including a key without a level.
     pub fn limit(&self, limit: &str) -> Option<i64> {
-        if self.unrestricted { None } else { self.limits.get(limit).copied().flatten() }
+        self.limits.get(limit).copied().flatten()
     }
 }
 
-/// The provider of entitlements: the kernel's default (plans kept as data), or a module that publishes `dyn Entitlements`.
-/// Every function takes the tenant ID: the registry of plans and subscriptions lives at the control plane.
+/// The provider of the levels and of the usage ledger: the kernel's default (levels kept as data), or a module that
+/// publishes `dyn Entitlements`. Every function takes the tenant ID: the ledger lives at the control plane.
 #[async_trait::async_trait]
 pub trait Entitlements: Send + Sync {
-    /// Current entitlements of tenant `tenant`; may come from a short-lived cache.
+    /// Current levels of tenant `tenant`; may come from a short-lived cache.
     async fn snapshot(&self, tenant: TenantId) -> Result<Arc<TenantEntitlements>, Error>;
 
     /// Reserves `amount` (> 0) of limit `limit` under `reference` (e.g. `catalog.product:<id>`), with an
@@ -314,42 +243,19 @@ pub trait Entitlements: Send + Sync {
         Ok(())
     }
 
-    /// Tenants whose subscription has status `status` (a filter of the tenant list). Default: none.
-    async fn tenants_with_status(&self, status: &str) -> Result<Vec<TenantId>, Error> {
-        let _ = status;
-        Ok(Vec::new())
-    }
-
     /// Tenants that have used 80% or more of a limit (the `near_limit` filter). Default: none.
     async fn tenants_near_limit(&self) -> Result<Vec<TenantId>, Error> {
         Ok(Vec::new())
     }
 
-    /// Subscription (`subscription`) and usage (`usage`) of tenants `tenants`, for the `expand` of the tenant
-    /// list, the whole page at once. A tenant that has none is absent from the result. Default: empty.
-    async fn describe_tenants(
+    /// The usage of tenants `tenants`, in the provider's own JSON shape, for `expand=usage` of the tenant list, the whole
+    /// page at once. A tenant that has none is absent from the result. Default: empty.
+    async fn describe_usage(
         &self,
         tenants: &[TenantId],
-        subscription: bool,
-        usage: bool,
-    ) -> Result<BTreeMap<TenantId, TenantPlanView>, Error> {
-        let _ = (tenants, subscription, usage);
+    ) -> Result<BTreeMap<TenantId, serde_json::Value>, Error> {
+        let _ = tenants;
         Ok(BTreeMap::new())
-    }
-}
-
-/// Subscription and usage of a tenant, in the JSON shape of the providing module (the kernel does not know
-/// the exact shape; it only passes it to the `expand` of `GET /api/v1/kernel/tenants`).
-#[derive(Debug, Clone, Default, PartialEq)]
-#[non_exhaustive]
-pub struct TenantPlanView {
-    pub subscription: Option<serde_json::Value>,
-    pub usage: Option<serde_json::Value>,
-}
-
-impl TenantPlanView {
-    pub fn new(subscription: Option<serde_json::Value>, usage: Option<serde_json::Value>) -> Self {
-        TenantPlanView { subscription, usage }
     }
 }
 
@@ -361,10 +267,10 @@ pub struct EntitlementsHandle {
     // module khởi động; đọc từ nhiều thread không cần lock. Ô giữ `Weak`, không giữ provider sống: service của
     // module cung cấp (provider) có thể giữ handle này, `Arc` ở đây thành vòng tham chiếu giữ cả chương trình sống mãi.
     provider: Arc<WeakSlot<dyn Entitlements>>,
-    // Bên cung cấp mặc định của kernel (gói là dữ liệu, `plans`): chỉ gắn khi không module nào công bố
+    // Bên cung cấp mặc định của kernel (mức là dữ liệu, `provider`): chỉ gắn khi không module nào công bố
     // `dyn Entitlements`. Cũng giữ `Weak`: module `kernel` giữ service sống.
     fallback: Arc<WeakSlot<dyn Entitlements>>,
-    // Bên cung cấp đang dùng là bản mặc định của kernel: route / tool quản lý gói chỉ có khi đúng vậy.
+    // Bên cung cấp đang dùng là bản mặc định của kernel: route / tool đặt hạn mức chỉ có khi đúng vậy.
     defaulted: Arc<OnceLock<bool>>,
     catalog: EntitlementCatalog,
     meter: Arc<Meter>,
@@ -399,28 +305,6 @@ impl EntitlementsHandle {
         }
     }
 
-    /// Refuses as the plan gate of `module`'s own routes does, for kernel routes that work on another module's data
-    /// (bulk import and export): the tenant's plan leaves the module out (`module_not_enabled`), or, when the work
-    /// `writes`, the tenant is read-only by its subscription (`tenant_read_only`).
-    pub(crate) async fn admit_module(
-        &self,
-        tenant: TenantId,
-        module: &str,
-        writes: bool,
-    ) -> Result<(), Error> {
-        if !self.is_enforced() || self.catalog().is_always_enabled(module) {
-            return Ok(());
-        }
-        let snapshot = self.snapshot(tenant).await?;
-        if !snapshot.has_module(module) {
-            return Err(module_not_enabled(module));
-        }
-        if writes && snapshot.access == TenantAccess::ReadOnly {
-            return Err(crate::tenancy::errors::tenant_read_only());
-        }
-        Ok(())
-    }
-
     /// Counts one API request of tenant `tenant` (the HTTP layer calls it). With no provider, or the platform
     /// tenant: no counting. Only a signed-in caller's tenant counts ([`SignedInTenant`](crate::tenancy::SignedInTenant)).
     pub fn count_request(&self, tenant: crate::tenancy::SignedInTenant) {
@@ -452,7 +336,7 @@ impl EntitlementsHandle {
     /// that round's count is dropped (the count is for billing, not for holding money).
     ///
     /// A blocked tenant sends no counted request, so each call also tries one request for every tenant blocked
-    /// on this server: once its plan allows more (a higher level, another plan, no plan), it is unblocked —
+    /// on this server: once its level allows more (a higher level, or none), it is unblocked —
     /// within one call plus the provider's cache lifetime, not at the start of the next period.
     pub async fn flush_usage(&self, node: &str, slot: i64) {
         let counts = match self.meter.counts.lock() {
@@ -517,23 +401,23 @@ impl EntitlementsHandle {
     }
 
     /// Whether calls into `module` are free from the monthly request quota (`kernel.api_requests`): only the
-    /// kernel's own modules, so a tenant out of requests can still see its plan, its tenant and its menu. Every
+    /// kernel's own modules, so a tenant out of requests can still see its usage, its tenant and its menu. Every
     /// other module, foundations included (`auth`, `files`…), answers `429 quota_exhausted`.
     pub fn quota_exempt(&self, module: &str) -> bool {
         module == crate::builtin::NAME || module == crate::antispam::module::NAME
     }
 
-    /// Whether the attached provider is the kernel's default one (plans managed under `/api/v1/kernel/plans`).
+    /// Whether the attached provider is the kernel's default one (levels managed under `/api/v1/kernel/limits`).
     pub fn uses_default(&self) -> bool {
         self.defaulted.get().copied().unwrap_or(false)
     }
 
-    /// Whether there is an entitlement provider (the kernel's default one, or a module's).
+    /// Whether there is a provider (the kernel's default one, or a module's).
     pub fn is_enforced(&self) -> bool {
         self.provider.is_filled()
     }
 
-    /// Registry of every module's features and limits.
+    /// Registry of every module's limits.
     pub fn catalog(&self) -> &EntitlementCatalog {
         &self.catalog
     }
@@ -544,64 +428,21 @@ impl EntitlementsHandle {
         if tenant == DEFAULT_TENANT { Ok(None) } else { self.provider.get() }
     }
 
-    /// Current entitlements of tenant `tenant`.
+    /// Current levels of tenant `tenant`.
     pub async fn snapshot(&self, tenant: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
         match self.provider_for(tenant)? {
             Some(provider) => provider.snapshot(tenant).await,
-            None => Ok(Arc::new(TenantEntitlements::unrestricted())),
+            None => Ok(Arc::default()),
         }
     }
 
-    /// Whether module `module` is enabled for tenant `tenant` (`always_enabled` modules are always on).
-    pub async fn module_enabled(&self, tenant: TenantId, module: &str) -> Result<bool, Error> {
-        if self.catalog.is_always_enabled(module) {
-            return Ok(true);
-        }
-        Ok(self.snapshot(tenant).await?.has_module(module))
-    }
-
-    /// Like [`module_enabled`](Self::module_enabled), with error `module_not_enabled` when it is not enabled.
-    pub async fn require_module(&self, tenant: TenantId, module: &str) -> Result<(), Error> {
-        if self.module_enabled(tenant, module).await? {
-            Ok(())
-        } else {
-            Err(module_not_enabled(module))
-        }
-    }
-
-    pub async fn has_feature(&self, tenant: TenantId, feature: &Feature) -> Result<bool, Error> {
-        Ok(self.snapshot(tenant).await?.has_feature(feature.key()))
-    }
-
-    /// Error `feature_not_enabled` when the tenant does not have feature `feature`.
-    pub async fn require_feature(&self, tenant: TenantId, feature: &Feature) -> Result<(), Error> {
-        if self.has_feature(tenant, feature).await? {
-            Ok(())
-        } else {
-            metrics::counter!("entitlement_denials_total", "kind" => "feature").increment(1);
-            Err(feature_not_enabled(feature.key()))
-        }
-    }
-
-    /// See [`Entitlements::tenants_with_status`]; with no provider: none.
-    pub async fn tenants_with_status(&self, status: &str) -> Result<Vec<TenantId>, Error> {
-        match self.provider.get()? {
-            Some(provider) => provider.tenants_with_status(status).await,
-            None => Ok(Vec::new()),
-        }
-    }
-
-    /// See [`Entitlements::describe_tenants`]; with no provider: empty.
-    pub async fn describe_tenants(
+    /// See [`Entitlements::describe_usage`]; with no provider: empty.
+    pub(crate) async fn describe_usage(
         &self,
         tenants: &[TenantId],
-        subscription: bool,
-        usage: bool,
-    ) -> Result<BTreeMap<TenantId, TenantPlanView>, Error> {
+    ) -> Result<BTreeMap<TenantId, serde_json::Value>, Error> {
         match self.provider.get()? {
-            Some(provider) if !tenants.is_empty() && (subscription || usage) => {
-                provider.describe_tenants(tenants, subscription, usage).await
-            }
+            Some(provider) if !tenants.is_empty() => provider.describe_usage(tenants).await,
             _ => Ok(BTreeMap::new()),
         }
     }
@@ -723,62 +564,51 @@ impl EntitlementsHandle {
 }
 
 mod catalog;
-mod enabled;
 mod errors;
-pub(crate) mod plans;
+pub(crate) mod provider;
 pub(crate) use catalog::key_problem;
-pub use catalog::{CatalogFeature, CatalogLimit, EntitlementCatalog};
-pub(crate) use errors::{feature_not_enabled, module_not_enabled};
+pub use catalog::{CatalogLimit, EntitlementCatalog};
 pub use errors::{hold_missing, limit_exceeded, quota_exhausted, reference_reused};
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const SHOP_FEATURE: Feature = Feature::new("shop.coupons", "Coupons.");
     const SHOP_LIMIT: Limit = Limit::count("shop.products", "Products.");
 
     #[test]
     fn khoa_phai_mang_ten_module_va_khong_trung() {
         let (catalog, problems) = EntitlementCatalog::build(vec![
-            ("shop", false, vec![SHOP_FEATURE], vec![SHOP_LIMIT]),
-            ("blog", true, vec![Feature::new("shop.posts", "x")], vec![Limit::count("blog", "x")]),
-            ("news", false, vec![], vec![SHOP_LIMIT]),
+            ("shop", vec![SHOP_LIMIT]),
+            ("blog", vec![Limit::count("blog", "x")]),
+            ("news", vec![SHOP_LIMIT]),
         ]);
-        assert_eq!(problems.len(), 4, "{problems:?}");
-        assert!(problems.iter().any(|p| p.contains("`shop.posts`")));
+        assert_eq!(problems.len(), 3, "{problems:?}");
         assert!(problems.iter().any(|p| p.contains("`blog`")));
         assert!(problems.iter().any(|p| p.contains("declared twice")));
-        assert!(catalog.is_always_enabled("blog"));
-        assert!(catalog.is_always_enabled("kernel"));
-        assert!(!catalog.is_always_enabled("shop"));
-        assert_eq!(catalog.feature("shop.coupons").unwrap().module, "shop");
+        assert!(catalog.limit("shop.products").is_some());
     }
 
     #[test]
-    fn quyen_dung_khong_gioi_han_va_co_gioi_han() {
-        let open = TenantEntitlements::unrestricted();
-        assert!(open.has_module("shop") && open.has_feature("shop.coupons"));
-        assert_eq!(open.limit("shop.products"), None);
-        let mut limited = TenantEntitlements::default();
-        limited.modules.insert("shop".to_owned());
-        limited.limits.insert("shop.products".to_owned(), Some(10));
-        limited.limits.insert("shop.orders".to_owned(), None);
-        assert!(limited.has_module("shop") && !limited.has_module("blog"));
-        assert!(!limited.has_feature("shop.coupons"));
+    fn muc_khong_dat_thi_khong_gioi_han() {
+        assert!(TenantEntitlements::default().is_unrestricted());
+        assert_eq!(TenantEntitlements::default().limit("shop.products"), None);
+        let limited = TenantEntitlements::default()
+            .set_limit("shop.products", Some(10))
+            .set_limit("shop.orders", None);
+        assert!(!limited.is_unrestricted());
         assert_eq!(limited.limit("shop.products"), Some(10));
         assert_eq!(limited.limit("shop.orders"), None);
-        assert_eq!(limited.limit("shop.unknown"), None, "gói không đặt thì không giới hạn");
+        assert_eq!(limited.limit("shop.unknown"), None);
     }
 
     #[tokio::test]
     async fn khong_co_ben_cung_cap_thi_khong_gioi_han() {
-        let (catalog, _) = EntitlementCatalog::build(vec![("shop", false, vec![], vec![])]);
+        let (catalog, _) = EntitlementCatalog::build(vec![("shop", vec![SHOP_LIMIT])]);
         let handle = EntitlementsHandle::new(catalog);
         let tenant = TenantId::from_uuid(uuid::Uuid::now_v7());
         assert!(!handle.is_enforced());
-        assert!(handle.module_enabled(tenant, "shop").await.unwrap());
-        handle.require_feature(tenant, &SHOP_FEATURE).await.unwrap();
+        assert!(handle.snapshot(tenant).await.unwrap().is_unrestricted());
         handle.reserve(tenant, &SHOP_LIMIT, 5, "shop.product:1").await.unwrap();
     }
 }

@@ -1,11 +1,8 @@
-//! Khách chỉ đọc (theo gói), khách lấy từ `state` (callback không nêu khách): đăng nhập bằng liên kết có sẵn vẫn được,
+//! Khách chỉ đọc, khách lấy từ `state` (callback không nêu khách): đăng nhập bằng liên kết có sẵn vẫn được,
 //! tạo tài khoản mới hay tự liên kết theo email đã xác minh thì `tenant_read_only`. Cả SQLite và Postgres.
 
-use std::sync::atomic::Ordering;
-
 use super::*;
-use crate::read_only_tests::{Plan, TENANT};
-use autoxide_kernel::unstable::entitlement::Entitlements;
+use crate::read_only_tests::TENANT;
 
 async fn sign_in_at(app: &TestApp, fake: &Fake, claims: Value) -> (StatusCode, Value) {
     let query = start(app, "staff", Some(TENANT)).await;
@@ -17,17 +14,14 @@ async fn sign_in_at(app: &TestApp, fake: &Fake, claims: Value) -> (StatusCode, V
 async fn khach_chi_doc_dang_nhap_duoc_khong_tao_tai_khoan_moi() {
     TestDatabase::run(async |test| {
         let fake = fake_server().await;
-        let plan = Arc::new(Plan::default());
         let services = crate::testing::services(test).await;
         let mailer: Arc<dyn Mailer> = services.mails.clone();
-        let provided: Arc<dyn Entitlements> = plan.clone();
         let app = TestApp::builder(test)
             .setting("AUTOXIDE_AUTH_TOKEN_SECRET", crate::testing::TOKEN_SECRET)
             .setting("AUTOXIDE_AUTH_OIDC", "true")
             .setting("AUTOXIDE_AUTH_OIDC_ALLOW_PRIVATE_NETWORKS", "true")
             .tenant(TENANT)
             .provide::<dyn Mailer>(mailer)
-            .provide::<dyn Entitlements>(provided)
             .module(crate::module())
             .build()
             .await
@@ -74,7 +68,7 @@ async fn khach_chi_doc_dang_nhap_duoc_khong_tao_tai_khoan_moi() {
         let (status, body) = sign_in_at(&app, &fake, grace()).await;
         assert_eq!(status, StatusCode::OK, "{body}");
 
-        plan.locked.store(true, Ordering::SeqCst);
+        app.set_read_only(TENANT, true).await.unwrap();
         let (status, body) = sign_in_at(&app, &fake, grace()).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let eve = claims(&fake, "staff", "s-2", "eve@example.com", true);
@@ -101,7 +95,7 @@ async fn khach_chi_doc_dang_nhap_duoc_khong_tao_tai_khoan_moi() {
         let linked = crate::oidc::identity::for_user(&tenant, root.id).await.unwrap();
         assert!(linked.is_empty(), "không tạo liên kết khi khách chỉ đọc: {linked:?}");
 
-        plan.locked.store(false, Ordering::SeqCst);
+        app.set_read_only(TENANT, false).await.unwrap();
         let (status, body) = sign_in_at(&app, &fake, own()).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let linked = crate::oidc::identity::for_user(&tenant, root.id).await.unwrap();

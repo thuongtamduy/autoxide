@@ -317,7 +317,7 @@ async fn role_mac_dinh_khong_dua_vao_quyen_tam_cua_nguoi_cau_hinh() {
     .unwrap();
 }
 
-/// Gói giả: không còn chỗ nhân sự nào (`auth.members`), mọi thứ khác không giới hạn.
+/// Hạn mức giả: không còn chỗ nhân sự nào (`auth.members`), mọi thứ khác không giới hạn.
 struct NoSeats;
 
 #[autoxide_kernel::async_trait]
@@ -330,9 +330,8 @@ impl autoxide_kernel::unstable::entitlement::Entitlements for NoSeats {
         autoxide_kernel::error::Error,
     > {
         Ok(std::sync::Arc::new(
-            autoxide_kernel::unstable::entitlement::TenantEntitlements::unrestricted()
-                .set_limit("auth.members", Some(0))
-                .enable_feature("auth.oidc"),
+            autoxide_kernel::unstable::entitlement::TenantEntitlements::default()
+                .set_limit("auth.members", Some(0)),
         ))
     }
 
@@ -384,7 +383,7 @@ impl autoxide_kernel::unstable::entitlement::Entitlements for NoSeats {
 
 #[tokio::test]
 async fn tu_dang_ky_loi_giua_chung_khong_de_lai_tai_khoan() {
-    // Gói hết chỗ nhân sự: tự đăng ký với role mặc định bị từ chối và không để lại tài khoản không
+    // Hết chỗ nhân sự: tự đăng ký với role mặc định bị từ chối và không để lại tài khoản không
     // role, không liên kết. Khách riêng `alpha` (khách mặc định được miễn hạn mức).
     TestDatabase::run(async |test| {
         use super::tests::{approve, callback, start};

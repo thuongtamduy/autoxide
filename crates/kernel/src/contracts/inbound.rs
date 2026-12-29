@@ -20,8 +20,7 @@
 //!   to the next before the one it asked has answered: while that one is being split, merged or moved the answer is 503, so that
 //!   the provider sends again. Refused by every tenant after a split or a merge: 503 `inbound.not_accepted` too, because the
 //!   receiving tenant may not have set the provider's secret yet.
-//! - **Plans apply.** A notification of a tenant whose plan leaves the module out gets `403 module_not_enabled`, of a read-only
-//!   tenant `403 tenant_read_only`, of a suspended one `403 tenant_suspended`.
+//! - **The tenant's state applies.** A notification of a read-only tenant gets `403 tenant_read_only`, of a suspended one `403 tenant_suspended`.
 //!
 //! ```
 //! use std::sync::Arc;
@@ -171,7 +170,7 @@ impl InboundWebhook {
         self
     }
 
-    /// Receives while the tenant is read-only, by its status or its plan. Only for what the law requires at any time (a
+    /// Receives while the tenant is read-only. Only for what the law requires at any time (a
     /// person refuses further mail), as for
     /// [`Routes::allowed_while_read_only`](crate::http::Routes::allowed_while_read_only).
     #[must_use]

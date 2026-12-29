@@ -121,8 +121,6 @@ impl Module for NotificationsModule {
             "Notifications to users by email, SMS, web push, mobile push and an in-app inbox, with \
              templates and preferences.",
         )
-        // Tin bảo mật và giao dịch là nền của mọi module khác, không bán theo gói.
-        .always_enabled()
         .navigation(navigation)
         .relocation(relocation())
         .migrations(migration::all)

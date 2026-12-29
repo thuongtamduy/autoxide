@@ -289,7 +289,7 @@ All in [`error-codes.md`](error-codes.md) (English and Vietnamese); each is name
 
 - Not available: role simulation, a "who can access this record" query, an unused-permission report, periodic access
   reviews, OpenID AuthZEN, `on_behalf_of` for agents, a permission-decision cache, the metric `access_denied_total`.
-  `POST /api/v1/me/can` explains only `missing_permission`, module off, plan and quota.
+  `POST /api/v1/me/can` explains only `missing_permission`, module off, read-only and quota.
 - View-as: no `Autoxide-View-As` response header, `secret` fields are not dropped, the viewed user is not notified.
 - Request-log rows are not tied to a support grant or view-as session; there is no
   `GET /support-access/{id}/requests`.

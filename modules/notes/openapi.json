@@ -684,7 +684,7 @@
                 }
               }
             },
-            "description": "Missing permission `notes.read`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`)."
+            "description": "Missing permission `notes.read`; code `permission_denied`."
           },
           "422": {
             "content": {
@@ -783,7 +783,7 @@
                 }
               }
             },
-            "description": "Missing permission `notes.write` (`permission_denied`), `org_id` is outside your scope (`org_out_of_scope`), or the unit is not active (`org_frozen`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `notes.write` (`permission_denied`), `org_id` is outside your scope (`org_out_of_scope`), or the unit is not active (`org_frozen`). The tenant is read-only: its data can only be read (`tenant_read_only`)."
           },
           "409": {
             "content": {
@@ -896,7 +896,7 @@
                 }
               }
             },
-            "description": "Missing permission `notes.read`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`)."
+            "description": "Missing permission `notes.read`; code `permission_denied`."
           },
           "410": {
             "content": {
@@ -1035,7 +1035,7 @@
                 }
               }
             },
-            "description": "Missing permission `notes.read`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`)."
+            "description": "Missing permission `notes.read`; code `permission_denied`."
           },
           "422": {
             "content": {
@@ -1131,7 +1131,7 @@
                 }
               }
             },
-            "description": "Missing permission `notes.write` (`permission_denied`), it does not cover this note (`org_out_of_scope`), or the unit is not active (`org_frozen`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `notes.write` (`permission_denied`), it does not cover this note (`org_out_of_scope`), or the unit is not active (`org_frozen`). The tenant is read-only: its data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -1248,7 +1248,7 @@
                 }
               }
             },
-            "description": "Missing permission `notes.write` (`permission_denied`), it does not cover this note (`org_out_of_scope`), or the unit is not active (`org_frozen`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `notes.write` (`permission_denied`), it does not cover this note (`org_out_of_scope`), or the unit is not active (`org_frozen`). The tenant is read-only: its data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -1347,7 +1347,7 @@
                 }
               }
             },
-            "description": "Missing permission `notes.read`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`)."
+            "description": "Missing permission `notes.read`; code `permission_denied`."
           },
           "404": {
             "content": {
@@ -1468,7 +1468,7 @@
                 }
               }
             },
-            "description": "Missing permission `notes.write` (`permission_denied`), it does not cover this note (`org_out_of_scope`), or the unit is not active (`org_frozen`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `notes.write` (`permission_denied`), it does not cover this note (`org_out_of_scope`), or the unit is not active (`org_frozen`). The tenant is read-only: its data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -1599,7 +1599,7 @@
                 }
               }
             },
-            "description": "Missing permission `notes.write` (`permission_denied`), it does not cover this note (`org_out_of_scope`), or the unit is not active (`org_frozen`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `notes.write` (`permission_denied`), it does not cover this note (`org_out_of_scope`), or the unit is not active (`org_frozen`). The tenant is read-only: its data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -1702,7 +1702,7 @@
                 }
               }
             },
-            "description": "The note is someone else's, reached through your scope, and you lack `notes.read_personal` (`permission_denied`). The tenant's plan does not include this module (`module_not_enabled`)."
+            "description": "The note is someone else's, reached through your scope, and you lack `notes.read_personal` (`permission_denied`)."
           },
           "404": {
             "content": {

@@ -251,17 +251,8 @@ impl Modules {
             declared_org_settings.extend(declared);
         }
         let org_settings = crate::tenancy::OrgSettingCatalog::new(declared_org_settings);
-        let declared = modules
-            .iter()
-            .map(|module| {
-                (
-                    module.name(),
-                    module.manifest().always_enabled,
-                    module.manifest().features,
-                    module.manifest().limits,
-                )
-            })
-            .collect();
+        let declared =
+            modules.iter().map(|module| (module.name(), module.manifest().limits)).collect();
         let (entitlement_catalog, entitlement_problems) =
             crate::entitlement::EntitlementCatalog::build(declared);
         problems.extend(entitlement_problems);
@@ -282,12 +273,8 @@ impl Modules {
         problems.extend(export_problems);
         let declared =
             modules.iter().map(|module| (module.name(), module.manifest().unstable.content));
-        let (contents, content_problems) = crate::contracts::content::Contents::build(
-            declared.collect(),
-            &events,
-            &permissions,
-            entitlements.clone(),
-        );
+        let (contents, content_problems) =
+            crate::contracts::content::Contents::build(declared.collect(), &events, &permissions);
         problems.extend(content_problems);
         for module in &modules {
             let manifest = module.manifest();
@@ -484,8 +471,7 @@ impl Modules {
         self.dns.fill(Some(lookup));
     }
 
-    /// Per-tenant entitlements: the enforcement layer used by HTTP, MCP, the worker and the event
-    /// dispatcher.
+    /// The limits per tenant, as modules reserve and count against them.
     pub fn entitlements(&self) -> crate::entitlement::EntitlementsHandle {
         self.entitlements.clone()
     }

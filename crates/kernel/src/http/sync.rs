@@ -1,6 +1,6 @@
 //! The write batch of an offline app: `POST /api/v1/kernel/sync/batch`
 //! takes the write commands queued on the device and runs EACH command like a real REST request - through
-//! the module's router (authentication, plan-based permissions, agent approval), the idempotency layer,
+//! the module's router (authentication, permissions, agent approval), the idempotency layer,
 //! error normalization and translation - so each command goes through exactly the same handler and service
 //! as a REST call (architecture rule 8): there is no second write path. One failed command does not block
 //! the others.

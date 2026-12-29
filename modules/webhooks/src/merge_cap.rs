@@ -1,5 +1,5 @@
 //! Gộp khách không đưa khách nhận vượt trần số endpoint của máy chủ (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`) hay hạn mức
-//! `webhooks.endpoints` trong gói của khách nhận.
+//! `webhooks.endpoints` của khách nhận.
 //!
 //! Gộp chuyển MỌI endpoint của khách bị gộp sang khách nhận (bảng `webhooks_endpoint` là `stay`: ở lại khi tách, đi theo
 //! khi gộp). Bỏ bớt endpoint lặng lẽ thì khách mất cấu hình mà không ai biết; nên kernel hỏi module trước (kế hoạch, lúc
@@ -17,8 +17,8 @@ use uuid::Uuid;
 use crate::endpoint_limit::ENDPOINTS_LIMIT;
 use crate::entity::EndpointRow;
 
-/// Kiểm trần endpoint của lượt gộp: `max` là `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`; hạn mức gói `webhooks.endpoints` của
-/// khách nhận đọc qua `entitlements` (khách không có gói / không đặt mức: không giới hạn).
+/// Kiểm trần endpoint của lượt gộp: `max` là `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`; hạn mức `webhooks.endpoints` của
+/// khách nhận đọc qua `entitlements` (không đặt mức: không giới hạn).
 pub(crate) struct MergeCap {
     pub(crate) max: i64,
     pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
@@ -42,7 +42,7 @@ impl RelocationCheck for MergeCap {
         snapshot.finish().await?;
         let incoming = incoming?;
         // Khách bị gộp không mang endpoint nào: lượt gộp không làm khách nhận nhiều hơn, kể cả khi nó đã vượt mức (trần
-        // vừa hạ xuống, gói vừa đổi) — không chặn.
+        // hay hạn mức vừa hạ xuống) — không chặn.
         if incoming == 0 {
             return Ok(Vec::new());
         }
@@ -76,17 +76,17 @@ impl RelocationCheck for MergeCap {
                 .with_param("excess", total - self.max),
             );
         }
-        let plan = self.entitlements.snapshot(context.target_tenant()).await?;
-        if let Some(max) = plan.limit(ENDPOINTS_LIMIT.key())
+        let limits = self.entitlements.snapshot(context.target_tenant()).await?;
+        if let Some(max) = limits.limit(ENDPOINTS_LIMIT.key())
             && total > max
         {
             refusals.push(
                 Error::conflict(
                     "webhooks.merge_endpoint_limit",
                     "After the merge the receiving tenant would keep {total} webhook endpoints, more than the \
-                     {max} its plan allows (limit `webhooks.endpoints`). Delete {excess} endpoints of either \
-                     tenant first (paused and turned-off endpoints count too) or move the receiving tenant to a \
-                     bigger plan, then plan the merge again.",
+                     {max} its limit `webhooks.endpoints` allows. Delete {excess} endpoints of either \
+                     tenant first (paused and turned-off endpoints count too) or raise the receiving \
+                     tenant's limit, then plan the merge again.",
                 )
                 .with_param("total", total)
                 .with_param("max", max)

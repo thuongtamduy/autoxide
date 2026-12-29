@@ -8896,123 +8896,56 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A plan was created, changed or deleted (`before`, `after`).",
+      "description": "The default limit levels, or a tenant's own, changed (`before`, `after`).",
       "hashed": [],
       "module": "kernel",
-      "name": "kernel.plan_changed",
+      "name": "kernel.limits_changed",
       "payload": {
-        "$defs": {
-          "Plan": {
-            "description": "A plan: the modules, features and limit levels a tenant on it may use.",
-            "properties": {
-              "code": {
-                "description": "Stable code, unique (`basic`, `pro`).",
-                "example": "basic",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "features": {
-                "description": "Features switched on; `[\"*\"]`: every feature.",
-                "example": [
-                  "*"
-                ],
-                "items": {
-                  "type": "string",
-                  "x-autoxide-untrusted": true
-                },
-                "type": "array"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "is_default": {
-                "description": "The plan of every tenant that has no plan assigned. At most one plan is the default.",
-                "type": "boolean"
-              },
-              "limits": {
-                "additionalProperties": {
-                  "format": "int64",
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
-                "description": "Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.\nA limit the plan does not list does not limit the tenant (a limit with a server default, like\n`kernel.sandboxes`, keeps that default).",
-                "example": {
-                  "auth.members": 5,
-                  "files.storage_bytes": 1073741824
-                },
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "modules": {
-                "description": "Modules a tenant on the plan may use; `[\"*\"]`: every module. Foundation modules (`auth`, `files`…) are\nalways on whatever the plan says.",
-                "example": [
-                  "*"
-                ],
-                "items": {
-                  "type": "string",
-                  "x-autoxide-untrusted": true
-                },
-                "type": "array"
-              },
-              "name": {
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "updated_at": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "code",
-              "name",
-              "is_default",
-              "modules",
-              "features",
-              "limits",
-              "created_at",
-              "updated_at"
-            ],
-            "type": "object"
-          }
-        },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "description": "Payload of `kernel.plan_changed`.",
+        "description": "Payload of `kernel.limits_changed`.",
         "properties": {
           "after": {
-            "oneOf": [
-              {
-                "$ref": "#/$defs/Plan",
-                "description": "The plan after the change; `null` when it was deleted."
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "additionalProperties": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "description": "The levels after the change; empty: none is set any more.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
           },
           "before": {
-            "oneOf": [
-              {
-                "$ref": "#/$defs/Plan",
-                "description": "The plan before the change; `null` when it was created."
-              },
-              {
-                "type": "null"
-              }
+            "additionalProperties": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "description": "The levels before the change; empty: none were set.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "tenant_id": {
+            "description": "The tenant whose own levels changed; `null`: the default levels.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
             ]
           }
         },
-        "title": "PlanChanged",
+        "required": [
+          "before",
+          "after"
+        ],
+        "title": "LimitsChanged",
         "type": "object"
       },
       "recipient": false,
@@ -9911,7 +9844,7 @@
             "type": "object"
           },
           "TenantExpanded": {
-            "description": "Related records of a tenant, asked for with `expand`. All three fields are always present\n(`null` when not asked for or when there is nothing).",
+            "description": "Related records of a tenant, asked for with `expand`. Both fields are always present\n(`null` when not asked for or when there is nothing).",
             "properties": {
               "placement": {
                 "oneOf": [
@@ -9924,15 +9857,8 @@
                   }
                 ]
               },
-              "subscription": {
-                "description": "The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,\n`default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own\ndescribes its subscription its own way. `null` when not asked for.",
-                "type": [
-                  "object",
-                  "null"
-                ]
-              },
               "usage": {
-                "description": "The tenant's use of every limit (`expand=usage`): with the built-in plans, the list of limits\nwith `key`, `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/plan` gives it. `null` when not\nasked for.",
+                "description": "The tenant's use of every limit (`expand=usage`): the list of limits with `key`,\n`max` and `used`, as `GET /api/v1/kernel/tenants/{id}/limits` gives it. `null` when not asked for.",
                 "items": {
                   "type": "object"
                 },
@@ -9944,7 +9870,6 @@
             },
             "required": [
               "placement",
-              "subscription",
               "usage"
             ],
             "type": "object"
@@ -10195,107 +10120,6 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A tenant was put on a plan, its own limit levels changed, or it was taken off its plan.",
-      "hashed": [],
-      "module": "kernel",
-      "name": "kernel.tenant_plan_changed",
-      "payload": {
-        "$defs": {
-          "Assignment": {
-            "description": "A tenant's plan, as `kernel.tenant_plan_changed` records it.",
-            "properties": {
-              "limits": {
-                "additionalProperties": {
-                  "format": "int64",
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
-                "description": "The tenant's own levels replacing the plan's.",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "plan": {
-                "$ref": "#/$defs/PlanSummary"
-              }
-            },
-            "required": [
-              "plan",
-              "limits"
-            ],
-            "type": "object"
-          },
-          "PlanSummary": {
-            "description": "A plan, in short.",
-            "properties": {
-              "code": {
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "name": {
-                "type": "string",
-                "x-autoxide-untrusted": true
-              }
-            },
-            "required": [
-              "id",
-              "code",
-              "name"
-            ],
-            "type": "object"
-          }
-        },
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "description": "Payload of `kernel.tenant_plan_changed`.",
-        "properties": {
-          "after": {
-            "oneOf": [
-              {
-                "$ref": "#/$defs/Assignment",
-                "description": "The assignment after; `null` when the tenant was taken off its plan."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "before": {
-            "oneOf": [
-              {
-                "$ref": "#/$defs/Assignment",
-                "description": "The assignment before; `null` when the tenant had none."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "tenant_id": {
-            "format": "uuid",
-            "type": "string"
-          }
-        },
-        "required": [
-          "tenant_id"
-        ],
-        "title": "TenantPlanChanged",
-        "type": "object"
-      },
-      "recipient": false,
-      "scope": null,
-      "stability": "official",
-      "stream_permission": null
-    },
-    {
-      "audience": false,
-      "deprecation": null,
       "description": "A tenant was renamed, suspended or resumed.",
       "hashed": [],
       "module": "kernel",
@@ -10526,7 +10350,7 @@
             "type": "object"
           },
           "TenantExpanded": {
-            "description": "Related records of a tenant, asked for with `expand`. All three fields are always present\n(`null` when not asked for or when there is nothing).",
+            "description": "Related records of a tenant, asked for with `expand`. Both fields are always present\n(`null` when not asked for or when there is nothing).",
             "properties": {
               "placement": {
                 "oneOf": [
@@ -10539,15 +10363,8 @@
                   }
                 ]
               },
-              "subscription": {
-                "description": "The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,\n`default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own\ndescribes its subscription its own way. `null` when not asked for.",
-                "type": [
-                  "object",
-                  "null"
-                ]
-              },
               "usage": {
-                "description": "The tenant's use of every limit (`expand=usage`): with the built-in plans, the list of limits\nwith `key`, `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/plan` gives it. `null` when not\nasked for.",
+                "description": "The tenant's use of every limit (`expand=usage`): the list of limits with `key`,\n`max` and `used`, as `GET /api/v1/kernel/tenants/{id}/limits` gives it. `null` when not asked for.",
                 "items": {
                   "type": "object"
                 },
@@ -10559,7 +10376,6 @@
             },
             "required": [
               "placement",
-              "subscription",
               "usage"
             ],
             "type": "object"

@@ -25,8 +25,8 @@
 //! 11. **304** - a `GET` whose `ETag` matches the client's `If-None-Match` becomes `304 Not Modified`.
 //!
 //! The routes of a module then pass, from the outside in: the limit per tenant, permission, undeclared query parameters,
-//! the tenant's plan, an agent's approval, the count of the request quota (`kernel.api_requests`), the handler. A
-//! command one of them refuses costs nothing of the ones after it: the plan's refusal does not use an approval up, and
+//! the request quota (`kernel.api_requests`), an agent's approval, the count of that quota, the handler. A
+//! command one of them refuses costs nothing of the ones after it: the quota's refusal does not use an approval up, and
 //! a command waiting for approval is not counted.
 //!
 //! Outside the log layer (right inside the request id layer) is the **security headers** layer: `nosniff`,

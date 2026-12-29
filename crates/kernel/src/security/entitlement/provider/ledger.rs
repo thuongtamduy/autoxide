@@ -4,15 +4,15 @@
 //! A hold is one control-plane write transaction: insert the `kernel_usage_holds` row (`held`, with an expiry),
 //! make sure the `kernel_usage` row exists, then add to `used` with `Update::adjust` capped at the limit — the
 //! condition is in the `WHERE`, not "read, check, write", so N requests at once cannot pass the limit together.
-//! The level comes from the tenant's entitlements (possibly cached); the atomic part is `adjust`.
+//! The level comes from the tenant's snapshot (possibly cached); the atomic part is `adjust`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use uuid::Uuid;
 
-use super::PlanService;
-use super::rows::{HoldRow, TenantPlanRow, UsageRecordRow, UsageRow};
+use super::LimitService;
+use super::rows::{HoldRow, UsageRecordRow, UsageRow};
 use crate::db::{Bounds, Cond, Handle, InTenant, Queries as _, TenantKey, TenantTx, count};
 use crate::entitlement::{
     Limit, LimitKind, UsageCounter, hold_missing, limit_exceeded, quota_exhausted, reference_reused,
@@ -39,11 +39,11 @@ const RELEASED_KEPT: Duration = Duration::from_days(1);
 /// Attempts to reconcile one limit in one run while the ledger keeps changing during the count.
 const RECONCILE_ATTEMPTS: usize = 3;
 
-/// Why the plans read the assignments and the ledger of every tenant.
+/// Why the limits read the levels and the ledger of every tenant.
 pub(super) const UPKEEP: CrossTenant = CrossTenant::new(
-    "kernel.plan_upkeep",
-    "Give back expired limit holds, reconcile usage, forget gone tenants, find tenants near a limit and describe \
-     the plans and usage of a page of the tenant list, for every tenant.",
+    "kernel.usage_upkeep",
+    "Give back expired limit holds, reconcile usage, find tenants near a limit and describe the usage of a page of \
+     the tenant list, for every tenant.",
 );
 
 /// First day of the month (UTC) holding `at`, as `YYYY-MM-DD`.
@@ -72,9 +72,9 @@ fn check_input(key: &str, amount: i64, reference: &str) -> Result<(), Error> {
     Ok(())
 }
 
-impl PlanService {
+impl LimitService {
     /// See [`Entitlements::reserve`](crate::entitlement::Entitlements::reserve); a part's key
-    /// (`<key>.<part>`) the plan does not set only records usage.
+    /// (`<key>.<part>`) without a level only records usage.
     pub(super) async fn reserve_key(
         &self,
         tenant: TenantId,
@@ -84,8 +84,8 @@ impl PlanService {
     ) -> Result<(), Error> {
         check_input(key, amount, reference)?;
         let entitlements = self.snapshot(tenant).await?;
-        // Khách không giới hạn: không ghi sổ (gán gói thì đối soát đếm lại ngay).
-        if entitlements.unrestricted {
+        // Khách không giới hạn: không ghi sổ (đặt mức thì đối soát đếm lại ngay).
+        if entitlements.is_unrestricted() {
             return Ok(());
         }
         let ceiling = entitlements.limit(key).unwrap_or(i64::MAX);
@@ -160,7 +160,7 @@ impl PlanService {
         reference: &str,
     ) -> Result<(), Error> {
         // Khách không giới hạn không có sổ: không mở transaction ghi nào trên đường nóng.
-        if self.snapshot(tenant).await?.unrestricted {
+        if self.snapshot(tenant).await?.is_unrestricted() {
             return Ok(());
         }
         let id = TenantKey::new(tenant);
@@ -184,7 +184,7 @@ impl PlanService {
         match existing {
             Some(row) if row.status == "confirmed" => Ok(()),
             // Khách không giới hạn không ghi chỗ giữ (xem `reserve_key`).
-            None if self.snapshot(tenant).await?.unrestricted => Ok(()),
+            None if self.snapshot(tenant).await?.is_unrestricted() => Ok(()),
             _ => Err(hold_missing(key, reference)),
         }
     }
@@ -199,7 +199,7 @@ impl PlanService {
         only_held: bool,
     ) -> Result<(), Error> {
         // Khách không giới hạn không có sổ (job hết hạn vẫn trả chỗ giữ cũ, để nó không bị chọn lại mãi).
-        if !only_held && self.snapshot(tenant).await?.unrestricted {
+        if !only_held && self.snapshot(tenant).await?.is_unrestricted() {
             return Ok(());
         }
         let id = TenantKey::new(tenant);
@@ -235,7 +235,7 @@ impl PlanService {
         if changed == 0 {
             // Số đang dùng đã lệch (nhỏ hơn chỗ trả): lượt đối soát sau đặt lại.
             tracing::warn!(tenant_id = %tenant, limit = key, "usage below a released hold; reconcile fixes it");
-            metrics::counter!("kernel_plan_usage_drift_total").increment(1);
+            metrics::counter!("kernel_usage_drift_total").increment(1);
         }
         transaction.commit().await?;
         Ok(())
@@ -243,7 +243,7 @@ impl PlanService {
 
     /// Adds `quantity` of a `metered` limit to the current month; a repeated `reference` is ignored. Over the
     /// month's level: the part that still fits is recorded (under `reference`), the rest refused, and
-    /// `quota_exhausted` returned. A tenant with no plan records nothing.
+    /// `quota_exhausted` returned. A tenant with no level records nothing.
     pub(super) async fn record_usage(
         &self,
         tenant: TenantId,
@@ -256,7 +256,7 @@ impl PlanService {
         }
         check_input(limit.key(), quantity, reference)?;
         let entitlements = self.snapshot(tenant).await?;
-        if entitlements.unrestricted {
+        if entitlements.is_unrestricted() {
             return Ok(());
         }
         let at = Timestamp::now();
@@ -398,54 +398,40 @@ impl PlanService {
             .collect()
     }
 
-    /// Tenants that may be limited: every active tenant when a default plan exists, else those with a plan
-    /// assigned. The platform tenant never is.
-    async fn limited_candidates(&self) -> Result<Vec<TenantId>, Error> {
-        let (_, set) = self.plan_set(true).await?;
-        if set.plans.is_empty() {
+    /// The active tenants with at least one level (a tenant that is not active is reconciled once it is again).
+    async fn limited_tenants(&self) -> Result<Vec<TenantId>, Error> {
+        use crate::tenancy::admin::TenantRow;
+        if !self.base(true).await?.1.any {
             return Ok(Vec::new());
         }
-        let plane = self.plane();
-        let ids: Vec<uuid::Uuid> = if set.default.is_some() {
-            use crate::tenancy::admin::TenantRow;
-            plane
-                .read_latest()
-                .find::<TenantRow>()
-                .filter(TenantRow::STATUS.eq(TenantStatus::Active.as_str().to_owned()))
-                .select((TenantRow::ID,))
-                .all()
-                .await?
-                .into_iter()
-                .map(|(id,)| id)
-                .collect()
-        } else {
-            plane
-                .sweep_all_tenants(&UPKEEP)?
-                .read_latest()
-                .find::<TenantPlanRow>()
-                .select((TenantPlanRow::TENANT_ID,))
-                .all()
-                .await?
-                .into_iter()
-                .map(|(id,)| id.as_uuid())
-                .collect()
-        };
-        Ok(ids
+        let active: Vec<TenantId> = self
+            .plane()
+            .read_latest()
+            .find::<TenantRow>()
+            .filter(TenantRow::STATUS.eq(TenantStatus::Active.as_str().to_owned()))
+            .select((TenantRow::ID,))
+            .all()
+            .await?
             .into_iter()
-            .map(TenantId::from_uuid)
-            .filter(|tenant| *tenant != crate::tenancy::DEFAULT_TENANT)
+            .map(|(id,)| TenantId::from_uuid(id))
+            .collect();
+        let (_, found) = self.levels(&active, false).await?;
+        Ok(found
+            .into_iter()
+            .filter(|(_, found)| !found.levels.is_empty())
+            .map(|(tenant, _)| tenant)
             .collect())
     }
 
     /// Sets the in-use amount of every counted limit of every limited tenant to the real count plus what is
     /// held. Fixes the drift of a module that deleted a record without giving its slot back, and the ledger of a
-    /// tenant that was unlimited (no ledger) before getting a plan. Returns the number of rows fixed.
+    /// tenant that was unlimited (no ledger) before getting a level. Returns the number of rows fixed.
     pub(super) async fn reconcile(&self) -> Result<usize, Error> {
         if self.counted_limits().is_empty() {
             return Ok(0);
         }
         let mut fixed = 0;
-        for tenant in self.limited_candidates().await? {
+        for tenant in self.limited_tenants().await? {
             // Lỗi của một khách (database của placement riêng hỏng, bộ đếm lỗi) chỉ ghi log: khách sau vẫn được đối soát.
             match self.reconcile_tenant(tenant).await {
                 Ok(count) => fixed += count,
@@ -465,7 +451,7 @@ impl PlanService {
     /// during the count, so the count matches the ledger — write; changed: skip and retry (at most
     /// [`RECONCILE_ATTEMPTS`] times, the rest waits for the next run).
     pub(crate) async fn reconcile_tenant(&self, tenant: TenantId) -> Result<usize, Error> {
-        if self.snapshot(tenant).await?.unrestricted {
+        if self.snapshot(tenant).await?.is_unrestricted() {
             return Ok(0);
         }
         let limits = self.counted_limits();
@@ -550,13 +536,13 @@ impl PlanService {
             .exec()
             .await?;
         transaction.commit().await?;
-        metrics::counter!("kernel_plan_usage_reconciled_total").increment(1);
+        metrics::counter!("kernel_usage_reconciled_total").increment(1);
         tracing::info!(tenant_id = %tenant, limit = key, from = now_mark.used, to = target, "usage reconciled");
         Ok(Reconciled::Fixed)
     }
 
     /// Tenants using 80% or more of a limit (`count` / `amount`, or this month's `metered`): one query for the
-    /// ledger, then the entitlements of every tenant found read together (not one tenant at a time).
+    /// ledger, then the levels of every tenant found read together (not one tenant at a time).
     pub(super) async fn tenants_near_limit(&self) -> Result<Vec<TenantId>, Error> {
         let plane = self.plane();
         let period = month_start(Timestamp::now());
@@ -568,23 +554,23 @@ impl PlanService {
             .filter(UsageRow::USED.gt(0))
             .all()
             .await?;
-        // Tập, không `Vec::contains`: có gói mặc định thì mọi khách đều có dòng sổ (bình phương số khách).
+        // Tập, không `Vec::contains`: có mức mặc định thì mọi khách đều có dòng sổ (bình phương số khách).
         let tenants: Vec<TenantId> = rows
             .iter()
             .map(|row| TenantId::from_uuid(row.tenant_id.as_uuid()))
             .collect::<std::collections::BTreeSet<_>>()
             .into_iter()
             .collect();
-        let (_, sources) = self.sources(&tenants, 0).await?;
-        let limits: BTreeMap<TenantId, _> =
-            sources.iter().map(|(tenant, source)| (*tenant, self.merge(source))).collect();
+        let (_, limits) = self.levels(&tenants, false).await?;
         let mut found = std::collections::BTreeSet::new();
         for row in rows {
             let tenant = TenantId::from_uuid(row.tenant_id.as_uuid());
             if found.contains(&tenant) {
                 continue;
             }
-            let max = limits.get(&tenant).and_then(|granted| granted.limit(&row.limit_key));
+            let max = limits
+                .get(&tenant)
+                .and_then(|found| found.levels.get(&row.limit_key).copied().flatten());
             if max.is_some_and(|max| i128::from(row.used) * 10 >= i128::from(max) * 8) {
                 found.insert(tenant);
             }

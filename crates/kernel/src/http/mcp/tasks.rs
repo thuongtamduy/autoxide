@@ -6,7 +6,7 @@
 //! The server keeps no task table. The task id is an opaque token naming the tool that started the work, the
 //! arguments of its status tool, the creation time and a random part. It is not signed and grants nothing:
 //! `tasks/get` and `tasks/cancel` call the status / cancel tool declared by that very tool, as the caller,
-//! through the same permission, plan and quota checks as `tools/call`. A forged id can only make the caller
+//! through the same permission and quota checks as `tools/call`. A forged id can only make the caller
 //! call, with arguments of their choice, a tool they could call anyway.
 //!
 //! Statuses follow the extension: a work that ends without its result (failed, aborted) completes with an
@@ -37,9 +37,8 @@ const VISIBLE_AFTER_SECONDS: i64 = 60;
 /// How far in the future a task's creation time may be (clocks of two servers differ a little).
 const CLOCK_SKEW_SECONDS: i64 = 5;
 
-/// Refusals that pass with time or an operator's action (the tenant turned read-only or suspended, the module
-/// left the plan): the task still exists, it cannot be read just now.
-const PASSING_REFUSALS: [&str; 3] = ["tenant_read_only", "tenant_suspended", "module_not_enabled"];
+/// Refusals that pass with time or an operator's action (the tenant turned read-only or suspended): the task still exists, it cannot be read just now.
+const PASSING_REFUSALS: [&str; 2] = ["tenant_read_only", "tenant_suspended"];
 
 /// What a task id carries.
 #[derive(Debug, Serialize, Deserialize)]

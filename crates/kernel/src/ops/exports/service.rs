@@ -11,7 +11,6 @@ use super::views::{ExportView, ExporterView};
 use super::{CatalogExporter, ExportFilters, ExportRegistry, ExportSettings, files};
 use crate::access::{Permission, Principal, PrincipalSnapshot, Recheck, Rights};
 use crate::db::{Cond, Queries as _, TenantKey};
-use crate::entitlement::EntitlementsHandle;
 use crate::error::{Error, ErrorKind};
 use crate::event::{Actor, Event, EventInfo, Outbox};
 use crate::i18n::{Language, Translations};
@@ -240,7 +239,6 @@ pub(crate) struct ExportService {
     pub(super) outbox: Outbox,
     jobs: JobQueue,
     pub(super) settings: ExportSettings,
-    pub(super) entitlements: EntitlementsHandle,
     pub(super) recheck: Recheck,
     translations: Translations,
 }
@@ -257,7 +255,6 @@ impl ExportService {
         databases: DatabaseRegistry,
         outbox: Outbox,
         settings: ExportSettings,
-        entitlements: EntitlementsHandle,
         recheck: Recheck,
         translations: Translations,
     ) -> Self {
@@ -267,7 +264,6 @@ impl ExportService {
             outbox,
             jobs: JobQueue::new(crate::builtin::NAME),
             settings,
-            entitlements,
             recheck,
             translations,
         }
@@ -284,8 +280,8 @@ impl ExportService {
         snapshot.recheck(tenant, &self.recheck, Rights::Acting, &[&permission]).await
     }
 
-    /// The exporter `key` if `principal` may run it in `tenant`: its permission, its module in the plan, and a person a
-    /// job can check again later (not one who entered from another tenant, nor one who views as another).
+    /// The exporter `key` if `principal` may run it in `tenant`: its permission, and a person a job
+    /// can check again later (not one who entered from another tenant, nor one who views as another).
     async fn exporter(
         &self,
         tenant: &TenantContext,
@@ -294,24 +290,19 @@ impl ExportService {
     ) -> Result<(CatalogExporter, Principal), Error> {
         let (found, _) = self.exporters.get(key)?.ok_or_else(|| exporter_not_found(key))?;
         principal.require(&found.declared.permission())?;
-        // `false`: khách chỉ đọc vì thuê bao vẫn lấy được dữ liệu của mình ra.
-        self.entitlements.admit_module(tenant.id(), found.module, false).await?;
         let now = self.check_again(tenant, &principal.snapshot(), &found).await?;
         Ok((found, now))
     }
 
-    /// One page of the exporters `principal` may run in `tenant`, by key.
-    pub(crate) async fn exporters(
+    /// One page of the exporters `principal` may run, by key.
+    pub(crate) fn exporters(
         &self,
-        tenant: &TenantContext,
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<ExporterView>, Error> {
         let mut views = Vec::new();
         for found in self.exporters.ready() {
-            if principal.has(&found.declared.permission())
-                && self.entitlements.admit_module(tenant.id(), found.module, false).await.is_ok()
-            {
+            if principal.has(&found.declared.permission()) {
                 views.push(ExporterView::from(&found));
             }
         }
@@ -488,7 +479,7 @@ impl ExportService {
     }
 
     /// The file of run `id`, only for the person who started it, checked now as when it was made: the exporter's
-    /// permission, the plan, and that they still reach everything the file may hold. Handing out the content records
+    /// permission, and that they still reach everything the file may hold. Handing out the content records
     /// `kernel.export_downloaded`.
     pub(crate) async fn download(
         &self,

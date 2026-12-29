@@ -2,8 +2,7 @@
 
 Read when: rolling a new feature out to some tenants or a share of users, or checking a flag in a module.
 
-Flags are temporary experiments. What a tenant has **bought** is a plan feature ([plans](plans.md)): a flag never
-unlocks what the plan withholds, and a plan never reads a flag.
+Flags are temporary experiments, not what a tenant has bought. How much a tenant may use is a [limit](limits.md).
 
 ## Rules
 

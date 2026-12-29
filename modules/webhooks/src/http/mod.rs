@@ -88,8 +88,8 @@ pub(crate) struct EndpointResponse {
     /// is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
     /// receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
     /// (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
-    /// the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
-    /// the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
+    /// for example a key with the old `axk_` format — also for an endpoint of
+    /// the whole tenant). `null` when a person turned it off, or
     /// while it is on. Turning it on again makes you the person who answers for it.
     paused_reason: Option<String>,
     /// The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the
@@ -400,7 +400,7 @@ async fn endpoint_page(
 
 /// Create a webhook endpoint.
 ///
-/// The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):
+/// Platform staff may limit the endpoints a tenant keeps (`webhooks.endpoints`, paused and turned-off ones count):
 /// past it the answer is `403 webhooks.endpoint_limit_exceeded`. Every tenant also stops at the server's cap
 /// (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`, default 1000): `403 webhooks.endpoint_cap_reached`. Delete one to free a slot.
 ///
@@ -425,7 +425,7 @@ async fn endpoint_page(
     responses(
         (status = 201, description = "Created; store `secret` now.", body = Data<CreatedEndpointResponse>),
         (status = 401, description = "Not signed in, or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
-        (status = 403, description = "Missing permission `webhooks.manage`, or the `stream_permission` or `personal_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`; or a unit's endpoint asked by someone who entered from another tenant, code `webhooks.owner_outside_tenant`; or the tenant's plan already allows no more endpoints (limit `webhooks.endpoints`; paused and turned-off ones count), code `webhooks.endpoint_limit_exceeded` with `used` and `max`; or the tenant already keeps the server's maximum (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`), code `webhooks.endpoint_cap_reached` with `max`.", body = Problem),
+        (status = 403, description = "Missing permission `webhooks.manage`, or the `stream_permission` or `personal_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`; or a unit's endpoint asked by someone who entered from another tenant, code `webhooks.owner_outside_tenant`; or the tenant's limit already allows no more endpoints (`webhooks.endpoints`; paused and turned-off ones count), code `webhooks.endpoint_limit_exceeded` with `used` and `max`; or the tenant already keeps the server's maximum (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`), code `webhooks.endpoint_cap_reached` with `max`.", body = Problem),
         (status = 422, description = "A value is invalid — e.g. the address is not `https://`, an event name is unknown (`errors` lists every problem); or `org_id` is missing while you manage webhooks in several units (`org_required`).", body = Problem),
     )
 )]

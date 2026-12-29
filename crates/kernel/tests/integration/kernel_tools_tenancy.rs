@@ -107,7 +107,6 @@ async fn tool_quan_ly_khach_cung_service_va_chot_nhu_rest() {
             (json!({"read_only": true}), "read_only=true"),
             (json!({"placement_kind": "dedicated"}), "placement_kind=dedicated"),
             (json!({"schema_state": "behind"}), "schema_state=behind"),
-            (json!({"subscription_status": "past_due"}), "subscription_status=past_due"),
             (json!({"near_limit": true}), "near_limit=true"),
             (
                 json!({"expand": "placement", "limit": 2, "count": true}),

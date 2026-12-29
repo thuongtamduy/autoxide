@@ -278,14 +278,13 @@ async fn danh_sach_khach_loc_va_expand() {
         assert_eq!(slugs(&app, "placement_kind=shared&schema_state=ready").await, all);
         assert!(slugs(&app, "placement_kind=dedicated").await.is_empty());
         assert!(slugs(&app, "schema_state=behind").await.is_empty());
-        // Chưa có module thuê bao: không khách nào có thuê bao hay gần hạn mức.
-        assert!(slugs(&app, "subscription_status=past_due").await.is_empty());
+        // Chưa đặt hạn mức: không khách nào gần hạn mức.
         assert!(slugs(&app, "near_limit=true").await.is_empty());
         assert_eq!(slugs(&app, "near_limit=false").await, all);
 
-        // `expand`: placement của cả trang; thuê bao, hạn mức `null`. Không `expand`: không có khoá.
+        // `expand`: placement của cả trang; hạn mức `null`. Không `expand`: không có khoá.
         let page = app
-            .get("/api/v1/kernel/tenants?expand=placement,subscription,usage")
+            .get("/api/v1/kernel/tenants?expand=placement,usage")
             .token("platform")
             .send()
             .await
@@ -295,19 +294,14 @@ async fn danh_sach_khach_loc_va_expand() {
             let expanded = &tenant["expanded"];
             assert_eq!(expanded["placement"]["name"], "main", "{tenant}");
             assert_eq!(expanded["placement"]["kind"], "shared");
-            assert_eq!(
-                (expanded["subscription"].clone(), expanded["usage"].clone()),
-                (Value::Null, Value::Null)
-            );
+            assert_eq!(expanded["usage"], Value::Null);
         }
         let plain = app.get("/api/v1/kernel/tenants").token("platform").send().await.unwrap();
         assert!(plain.json()["data"][0].get("expanded").is_none());
 
         // Giá trị sai: báo mọi ô một lần.
         let refused = app
-            .get(
-                "/api/v1/kernel/tenants?expand=owner&placement_kind=cloud&subscription_status=late",
-            )
+            .get("/api/v1/kernel/tenants?expand=owner&placement_kind=cloud")
             .token("platform")
             .send()
             .await
@@ -319,7 +313,7 @@ async fn danh_sach_khach_loc_va_expand() {
             .iter()
             .map(|error| error["field"].as_str().unwrap().to_owned())
             .collect();
-        assert_eq!(fields, ["placement_kind", "subscription_status", "expand"]);
+        assert_eq!(fields, ["placement_kind", "expand"]);
     })
     .await
     .unwrap();

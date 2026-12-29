@@ -88,8 +88,7 @@ pub trait Authenticator: Send + Sync {
     }
 
     /// Whether credential `credential` of tenant `tenant` (an API key or an OAuth grant, the value of
-    /// [`Principal::credential_id`]) has not been revoked and may still be used: `false` also when the tenant's plan
-    /// no longer allows that kind of credential. Something that later acts with the rights of the caller who set it up
+    /// [`Principal::credential_id`]) has not been revoked. Something that later acts with the rights of the caller who set it up
     /// (an automation rule, a branch webhook) asks before each run and treats `false` as a revocation, so it takes
     /// effect even if its event never reached the module. A credential that merely expired still counts as active:
     /// what it set up keeps the rights it was given (bounded by the snapshot taken then). Default: `false` — an

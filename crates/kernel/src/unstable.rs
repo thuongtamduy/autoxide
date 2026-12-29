@@ -95,7 +95,7 @@ pub mod response {
 
 /// Feature flags: a module declares a [`flags::Flag`] in `Manifest::flags` and asks [`flags::FeatureFlags`] (from
 /// `context.kernel()` in `start`) whether it is on for a caller — a tenant override, then a percentage rollout by user,
-/// then the default. An experiment, not a plan feature ([`entitlement`]).
+/// then the default. An experiment, not a limit ([`entitlement`]).
 pub mod flags {
     pub use crate::ops::flags::{FeatureFlags, Flag, FlagSubject};
 }
@@ -313,8 +313,7 @@ pub mod tenancy {
     };
     pub use crate::data::tenancy::request::{SignedInTenant, TenantHint};
     pub use crate::data::tenancy::sandbox::{
-        NewSandbox, SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ, Sandbox, TenantKind,
-        TenantSandboxes,
+        NewSandbox, SANDBOXES_MANAGE, SANDBOXES_READ, Sandbox, TenantKind, TenantSandboxes,
     };
     pub use crate::data::tenancy::settings::system::{
         OrgSettingStore, SettingRule, SettingSystem, SettingsView, StoredOrgSetting,

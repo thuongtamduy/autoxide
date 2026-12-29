@@ -171,7 +171,7 @@ fn to_group(kind: &NotificationKind, unit: OrgId, key: &str) -> Notification {
 async fn drain(app: &TestApp) {
     use autoxide_kernel::unstable::db::SqlQueries as _;
     for _ in 0..50 {
-        app.modules().worker(64).unwrap().blocked_delay(Duration::ZERO).run_once().await.unwrap();
+        app.modules().worker(64).unwrap().run_once().await.unwrap();
         let open: Vec<(String,)> = all_tenants(app.database())
             .read_latest()
             .sql(

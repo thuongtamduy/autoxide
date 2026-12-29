@@ -1,12 +1,11 @@
-//! Event lỡ trong lúc module bị tắt (`Manifest::after_missed_events`): module bật lại thì mỗi khách có event lỡ chạy đúng
-//! loại job đối chiếu, dù event đã bị dọn khỏi outbox; module tắt vì gói của khách hay vì cấu hình máy chủ; event lỡ đúng
-//! lúc job đang chạy thì có job nữa; mấy bộ phát cùng chạy vẫn một job chờ; job đi theo khách khi tách / gộp. Chạy trên cả
-//! SQLite và Postgres, bằng đồng hồ giả.
+//! Event lỡ trong lúc module bị tắt trên máy chủ (`Manifest::after_missed_events`): module bật lại thì mỗi khách có
+//! event lỡ chạy đúng loại job đối chiếu, dù event đã bị dọn khỏi outbox; event lỡ đúng lúc job đang chạy thì có job nữa;
+//! mấy bộ phát cùng chạy vẫn một job chờ; job đi theo khách khi tách / gộp. Chạy trên cả SQLite và Postgres, bằng đồng hồ
+//! giả.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -20,7 +19,6 @@ use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables}
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::{Duration as Span, Timestamp};
-use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::unstable::tenancy::{
     DEFAULT_TENANT, RelocationInput, RelocationKind, TenantRelocations,
 };
@@ -43,13 +41,12 @@ impl Event for PostDeleted {
     const NAME: &'static str = "posts.post_deleted";
 }
 
-/// Module phát event, gói nào cũng có.
+/// Module phát event.
 struct Posts(Arc<Mutex<Option<Outbox>>>);
 
 impl Module for Posts {
     fn manifest(&self) -> Manifest {
         Manifest::new("posts", "")
-            .always_enabled()
             .migrations(|| {
                 vec![autoxide_testkit::migration(
                     "m0001_create_events",
@@ -153,57 +150,17 @@ impl Module for Engage {
     }
 }
 
-/// Khách trong tập này không có `engage` trong gói.
-#[derive(Clone, Default)]
-struct Plans(Arc<Mutex<HashSet<TenantId>>>);
-
-impl Plans {
-    fn turn_off(&self, tenant: TenantId) {
-        self.0.lock().unwrap().insert(tenant);
-    }
-
-    fn turn_on(&self, tenant: TenantId) {
-        self.0.lock().unwrap().remove(&tenant);
-    }
-}
-
-#[async_trait::async_trait]
-impl Entitlements for Plans {
-    async fn snapshot(&self, tenant: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        let plan = TenantEntitlements::default();
-        let without = self.0.lock().unwrap().contains(&tenant);
-        Ok(Arc::new(if without { plan } else { plan.enable_module("engage") }))
-    }
-
-    async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn confirm(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn release(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-}
-
 /// Một máy chủ trên database của `test`: `engage` bật hay tắt bằng cấu hình.
 struct Server {
     app: TestApp,
     outbox: Outbox,
 }
 
-async fn server(test: &TestDatabase, engage: Engage, on: bool, plans: &Plans) -> Server {
+async fn server(test: &TestDatabase, engage: Engage, on: bool) -> Server {
     let outbox = Arc::new(Mutex::new(None));
     let builder = TestApp::builder(test)
         .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
         .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "5")
-        .provide::<dyn Entitlements>(Arc::new(plans.clone()))
         .module(Posts(outbox.clone()))
         .multi_tenant();
     let builder = if on { builder.module(engage) } else { builder.module_turned_off(engage) };
@@ -272,88 +229,75 @@ async fn waiting(database: &Database) -> Vec<TenantId> {
 }
 
 #[tokio::test]
-async fn goi_khong_co_module_bat_lai_thi_doi_chieu_mot_lan() {
+async fn moi_lan_tat_roi_bat_doi_chieu_dung_mot_lan() {
     TestDatabase::run(async |test| {
         test.clock().set("2027-01-10T05:00:00Z".parse::<Timestamp>().unwrap());
-        let (a, b) = tenants(test, true).await;
-        let (seen, plans) = (Seen::default(), Plans::default());
-        let server = server(test, Engage::new(&seen), true, &plans).await;
-        let database = server.app.database();
+        let (a, _) = tenants(test, true).await;
+        let seen = Seen::default();
+        // Hai cấu hình của cùng một máy chủ: mỗi đoạn dưới đây chỉ một bên chạy.
+        let on = server(test, Engage::new(&seen), true).await;
+        let off = server(test, Engage::new(&seen), false).await;
+        let database = on.app.database();
 
         // Module đang bật: giao như thường, không có job đối chiếu.
-        server.delete_post("a", 1).await;
-        server.deliver().await;
+        on.delete_post("a", 1).await;
+        on.deliver().await;
         assert_eq!(seen.events(), [(a, 1)]);
         assert!(waiting(database).await.is_empty());
 
-        // Gói của `a` bỏ module: event không tới, một job chờ dù lỡ nhiều event; `b` không bị ảnh hưởng.
-        plans.turn_off(a);
+        // Tắt: event không tới, một job chờ dù lỡ nhiều event. Outbox dọn theo hạn thường lệ, không giữ gì vì module tắt.
         for number in 2..5 {
-            server.delete_post("a", number).await;
-            server.delete_post("b", number).await;
+            off.delete_post("a", number).await;
         }
-        server.deliver().await;
-        assert_eq!(seen.events(), [(b, 2), (b, 3), (b, 4)]);
+        off.deliver().await;
+        assert!(seen.events().is_empty());
         assert_eq!(waiting(database).await, [a]);
-        server.work().await;
-        assert!(seen.reconciled().is_empty(), "the plan still lacks the module");
-
-        // Outbox dọn theo hạn thường lệ, không giữ gì vì module đang tắt.
         test.clock().advance(Span::from_days(8));
-        server.deliver().await;
+        off.deliver().await;
         assert_eq!(count(database, "posts_events").await, 0);
-        server.work().await;
-        assert!(seen.reconciled().is_empty());
 
         // Bật lại: job chạy đúng một lần, event mới giao như thường.
-        plans.turn_on(a);
-        test.clock().advance(Span::from_hours(1));
-        server.work().await;
+        on.work().await;
         assert_eq!(seen.reconciled(), [a]);
-        server.delete_post("a", 9).await;
-        server.deliver().await;
+        on.delete_post("a", 9).await;
+        on.deliver().await;
         test.clock().advance(Span::from_hours(2));
-        server.work().await;
+        on.work().await;
         assert_eq!(seen.events(), [(a, 9)]);
         assert!(seen.reconciled().is_empty());
 
         // Tắt lần nữa: lại một job mới (job cũ đã xong không giữ khoá).
-        plans.turn_off(a);
-        server.delete_post("a", 10).await;
-        server.deliver().await;
-        plans.turn_on(a);
-        server.work().await;
+        off.delete_post("a", 10).await;
+        off.deliver().await;
+        on.work().await;
         assert_eq!(seen.reconciled(), [a]);
     })
     .await
     .unwrap();
 }
 
-/// Event lỡ đúng lúc job đối chiếu đang chạy (bật rồi tắt lại ngay, hay một máy chủ còn chạy cấu hình cũ): bên chạy có thể
-/// đã đọc trạng thái trước thay đổi đó, nên phải có thêm một lần.
+/// Event lỡ đúng lúc job đối chiếu đang chạy (một máy chủ còn chạy cấu hình cũ): bên chạy có thể đã đọc trạng thái trước
+/// thay đổi đó, nên phải có thêm một lần.
 #[tokio::test]
 async fn event_lo_trong_luc_doi_chieu_thi_doi_chieu_nua() {
     TestDatabase::run(async |test| {
         let (a, _) = tenants(test, true).await;
-        let (seen, plans) = (Seen::default(), Plans::default());
-        let server = Arc::new(server(test, Engage::new(&seen), true, &plans).await);
-        plans.turn_off(a);
-        server.delete_post("a", 1).await;
-        server.deliver().await;
-        plans.turn_on(a);
-        let (inner, toggled) = (server.clone(), plans.clone());
+        let seen = Seen::default();
+        let on = server(test, Engage::new(&seen), true).await;
+        let off = Arc::new(server(test, Engage::new(&seen), false).await);
+        off.delete_post("a", 1).await;
+        off.deliver().await;
+        let inner = off.clone();
         *seen.0.during.lock().unwrap() = Some(Box::new(move || {
-            let (server, plans) = (inner.clone(), toggled.clone());
+            let off = inner.clone();
             Box::pin(async move {
-                plans.turn_off(a);
-                server.delete_post("a", 2).await;
-                server.deliver().await;
-                plans.turn_on(a);
+                off.delete_post("a", 2).await;
+                off.deliver().await;
             })
         }));
-        server.work().await;
+        on.work().await;
         assert_eq!(seen.reconciled(), [a, a]);
-        assert!(waiting(server.app.database()).await.is_empty());
+        assert!(waiting(on.app.database()).await.is_empty());
         assert!(seen.events().is_empty());
     })
     .await
@@ -365,34 +309,27 @@ async fn event_lo_trong_luc_doi_chieu_thi_doi_chieu_nua() {
 async fn lan_giao_lai_roi_vao_luc_tat() {
     TestDatabase::run(async |test| {
         test.clock().set("2027-01-10T05:00:00Z".parse::<Timestamp>().unwrap());
-        let (a, b) = tenants(test, true).await;
-        let (seen, plans) = (Seen::default(), Plans::default());
-        let on = server(test, Engage::new(&seen), true, &plans).await;
+        tenants(test, true).await;
+        let seen = Seen::default();
+        let on = server(test, Engage::new(&seen), true).await;
         seen.0.failing.store(true, Ordering::SeqCst);
         on.delete_post("a", 1).await;
-        on.delete_post("b", 1).await;
         on.deliver().await;
         assert!(waiting(on.app.database()).await.is_empty(), "a failure is retried, not missed");
         seen.0.failing.store(false, Ordering::SeqCst);
 
-        // `a`: gói bỏ module trước lần thử lại. `b`: máy chủ khởi động lại không có module.
-        plans.turn_off(a);
+        // Máy chủ khởi động lại không có module trước lần thử lại, trong khi một máy chủ cũ còn bật.
         test.clock().advance(Span::from_mins(1));
-        let off = server(test, Engage::new(&Seen::default()), false, &plans).await;
+        let off = server(test, Engage::new(&Seen::default()), false).await;
         let (one, two) =
             (on.app.modules().dispatcher().unwrap(), off.app.modules().dispatcher().unwrap());
         let (from_on, from_off) = tokio::join!(one.run_once(), two.run_once());
-        assert_eq!(from_on.unwrap() + from_off.unwrap(), 2);
+        assert_eq!(from_on.unwrap() + from_off.unwrap(), 1);
         off.deliver().await;
-        // `b` tới tay module nếu máy chủ còn bật nhận dòng đó trước, còn không thì có job: không bao giờ mất cả hai.
-        let mut covered: HashSet<TenantId> =
-            seen.events().iter().map(|(tenant, _)| *tenant).collect();
-        covered.extend(waiting(on.app.database()).await);
-        assert_eq!(covered, HashSet::from([a, b]));
-        assert_eq!(count(on.app.database(), "kernel_event_deliveries").await, 2);
-        plans.turn_on(a);
-        on.work().await;
-        assert!(seen.reconciled().contains(&a));
+        // Tới tay module nếu máy chủ còn bật nhận dòng đó trước, còn không thì có job: không bao giờ mất cả hai.
+        let delivered = !seen.events().is_empty();
+        assert_eq!(waiting(on.app.database()).await.is_empty(), delivered);
+        assert_eq!(count(on.app.database(), "kernel_event_deliveries").await, 1);
     })
     .await
     .unwrap();
@@ -404,8 +341,8 @@ async fn lan_giao_lai_roi_vao_luc_tat() {
 async fn may_chu_tat_module_bat_lai_thi_doi_chieu() {
     TestDatabase::run(async |test| {
         let (a, b) = tenants(test, true).await;
-        let (seen, plans) = (Seen::default(), Plans::default());
-        let off = server(test, Engage::new(&seen), false, &plans).await;
+        let seen = Seen::default();
+        let off = server(test, Engage::new(&seen), false).await;
         for number in 0..20 {
             off.delete_post("a", number).await;
         }
@@ -419,7 +356,7 @@ async fn may_chu_tat_module_bat_lai_thi_doi_chieu() {
         off.work().await;
         assert!(seen.reconciled().is_empty(), "no server runs the module");
 
-        let on = server(test, Engage::new(&seen), true, &plans).await;
+        let on = server(test, Engage::new(&seen), true).await;
         on.work().await;
         assert_eq!(seen.reconciled(), [a, b]);
         assert!(seen.events().is_empty(), "the events themselves are not delivered later");
@@ -438,7 +375,7 @@ async fn may_chu_tat_module_bat_lai_thi_doi_chieu() {
 async fn module_chua_tung_cai_thi_khong_no_gi() {
     TestDatabase::run(async |test| {
         tenants(test, false).await;
-        let off = server(test, Engage::new(&Seen::default()), false, &Plans::default()).await;
+        let off = server(test, Engage::new(&Seen::default()), false).await;
         off.delete_post("a", 1).await;
         assert_eq!(off.app.modules().dispatcher().unwrap().run_once().await.unwrap(), 1);
         assert_eq!(off.app.modules().dispatcher().unwrap().run_once().await.unwrap(), 0);
@@ -454,8 +391,8 @@ async fn module_chua_tung_cai_thi_khong_no_gi() {
 async fn job_doi_chieu_di_theo_khach_khi_tach_va_gop() {
     TestDatabase::run(async |test| {
         let (a, _) = tenants(test, true).await;
-        let (seen, plans) = (Seen::default(), Plans::default());
-        let off = server(test, Engage::new(&seen), false, &plans).await;
+        let seen = Seen::default();
+        let off = server(test, Engage::new(&seen), false).await;
         let (root, north) = org_tree(&off.app).await;
         off.delete_post("a", 1).await;
         off.deliver().await;
@@ -482,7 +419,7 @@ async fn job_doi_chieu_di_theo_khach_khi_tach_va_gop() {
         assert_eq!(waiting(off.app.database()).await, [a], "the same work, once");
         assert!(waiting(&spare).await.is_empty());
 
-        let on = server(test, Engage::new(&seen), true, &plans).await;
+        let on = server(test, Engage::new(&seen), true).await;
         on.work().await;
         assert_eq!(seen.reconciled(), [a]);
     })

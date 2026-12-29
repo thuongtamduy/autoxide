@@ -713,11 +713,9 @@ async fn kiem_dia_chi_khi_chi_duoc_doc() {
         let catalog = autoxide_kernel::unstable::access::PermissionCatalog::new(vec![]).unwrap();
         let viewer =
             autoxide_kernel::access::Principal::new(uuid::Uuid::from_u128(5), Vec::<String>::new());
-        let plans = autoxide_testkit::FakePlans::default();
         let app = TestApp::builder(test)
             .module(crate::module())
             .tenant("acme")
-            .plans(&plans)
             .principal_in("acme", "viewer", viewer.read_only(&catalog))
             .build()
             .await
@@ -731,7 +729,7 @@ async fn kiem_dia_chi_khi_chi_duoc_doc() {
             outbox: autoxide_kernel::event::Outbox::standalone("address", crate::events::all()),
         };
         import(&service, FIRST, "2025-07-01").await;
-        plans.set_read_only(app.tenant("acme").await.unwrap().id(), true);
+        app.set_read_only("acme", true).await.unwrap();
         let address = serde_json::json!({
             "country": "VN", "line": "1 Hang Bai", "commune_code": "00004", "province_code": "01"
         });

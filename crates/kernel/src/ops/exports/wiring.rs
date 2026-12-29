@@ -83,7 +83,6 @@ impl Wiring {
             context.tenancy(),
             context.outbox()?,
             self.settings,
-            context.entitlements(),
             context.recheck(),
             context.translations().clone(),
         )));

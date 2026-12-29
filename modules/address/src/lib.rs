@@ -46,8 +46,6 @@ impl Module for AddressModule {
             "Administrative units of Vietnam (provinces and communes after the 2025 merger) and \
              address checks, shared by every tenant.",
         )
-        // Module nền: không gói nào tắt được.
-        .always_enabled()
         .migrations(migration::all)
         .control_plane_tables([
             "address_dataset",

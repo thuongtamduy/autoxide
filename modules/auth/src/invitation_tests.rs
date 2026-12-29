@@ -619,7 +619,7 @@ async fn nhan_loi_moi_dong_thoi_voi_doi_membership_nguoi_nhan() {
     .unwrap();
 }
 
-/// Thư mời đi ngân sách thư thường (trong hạn mức gói của khách), không phải ngân sách thư tài khoản dành cho thư bảo
+/// Thư mời đi ngân sách thư thường (trong hạn mức của khách), không phải ngân sách thư tài khoản dành cho thư bảo
 /// mật của chính chủ.
 #[tokio::test]
 async fn thu_moi_di_ngan_sach_thu_thuong() {

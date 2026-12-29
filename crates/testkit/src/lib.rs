@@ -60,7 +60,6 @@ pub mod mcp;
 mod migration;
 mod openapi_snapshot;
 mod ownership;
-mod plans;
 mod postgres;
 #[cfg(feature = "unstable")]
 mod provider;
@@ -110,7 +109,6 @@ pub use migration::migration;
 pub use openapi_snapshot::check_text_snapshot;
 pub use openapi_snapshot::{check_openapi_snapshot, module_openapi};
 pub use ownership::schema_ownership_violations;
-pub use plans::FakePlans;
 #[cfg(feature = "unstable")]
 pub use provider::{FakeProviderServer, ProviderRequest, Reply};
 #[cfg(feature = "unstable")]
@@ -168,7 +166,6 @@ pub fn tenant_directory(
     host_bridge::tenant_directory(
         autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
         manifest,
-        autoxide_kernel::unstable::entitlement::EntitlementsHandle::default(),
     )
 }
 

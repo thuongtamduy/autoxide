@@ -126,7 +126,7 @@ pub(crate) fn kernel_relocation() -> Relocation {
             crate::tenancy::exports::CLEAN_EXPORTS,
             crate::tenancy::dormant_seeds::SEED_DORMANT,
             crate::tenancy::sandbox::EXPIRE_SANDBOXES,
-            crate::entitlement::plans::PLAN_UPKEEP,
+            crate::entitlement::provider::USAGE_UPKEEP,
         ])
 }
 

@@ -120,7 +120,7 @@ impl FileService {
         self.jobs.enqueue(transaction, tenant, &job, options).await.map(drop)
     }
 
-    /// Trả chỗ giữ trong hạn mức của lượt `id`. Lỗi chỉ ghi log: chỗ sót được job đối soát của gói sửa lại (bộ đếm chỉ
+    /// Trả chỗ giữ trong hạn mức của lượt `id`. Lỗi chỉ ghi log: chỗ sót được job đối soát hạn mức sửa lại (bộ đếm chỉ
     /// cộng lượt còn sống).
     pub(crate) async fn release_hold(&self, tenant: &TenantContext, id: Uuid) {
         release_hold(Some(&self.entitlements), tenant, id).await;

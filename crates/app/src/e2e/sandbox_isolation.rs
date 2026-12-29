@@ -5,14 +5,11 @@
 
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
-use std::time::Duration;
 
 use autoxide_auth::api::{Accounts, NewAccount};
-use autoxide_kernel::error::Error;
 use autoxide_kernel::mail::{Mail, Mailer};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose, SmsSender};
 use autoxide_testkit::http::{Method, StatusCode};
@@ -89,7 +86,7 @@ async fn owner(app: &TestApp, shop: &TenantContext) -> String {
 }
 
 async fn settle(app: &TestApp) {
-    let worker = app.modules().worker(8).unwrap().blocked_delay(Duration::ZERO);
+    let worker = app.modules().worker(8).unwrap();
     let dispatcher = app.modules().dispatcher().unwrap();
     for _ in 0..5 {
         let ran = worker.run_once().await.unwrap();
@@ -245,54 +242,17 @@ async fn sandbox_cach_ly_database_rieng() {
     isolation(true).await;
 }
 
-/// Gói giả: bật mọi module, khách nào cũng giữ được tối đa [`SANDBOX_LIMIT`] sandbox cùng lúc; mọi suất
-/// khác giữ được ngay (`reserve` luôn được).
-struct TwoSandboxes;
-
-const SANDBOX_LIMIT: i64 = 2;
-
-#[async_trait::async_trait]
-impl Entitlements for TwoSandboxes {
-    async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        let mut plan =
-            TenantEntitlements::default().set_limit("kernel.sandboxes", Some(SANDBOX_LIMIT));
-        for module in crate::modules::all() {
-            plan = plan.enable_module(module.manifest().name());
-        }
-        Ok(Arc::new(plan))
-    }
-
-    async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn confirm(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn release(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-}
-
-/// Số sandbox một khách giữ cùng lúc theo hạn mức `kernel.sandboxes` của gói khách gốc (khi có bên cung cấp
-/// quyền dùng); quá hạn mức → `limit_exceeded`. Mọi module thật.
+/// Một khách giữ tối đa một sandbox cùng lúc; thêm nữa → `limit_exceeded`. Mọi module thật.
 #[tokio::test]
-async fn sandbox_theo_han_muc_cua_goi_khach_goc() {
+async fn moi_khach_mot_sandbox() {
     TestDatabase::run(async |test| {
         let dir =
             std::env::temp_dir().join(format!("autoxide-sandbox-all-{}", uuid::Uuid::now_v7()));
-        let plan: Arc<dyn Entitlements> = Arc::new(TwoSandboxes);
         let mut builder = TestApp::builder(test)
             .setting("AUTOXIDE_FILES_DIR", &dir.join("files").display().to_string())
             .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
             .tenant("shop")
-            .user_in("shop", "owner", 2, &["kernel.sandboxes.manage", "kernel.sandboxes.read"])
-            .provide::<dyn Entitlements>(plan);
+            .user_in("shop", "owner", 2, &["kernel.sandboxes.manage", "kernel.sandboxes.read"]);
         for module in crate::modules::all() {
             builder = builder.boxed_module(module);
         }
@@ -300,11 +260,9 @@ async fn sandbox_theo_han_muc_cua_goi_khach_goc() {
         let shop = app.tenant("shop").await.unwrap();
 
         let path = format!("/api/v1/kernel/tenants/{}/sandboxes", shop.id());
-        for n in 0..SANDBOX_LIMIT {
-            let body = json!({"name": format!("Try {n}")});
-            let created = app.post(&path).token("owner").json(body).send().await.unwrap();
-            assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.text());
-        }
+        let body = json!({"name": "Try"});
+        let created = app.post(&path).token("owner").json(body).send().await.unwrap();
+        assert_eq!(created.status_code(), StatusCode::CREATED, "{}", created.text());
         settle(&app).await;
         let refused =
             app.post(&path).token("owner").json(json!({"name": "One more"})).send().await.unwrap();

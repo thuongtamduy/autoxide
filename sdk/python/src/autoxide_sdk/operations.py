@@ -3765,24 +3765,6 @@ class Operations:
             self._call('post', '/api/v1/kernel/imports', query={'importer': importer, 'dry_run': dry_run, 'format': format, 'name': name, 'file_id': file_id, 'mapping': mapping}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/octet-stream'),
         )
 
-    def kernel_create_plan(
-        self,
-        *,
-        body: NewPlan,
-        idempotency_key: str | None = None,
-    ) -> Plan:
-        """`POST /api/v1/kernel/plans`: Create a plan.
-
-        Requires `kernel.plans.manage` and an account of the platform tenant. Modules and features default to
-        `["*"]` (everything); a limit the plan does not list does not limit its tenants. With `is_default`, the plan
-        applies to every tenant without one assigned (the previous default stops being one). Other servers see the
-        change within `AUTOXIDE_TENANCY_CACHE_SECONDS`.
-        """
-        return cast(
-            'Plan',
-            self._call('post', '/api/v1/kernel/plans', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
     def kernel_create_share(
         self,
         *,
@@ -3887,25 +3869,6 @@ class Operations:
         return cast(
             'dict[str, Any] | None',
             self._call('delete', '/api/v1/kernel/exports/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
-    def kernel_delete_plan(
-        self,
-        plan: str,
-        *,
-        if_match: str | None = None,
-        idempotency_key: str | None = None,
-    ) -> dict[str, Any] | None:
-        """`DELETE /api/v1/kernel/plans/{plan}`: Delete a plan.
-
-        Requires `kernel.plans.manage` and an account of the platform tenant. Refused while a tenant is on the plan.
-        Deleting the default plan leaves the tenants without a plan unlimited.
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'dict[str, Any] | None',
-            self._call('delete', '/api/v1/kernel/plans/{plan}', path_params={'plan': plan}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def kernel_delete_sandbox(
@@ -4159,6 +4122,19 @@ class Operations:
             self._call('get', '/api/v1/kernel/tenant'),
         )
 
+    def kernel_get_default_limits(
+        self,
+    ) -> DefaultLimits:
+        """`GET /api/v1/kernel/limits`: Get the default limits.
+
+        Requires `kernel.limits.read` and an account of the platform tenant. They apply to every tenant that has no level of
+        its own for the key.
+        """
+        return cast(
+            'DefaultLimits',
+            self._call('get', '/api/v1/kernel/limits'),
+        )
+
     def kernel_get_export(
         self,
         id: str,
@@ -4213,17 +4189,17 @@ class Operations:
             self._call('get', '/api/v1/kernel/modules/{name}', path_params={'name': name}),
         )
 
-    def kernel_get_my_plan(
+    def kernel_get_my_usage(
         self,
-    ) -> TenantPlanStatus:
-        """`GET /api/v1/kernel/plan`: Get my tenant's plan and usage.
+    ) -> TenantLimits:
+        """`GET /api/v1/kernel/usage`: Get my tenant's limits and usage.
 
-        Requires `kernel.usage.read`. The plan of the tenant the request is for, what it includes and how much of
-        each limit is used (`used` is `null` when nothing limits the tenant).
+        Requires `kernel.usage.read`. Every limit of the tenant the request is for, with how much is used (`used` is `null`
+        when nothing limits the tenant).
         """
         return cast(
-            'TenantPlanStatus',
-            self._call('get', '/api/v1/kernel/plan'),
+            'TenantLimits',
+            self._call('get', '/api/v1/kernel/usage'),
         )
 
     def kernel_get_navigation(
@@ -4235,8 +4211,7 @@ class Operations:
         """`GET /api/v1/kernel/navigation`: Get the navigation of the admin interface.
 
         Any signed-in user. The groups and screens modules declare, for the caller in this tenant at
-        `org_id`: a screen shows when its module is on for the tenant and the caller has one of its
-        permissions there; it is `locked` (shown, not hidden) when the plan lacks a feature it needs.
+        `org_id`: a screen shows when the caller has one of its permissions there.
         Labels follow `Accept-Language`. With `device=mobile` each item also says whether it belongs in
         the bottom bar (`primary`, at most 5) or the "More" menu (`secondary`). Send the `ETag` back in `If-None-Match` to get `304` while
         nothing changed for you.
@@ -4272,19 +4247,6 @@ class Operations:
         return cast(
             'MigrationRun',
             self._call('get', '/api/v1/kernel/placements/migrations/{id}', path_params={'id': id}),
-        )
-
-    def kernel_get_plan(
-        self,
-        plan: str,
-    ) -> Plan:
-        """`GET /api/v1/kernel/plans/{plan}`: Get a plan.
-
-        Requires `kernel.plans.read` and an account of the platform tenant.
-        """
-        return cast(
-            'Plan',
-            self._call('get', '/api/v1/kernel/plans/{plan}', path_params={'plan': plan}),
         )
 
     def kernel_get_record_activity(
@@ -4366,6 +4328,20 @@ class Operations:
             self._call('get', '/api/v1/kernel/tenants/{id}/exports/{export_id}', path_params={'id': id, 'export_id': export_id}),
         )
 
+    def kernel_get_tenant_limits(
+        self,
+        id: str,
+    ) -> TenantLimits:
+        """`GET /api/v1/kernel/tenants/{id}/limits`: Get a tenant's limits and usage.
+
+        Requires `kernel.limits.read` and an account of the platform tenant. The tenant's own levels, and every limit with the
+        level that applies and its current use.
+        """
+        return cast(
+            'TenantLimits',
+            self._call('get', '/api/v1/kernel/tenants/{id}/limits', path_params={'id': id}),
+        )
+
     def kernel_get_tenant_move(
         self,
         id: str,
@@ -4379,20 +4355,6 @@ class Operations:
         return cast(
             'TenantMove',
             self._call('get', '/api/v1/kernel/tenants/{id}/moves/{move_id}', path_params={'id': id, 'move_id': move_id}),
-        )
-
-    def kernel_get_tenant_plan(
-        self,
-        id: str,
-    ) -> TenantPlanStatus:
-        """`GET /api/v1/kernel/tenants/{id}/plan`: Get a tenant's plan and usage.
-
-        Requires `kernel.plans.read` and an account of the platform tenant. The plan that applies (assigned, the
-        default one, or none), the tenant's own levels, and every limit with its level and current use.
-        """
-        return cast(
-            'TenantPlanStatus',
-            self._call('get', '/api/v1/kernel/tenants/{id}/plan', path_params={'id': id}),
         )
 
     def kernel_list_approvals(
@@ -4740,23 +4702,6 @@ class Operations:
             self._call('get', '/api/v1/kernel/placements', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
-    def kernel_list_plans(
-        self,
-        *,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_Plan:
-        """`GET /api/v1/kernel/plans`: List the plans.
-
-        Requires `kernel.plans.read` and an account of the platform tenant. Oldest first unless `order=desc`.
-        """
-        return cast(
-            'Page_Plan',
-            self._call('get', '/api/v1/kernel/plans', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
     def kernel_list_record_types(
         self,
         *,
@@ -4970,7 +4915,6 @@ class Operations:
         read_only: bool | None = None,
         placement_kind: str | None = None,
         schema_state: str | None = None,
-        subscription_status: str | None = None,
         near_limit: bool | None = None,
         expand: str | None = None,
     ) -> Page_Tenant:
@@ -4981,7 +4925,7 @@ class Operations:
         """
         return cast(
             'Page_Tenant',
-            self._call('get', '/api/v1/kernel/tenants', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'status': status, 'parent_id': parent_id, 'read_only': read_only, 'placement_kind': placement_kind, 'schema_state': schema_state, 'subscription_status': subscription_status, 'near_limit': near_limit, 'expand': expand}),
+            self._call('get', '/api/v1/kernel/tenants', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'status': status, 'parent_id': parent_id, 'read_only': read_only, 'placement_kind': placement_kind, 'schema_state': schema_state, 'near_limit': near_limit, 'expand': expand}),
         )
 
     def kernel_list_work(
@@ -5100,25 +5044,6 @@ class Operations:
             self._call('delete', '/api/v1/kernel/flags/{key}/tenant', path_params={'key': key}, headers={'Idempotency-Key': idempotency_key}),
         )
 
-    def kernel_remove_tenant_plan(
-        self,
-        id: str,
-        *,
-        if_match: str | None = None,
-        idempotency_key: str | None = None,
-    ) -> dict[str, Any] | None:
-        """`DELETE /api/v1/kernel/tenants/{id}/plan`: Take a tenant off its plan.
-
-        Requires `kernel.plans.manage` and an account of the platform tenant. The tenant gets the default plan, or no
-        limits when there is none. A tenant without a plan assigned: nothing changes.
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'dict[str, Any] | None',
-            self._call('delete', '/api/v1/kernel/tenants/{id}/plan', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
-        )
-
     def kernel_request_relocation(
         self,
         *,
@@ -5208,6 +5133,26 @@ class Operations:
             self._call('post', '/api/v1/kernel/jobs/{id}/retry', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def kernel_set_default_limits(
+        self,
+        *,
+        body: LimitsInput,
+        if_match: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> DefaultLimits | dict[str, Any]:
+        """`PUT /api/v1/kernel/limits`: Set the default limits.
+
+        Requires `kernel.limits.manage` and an account of the platform tenant. Replaces every default level (`{}`: none).
+        Takes effect at once on this server, on the others within `AUTOXIDE_TENANCY_CACHE_SECONDS`; what the tenants already
+        use is counted in the background.
+
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'DefaultLimits | dict[str, Any]',
+            self._call('put', '/api/v1/kernel/limits', headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def kernel_set_feature_flag_rollout(
         self,
         key: str,
@@ -5264,23 +5209,26 @@ class Operations:
             self._call('put', '/api/v1/kernel/flags/{key}/tenant', path_params={'key': key}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
-    def kernel_set_tenant_plan(
+    def kernel_set_tenant_limits(
         self,
         id: str,
         *,
-        body: TenantPlanInput,
+        body: LimitsInput,
+        if_match: str | None = None,
         idempotency_key: str | None = None,
-    ) -> TenantPlanStatus:
-        """`PUT /api/v1/kernel/tenants/{id}/plan`: Put a tenant on a plan.
+    ) -> TenantLimits | dict[str, Any]:
+        """`PUT /api/v1/kernel/tenants/{id}/limits`: Set a tenant's own limits.
 
-        Requires `kernel.plans.manage` and an account of the platform tenant. Replaces the tenant's plan and its own
-        levels (`limits`, replacing the plan's for the keys listed), then counts what the tenant already uses. Takes
-        effect at once on this server, on the others within `AUTOXIDE_TENANCY_CACHE_SECONDS`. The platform tenant
-        cannot be put on a plan, nor a tenant that is deleted, merged into another or set aside to be deleted.
+        Requires `kernel.limits.manage` and an account of the platform tenant. Replaces the tenant's own levels, which replace
+        the default ones for the keys listed (`null`: unlimited; `{}`: only the default levels apply), then counts what the
+        tenant already uses. Takes effect at once on this server, on the others within `AUTOXIDE_TENANCY_CACHE_SECONDS`. The
+        platform tenant is never limited.
+
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
         """
         return cast(
-            'TenantPlanStatus',
-            self._call('put', '/api/v1/kernel/tenants/{id}/plan', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+            'TenantLimits | dict[str, Any]',
+            self._call('put', '/api/v1/kernel/tenants/{id}/limits', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def kernel_set_tenant_setting(
@@ -5406,25 +5354,6 @@ class Operations:
         return cast(
             'ConnectionTest',
             self._call('post', '/api/v1/kernel/settings/{name}/test', path_params={'name': name}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
-    def kernel_update_plan(
-        self,
-        plan: str,
-        *,
-        body: PlanChanges,
-        if_match: str | None = None,
-        idempotency_key: str | None = None,
-    ) -> Plan:
-        """`PATCH /api/v1/kernel/plans/{plan}`: Change a plan.
-
-        Requires `kernel.plans.manage` and an account of the platform tenant. A field left out stays; `limits`
-        replaces every level. The change applies to every tenant on the plan: at once on this server, on the
-        others within `AUTOXIDE_TENANCY_CACHE_SECONDS`.
-        """
-        return cast(
-            'Plan',
-            self._call('patch', '/api/v1/kernel/plans/{plan}', path_params={'plan': plan}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def kernel_update_tenant(
@@ -5701,12 +5630,11 @@ class Operations:
     ) -> list[CanAnswer]:
         """`POST /api/v1/me/can`: Ask what you may do, and why not.
 
-        Any signed-in user. For each `{permission, org_id, feature?, limit?}` (up to 50), says whether
-        you may use it there and, when not, the reason — the same checks a real request makes, in the
-        same order: the module must be in the tenant's plan, then the `feature` (when sent), then one of
-        your roles must grant the permission at that unit, then one more of the counted `limit` must fit
-        (when sent and it is a limit of the same module; usage is shown only to callers who hold the
-        permission). Use it to show why a button is disabled instead of hiding it.
+        Any signed-in user. For each `{permission, org_id, limit?}` (up to 50), says whether you may use
+        it there and, when not, the reason — the same checks a real request makes, in the same order:
+        one of your roles must grant the permission at that unit, then one more of the counted `limit`
+        must fit (when sent and it is a limit of the same module; usage is shown only to callers who
+        hold the permission). Use it to show why a button is disabled instead of hiding it.
         """
         return cast(
             'list[CanAnswer]',
@@ -7998,7 +7926,7 @@ class Operations:
     ) -> CreatedEndpointResponse:
         """`POST /api/v1/webhooks`: Create a webhook endpoint.
 
-        The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):
+        Platform staff may limit the endpoints a tenant keeps (`webhooks.endpoints`, paused and turned-off ones count):
         past it the answer is `403 webhooks.endpoint_limit_exceeded`. Every tenant also stops at the server's cap
         (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`, default 1000): `403 webhooks.endpoint_cap_reached`. Delete one to free a slot.
 

@@ -421,7 +421,7 @@ async fn mot_event_nhieu_endpoint_ghi_theo_lo_khong_trung() {
     .unwrap();
 }
 
-/// Trần số endpoint của máy chủ (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`) áp cho khách không có gói; xoá một thì tạo lại được.
+/// Trần số endpoint của máy chủ (`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`) áp cho khách không có hạn mức; xoá một thì tạo lại được.
 #[tokio::test]
 async fn tran_so_endpoint_cua_may_chu() {
     TestDatabase::run(async |test| {

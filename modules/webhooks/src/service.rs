@@ -162,11 +162,11 @@ pub(crate) struct WebhookService {
     allow_private_networks: bool,
     /// Bản dịch mô tả event; mặc định rỗng (tiếng Anh).
     translations: autoxide_kernel::i18n::Translations,
-    /// Hạn mức số endpoint theo gói (xem `endpoint_limit`); mặc định không giới hạn.
+    /// Hạn mức số endpoint của khách (xem `endpoint_limit`); mặc định không giới hạn.
     pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`: cửa sổ gửi lại lần gửi bị bỏ qua.
     keep_bodies_days: i64,
-    /// `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`: trần số endpoint của một khách, có gói hay không.
+    /// `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`: trần số endpoint của một khách, có hạn mức hay không.
     pub(crate) max_endpoints: i64,
 }
 
@@ -203,7 +203,7 @@ impl WebhookService {
         self
     }
 
-    /// Gắn hạn mức theo gói (handle của kernel).
+    /// Gắn hạn mức của khách (handle của kernel).
     pub(crate) fn with_entitlements(
         mut self,
         entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,

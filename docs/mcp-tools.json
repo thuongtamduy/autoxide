@@ -19231,174 +19231,6 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Create a plan: a code, a name, the modules and features it includes (`[\"*\"]`, the default: everything) and a level per limit key (`null`: unlimited; an unlisted limit does not limit). `is_default` makes it the plan of every tenant without one (platform staff only).",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "A new plan.",
-        "maxProperties": 1000,
-        "properties": {
-          "code": {
-            "description": "Stable code: 1 to 64 lower-case letters, digits, `_` and `-`; unique.",
-            "example": "basic",
-            "type": "string"
-          },
-          "features": {
-            "description": "Features the plan switches on; `[\"*\"]` (the default): every feature.",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 1000,
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "is_default": {
-            "description": "Make it the plan of every tenant with none assigned (the previous default stops being one).",
-            "type": "boolean"
-          },
-          "limits": {
-            "additionalProperties": {
-              "format": "int64",
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "description": "Level of each limit by key; `null`: unlimited. Unlisted limits do not limit the tenant.",
-            "maxProperties": 1000,
-            "propertyNames": {
-              "type": "string"
-            },
-            "type": "object"
-          },
-          "modules": {
-            "description": "Modules the plan includes; `[\"*\"]` (the default): every module.",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 1000,
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "name": {
-            "description": "Name shown to people, 1 to 200 characters.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "name"
-        ],
-        "type": "object"
-      },
-      "name": "kernel.create_plan",
-      "output_schema": {
-        "properties": {
-          "data": {
-            "description": "A plan: the modules, features and limit levels a tenant on it may use.",
-            "properties": {
-              "code": {
-                "description": "Stable code, unique (`basic`, `pro`).",
-                "example": "basic",
-                "type": "string"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "features": {
-                "description": "Features switched on; `[\"*\"]`: every feature.",
-                "example": [
-                  "*"
-                ],
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "is_default": {
-                "description": "The plan of every tenant that has no plan assigned. At most one plan is the default.",
-                "type": "boolean"
-              },
-              "limits": {
-                "additionalProperties": {
-                  "format": "int64",
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
-                "description": "Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.\nA limit the plan does not list does not limit the tenant (a limit with a server default, like\n`kernel.sandboxes`, keeps that default).",
-                "example": {
-                  "auth.members": 5,
-                  "files.storage_bytes": 1073741824
-                },
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "modules": {
-                "description": "Modules a tenant on the plan may use; `[\"*\"]`: every module. Foundation modules (`auth`, `files`…) are\nalways on whatever the plan says.",
-                "example": [
-                  "*"
-                ],
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "name": {
-                "type": "string"
-              },
-              "updated_at": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "code",
-              "name",
-              "is_default",
-              "modules",
-              "features",
-              "limits",
-              "created_at",
-              "updated_at"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "kernel.plans.manage"
-      ],
-      "stability": "official",
-      "title": "Create plan"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": false,
-        "open_world": false,
-        "read_only": false,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
       "description": "Create a sandbox of your tenant: a test copy with its configuration and no personal data, where partners are simulated and mail and webhooks do not leave. Enter it with the header `Autoxide-Tenant: <id>` once it is active.",
       "input_schema": {
         "additionalProperties": false,
@@ -19689,7 +19521,7 @@
             "type": "object"
           },
           "TenantExpanded": {
-            "description": "Related records of a tenant, asked for with `expand`. All three fields are always present\n(`null` when not asked for or when there is nothing).",
+            "description": "Related records of a tenant, asked for with `expand`. Both fields are always present\n(`null` when not asked for or when there is nothing).",
             "properties": {
               "placement": {
                 "oneOf": [
@@ -19702,15 +19534,8 @@
                   }
                 ]
               },
-              "subscription": {
-                "description": "The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,\n`default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own\ndescribes its subscription its own way. `null` when not asked for.",
-                "type": [
-                  "object",
-                  "null"
-                ]
-              },
               "usage": {
-                "description": "The tenant's use of every limit (`expand=usage`): with the built-in plans, the list of limits\nwith `key`, `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/plan` gives it. `null` when not\nasked for.",
+                "description": "The tenant's use of every limit (`expand=usage`): the list of limits with `key`,\n`max` and `used`, as `GET /api/v1/kernel/tenants/{id}/limits` gives it. `null` when not asked for.",
                 "items": {
                   "type": "object"
                 },
@@ -19722,7 +19547,6 @@
             },
             "required": [
               "placement",
-              "subscription",
               "usage"
             ],
             "type": "object"
@@ -20237,69 +20061,6 @@
       "permissions": [],
       "stability": "official",
       "title": "Delete export"
-    },
-    {
-      "annotations": {
-        "destructive": true,
-        "idempotent": false,
-        "open_world": false,
-        "read_only": false,
-        "requires_approval_for_agent": true,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Delete a plan no tenant is on (platform staff only).",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "Which plan to delete.",
-        "maxProperties": 1000,
-        "properties": {
-          "plan": {
-            "description": "Id or code of the plan.",
-            "type": "string"
-          },
-          "version": {
-            "description": "The version of the plan you read (its `updated_at`, the `ETag` of REST). When given, the plan is deleted only if\nnobody changed it since; otherwise `precondition_failed`. Omit to delete it without checking.",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "plan"
-        ],
-        "type": "object"
-      },
-      "name": "kernel.delete_plan",
-      "output_schema": {
-        "properties": {
-          "data": {
-            "description": "The result of a tool that deletes a record: the id of the record deleted.",
-            "properties": {
-              "deleted": {
-                "description": "Id of the deleted record.",
-                "format": "uuid",
-                "type": "string"
-              }
-            },
-            "required": [
-              "deleted"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "kernel.plans.manage"
-      ],
-      "stability": "official",
-      "title": "Delete plan"
     },
     {
       "annotations": {
@@ -21374,6 +21135,74 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Get the default limits: the level of each limit for every tenant without one of its own (platform staff only).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The tool takes no arguments.",
+        "maxProperties": 1000,
+        "type": "object"
+      },
+      "name": "kernel.get_default_limits",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The levels of every tenant that has none of its own for the key.",
+            "properties": {
+              "limits": {
+                "additionalProperties": {
+                  "format": "int64",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "description": "Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a\nserver default, like `kernel.api_rate_per_minute`, keeps that default).",
+                "example": {
+                  "auth.members": 5,
+                  "files.storage_bytes": 1073741824
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "version": {
+                "description": "Version of these levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: none set.",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limits"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.limits.read"
+      ],
+      "stability": "official",
+      "title": "Get default limits"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Get a bulk export: its status, the rows written so far, when it expires.",
       "input_schema": {
         "additionalProperties": false,
@@ -22241,25 +22070,8 @@
             ],
             "type": "object"
           },
-          "ModuleFeature": {
-            "description": "A feature a plan can turn on or off.",
-            "properties": {
-              "description": {
-                "type": "string"
-              },
-              "key": {
-                "example": "notes.export",
-                "type": "string"
-              }
-            },
-            "required": [
-              "key",
-              "description"
-            ],
-            "type": "object"
-          },
           "ModuleLimit": {
-            "description": "A limit a plan can set.",
+            "description": "A limit the operator can set per tenant.",
             "properties": {
               "description": {
                 "type": "string"
@@ -22274,7 +22086,7 @@
                 "type": "string"
               },
               "parts": {
-                "description": "When set, a plan can also cap each part separately with the key `<key>.<part>`; this says\nwhat a part is (e.g. `unit type`: `organizations.units.store` caps units of type `store`).",
+                "description": "When set, a level can also cap each part separately with the key `<key>.<part>`; this says\nwhat a part is (e.g. `unit type`: `organizations.units.store` caps units of type `store`).",
                 "type": [
                   "string",
                   "null"
@@ -22565,10 +22377,6 @@
           "data": {
             "description": "A module installed in this server, and everything it declares.",
             "properties": {
-              "always_enabled": {
-                "description": "`true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant\nwhose plan does not include the module gets `403 module_not_enabled` from its endpoints.",
-                "type": "boolean"
-              },
               "content": {
                 "oneOf": [
                   {
@@ -22598,13 +22406,6 @@
                 },
                 "type": "array"
               },
-              "features": {
-                "description": "Features of the module that a plan turns on or off (`<module>.<name>`).",
-                "items": {
-                  "$ref": "#/$defs/ModuleFeature"
-                },
-                "type": "array"
-              },
               "internal": {
                 "description": "`true` for the modules the server always installs (`kernel`, `antispam`).",
                 "type": "boolean"
@@ -22624,7 +22425,7 @@
                 "type": "array"
               },
               "limits": {
-                "description": "Limits of the module that a plan sets (`<module>.<name>`).",
+                "description": "Limits of the module that the operator can set per tenant (`<module>.<name>`).",
                 "items": {
                   "$ref": "#/$defs/ModuleLimit"
                 },
@@ -22663,7 +22464,7 @@
                 "type": "array"
               },
               "requires": {
-                "description": "Modules this module uses; a plan that turns this module on must turn them on too.",
+                "description": "Modules this module uses.",
                 "items": {
                   "type": "string"
                 },
@@ -22718,9 +22519,7 @@
               "deprecations",
               "languages",
               "migrations",
-              "features",
               "limits",
-              "always_enabled",
               "requires",
               "stability"
             ],
@@ -22749,56 +22548,80 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Get one plan by id or code (platform staff only).",
+      "description": "Tell the current tenant's limits and how much of each is used.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "Which plan.",
+        "description": "The tool takes no arguments.",
         "maxProperties": 1000,
-        "properties": {
-          "plan": {
-            "description": "Id or code of the plan.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "plan"
-        ],
         "type": "object"
       },
-      "name": "kernel.get_plan",
+      "name": "kernel.get_my_usage",
       "output_schema": {
+        "$defs": {
+          "LimitStatus": {
+            "description": "One limit of a tenant: its level and how much is used.",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "key": {
+                "description": "`<module>.<name>`, or `<module>.<name>.<part>` for a part's own level.",
+                "example": "files.storage_bytes",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`count` (records that exist), `amount` (amount in use, in `unit`) or `metered` (used this month, UTC).",
+                "type": "string"
+              },
+              "max": {
+                "description": "Most allowed; `null`: not limited.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "module": {
+                "description": "Module that declared it.",
+                "type": "string"
+              },
+              "unit": {
+                "description": "Unit of an `amount` limit (e.g. `bytes`); `null` otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "used": {
+                "description": "In use (this month for a `metered` limit); `null` when not counted (a tenant with no level is not counted).",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "module",
+              "kind",
+              "description"
+            ],
+            "type": "object"
+          }
+        },
         "properties": {
           "data": {
-            "description": "A plan: the modules, features and limit levels a tenant on it may use.",
+            "description": "A tenant's limits and how much of each it uses.",
             "properties": {
-              "code": {
-                "description": "Stable code, unique (`basic`, `pro`).",
-                "example": "basic",
-                "type": "string"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "features": {
-                "description": "Features switched on; `[\"*\"]`: every feature.",
-                "example": [
-                  "*"
-                ],
+              "limits": {
+                "description": "Every limit declared by the installed modules, with the level that applies to the tenant and its use.",
                 "items": {
-                  "type": "string"
+                  "$ref": "#/$defs/LimitStatus"
                 },
                 "type": "array"
               },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "is_default": {
-                "description": "The plan of every tenant that has no plan assigned. At most one plan is the default.",
-                "type": "boolean"
-              },
-              "limits": {
+              "own": {
                 "additionalProperties": {
                   "format": "int64",
                   "type": [
@@ -22806,44 +22629,29 @@
                     "null"
                   ]
                 },
-                "description": "Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.\nA limit the plan does not list does not limit the tenant (a limit with a server default, like\n`kernel.sandboxes`, keeps that default).",
-                "example": {
-                  "auth.members": 5,
-                  "files.storage_bytes": 1073741824
-                },
+                "description": "The tenant's own levels, replacing the default ones key by key.",
                 "propertyNames": {
                   "type": "string"
                 },
                 "type": "object"
               },
-              "modules": {
-                "description": "Modules a tenant on the plan may use; `[\"*\"]`: every module. Foundation modules (`auth`, `files`…) are\nalways on whatever the plan says.",
-                "example": [
-                  "*"
-                ],
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "name": {
+              "tenant_id": {
+                "format": "uuid",
                 "type": "string"
               },
-              "updated_at": {
-                "format": "date-time",
-                "type": "string"
+              "version": {
+                "description": "Version of the tenant's own levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: the\ntenant has none of its own.",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
-              "id",
-              "code",
-              "name",
-              "is_default",
-              "modules",
-              "features",
-              "limits",
-              "created_at",
-              "updated_at"
+              "tenant_id",
+              "own",
+              "limits"
             ],
             "type": "object"
           }
@@ -22854,10 +22662,10 @@
         "type": "object"
       },
       "permissions": [
-        "kernel.plans.read"
+        "kernel.usage.read"
       ],
       "stability": "official",
-      "title": "Get plan"
+      "title": "Get my usage"
     },
     {
       "annotations": {
@@ -23944,7 +23752,7 @@
             "type": "object"
           },
           "TenantExpanded": {
-            "description": "Related records of a tenant, asked for with `expand`. All three fields are always present\n(`null` when not asked for or when there is nothing).",
+            "description": "Related records of a tenant, asked for with `expand`. Both fields are always present\n(`null` when not asked for or when there is nothing).",
             "properties": {
               "placement": {
                 "oneOf": [
@@ -23957,15 +23765,8 @@
                   }
                 ]
               },
-              "subscription": {
-                "description": "The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,\n`default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own\ndescribes its subscription its own way. `null` when not asked for.",
-                "type": [
-                  "object",
-                  "null"
-                ]
-              },
               "usage": {
-                "description": "The tenant's use of every limit (`expand=usage`): with the built-in plans, the list of limits\nwith `key`, `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/plan` gives it. `null` when not\nasked for.",
+                "description": "The tenant's use of every limit (`expand=usage`): the list of limits with `key`,\n`max` and `used`, as `GET /api/v1/kernel/tenants/{id}/limits` gives it. `null` when not asked for.",
                 "items": {
                   "type": "object"
                 },
@@ -23977,7 +23778,6 @@
             },
             "required": [
               "placement",
-              "subscription",
               "usage"
             ],
             "type": "object"
@@ -24223,6 +24023,145 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "Get a tenant's own limit levels, and every limit with the level that applies and its current use (platform staff only).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which tenant.",
+        "maxProperties": 1000,
+        "properties": {
+          "tenant": {
+            "description": "Id or slug of the tenant.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenant"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.get_tenant_limits",
+      "output_schema": {
+        "$defs": {
+          "LimitStatus": {
+            "description": "One limit of a tenant: its level and how much is used.",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "key": {
+                "description": "`<module>.<name>`, or `<module>.<name>.<part>` for a part's own level.",
+                "example": "files.storage_bytes",
+                "type": "string"
+              },
+              "kind": {
+                "description": "`count` (records that exist), `amount` (amount in use, in `unit`) or `metered` (used this month, UTC).",
+                "type": "string"
+              },
+              "max": {
+                "description": "Most allowed; `null`: not limited.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "module": {
+                "description": "Module that declared it.",
+                "type": "string"
+              },
+              "unit": {
+                "description": "Unit of an `amount` limit (e.g. `bytes`); `null` otherwise.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "used": {
+                "description": "In use (this month for a `metered` limit); `null` when not counted (a tenant with no level is not counted).",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "key",
+              "module",
+              "kind",
+              "description"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A tenant's limits and how much of each it uses.",
+            "properties": {
+              "limits": {
+                "description": "Every limit declared by the installed modules, with the level that applies to the tenant and its use.",
+                "items": {
+                  "$ref": "#/$defs/LimitStatus"
+                },
+                "type": "array"
+              },
+              "own": {
+                "additionalProperties": {
+                  "format": "int64",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "description": "The tenant's own levels, replacing the default ones key by key.",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "tenant_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "version": {
+                "description": "Version of the tenant's own levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: the\ntenant has none of its own.",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "tenant_id",
+              "own",
+              "limits"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.limits.read"
+      ],
+      "stability": "official",
+      "title": "Get tenant limits"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "Get a move of a tenant to another placement (platform staff only): its `state` (`copying`, `copied`, `switched`, `done`, `aborted`), rows copied per table and the `error` that stopped the last run, if any.",
       "input_schema": {
         "additionalProperties": false,
@@ -24363,199 +24302,6 @@
       ],
       "stability": "official",
       "title": "Get tenant move"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": true,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Get a tenant's plan (assigned, default or none), its own levels and every limit with its level and current use (platform staff only).",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "Which tenant.",
-        "maxProperties": 1000,
-        "properties": {
-          "tenant": {
-            "description": "Id or slug of the tenant.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "tenant"
-        ],
-        "type": "object"
-      },
-      "name": "kernel.get_tenant_plan",
-      "output_schema": {
-        "$defs": {
-          "LimitStatus": {
-            "description": "One limit of a tenant: its level and how much is used.",
-            "properties": {
-              "description": {
-                "type": "string"
-              },
-              "key": {
-                "description": "`<module>.<name>`, or `<module>.<name>.<part>` for a part's own level.",
-                "example": "files.storage_bytes",
-                "type": "string"
-              },
-              "kind": {
-                "description": "`count` (records that exist), `amount` (amount in use, in `unit`) or `metered` (used this month, UTC).",
-                "type": "string"
-              },
-              "max": {
-                "description": "Most allowed; `null`: not limited (unlimited, or the plan does not set it).",
-                "format": "int64",
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "module": {
-                "description": "Module that declared it.",
-                "type": "string"
-              },
-              "unit": {
-                "description": "Unit of an `amount` limit (e.g. `bytes`); `null` otherwise.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "used": {
-                "description": "In use (this month for a `metered` limit); `null` when not counted (a tenant with no plan is not counted).",
-                "format": "int64",
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "key",
-              "module",
-              "kind",
-              "description"
-            ],
-            "type": "object"
-          },
-          "PlanSummary": {
-            "description": "A plan, in short.",
-            "properties": {
-              "code": {
-                "type": "string"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "code",
-              "name"
-            ],
-            "type": "object"
-          }
-        },
-        "properties": {
-          "data": {
-            "description": "A tenant's plan, what it may use and how much of each limit it uses.",
-            "properties": {
-              "features": {
-                "description": "Features switched on (`[\"*\"]`: every feature).",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "limits": {
-                "description": "Every limit declared by the installed modules, with the tenant's level and use.",
-                "items": {
-                  "$ref": "#/$defs/LimitStatus"
-                },
-                "type": "array"
-              },
-              "modules": {
-                "description": "Modules the tenant may use (`[\"*\"]`: every module); foundation modules are always on.",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "overrides": {
-                "additionalProperties": {
-                  "format": "int64",
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
-                "description": "This tenant's own levels replacing the plan's (only with `assigned`).",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "plan": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/PlanSummary",
-                    "description": "The plan that applies; `null` with `none` and `platform`."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "source": {
-                "description": "`assigned` (the plan given to this tenant), `default` (no plan assigned: the default plan applies), `none`\n(no plan and no default plan: nothing is limited) or `platform` (the platform tenant is never limited).",
-                "example": "assigned",
-                "type": "string"
-              },
-              "tenant_id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "version": {
-                "description": "Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in\n`If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.",
-                "example": "\"1766570000000000\"",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "tenant_id",
-              "source",
-              "overrides",
-              "modules",
-              "features",
-              "limits"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "kernel.plans.read"
-      ],
-      "stability": "official",
-      "title": "Get tenant plan"
     },
     {
       "annotations": {
@@ -27572,30 +27318,9 @@
             ],
             "type": "object"
           },
-          "ModuleFeature": {
-            "description": "A feature a plan can turn on or off.",
-            "properties": {
-              "description": {
-                "type": "string"
-              },
-              "key": {
-                "example": "notes.export",
-                "type": "string"
-              }
-            },
-            "required": [
-              "key",
-              "description"
-            ],
-            "type": "object"
-          },
           "ModuleInfo": {
             "description": "A module installed in this server, and everything it declares.",
             "properties": {
-              "always_enabled": {
-                "description": "`true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant\nwhose plan does not include the module gets `403 module_not_enabled` from its endpoints.",
-                "type": "boolean"
-              },
               "content": {
                 "oneOf": [
                   {
@@ -27625,13 +27350,6 @@
                 },
                 "type": "array"
               },
-              "features": {
-                "description": "Features of the module that a plan turns on or off (`<module>.<name>`).",
-                "items": {
-                  "$ref": "#/$defs/ModuleFeature"
-                },
-                "type": "array"
-              },
               "internal": {
                 "description": "`true` for the modules the server always installs (`kernel`, `antispam`).",
                 "type": "boolean"
@@ -27651,7 +27369,7 @@
                 "type": "array"
               },
               "limits": {
-                "description": "Limits of the module that a plan sets (`<module>.<name>`).",
+                "description": "Limits of the module that the operator can set per tenant (`<module>.<name>`).",
                 "items": {
                   "$ref": "#/$defs/ModuleLimit"
                 },
@@ -27690,7 +27408,7 @@
                 "type": "array"
               },
               "requires": {
-                "description": "Modules this module uses; a plan that turns this module on must turn them on too.",
+                "description": "Modules this module uses.",
                 "items": {
                   "type": "string"
                 },
@@ -27745,16 +27463,14 @@
               "deprecations",
               "languages",
               "migrations",
-              "features",
               "limits",
-              "always_enabled",
               "requires",
               "stability"
             ],
             "type": "object"
           },
           "ModuleLimit": {
-            "description": "A limit a plan can set.",
+            "description": "A limit the operator can set per tenant.",
             "properties": {
               "description": {
                 "type": "string"
@@ -27769,7 +27485,7 @@
                 "type": "string"
               },
               "parts": {
-                "description": "When set, a plan can also cap each part separately with the key `<key>.<part>`; this says\nwhat a part is (e.g. `unit type`: `organizations.units.store` caps units of type `store`).",
+                "description": "When set, a level can also cap each part separately with the key `<key>.<part>`; this says\nwhat a part is (e.g. `unit type`: `organizations.units.store` caps units of type `store`).",
                 "type": [
                   "string",
                   "null"
@@ -28805,205 +28521,6 @@
       ],
       "stability": "official",
       "title": "List placements"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": true,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "List the plans of the platform with their modules, features and limit levels, oldest first (platform staff only).",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "Paging of a list: the same as the `limit`, `cursor`, `order` and `count` query parameters\nof the REST list endpoints.",
-        "maxProperties": 1000,
-        "properties": {
-          "count": {
-            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "cursor": {
-            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "limit": {
-            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
-            "format": "int32",
-            "maximum": 200,
-            "minimum": 1,
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "order": {
-            "description": "`desc` (newest first, the default) or `asc` (oldest first).",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "type": "object"
-      },
-      "name": "kernel.list_plans",
-      "output_schema": {
-        "$defs": {
-          "Pagination": {
-            "description": "How to get the next page.",
-            "properties": {
-              "limit": {
-                "description": "The limit that was applied to this page.",
-                "example": 50,
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "next_cursor": {
-                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "resume_cursor": {
-                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "total": {
-                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
-                "example": 1234,
-                "format": "int64",
-                "minimum": 0,
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "limit"
-            ],
-            "type": "object"
-          },
-          "Plan": {
-            "description": "A plan: the modules, features and limit levels a tenant on it may use.",
-            "properties": {
-              "code": {
-                "description": "Stable code, unique (`basic`, `pro`).",
-                "example": "basic",
-                "type": "string"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "features": {
-                "description": "Features switched on; `[\"*\"]`: every feature.",
-                "example": [
-                  "*"
-                ],
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "is_default": {
-                "description": "The plan of every tenant that has no plan assigned. At most one plan is the default.",
-                "type": "boolean"
-              },
-              "limits": {
-                "additionalProperties": {
-                  "format": "int64",
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
-                "description": "Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.\nA limit the plan does not list does not limit the tenant (a limit with a server default, like\n`kernel.sandboxes`, keeps that default).",
-                "example": {
-                  "auth.members": 5,
-                  "files.storage_bytes": 1073741824
-                },
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "modules": {
-                "description": "Modules a tenant on the plan may use; `[\"*\"]`: every module. Foundation modules (`auth`, `files`…) are\nalways on whatever the plan says.",
-                "example": [
-                  "*"
-                ],
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "name": {
-                "type": "string"
-              },
-              "updated_at": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "code",
-              "name",
-              "is_default",
-              "modules",
-              "features",
-              "limits",
-              "created_at",
-              "updated_at"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "One page of a list.",
-        "properties": {
-          "data": {
-            "description": "The items of this page, in the requested order.",
-            "items": {
-              "$ref": "#/$defs/Plan"
-            },
-            "type": "array"
-          },
-          "pagination": {
-            "$ref": "#/$defs/Pagination"
-          }
-        },
-        "required": [
-          "data",
-          "pagination"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "kernel.plans.read"
-      ],
-      "stability": "official",
-      "title": "List plans"
     },
     {
       "annotations": {
@@ -30513,7 +30030,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List the tenants of the platform, newest first (platform staff only); filter by state, parent, placement, subscription or use of their limits, and add related records with `expand`.",
+      "description": "List the tenants of the platform, newest first (platform staff only); filter by state, parent, placement or use of their limits, and add related records with `expand`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which tenants to list, and what to add to each.",
@@ -30534,7 +30051,7 @@
             ]
           },
           "expand": {
-            "description": "Related records to add to each tenant under `expanded`, comma-separated: `placement`, `subscription`, `usage`.",
+            "description": "Related records to add to each tenant under `expanded`, comma-separated: `placement`, `usage`.",
             "example": "placement,usage",
             "type": [
               "string",
@@ -30551,7 +30068,7 @@
             ]
           },
           "near_limit": {
-            "description": "`true`: only tenants using 80% or more of a limit of their plan. `false` filters nothing.",
+            "description": "`true`: only tenants using 80% or more of one of their limits. `false` filters nothing.",
             "type": [
               "boolean",
               "null"
@@ -30595,13 +30112,6 @@
           },
           "status": {
             "description": "Only tenants in this state: `provisioning`, `active`, `suspended`, `maintenance`, `moving`, `abandoned`,\n`merged` or `deleted`.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "subscription_status": {
-            "description": "Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`, `suspended`, `canceled` or\n`deleted`. Subscriptions come with a billing module; without one the page is empty.",
             "type": [
               "string",
               "null"
@@ -30827,7 +30337,7 @@
             "type": "object"
           },
           "TenantExpanded": {
-            "description": "Related records of a tenant, asked for with `expand`. All three fields are always present\n(`null` when not asked for or when there is nothing).",
+            "description": "Related records of a tenant, asked for with `expand`. Both fields are always present\n(`null` when not asked for or when there is nothing).",
             "properties": {
               "placement": {
                 "oneOf": [
@@ -30840,15 +30350,8 @@
                   }
                 ]
               },
-              "subscription": {
-                "description": "The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,\n`default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own\ndescribes its subscription its own way. `null` when not asked for.",
-                "type": [
-                  "object",
-                  "null"
-                ]
-              },
               "usage": {
-                "description": "The tenant's use of every limit (`expand=usage`): with the built-in plans, the list of limits\nwith `key`, `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/plan` gives it. `null` when not\nasked for.",
+                "description": "The tenant's use of every limit (`expand=usage`): the list of limits with `key`,\n`max` and `used`, as `GET /api/v1/kernel/tenants/{id}/limits` gives it. `null` when not asked for.",
                 "items": {
                   "type": "object"
                 },
@@ -30860,7 +30363,6 @@
             },
             "required": [
               "placement",
-              "subscription",
               "usage"
             ],
             "type": "object"
@@ -31508,191 +31010,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Tell the current tenant's plan, what it includes and how much of each limit is used.",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "The tool takes no arguments.",
-        "maxProperties": 1000,
-        "type": "object"
-      },
-      "name": "kernel.my_plan",
-      "output_schema": {
-        "$defs": {
-          "LimitStatus": {
-            "description": "One limit of a tenant: its level and how much is used.",
-            "properties": {
-              "description": {
-                "type": "string"
-              },
-              "key": {
-                "description": "`<module>.<name>`, or `<module>.<name>.<part>` for a part's own level.",
-                "example": "files.storage_bytes",
-                "type": "string"
-              },
-              "kind": {
-                "description": "`count` (records that exist), `amount` (amount in use, in `unit`) or `metered` (used this month, UTC).",
-                "type": "string"
-              },
-              "max": {
-                "description": "Most allowed; `null`: not limited (unlimited, or the plan does not set it).",
-                "format": "int64",
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "module": {
-                "description": "Module that declared it.",
-                "type": "string"
-              },
-              "unit": {
-                "description": "Unit of an `amount` limit (e.g. `bytes`); `null` otherwise.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "used": {
-                "description": "In use (this month for a `metered` limit); `null` when not counted (a tenant with no plan is not counted).",
-                "format": "int64",
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "key",
-              "module",
-              "kind",
-              "description"
-            ],
-            "type": "object"
-          },
-          "PlanSummary": {
-            "description": "A plan, in short.",
-            "properties": {
-              "code": {
-                "type": "string"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "code",
-              "name"
-            ],
-            "type": "object"
-          }
-        },
-        "properties": {
-          "data": {
-            "description": "A tenant's plan, what it may use and how much of each limit it uses.",
-            "properties": {
-              "features": {
-                "description": "Features switched on (`[\"*\"]`: every feature).",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "limits": {
-                "description": "Every limit declared by the installed modules, with the tenant's level and use.",
-                "items": {
-                  "$ref": "#/$defs/LimitStatus"
-                },
-                "type": "array"
-              },
-              "modules": {
-                "description": "Modules the tenant may use (`[\"*\"]`: every module); foundation modules are always on.",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "overrides": {
-                "additionalProperties": {
-                  "format": "int64",
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
-                "description": "This tenant's own levels replacing the plan's (only with `assigned`).",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "plan": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/PlanSummary",
-                    "description": "The plan that applies; `null` with `none` and `platform`."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "source": {
-                "description": "`assigned` (the plan given to this tenant), `default` (no plan assigned: the default plan applies), `none`\n(no plan and no default plan: nothing is limited) or `platform` (the platform tenant is never limited).",
-                "example": "assigned",
-                "type": "string"
-              },
-              "tenant_id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "version": {
-                "description": "Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in\n`If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.",
-                "example": "\"1766570000000000\"",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "tenant_id",
-              "source",
-              "overrides",
-              "modules",
-              "features",
-              "limits"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "kernel.usage.read"
-      ],
-      "stability": "official",
-      "title": "My plan"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": true,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Get the screens of the admin interface you may use in this tenant, grouped as in the side bar: `locked` screens need a feature the plan lacks. Use it to tell a person where to go; pass `device: \"mobile\"` for the phone layout.",
+      "description": "Get the screens of the admin interface you may use in this tenant, grouped as in the side bar. Use it to tell a person where to go; pass `device: \"mobile\"` for the phone layout.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Where the caller works.",
@@ -31807,29 +31125,17 @@
                   }
                 ]
               },
-              "required_feature": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
               "section": {
                 "description": "Label of the sub-group in the row of tabs, when there is one.",
                 "type": [
                   "string",
                   "null"
                 ]
-              },
-              "state": {
-                "description": "`available`, or `locked` when the tenant's plan lacks `required_feature` (show it with a\nlock and a way to upgrade, do not hide it).",
-                "example": "available",
-                "type": "string"
               }
             },
             "required": [
               "id",
-              "label",
-              "state"
+              "label"
             ],
             "type": "object"
           }
@@ -32684,206 +31990,6 @@
       ],
       "stability": "official",
       "title": "Remove tenant feature flag"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": false,
-        "requires_approval_for_agent": true,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
-      "description": "Take a tenant off its plan: it gets the default plan, or no limits when there is none (platform staff only).",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "Which tenant to take off its plan.",
-        "maxProperties": 1000,
-        "properties": {
-          "tenant": {
-            "description": "Id or slug of the tenant.",
-            "type": "string"
-          },
-          "version": {
-            "description": "The `version` of `kernel.get_tenant_plan`. When given, the tenant is taken off its plan only if its assignment is\nstill the one you read; otherwise `precondition_failed`. Omit to do it without checking.",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "tenant"
-        ],
-        "type": "object"
-      },
-      "name": "kernel.remove_tenant_plan",
-      "output_schema": {
-        "$defs": {
-          "LimitStatus": {
-            "description": "One limit of a tenant: its level and how much is used.",
-            "properties": {
-              "description": {
-                "type": "string"
-              },
-              "key": {
-                "description": "`<module>.<name>`, or `<module>.<name>.<part>` for a part's own level.",
-                "example": "files.storage_bytes",
-                "type": "string"
-              },
-              "kind": {
-                "description": "`count` (records that exist), `amount` (amount in use, in `unit`) or `metered` (used this month, UTC).",
-                "type": "string"
-              },
-              "max": {
-                "description": "Most allowed; `null`: not limited (unlimited, or the plan does not set it).",
-                "format": "int64",
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "module": {
-                "description": "Module that declared it.",
-                "type": "string"
-              },
-              "unit": {
-                "description": "Unit of an `amount` limit (e.g. `bytes`); `null` otherwise.",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "used": {
-                "description": "In use (this month for a `metered` limit); `null` when not counted (a tenant with no plan is not counted).",
-                "format": "int64",
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "key",
-              "module",
-              "kind",
-              "description"
-            ],
-            "type": "object"
-          },
-          "PlanSummary": {
-            "description": "A plan, in short.",
-            "properties": {
-              "code": {
-                "type": "string"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "code",
-              "name"
-            ],
-            "type": "object"
-          }
-        },
-        "properties": {
-          "data": {
-            "description": "A tenant's plan, what it may use and how much of each limit it uses.",
-            "properties": {
-              "features": {
-                "description": "Features switched on (`[\"*\"]`: every feature).",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "limits": {
-                "description": "Every limit declared by the installed modules, with the tenant's level and use.",
-                "items": {
-                  "$ref": "#/$defs/LimitStatus"
-                },
-                "type": "array"
-              },
-              "modules": {
-                "description": "Modules the tenant may use (`[\"*\"]`: every module); foundation modules are always on.",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "overrides": {
-                "additionalProperties": {
-                  "format": "int64",
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
-                "description": "This tenant's own levels replacing the plan's (only with `assigned`).",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "plan": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/PlanSummary",
-                    "description": "The plan that applies; `null` with `none` and `platform`."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "source": {
-                "description": "`assigned` (the plan given to this tenant), `default` (no plan assigned: the default plan applies), `none`\n(no plan and no default plan: nothing is limited) or `platform` (the platform tenant is never limited).",
-                "example": "assigned",
-                "type": "string"
-              },
-              "tenant_id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "version": {
-                "description": "Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in\n`If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.",
-                "example": "\"1766570000000000\"",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "tenant_id",
-              "source",
-              "overrides",
-              "modules",
-              "features",
-              "limits"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "kernel.plans.manage"
-      ],
-      "stability": "official",
-      "title": "Remove tenant plan"
     },
     {
       "annotations": {
@@ -33997,6 +33103,101 @@
         "idempotent": true,
         "open_world": false,
         "read_only": false,
+        "requires_approval_for_agent": true,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Set the default limits, replacing every default level (`null`: unlimited; an unlisted limit does not limit) (platform staff only).",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "The default levels to set.",
+        "maxProperties": 1000,
+        "properties": {
+          "limits": {
+            "additionalProperties": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "description": "Level of each limit by key (`null`: unlimited), replacing the whole map; `{}`: none.",
+            "maxProperties": 1000,
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "version": {
+            "description": "The `version` you read. When given, the levels are changed only if nobody changed them since; otherwise\n`precondition_failed`. Omit to change them without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "limits"
+        ],
+        "type": "object"
+      },
+      "name": "kernel.set_default_limits",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "The levels of every tenant that has none of its own for the key.",
+            "properties": {
+              "limits": {
+                "additionalProperties": {
+                  "format": "int64",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "description": "Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a\nserver default, like `kernel.api_rate_per_minute`, keeps that default).",
+                "example": {
+                  "auth.members": 5,
+                  "files.storage_bytes": 1073741824
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "version": {
+                "description": "Version of these levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: none set.",
+                "example": "\"1766570000000000\"",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limits"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "kernel.limits.manage"
+      ],
+      "stability": "official",
+      "title": "Set default limits"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
         "requires_approval_for_agent": false,
         "returns_secret": false
       },
@@ -34501,15 +33702,15 @@
         "idempotent": true,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": false,
+        "requires_approval_for_agent": true,
         "returns_secret": false
       },
       "background": null,
       "deprecation": null,
-      "description": "Put a tenant on a plan, with its own limit levels replacing the plan's for the keys listed; returns the tenant's plan, limits and usage (platform staff only).",
+      "description": "Set a tenant's own limit levels, replacing the default ones for the keys listed; returns the tenant's limits and usage (platform staff only).",
       "input_schema": {
         "additionalProperties": false,
-        "description": "The plan to put a tenant on.",
+        "description": "The own levels of a tenant to set.",
         "maxProperties": 1000,
         "properties": {
           "limits": {
@@ -34520,29 +33721,32 @@
                 "null"
               ]
             },
-            "description": "The tenant's own levels replacing the plan's for the keys listed (`null`: unlimited).",
+            "description": "Level of each limit by key (`null`: unlimited), replacing the default ones for the keys listed. Replaces the whole\nmap; `{}`: only the default levels apply.",
             "maxProperties": 1000,
             "propertyNames": {
               "type": "string"
             },
             "type": "object"
           },
-          "plan": {
-            "description": "Id or code of the plan.",
-            "type": "string"
-          },
           "tenant": {
             "description": "Id or slug of the tenant.",
             "type": "string"
+          },
+          "version": {
+            "description": "The `version` you read. When given, the levels are changed only if nobody changed them since; otherwise\n`precondition_failed`. Omit to change them without checking.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
           "tenant",
-          "plan"
+          "limits"
         ],
         "type": "object"
       },
-      "name": "kernel.set_tenant_plan",
+      "name": "kernel.set_tenant_limits",
       "output_schema": {
         "$defs": {
           "LimitStatus": {
@@ -34561,7 +33765,7 @@
                 "type": "string"
               },
               "max": {
-                "description": "Most allowed; `null`: not limited (unlimited, or the plan does not set it).",
+                "description": "Most allowed; `null`: not limited.",
                 "format": "int64",
                 "type": [
                   "integer",
@@ -34580,7 +33784,7 @@
                 ]
               },
               "used": {
-                "description": "In use (this month for a `metered` limit); `null` when not counted (a tenant with no plan is not counted).",
+                "description": "In use (this month for a `metered` limit); `null` when not counted (a tenant with no level is not counted).",
                 "format": "int64",
                 "type": [
                   "integer",
@@ -34595,55 +33799,20 @@
               "description"
             ],
             "type": "object"
-          },
-          "PlanSummary": {
-            "description": "A plan, in short.",
-            "properties": {
-              "code": {
-                "type": "string"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "code",
-              "name"
-            ],
-            "type": "object"
           }
         },
         "properties": {
           "data": {
-            "description": "A tenant's plan, what it may use and how much of each limit it uses.",
+            "description": "A tenant's limits and how much of each it uses.",
             "properties": {
-              "features": {
-                "description": "Features switched on (`[\"*\"]`: every feature).",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
               "limits": {
-                "description": "Every limit declared by the installed modules, with the tenant's level and use.",
+                "description": "Every limit declared by the installed modules, with the level that applies to the tenant and its use.",
                 "items": {
                   "$ref": "#/$defs/LimitStatus"
                 },
                 "type": "array"
               },
-              "modules": {
-                "description": "Modules the tenant may use (`[\"*\"]`: every module); foundation modules are always on.",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "overrides": {
+              "own": {
                 "additionalProperties": {
                   "format": "int64",
                   "type": [
@@ -34651,34 +33820,18 @@
                     "null"
                   ]
                 },
-                "description": "This tenant's own levels replacing the plan's (only with `assigned`).",
+                "description": "The tenant's own levels, replacing the default ones key by key.",
                 "propertyNames": {
                   "type": "string"
                 },
                 "type": "object"
-              },
-              "plan": {
-                "oneOf": [
-                  {
-                    "$ref": "#/$defs/PlanSummary",
-                    "description": "The plan that applies; `null` with `none` and `platform`."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "source": {
-                "description": "`assigned` (the plan given to this tenant), `default` (no plan assigned: the default plan applies), `none`\n(no plan and no default plan: nothing is limited) or `platform` (the platform tenant is never limited).",
-                "example": "assigned",
-                "type": "string"
               },
               "tenant_id": {
                 "format": "uuid",
                 "type": "string"
               },
               "version": {
-                "description": "Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in\n`If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.",
+                "description": "Version of the tenant's own levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: the\ntenant has none of its own.",
                 "example": "\"1766570000000000\"",
                 "type": [
                   "string",
@@ -34688,10 +33841,7 @@
             },
             "required": [
               "tenant_id",
-              "source",
-              "overrides",
-              "modules",
-              "features",
+              "own",
               "limits"
             ],
             "type": "object"
@@ -34703,10 +33853,10 @@
         "type": "object"
       },
       "permissions": [
-        "kernel.plans.manage"
+        "kernel.limits.manage"
       ],
       "stability": "official",
-      "title": "Set tenant plan"
+      "title": "Set tenant limits"
     },
     {
       "annotations": {
@@ -35085,188 +34235,6 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Change a plan's name, default flag, modules, features or limit levels (`limits` replaces every level); a field left out stays (platform staff only).",
-      "input_schema": {
-        "additionalProperties": false,
-        "description": "Changes to one plan; a field left out stays as it is.",
-        "maxProperties": 1000,
-        "properties": {
-          "features": {
-            "description": "Replaces the list of features (`[\"*\"]`: every feature).",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 1000,
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "is_default": {
-            "description": "`true`: make it the default plan; `false`: no default plan afterwards if it was the one.",
-            "type": [
-              "boolean",
-              "null"
-            ]
-          },
-          "limits": {
-            "additionalProperties": {
-              "format": "int64",
-              "type": [
-                "integer",
-                "null"
-              ]
-            },
-            "description": "Replaces every limit level (`null`: unlimited).",
-            "maxProperties": 1000,
-            "propertyNames": {
-              "type": "string"
-            },
-            "type": [
-              "object",
-              "null"
-            ]
-          },
-          "modules": {
-            "description": "Replaces the list of modules (`[\"*\"]`: every module).",
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 1000,
-            "type": [
-              "array",
-              "null"
-            ]
-          },
-          "name": {
-            "description": "New name shown to people, 1 to 200 characters.",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "plan": {
-            "description": "Id or code of the plan.",
-            "type": "string"
-          },
-          "version": {
-            "description": "The version of the plan you read (its `updated_at`, the `ETag` of REST). When given, the change is made only if\nnobody changed the plan since; otherwise `precondition_failed`. Omit to change it without checking.",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "plan"
-        ],
-        "type": "object"
-      },
-      "name": "kernel.update_plan",
-      "output_schema": {
-        "properties": {
-          "data": {
-            "description": "A plan: the modules, features and limit levels a tenant on it may use.",
-            "properties": {
-              "code": {
-                "description": "Stable code, unique (`basic`, `pro`).",
-                "example": "basic",
-                "type": "string"
-              },
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "features": {
-                "description": "Features switched on; `[\"*\"]`: every feature.",
-                "example": [
-                  "*"
-                ],
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "is_default": {
-                "description": "The plan of every tenant that has no plan assigned. At most one plan is the default.",
-                "type": "boolean"
-              },
-              "limits": {
-                "additionalProperties": {
-                  "format": "int64",
-                  "type": [
-                    "integer",
-                    "null"
-                  ]
-                },
-                "description": "Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.\nA limit the plan does not list does not limit the tenant (a limit with a server default, like\n`kernel.sandboxes`, keeps that default).",
-                "example": {
-                  "auth.members": 5,
-                  "files.storage_bytes": 1073741824
-                },
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "modules": {
-                "description": "Modules a tenant on the plan may use; `[\"*\"]`: every module. Foundation modules (`auth`, `files`…) are\nalways on whatever the plan says.",
-                "example": [
-                  "*"
-                ],
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "name": {
-                "type": "string"
-              },
-              "updated_at": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "code",
-              "name",
-              "is_default",
-              "modules",
-              "features",
-              "limits",
-              "created_at",
-              "updated_at"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "permissions": [
-        "kernel.plans.manage"
-      ],
-      "stability": "official",
-      "title": "Update plan"
-    },
-    {
-      "annotations": {
-        "destructive": false,
-        "idempotent": true,
-        "open_world": false,
-        "read_only": false,
-        "requires_approval_for_agent": false,
-        "returns_secret": false
-      },
-      "background": null,
-      "deprecation": null,
       "description": "Rename, suspend, resume or make read-only one tenant of the platform (platform staff only). A suspended tenant refuses every request; the platform tenant cannot be suspended or made read-only.",
       "input_schema": {
         "additionalProperties": false,
@@ -35426,7 +34394,7 @@
             "type": "object"
           },
           "TenantExpanded": {
-            "description": "Related records of a tenant, asked for with `expand`. All three fields are always present\n(`null` when not asked for or when there is nothing).",
+            "description": "Related records of a tenant, asked for with `expand`. Both fields are always present\n(`null` when not asked for or when there is nothing).",
             "properties": {
               "placement": {
                 "oneOf": [
@@ -35439,15 +34407,8 @@
                   }
                 ]
               },
-              "subscription": {
-                "description": "The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,\n`default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own\ndescribes its subscription its own way. `null` when not asked for.",
-                "type": [
-                  "object",
-                  "null"
-                ]
-              },
               "usage": {
-                "description": "The tenant's use of every limit (`expand=usage`): with the built-in plans, the list of limits\nwith `key`, `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/plan` gives it. `null` when not\nasked for.",
+                "description": "The tenant's use of every limit (`expand=usage`): the list of limits with `key`,\n`max` and `used`, as `GET /api/v1/kernel/tenants/{id}/limits` gives it. `null` when not asked for.",
                 "items": {
                   "type": "object"
                 },
@@ -35459,7 +34420,6 @@
             },
             "required": [
               "placement",
-              "subscription",
               "usage"
             ],
             "type": "object"
@@ -55268,7 +54228,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nfor example a key with the old `axk_` format — also for an endpoint of\nthe whole tenant). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"
@@ -55763,7 +54723,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nfor example a key with the old `axk_` format — also for an endpoint of\nthe whole tenant). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"
@@ -56408,7 +55368,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nfor example a key with the old `axk_` format — also for an endpoint of\nthe whole tenant). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"
@@ -57341,7 +56301,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nthe tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of\nthe whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `delivery_failing` (no delivery succeeded for 5 days, or the tenant's `webhooks.pause_after_days`, after one failed for good; turn it on, then\nsend what was missed with `POST /api/v1/webhooks/{id}/recover`), `owner_unavailable` (the person who answers\nfor this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),\n`insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`\nis off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the\nreceiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:\nfor example a key with the old `axk_` format — also for an endpoint of\nthe whole tenant). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"

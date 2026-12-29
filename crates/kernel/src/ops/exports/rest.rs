@@ -55,11 +55,11 @@ pub(crate) struct CreateExport {
 )]
 async fn list_exporters(
     State(service): State<Arc<ExportService>>,
-    tenant: TenantContext,
+    _tenant: TenantContext,
     principal: Principal,
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<ExporterView>, Error> {
-    service.exporters(&tenant, &principal, &PageRequest::try_from(page)?).await
+    service.exporters(&principal, &PageRequest::try_from(page)?)
 }
 
 /// Start a bulk export.
@@ -79,7 +79,7 @@ async fn list_exporters(
     responses(
         (status = 201, description = "The export, `queued`.", body = Data<ExportView>),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Missing the permission of the exporter (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), or the run could not check you again later (`actor_revoked`: you entered from another tenant, or the server has no account module).", body = Problem),
+        (status = 403, description = "Missing the permission of the exporter (`permission_denied`) or the run could not check you again later (`actor_revoked`: you entered from another tenant, or the server has no account module).", body = Problem),
         (status = 404, description = "No installed module offers this exporter; code `export_exporter_not_found`.", body = Problem),
         (status = 409, description = "You already have three exports queued or running; code `export_too_many_open`.", body = Problem),
         (status = 422, description = "The body is invalid, or a filter is unknown or has a wrong value (`filters.<name>`); every problem in `errors`.", body = Problem),
@@ -163,7 +163,7 @@ async fn get_export(
     responses(
         (status = 200, description = "The file.", body = String, content_type = "text/csv"),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
-        (status = 403, description = "Someone else started the export (`export_not_yours`), you no longer have the permission of the exporter (`permission_denied`), what you may see is narrower than when the file was made (`export_access_narrowed`: start the export again), the plan of your tenant leaves the module out (`module_not_enabled`), or you entered from another tenant (`actor_revoked`).", body = Problem),
+        (status = 403, description = "Someone else started the export (`export_not_yours`), you no longer have the permission of the exporter (`permission_denied`), what you may see is narrower than when the file was made (`export_access_narrowed`: start the export again), or you entered from another tenant (`actor_revoked`).", body = Problem),
         (status = 404, description = "No export with this id that you may see (`export_not_found`), or its exporter is no longer installed (`export_exporter_not_found`).", body = Problem),
         (status = 409, description = "The export has no file: it is still running, or failed; code `export_not_ready`.", body = Problem),
         (status = 410, description = "The file is no longer kept; code `export_expired`.", body = Problem),

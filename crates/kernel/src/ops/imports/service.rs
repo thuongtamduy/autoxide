@@ -162,9 +162,6 @@ pub(crate) struct ImportService {
     outbox: Outbox,
     jobs: JobQueue,
     settings: ImportSettings,
-    /// The tenants' plans: an importer of a module the plan leaves out, or of a read-only tenant, is refused as the
-    /// module's own routes are (the import routes are the kernel's, which no plan turns off).
-    entitlements: crate::entitlement::EntitlementsHandle,
     /// Files users uploaded (module `files`), to import by `file_id`; empty when no module publishes them.
     uploaded: crate::module::Later<dyn super::UploadedFiles>,
     /// The module that knows the accounts, to check again before and during a run that the person who started it
@@ -185,22 +182,12 @@ impl ImportService {
         registry: ImportRegistry,
         outbox: Outbox,
         settings: ImportSettings,
-        entitlements: crate::entitlement::EntitlementsHandle,
         uploaded: crate::module::Later<dyn super::UploadedFiles>,
         recheck: crate::access::Recheck,
         translations: Translations,
     ) -> Self {
         let jobs = JobQueue::new(crate::builtin::NAME);
-        ImportService {
-            registry,
-            outbox,
-            jobs,
-            settings,
-            entitlements,
-            uploaded,
-            recheck,
-            translations,
-        }
+        ImportService { registry, outbox, jobs, settings, uploaded, recheck, translations }
     }
 
     /// The person of `snapshot` as they may import with `found` NOW (see [`PrincipalSnapshot::recheck`]): 403
@@ -225,7 +212,7 @@ impl ImportService {
         file_id: Uuid,
         language: Language,
     ) -> Result<ImportView, Error> {
-        let found = self.importer(tenant, principal, &input.importer, true).await?;
+        let found = self.importer(principal, &input.importer)?;
         // Như `create`: ai job không kiểm lại được thì từ chối trước khi đọc file nào.
         self.recheck(tenant, &principal.snapshot(), &found).await?;
         let Some(uploads) = self.uploaded.get()? else {
@@ -249,10 +236,6 @@ impl ImportService {
         &self.settings
     }
 
-    pub(crate) fn entitlements(&self) -> &crate::entitlement::EntitlementsHandle {
-        &self.entitlements
-    }
-
     pub(crate) fn registry(&self) -> &ImportRegistry {
         &self.registry
     }
@@ -261,32 +244,22 @@ impl ImportService {
         &self.outbox
     }
 
-    /// The importer `key` if `principal` may run it in `tenant` (its permission, and its module in the plan).
-    async fn importer(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        key: &str,
-        writes: bool,
-    ) -> Result<CatalogImporter, Error> {
+    /// The importer `key` if `principal` holds its permission.
+    fn importer(&self, principal: &Principal, key: &str) -> Result<CatalogImporter, Error> {
         let (found, _) = self.registry.get(key)?.ok_or_else(|| importer_not_found(key))?;
         principal.require(&found.declared.permission())?;
-        self.entitlements.admit_module(tenant.id(), found.module, writes).await?;
         Ok(found)
     }
 
-    /// One page of the importers `principal` may run in `tenant`, by key.
-    pub(crate) async fn importers(
+    /// One page of the importers `principal` may run, by key.
+    pub(crate) fn importers(
         &self,
-        tenant: &TenantContext,
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<ImporterView>, Error> {
         let mut views = Vec::new();
         for found in self.registry.ready() {
-            if principal.has(&found.declared.permission())
-                && self.entitlements.admit_module(tenant.id(), found.module, false).await.is_ok()
-            {
+            if principal.has(&found.declared.permission()) {
                 views.push(ImporterView::from(&found));
             }
         }
@@ -294,13 +267,8 @@ impl ImportService {
     }
 
     /// The CSV template of importer `key`: one header line with its columns.
-    pub(crate) async fn template(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        key: &str,
-    ) -> Result<String, Error> {
-        let found = self.importer(tenant, principal, key, false).await?;
+    pub(crate) fn template(&self, principal: &Principal, key: &str) -> Result<String, Error> {
+        let found = self.importer(principal, key)?;
         Ok(super::csv::line(found.declared.columns().iter().map(|column| column.name())))
     }
 
@@ -353,7 +321,7 @@ impl ImportService {
         content: ByteStream,
         language: Language,
     ) -> Result<ImportView, Error> {
-        let found = self.importer(tenant, principal, &input.importer, true).await?;
+        let found = self.importer(principal, &input.importer)?;
         // Job kiểm lại người nhập trước mỗi lô; ai job không kiểm lại được (đi vào từ khách khác…) thì từ chối ngay ở
         // đây, không để lượt nhập nhận file rồi mới thất bại.
         self.recheck(tenant, &principal.snapshot(), &found).await?;

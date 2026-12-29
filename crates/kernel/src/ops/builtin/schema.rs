@@ -7,6 +7,7 @@
 
 mod bulk;
 mod control;
+mod limits;
 mod tenant;
 
 use crate::db::{MigrationDb, SqlQueries as _};
@@ -18,6 +19,7 @@ use crate::time::Timestamp;
 use super::NAME;
 
 pub(crate) use bulk::{ImportErrorParams, RowExportFilters, RowExports};
+pub(crate) use limits::TenantLimits;
 
 /// Helper tables of the kernel module itself: `kernel.setting_changed` and the other kernel events, the kernel's jobs
 /// (`kernel.verify_domains`…), the shared rate-limit counters.

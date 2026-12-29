@@ -34,9 +34,6 @@ use crate::time::Timestamp;
 // `docs/DECISIONS.md`, mục Nhập dữ liệu hàng loạt.
 pub(crate) const BATCH_ROWS: usize = 200;
 
-/// How long a run the tenant's plan blocks waits before it checks again.
-const PLAN_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
-
 /// The longest column name and error code kept (the columns are `VARCHAR(128)`; Postgres refuses longer).
 const MAX_NAME: usize = 128;
 
@@ -385,24 +382,6 @@ impl<'a> Run<'a> {
         Ok((reader, columns))
     }
 
-    /// The tenant's plan still has the importer's module (and the tenant is not read-only, when writing); a blocked
-    /// run is put off without counting an attempt, like a job of the module itself.
-    async fn plan_allows(&self) -> Result<(), Stop> {
-        let allowed = self
-            .service
-            .entitlements()
-            .admit_module(self.tenant.id(), self.found.module, !self.row.dry_run)
-            .await;
-        match allowed {
-            Ok(()) => Ok(()),
-            Err(error) if matches!(error.code(), "module_not_enabled" | "tenant_read_only") => {
-                tracing::info!(import_id = %self.row.id, code = error.code(), "import put off by the plan");
-                Err(Stop::Retry(crate::job::defer::Deferred::by(PLAN_WAIT).into()))
-            }
-            Err(error) => Err(Stop::Retry(error)),
-        }
-    }
-
     /// The person who started the run may still import (their account, the API key or OAuth grant it was started
     /// with, the importer's permission): the run then goes on with what they may do now; otherwise it fails with
     /// `actor_revoked` / `credential_revoked` / `permission_revoked` before writing anything more.
@@ -428,7 +407,6 @@ impl<'a> Run<'a> {
     }
 
     async fn go(&mut self) -> Result<(), Stop> {
-        self.plan_allows().await?;
         if self.row.total_rows.is_none() {
             self.count().await?;
         }
@@ -458,7 +436,6 @@ impl<'a> Run<'a> {
             if batch.is_empty() {
                 break;
             }
-            self.plan_allows().await?;
             // Kiểm lại trước MỖI lô, kể cả lô đầu (đầu job): quyền bị thu hồi giữa chừng dừng lượt trước lô kế tiếp,
             // không ghi tiếp tới hết file.
             self.recheck().await?;

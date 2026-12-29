@@ -151,96 +151,20 @@ async fn tin_bao_mat_khong_co_link_huy() {
     .unwrap();
 }
 
-/// Gói giả: `locked` → khách chỉ đọc (khách mặc định không chịu gói, nên test dùng khách `other`).
-#[derive(Default)]
-pub(super) struct Plan {
-    pub(super) locked: std::sync::atomic::AtomicBool,
-}
-
-#[autoxide_kernel::async_trait]
-impl autoxide_kernel::unstable::entitlement::Entitlements for Plan {
-    async fn snapshot(
-        &self,
-        _: TenantId,
-    ) -> Result<Arc<autoxide_kernel::unstable::entitlement::TenantEntitlements>, Error> {
-        let mut plan = autoxide_kernel::unstable::entitlement::TenantEntitlements::default();
-        if self.locked.load(std::sync::atomic::Ordering::SeqCst) {
-            plan.access = autoxide_kernel::unstable::entitlement::TenantAccess::ReadOnly;
-        }
-        Ok(Arc::new(plan))
-    }
-
-    async fn reserve(
-        &self,
-        _: TenantId,
-        _: &autoxide_kernel::unstable::entitlement::Limit,
-        _: i64,
-        _: &str,
-    ) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn confirm(
-        &self,
-        _: TenantId,
-        _: &autoxide_kernel::unstable::entitlement::Limit,
-        _: &str,
-    ) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn release(
-        &self,
-        _: TenantId,
-        _: &autoxide_kernel::unstable::entitlement::Limit,
-        _: &str,
-    ) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn record_usage(
-        &self,
-        _: TenantId,
-        _: &autoxide_kernel::unstable::entitlement::Limit,
-        _: i64,
-        _: &str,
-    ) -> Result<(), Error> {
-        Ok(())
-    }
-}
-
-/// Người vận hành đặt khách `tenant` chỉ đọc.
-async fn make_read_only(app: &TestApp, tenant: &autoxide_kernel::tenancy::TenantContext) {
-    let path = format!("/api/v1/kernel/tenants/{}", tenant.id());
-    let body = json!({"read_only": true});
-    let answer = app.patch(&path).token("platform").json(body).send().await.unwrap();
-    assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
-}
-
-/// Khách chỉ đọc vẫn huỷ nhận được — do gói, do người vận hành đặt, link mở ở địa chỉ chung hay ở chính khách đó (header):
+/// Khách chỉ đọc vẫn huỷ nhận được — link mở ở địa chỉ chung hay ở chính khách đó (header):
 /// người nhận từ chối thư được bất cứ lúc nào. Token bịa vẫn bị từ chối.
 #[tokio::test]
 async fn khach_chi_doc_van_huy_nhan_duoc() {
-    for (label, by_plan, header) in [
-        ("gói, địa chỉ chung", true, false),
-        ("gói, nêu khách", true, true),
-        ("trạng thái, địa chỉ chung", false, false),
-        ("trạng thái, nêu khách", false, true),
-    ] {
+    for (label, header) in [("địa chỉ chung", false), ("nêu khách", true)] {
         TestDatabase::run(async |test| {
-            let plan = Arc::new(Plan::default());
-            let extra = Extra { entitlements: Some(plan.clone()), ..Extra::default() };
+            let extra = Extra::default();
             let fx = fixture_extra(test, "20", None, true, Some("https://app.example.test"), extra)
                 .await;
             let other = fx.app.tenant("other").await.unwrap();
             fx.notifier.notify(other.id(), to_alice(&SHIPPED, "ro-1")).await.unwrap();
             run_jobs(&fx.app).await;
             let path = unsubscribe_path(&fx);
-            if by_plan {
-                plan.locked.store(true, std::sync::atomic::Ordering::SeqCst);
-            } else {
-                make_read_only(&fx.app, &other).await;
-            }
+            fx.app.set_read_only("other", true).await.unwrap();
 
             let send = async |path: &str| {
                 let mut request = fx.app.post(path).unchecked();

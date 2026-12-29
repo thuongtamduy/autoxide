@@ -96,7 +96,6 @@ impl Wiring {
             context.imports(),
             context.outbox()?,
             self.settings,
-            context.entitlements(),
             // `later`: module `files` (bên cung cấp) đăng ký sau kernel.
             context.later::<dyn super::UploadedFiles>(),
             // Kiểm lại người nhập lúc job chạy; bộ xác thực của module tài khoản (đăng ký sau kernel) lấy muộn.

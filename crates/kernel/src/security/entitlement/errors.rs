@@ -1,31 +1,13 @@
-//! The errors of plans, features and limits (moved out of `entitlement.rs` unchanged).
+//! The errors of limits.
 
 use crate::error::Error;
-
-/// `module_not_enabled` (403): the tenant's plan does not include this module.
-pub(crate) fn module_not_enabled(module: &str) -> Error {
-    Error::forbidden(
-        "module_not_enabled",
-        "Your current plan does not include the module `{module}`. Upgrade the plan to use it.",
-    )
-    .with_param("module", module.to_owned())
-}
-
-/// `feature_not_enabled` (403): the tenant's plan does not include this feature.
-pub(crate) fn feature_not_enabled(feature: &str) -> Error {
-    Error::forbidden(
-        "feature_not_enabled",
-        "Your current plan does not include the feature `{feature}`.",
-    )
-    .with_param("feature", feature.to_owned())
-}
 
 /// `limit_exceeded` (403): the limit has been used up.
 pub fn limit_exceeded(limit: &str, used: i64, max: i64) -> Error {
     metrics::counter!("entitlement_denials_total", "kind" => "limit").increment(1);
     Error::forbidden(
         "limit_exceeded",
-        "The limit `{limit}` is used up ({used}/{max}). Upgrade the plan or free some up.",
+        "The limit `{limit}` is used up ({used}/{max}). Free some up or ask the platform's operator to raise it.",
     )
     .with_param("limit", limit.to_owned())
     .with_param("used", used)

@@ -21,7 +21,6 @@ kernel.list_my_feature_flags GET /api/v1/me/feature-flags
 kernel.list_sandboxes GET /api/v1/kernel/tenants/{id}/sandboxes
 kernel.list_settings GET /api/v1/kernel/settings
 kernel.migrate_placements POST /api/v1/kernel/placements/migrations
-kernel.my_plan GET /api/v1/kernel/plan
 kernel.navigation GET /api/v1/kernel/navigation
 kernel.ops_backlog GET /api/v1/kernel/ops/backlog
 kernel.request_log GET /api/v1/kernel/devtools/requests

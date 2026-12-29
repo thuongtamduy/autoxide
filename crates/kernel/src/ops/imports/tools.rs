@@ -136,9 +136,9 @@ pub(crate) fn all(service: Arc<ImportService>) -> Vec<Tool> {
             "list_importers",
             "List the importers you may run (bulk import of CSV / Excel files), by key, with the columns each \
              reads and their types.",
-            move |tenant: TenantContext, principal: Principal, input: PageInput| {
+            move |_tenant: TenantContext, principal: Principal, input: PageInput| {
                 let importers = importers.clone();
-                async move { importers.importers(&tenant, &principal, &input.natural_page()?).await }
+                async move { importers.importers(&principal, &input.natural_page()?) }
             },
         )
         .for_any_signed_in()
@@ -148,10 +148,10 @@ pub(crate) fn all(service: Arc<ImportService>) -> Vec<Tool> {
             "download_import_template",
             "Get the CSV template of an importer you may run: one header line with the columns it reads. Fill in \
              rows below it and send the file to `create_import`.",
-            move |tenant: TenantContext, principal: Principal, input: TemplateInput| {
+            move |_tenant: TenantContext, principal: Principal, input: TemplateInput| {
                 let template = template.clone();
                 async move {
-                    let content = template.template(&tenant, &principal, &input.importer).await?;
+                    let content = template.template(&principal, &input.importer)?;
                     let file_name = format!("{}.csv", input.importer.replace('.', "-"));
                     Ok::<_, Error>(ImportTemplate { file_name, content })
                 }

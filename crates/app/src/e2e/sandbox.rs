@@ -1,6 +1,6 @@
 //! Khách thử nghiệm (sandbox), phần nền: tạo (cùng placement với khách gốc), job sao
 //! cấu hình kích hoạt, nhân viên vào bằng uỷ quyền, header `Autoxide-Sandbox` + `noindex`, hạn mức
-//! (gói không đặt thì 1), không tạo sandbox từ sandbox, gia hạn, xoá, hết hạn tự xoá. Mỗi bài chạy với
+//! (không đặt thì 1), không tạo sandbox từ sandbox, gia hạn, xoá, hết hạn tự xoá. Mỗi bài chạy với
 //! khách gốc ở database chung và ở database riêng, trên cả SQLite và Postgres.
 
 use autoxide_auth::api::{Accounts, NewAccount};
@@ -11,7 +11,6 @@ use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::ExprTrait as _;
 use serde_json::{Value, json};
-use std::time::Duration;
 
 const PASSWORD: &str = "correct horse battery staple";
 
@@ -69,7 +68,7 @@ async fn owner(app: &TestApp, slug: &str) -> String {
 
 /// Chạy job và giao event cho tới khi hết việc.
 async fn settle(app: &TestApp) {
-    let worker = app.modules().worker(8).unwrap().blocked_delay(Duration::ZERO);
+    let worker = app.modules().worker(8).unwrap();
     let dispatcher = app.modules().dispatcher().unwrap();
     for _ in 0..5 {
         let ran = worker.run_once().await.unwrap();
@@ -163,7 +162,7 @@ async fn lifecycle(dedicated: bool) {
             (StatusCode::UNPROCESSABLE_ENTITY, Some("tenancy.sandbox_nested")),
             "{refused}"
         );
-        // vuot_han_muc_sandbox_tra_limit_exceeded: không thuê bao, gói không đặt → 1.
+        // vuot_han_muc_sandbox_tra_limit_exceeded: khách không có hạn mức → 1.
         let path = format!("/kernel/tenants/{}/sandboxes", shop.id());
         let (status, refused, _) =
             call(&app, Method::POST, &path, &token, "shop", Some(json!({"name": "Second"}))).await;

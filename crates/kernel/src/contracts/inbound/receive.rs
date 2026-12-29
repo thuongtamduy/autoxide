@@ -98,7 +98,7 @@ fn documented(
         (status = "2XX", description = "Received, now or before; the body is the one the provider expects.", body = String, content_type = "*/*"),
         (status = 400, description = "The body is not what the provider documents; code `bad_request`.", body = Problem),
         (status = 401, description = "The signature or key is wrong; code `inbound.refused`.", body = Problem),
-        (status = 403, description = "The tenant's plan does not include the module; code `module_not_enabled`. Or the tenant is read-only; code `tenant_read_only`.", body = Problem),
+        (status = 403, description = "The tenant is read-only; code `tenant_read_only`.", body = Problem),
         (status = 404, description = "No tenant has this address; code `inbound.webhook_unknown`.", body = Problem),
         (status = 413, description = "The body is larger than this webhook accepts; code `payload_too_large`.", body = Problem),
         (status = 429, description = "Too many requests from this address; code `inbound.rate_limited`.", body = Problem),
@@ -129,7 +129,7 @@ async fn receive_webhook(
     responses(
         (status = "2XX", description = "Received, now or before; the body is the one the provider expects.", body = String, content_type = "*/*"),
         (status = 401, description = "The signature or key is wrong; code `inbound.refused`.", body = Problem),
-        (status = 403, description = "The tenant's plan does not include the module; code `module_not_enabled`. Or the tenant is read-only; code `tenant_read_only`.", body = Problem),
+        (status = 403, description = "The tenant is read-only; code `tenant_read_only`.", body = Problem),
         (status = 404, description = "No tenant has this address; code `inbound.webhook_unknown`.", body = Problem),
         (status = 429, description = "Too many requests from this address; code `inbound.rate_limited`.", body = Problem),
         (status = 503, description = "The tenant is being moved, split or merged; code `tenant_maintenance`. Or it was split or merged and the tenant that has its data now does not accept the signature yet; code `inbound.not_accepted`. Send again.", body = Problem),
@@ -204,14 +204,13 @@ impl Hook {
         // nhận đếm (vượt trần, khách đang bảo trì, không còn khách nào để hỏi) thì trần chung lại đếm: không thì ai có một địa
         // chỉ thật gửi được không giới hạn.
         let mut exemption = counted.as_ref().map(|Extension(counted)| counted.uncount());
-        let entitlements = self.webhooks.directory().entitlements().clone();
         let mut counted = false;
         // Không bao giờ hỏi khách sau khi chưa biết câu trả lời của khách trước: hai khách sau một lượt tách có thể giữ cùng
         // secret, nên khách sau sẽ nhận nhầm thông báo của khách trước.
         while let Some((tenant, state)) = link.next_in_order().await? {
             // Khách không được nhận lúc này vẫn được hỏi `check` (không ghi gì): thông báo của nó thì trả đúng lý do, không
             // phải của nó thì mới tới khách sau. Riêng khách đang tách, gộp, dời thì dữ liệu đang đi, không hỏi được: gửi lại.
-            let mut blocked = match state {
+            let blocked = match state {
                 Err(error) if error.kind().status() >= 500 => return Err(error),
                 state => state.err(),
             };
@@ -219,11 +218,6 @@ impl Hook {
             if !std::mem::replace(&mut counted, true) {
                 self.count(&tenant, client).await?;
                 exemption.iter_mut().for_each(Exemption::settle);
-            }
-            // Lớp chặn theo gói của route không biết khách (request không nêu): hỏi ở đây.
-            match entitlements.require_module(tenant.id(), self.module).await {
-                Err(error) if error.kind() == ErrorKind::Forbidden => blocked = Some(error),
-                other => other?,
             }
             let checked = match self.receiver.check(&tenant, request).await {
                 // Khách này chưa đặt tài khoản ở nhà cung cấp (khách nhận sau một lượt gộp): request không phải của nó.
@@ -240,7 +234,7 @@ impl Hook {
                 InboundCheck::Answer(answer) => return Ok(("answered", acceptable(answer)?)),
                 InboundCheck::Delivery(id) => {
                     if !self.webhook.while_read_only {
-                        self.webhooks.directory().ensure_writable(&tenant).await?;
+                        self.webhooks.directory().ensure_writable(&tenant)?;
                     }
                     return self.store(&tenant, &id, request).await;
                 }

@@ -356,7 +356,7 @@ async fn put_upload_part(
     });
     let linked = http.service.linked_upload(&tenant, id, number, raw).await?;
     // Khách lấy từ token không qua chốt "khách chỉ đọc" của request: kiểm ở đây, sau chữ ký, trước khi ghi.
-    http.tenants.ensure_writable(&tenant).await?;
+    http.tenants.ensure_writable(&tenant)?;
     let part = http.service.receive_part(&tenant, linked, number, content).await?;
     Ok(Data { data: part.into() })
 }

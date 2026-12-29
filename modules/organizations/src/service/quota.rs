@@ -27,7 +27,7 @@ pub(crate) const UNITS_LIMIT: Limit = Limit::count(
     "organizations.units",
     "Organization units a tenant can have, besides its root (archived units do not count).",
 )
-// Gói đặt thêm được mức theo loại nút: `organizations.units.<loại>`.
+// Đặt thêm được mức theo loại nút: `organizations.units.<loại>`.
 .per("unit type");
 
 /// Mã giữ chỗ của một lần tính nút `id`; `slot` `None`: lần tính từ lúc tạo nút.
@@ -89,7 +89,7 @@ fn both(first: Result<(), Error>, second: Result<(), Error>) -> Result<(), Error
 
 /// Kết quả xác nhận / trả chỗ SAU lệnh ghi: chỉ ghi log. Lệnh đã commit thì báo lỗi sẽ nói "hỏng" cho thay đổi đã
 /// ghi; lệnh hỏng thì lỗi trả chỗ không được che lỗi nghiệp vụ của nó. Chỗ lệch (giữ thừa, chưa xác nhận) do job đối
-/// soát của gói sửa; chỗ chưa xác nhận tự hết hạn.
+/// soát hạn mức sửa; chỗ chưa xác nhận tự hết hạn.
 pub(super) fn after_write(tenant: &TenantContext, unit: Uuid, result: Result<(), Error>) {
     if let Err(error) = result {
         tracing::warn!(

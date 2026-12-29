@@ -15,7 +15,6 @@ use autoxide_kernel::unstable::content::{
     ContentField, ContentKind, ContentRecord, ContentSource, Contents, Finding, OutsideUse, Place,
     Reading, Verdict, Want,
 };
-use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -458,69 +457,6 @@ async fn event_noi_ban_ghi_nao_doi() {
     })
     .await
     .unwrap();
-}
-
-/// Gói chỉ bật module này; module nền luôn bật.
-struct Only(&'static str);
-
-#[async_trait::async_trait]
-impl Entitlements for Only {
-    async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        Ok(Arc::new(TenantEntitlements::default().enable_module(self.0)))
-    }
-
-    async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn confirm(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn release(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-
-    async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
-        Ok(())
-    }
-}
-
-#[tokio::test]
-async fn goi_khong_co_module_thi_khong_doc_noi_dung_cua_no() {
-    for (plan, on) in [("shop", true), ("scanner", false)] {
-        TestDatabase::run(async |test| {
-            let shelf = Shelf::default();
-            let app = TestApp::builder(test)
-                .tenant("acme")
-                .provide::<dyn Entitlements>(Arc::new(Only(plan)))
-                .module(Scanner)
-                .module(Shop::new(&shelf))
-                .build()
-                .await
-                .unwrap();
-            let contents = app.api::<Contents>().unwrap();
-            let tenant = app.tenant("acme").await.unwrap();
-            let root = root_of(tenant.id());
-            shelf.put(&tenant, ITEM, item(1, root, "món"));
-            let kinds = contents.kinds_for(&tenant).await.unwrap();
-            assert_eq!(kinds.iter().any(|kind| kind.key() == ITEM), on, "{plan}");
-            let id = Uuid::from_u128(1);
-            let loaded = contents.load(&tenant, ITEM, &[id], Want::Texts).await;
-            let walked = contents.ids_after(&tenant, ITEM, Uuid::nil(), 10).await;
-            if on {
-                assert_eq!((loaded.unwrap().len(), walked.unwrap().len()), (1, 1));
-            } else {
-                assert_eq!(loaded.unwrap_err().code(), "module_not_enabled");
-                assert_eq!(walked.unwrap_err().code(), "module_not_enabled");
-                let error = contents.conclude(&tenant, ITEM, id, "t-x", &one_finding()).await;
-                assert_eq!(error.unwrap_err().code(), "module_not_enabled");
-                assert!(shelf.told.lock().unwrap().is_empty());
-            }
-        })
-        .await
-        .unwrap();
-    }
 }
 
 #[tokio::test]

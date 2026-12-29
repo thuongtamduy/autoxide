@@ -52,8 +52,7 @@ pub struct Extras {
     /// [`TenantContext`](crate::tenancy::TenantContext) use it. `None`: a handler that needs a tenant returns a
     /// 500 error stating what is missing.
     pub tenancy: Option<crate::tenancy::DatabaseRegistry>,
-    /// Per-tenant entitlements: routes and MCP tools of modules that the tenant's plan lacks are
-    /// blocked. Default: no provider, nothing blocked.
+    /// The limits per tenant: request quota and request rate. Default: no provider, nothing limited.
     pub entitlements: crate::entitlement::EntitlementsHandle,
     // Kiểu đồng bộ (`SyncResource`) thuộc hạng thử nghiệm: trường riêng tư, chỉ đặt qua `sync` khi bật feature
     // `unstable`, để hợp đồng ổn định của `Extras` không nhắc kiểu thử nghiệm.
@@ -71,7 +70,7 @@ impl Extras {
         self
     }
 
-    /// Sets what each tenant may use.
+    /// Sets the limits per tenant.
     pub fn entitlements(mut self, entitlements: crate::entitlement::EntitlementsHandle) -> Self {
         self.entitlements = entitlements;
         self

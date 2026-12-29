@@ -90,7 +90,7 @@ impl McpServer {
         if let Err(error) = self.admit_form_turn(caller).await {
             return Ok(Next::Refused(error));
         }
-        // Lời gọi đằng nào cũng bị từ chối (permission, step-up, gói, khách chỉ đọc, hết lượng, cần người duyệt): báo
+        // Lời gọi đằng nào cũng bị từ chối (permission, step-up, khách chỉ đọc, hết lượng, cần người duyệt): báo
         // ngay, không bắt người dùng điền form vô ích.
         let Caller { tenant, principal, .. } = caller;
         let budget = crate::http::tenant_rate_limit::budget_tenant(principal);

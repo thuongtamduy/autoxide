@@ -315,7 +315,7 @@ async fn app(test: &TestDatabase, multi: bool) -> (TestApp, Totp) {
 /// Worker và dispatcher của server chạy giữa các request (job sao cấu hình của sandbox, event làm nó `active`):
 /// chạy tới khi hết việc, trước mỗi bước.
 async fn settle(app: &TestApp) -> Result<(), String> {
-    let worker = app.modules().worker(8).unwrap().blocked_delay(std::time::Duration::ZERO);
+    let worker = app.modules().worker(8).unwrap();
     let dispatcher = app.modules().dispatcher().unwrap();
     for _ in 0..10 {
         let ran = worker.run_once().await.map_err(|error| error.to_string())?;

@@ -1,42 +1,20 @@
-//! Tables of the kernel's default entitlements provider (control plane, built by the kernel's `m0001`):
-//! the plans, which plan each tenant is on, and the usage ledger (in-use amounts, holds, metered records).
+//! Tables of the kernel's default provider of limits (control plane): the levels, and the usage ledger (in-use amounts,
+//! holds, metered records).
 
 use uuid::Uuid;
 
 use crate::db::TenantKey;
 use crate::time::Timestamp;
 
-/// A row of `kernel_plans`: one plan, what it grants written as JSON text (portable across both databases).
+/// A row of `kernel_tenant_limits`: a tenant's own limit levels; the platform tenant's row: the default levels.
 #[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
-#[record(table = "kernel_plans", scope = global)]
-pub(crate) struct PlanRow {
-    #[record(primary_key)]
-    pub id: Uuid,
-    /// Stable code (`basic`, `pro`), unique.
-    pub code: String,
-    pub name: String,
-    /// The plan of every tenant that has none assigned; at most one plan carries it.
-    pub is_default: bool,
-    /// JSON array of module names; `["*"]` = every module.
-    pub modules: String,
-    /// JSON array of feature keys; `["*"]` = every feature.
-    pub features: String,
-    /// JSON object limit key -> maximum (`null` = unlimited).
-    pub limits: String,
-    pub created_at: Timestamp,
-    pub updated_at: Timestamp,
-}
-
-/// A row of `kernel_tenant_plans`: the plan assigned to one tenant, with its own limit overrides.
-#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
-#[record(table = "kernel_tenant_plans", scope = tenant)]
-pub(crate) struct TenantPlanRow {
+#[record(table = "kernel_tenant_limits", scope = tenant)]
+pub(crate) struct TenantLimitsRow {
     #[record(primary_key)]
     pub id: Uuid,
     /// One row per tenant (unique).
     pub tenant_id: TenantKey,
-    pub plan_id: Uuid,
-    /// JSON object limit key -> maximum (`null` = unlimited) replacing the plan's level for this tenant.
+    /// JSON object limit key -> maximum (`null` = unlimited), written as text (portable across both databases).
     pub limits: String,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

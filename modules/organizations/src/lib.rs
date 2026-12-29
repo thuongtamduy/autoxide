@@ -84,8 +84,6 @@ impl Module for OrganizationsModule {
         )
         // Kiểm địa chỉ của nút qua module `address` khi app có nó (`service/address.rs`).
         .optional::<dyn autoxide_address::api::AdministrativeUnits>()
-        // Module nền: không gói nào tắt được.
-        .always_enabled()
         .navigation(navigation)
         // Tách / gộp khách.
         .relocation(

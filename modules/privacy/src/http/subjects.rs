@@ -421,7 +421,7 @@ pub(super) async fn record_subject_consent(
 ) -> Result<Data<ConsentStateResponse>, Error> {
     // Đủ quyền ở nút gốc rồi mới xét khách chỉ đọc: người không đủ quyền không biết trạng thái của khách.
     principal.require_at_root(&CONSENTS_RECORD)?;
-    answers.allow(&tenant, input.granted).await?;
+    answers.allow(&tenant, input.granted)?;
     let state = answers
         .service
         .record_subject_consent_for(&tenant, &principal, id, input.input(purpose_id))

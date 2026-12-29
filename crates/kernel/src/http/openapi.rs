@@ -177,33 +177,30 @@ pub(super) fn label_module(module: &str, openapi: &mut OpenApi) {
     }
 }
 
-/// Records on every operation of a plan-governed module that it may return 403 because of the
-/// plan: appends a sentence to an existing 403 response, or adds a new 403 response.
-pub(super) fn document_plan_gate(
+/// Records on every operation of a module that changes data that it may return 403 while the tenant is read-only:
+/// appends a sentence to an existing 403 response, or adds a new 403 response.
+pub(super) fn document_read_only(
     openapi: &mut OpenApi,
     while_read_only: impl Fn(&str, &axum::http::Method) -> bool,
 ) {
+    const SENTENCE: &str =
+        "The tenant is read-only: its data can only be read (`tenant_read_only`).";
     for (path, item) in &mut openapi.paths.paths {
         for (method, operation) in operations_mut(item) {
             // Route chạy cả khi khách chỉ đọc (`Routes::allowed_while_read_only`, `Routes::reads_only`): không hứa lỗi mà nó không trả.
             let marked = axum::http::Method::from_bytes(method.to_ascii_uppercase().as_bytes())
                 .is_ok_and(|method| while_read_only(path, &method));
-            let writes = matches!(method, "post" | "put" | "patch" | "delete") && !marked;
-            let sentence = if writes {
-                "The tenant's plan does not include this module (`module_not_enabled`), or the \
-                 subscription is suspended or canceled and data can only be read \
-                 (`tenant_read_only`)."
-            } else {
-                "The tenant's plan does not include this module (`module_not_enabled`)."
-            };
+            if marked || !matches!(method, "post" | "put" | "patch" | "delete") {
+                continue;
+            }
             match operation.responses.responses.get_mut("403") {
                 Some(RefOr::T(response)) => {
-                    response.description = format!("{} {sentence}", response.description);
+                    response.description = format!("{} {SENTENCE}", response.description);
                 }
                 Some(RefOr::Ref(_)) => {}
                 None => {
                     let response = ResponseBuilder::new()
-                        .description(sentence)
+                        .description(SENTENCE)
                         .content(
                             PROBLEM_CONTENT_TYPE,
                             ContentBuilder::new()
@@ -405,7 +402,7 @@ fn rate_limit_components(components: &mut utoipa::openapi::Components) {
                     "The limits that apply (draft-ietf-httpapi-ratelimit-headers-12), one list \
                      member each: `q` requests per window of `w` seconds. Policies: `address` (per \
                      client address, on every response), `api-key` (per API key) and `tenant` (per \
-                     tenant, from its plan).",
+                     tenant).",
                 ))
                 .build(),
         ),
@@ -423,7 +420,7 @@ fn rate_limit_components(components: &mut utoipa::openapi::Components) {
     ];
     let mut too_many = ResponseBuilder::new().description(
         "Too many requests: wait `Retry-After` seconds, then retry. `code` is `rate_limited` (too \
-         many from this address or API key) or `tenant_rate_limited` (the tenant reached its plan's \
+         many from this address or API key) or `tenant_rate_limited` (the tenant reached its \
          rate); `RateLimit` names the policy that refused the request.",
     );
     for (name, header) in headers {

@@ -1,4 +1,4 @@
-//! Gộp khách không đưa khách nhận vượt trần `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS` hay hạn mức gói `webhooks.endpoints`: kế
+//! Gộp khách không đưa khách nhận vượt trần `AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS` hay hạn mức `webhooks.endpoints`: kế
 //! hoạch nêu lý do (mã của module, số endpoint phải xoá, cả bản tiếng Việt), bắt đầu bị từ chối; endpoint tạo thêm sau
 //! khi lập kế hoạch thì bước đóng băng dừng lượt trước khi chép, hai khách phục vụ lại, không endpoint nào bị chép hay
 //! mất; xoá đủ thì gộp được, khách nhận có đủ endpoint của cả hai. Chạy trên SQLite và Postgres.
@@ -22,14 +22,14 @@ use uuid::Uuid;
 const TARGET: &str = "alpha";
 const SOURCE: &str = "beta";
 
-/// Nhân viên nền tảng quản lý gói (gói thật của kernel).
+/// Nhân viên nền tảng quản lý hạn mức (sổ thật của kernel).
 const PLATFORM: &str = "platform";
 
-/// Gói giả: mọi khách được giữ tối đa `.0` endpoint (`webhooks.endpoints`); giữ chỗ luôn được.
-struct Plan(i64);
+/// Sổ giả: mọi khách được giữ tối đa `.0` endpoint (`webhooks.endpoints`); giữ chỗ luôn được.
+struct Capped(i64);
 
 #[autoxide_kernel::async_trait]
-impl Entitlements for Plan {
+impl Entitlements for Capped {
     async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
         Ok(Arc::new(TenantEntitlements::default().set_limit("webhooks.endpoints", Some(self.0))))
     }
@@ -51,19 +51,19 @@ impl Entitlements for Plan {
     }
 }
 
-/// App có trần máy chủ `cap`; `plan`: hạn mức gói của mọi khách (không có: không gói).
-async fn app_with(test: &TestDatabase, cap: &str, plan: Option<i64>) -> TestApp {
+/// App có trần máy chủ `cap`; `limit`: hạn mức của mọi khách (không có: không giới hạn).
+async fn app_with(test: &TestDatabase, cap: &str, limit: Option<i64>) -> TestApp {
     let admin = |id| Principal::new(Uuid::from_u128(id), ["webhooks.manage".to_owned()]);
     let mut builder = TestApp::builder(test);
-    if let Some(max) = plan {
-        let provided: Arc<dyn Entitlements> = Arc::new(Plan(max));
+    if let Some(max) = limit {
+        let provided: Arc<dyn Entitlements> = Arc::new(Capped(max));
         builder = builder.provide::<dyn Entitlements>(provided);
     }
     let app = builder
         .setting("AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS", cap)
         .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
         .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "10")
-        .user(PLATFORM, 9, &["kernel.plans.manage", "kernel.plans.read"])
+        .user(PLATFORM, 9, &["kernel.limits.manage", "kernel.limits.read"])
         .principal_in(TARGET, "admin-alpha", admin(1))
         .principal_in(SOURCE, "admin-beta", admin(2))
         .tenant(TARGET)
@@ -222,8 +222,8 @@ async fn gop_vuot_tran_endpoint_bi_chan_truoc_khi_chep() {
     .unwrap();
 }
 
-/// Hạn mức gói của khách nhận (`webhooks.endpoints`) cũng chặn lượt gộp, mã riêng; khách bị gộp không có endpoint thì
-/// không chặn, kể cả khi khách nhận đã VƯỢT mức (gói giả cho giữ chỗ nên tạo được quá mức).
+/// Hạn mức của khách nhận (`webhooks.endpoints`) cũng chặn lượt gộp, mã riêng; khách bị gộp không có endpoint thì
+/// không chặn, kể cả khi khách nhận đã VƯỢT mức (sổ giả cho giữ chỗ nên tạo được quá mức).
 #[tokio::test]
 async fn gop_vuot_han_muc_goi_bi_chan_khach_khong_endpoint_thi_qua() {
     TestDatabase::run(async |test| {
@@ -260,7 +260,7 @@ async fn gop_vuot_han_muc_goi_bi_chan_khach_khong_endpoint_thi_qua() {
     .unwrap();
 }
 
-/// Gọi API gói của kernel bằng nhân viên nền tảng.
+/// Gọi API hạn mức của kernel bằng nhân viên nền tảng.
 async fn kernel(app: &TestApp, method: &str, path: &str, body: Option<Value>) -> Value {
     let mut request = app.request(Method::from_name(method).unwrap(), path).token(PLATFORM);
     if let Some(body) = body {
@@ -271,9 +271,9 @@ async fn kernel(app: &TestApp, method: &str, path: &str, body: Option<Value>) ->
     answer.json()
 }
 
-/// Số endpoint đang tính trong sổ dùng của khách nhận (gói thật của kernel).
+/// Số endpoint đang tính trong sổ dùng của khách nhận (sổ thật của kernel).
 async fn ledger(app: &TestApp) -> Value {
-    let status = kernel(app, "GET", &format!("/api/v1/kernel/tenants/{TARGET}/plan"), None).await;
+    let status = kernel(app, "GET", &format!("/api/v1/kernel/tenants/{TARGET}/limits"), None).await;
     status["data"]["limits"]
         .as_array()
         .unwrap()
@@ -284,15 +284,13 @@ async fn ledger(app: &TestApp) -> Value {
 }
 
 /// Lượt gộp chuyển endpoint mà không qua giữ chỗ của module: khi lượt xong, kernel đếm lại sổ dùng của khách nhận
-/// ngay (gói thật của kernel), không chờ job bảo trì.
+/// ngay (sổ thật của kernel), không chờ job bảo trì.
 #[tokio::test]
 async fn gop_xong_so_dung_cua_khach_nhan_dem_lai_ngay() {
     TestDatabase::run(async |test| {
         let app = app_with(test, "1000", None).await;
-        let plan = json!({"code": "small", "name": "Small", "limits": {"webhooks.endpoints": 10}});
-        kernel(&app, "POST", "/api/v1/kernel/plans", Some(plan)).await;
-        let path = format!("/api/v1/kernel/tenants/{TARGET}/plan");
-        kernel(&app, "PUT", &path, Some(json!({"plan": "small"}))).await;
+        let path = format!("/api/v1/kernel/tenants/{TARGET}/limits");
+        kernel(&app, "PUT", &path, Some(json!({"limits": {"webhooks.endpoints": 10}}))).await;
         create(&app, TARGET, 1).await;
         create(&app, TARGET, 2).await;
         create(&app, SOURCE, 1).await;

@@ -965,7 +965,7 @@
     },
     {
       "default": "0",
-      "description": "Requests one tenant may make per minute, on average (REST and MCP, every user and API key of the tenant together), on top of the limits per client address and per API key; more are answered with 429 `tenant_rate_limited` and a `Retry-After` header, so one busy tenant cannot crowd out the others. A plan may set its own level with the limit `kernel.api_rate_per_minute` (where `0` blocks every request of the tenant). Only signed-in callers are counted, against the tenant they act in (their own, or one that delegated work to them): requests without a valid credential (public pages, inbound webhooks), platform staff operating in a tenant and support access only meet the limit per address. `0` here turns it off (unless a plan sets a level). Counted like the limit per API key (AUTOXIDE_HTTP_RATE_LIMIT_STORE); with `database` and a small burst nearly every request writes to the database, so prefer `memory` for low levels on a single server.",
+      "description": "Requests one tenant may make per minute, on average (REST and MCP, every user and API key of the tenant together), on top of the limits per client address and per API key; more are answered with 429 `tenant_rate_limited` and a `Retry-After` header, so one busy tenant cannot crowd out the others. The limit `kernel.api_rate_per_minute`, when set, replaces it (where `0` blocks every request of the tenant). Only signed-in callers are counted, against the tenant they act in (their own, or one that delegated work to them): requests without a valid credential (public pages, inbound webhooks), platform staff operating in a tenant and support access only meet the limit per address. `0` here turns it off (unless the limit sets a level). Counted like the limit per API key (AUTOXIDE_HTTP_RATE_LIMIT_STORE); with `database` and a small burst nearly every request writes to the database, so prefer `memory` for low levels on a single server.",
       "name": "AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE",
       "old_names": [],
       "required": false,
@@ -1057,15 +1057,6 @@
       "default": "30",
       "description": "Days a bulk import and the errors of its rows are kept before a daily job deletes them (1 to 365).",
       "name": "AUTOXIDE_IMPORT_RETENTION_DAYS",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
-      "default": "3600",
-      "description": "When a job belongs to a module the tenant's plan no longer includes, or the tenant is read-only, wait this long before looking at it again (60 to 86400 seconds). Such a wait does not count as a failed attempt.",
-      "name": "AUTOXIDE_JOBS_BLOCKED_DELAY_SECONDS",
       "old_names": [],
       "required": false,
       "secret": false,
@@ -1235,7 +1226,7 @@
     },
     {
       "default": "1000",
-      "description": "Mails one tenant may send per hour, 0 to 1000000 (`0`: no limit per hour). More wait in the queue and go out when the hour is over: they are not dropped and do not count as failed attempts. A tenant's plan may set its own level (limit `mail.rate_per_hour`); a tenant may lower its own (setting `mail.rate.per_hour`).",
+      "description": "Mails one tenant may send per hour, 0 to 1000000 (`0`: no limit per hour). More wait in the queue and go out when the hour is over: they are not dropped and do not count as failed attempts. Platform staff may set a tenant's level (limit `mail.rate_per_hour`); a tenant may lower its own (setting `mail.rate.per_hour`).",
       "name": "AUTOXIDE_MAIL_TENANT_PER_HOUR",
       "old_names": [],
       "required": false,
@@ -1244,7 +1235,7 @@
     },
     {
       "default": "60",
-      "description": "Mails one tenant may send per minute, 0 to 1000000 (`0`: no limit per minute). More wait in the queue and go out when the minute is over: they are not dropped and do not count as failed attempts. A tenant's plan may set its own level (limit `mail.rate_per_minute`); a tenant may lower its own (setting `mail.rate.per_minute`).",
+      "description": "Mails one tenant may send per minute, 0 to 1000000 (`0`: no limit per minute). More wait in the queue and go out when the minute is over: they are not dropped and do not count as failed attempts. Platform staff may set a tenant's level (limit `mail.rate_per_minute`); a tenant may lower its own (setting `mail.rate.per_minute`).",
       "name": "AUTOXIDE_MAIL_TENANT_PER_MINUTE",
       "old_names": [],
       "required": false,
@@ -1649,7 +1640,7 @@
     },
     {
       "default": "1000",
-      "description": "The most webhook endpoints one tenant keeps at once, at every unit, turned off or not (1 to 10000). Applies to every tenant, with or without a plan; a plan's `webhooks.endpoints` limit can only be lower. Each event is checked against every endpoint of its tenant, so this bounds the work one event costs.",
+      "description": "The most webhook endpoints one tenant keeps at once, at every unit, turned off or not (1 to 10000). Applies to every tenant, with or without its own limit; a tenant's `webhooks.endpoints` limit can only be lower. Each event is checked against every endpoint of its tenant, so this bounds the work one event costs.",
       "name": "AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS",
       "old_names": [],
       "required": false,

@@ -268,19 +268,11 @@ pub struct JobRegistration {
     kind: &'static str,
     handler: Arc<dyn JobHandler>,
     timeout: Option<Duration>,
-    while_read_only: bool,
-    outside_plan: bool,
 }
 
 impl JobRegistration {
     pub fn new(kind: &'static str, handler: Arc<dyn JobHandler>) -> Self {
-        JobRegistration {
-            kind,
-            handler,
-            timeout: None,
-            while_read_only: false,
-            outside_plan: false,
-        }
+        JobRegistration { kind, handler, timeout: None }
     }
 
     /// Lets jobs of this kind run for at most `limit` (default: 4 minutes 30 seconds, under the worker's 5
@@ -292,38 +284,6 @@ impl JobRegistration {
     pub fn timeout(mut self, limit: Duration) -> Self {
         self.timeout = Some(limit);
         self
-    }
-
-    /// Runs jobs of this kind also while the tenant's plan makes it read-only (a suspended subscription), when the
-    /// other jobs of the module wait. Only for work the law requires at any time — finishing an erasure, a take-down or
-    /// a withdrawal a person asked for — like
-    /// [`Routes::allowed_while_read_only`](crate::http::Routes::allowed_while_read_only). Not needed for a job of the
-    /// whole database (a cleanup schedule: it belongs to no tenant, so no plan holds it back), nor for a tenant an
-    /// operator made read-only (its jobs run). A tenant whose plan does not include the module still holds the job
-    /// back, unless it is [`allowed_outside_plan`](Self::allowed_outside_plan).
-    #[must_use]
-    pub fn allowed_while_read_only(mut self) -> Self {
-        self.while_read_only = true;
-        self
-    }
-
-    /// Runs jobs of this kind whatever the tenant's plan says: the plan does not include the module, or is read-only.
-    /// Only for deleting the data of a person whose account is gone, and for what must be settled after it: no plan holds
-    /// back the event either ([`USER_DELETED`](crate::privacy::USER_DELETED)).
-    // Vượt gói của khách: hạng thử nghiệm, và luật `outside-plan` của `cargo xtask check` liệt kê từng loại job được phép.
-    #[must_use]
-    #[autoxide_macros::unstable_pub]
-    pub fn allowed_outside_plan(mut self) -> Self {
-        self.outside_plan = true;
-        self.allowed_while_read_only()
-    }
-
-    pub(crate) fn runs_outside_plan(&self) -> bool {
-        self.outside_plan
-    }
-
-    pub(crate) fn runs_while_read_only(&self) -> bool {
-        self.while_read_only
     }
 
     pub(crate) fn time_limit(&self) -> Option<Duration> {

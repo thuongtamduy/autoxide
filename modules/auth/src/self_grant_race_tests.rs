@@ -56,7 +56,7 @@ async fn invite_self(app: &TestApp, services: &Services, ada: &str, role: Uuid) 
     let body = json!({"email": "ada@example.com", "role_ids": [role]});
     let (status, _, invited) = call(app, "POST", "/invitations", Some(ada), Some(body)).await;
     assert_eq!(status, StatusCode::CREATED, "{invited}");
-    let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+    let worker = app.modules().worker(4).unwrap();
     while worker.run_once().await.unwrap() > 0 {}
     crate::testing::last_token(services)
 }

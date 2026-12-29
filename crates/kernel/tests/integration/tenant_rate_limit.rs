@@ -224,7 +224,7 @@ async fn form_hoi_lai_cung_tinh_vao_gioi_han() {
     .unwrap();
 }
 
-/// Gói giả: khách `limited` có `kernel.api_rate_per_minute` = 1; khách khác có gói "không giới hạn" mức này.
+/// Hạn mức giả: khách `limited` có `kernel.api_rate_per_minute` = 1; khách khác "không giới hạn" mức này.
 struct Rate {
     limited: std::sync::Mutex<Option<autoxide_kernel::tenancy::TenantId>>,
 }
@@ -284,7 +284,7 @@ impl autoxide_kernel::unstable::entitlement::Entitlements for Rate {
     }
 }
 
-/// Mức theo gói thay mức của máy chủ (ở đây máy chủ tắt): khách `a` 1 request/phút, khách `b` không giới hạn.
+/// Hạn mức của khách thay mức của máy chủ (ở đây máy chủ tắt): khách `a` 1 request/phút, khách `b` không giới hạn.
 #[tokio::test]
 async fn muc_theo_goi() {
     TestDatabase::run(async |test| {

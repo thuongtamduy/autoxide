@@ -850,16 +850,9 @@ class CanAnswer(TypedDict):
 
     permission: str
 
-    #: Why not: `unknown_permission`, `module_not_enabled` (the tenant's plan does not include the
-    #: module), `feature_not_in_plan`, `quota_exceeded` or `missing_permission` (none of your
-    #: roles grants it at this unit).
+    #: Why not: `unknown_permission`, `missing_permission` (none of your roles grants it at this unit) or
+    #: `quota_exceeded`.
     reason: NotRequired[str | None]
-
-    #: With `feature_not_in_plan`: the feature the plan must include.
-    required_feature: NotRequired[str | None]
-
-    #: With `module_not_enabled`: the module the plan must include.
-    required_module: NotRequired[str | None]
 
     used: NotRequired[int | None]
 
@@ -867,10 +860,7 @@ class CanAnswer(TypedDict):
 class CanCheck(TypedDict):
     """One question: may I use `permission` at `org_id`?"""
 
-    #: A plan feature the action needs (as a navigation item's `required_feature`), e.g. `shop.pos`.
-    feature: NotRequired[str | None]
-
-    #: A counted limit the action uses one more of, e.g. `kernel.sandboxes`.
+    #: A counted limit the action uses one more of, e.g. `auth.members`.
     limit: NotRequired[str | None]
 
     #: The organization unit; omitted: the whole tenant.
@@ -1651,8 +1641,8 @@ class CreatedEndpointResponse(TypedDict):
     #: is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
     #: receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
     #: (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
-    #: the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
-    #: the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
+    #: for example a key with the old `axk_` format — also for an endpoint of
+    #: the whole tenant). `null` when a person turned it off, or
     #: while it is on. Turning it on again makes you the person who answers for it.
     paused_reason: NotRequired[str | None]
 
@@ -1881,6 +1871,13 @@ class Data_DeadDeliveryView(TypedDict):
 
     #: An event that one subscribing module never got.
     data: DeadDeliveryView
+
+
+class Data_DefaultLimits(TypedDict):
+    """Envelope of a single result."""
+
+    #: The levels of every tenant that has none of its own for the key.
+    data: DefaultLimits
 
 
 class Data_DelegationResponse(TypedDict):
@@ -2303,13 +2300,6 @@ class Data_PhoneResponse(TypedDict):
     data: PhoneResponse
 
 
-class Data_Plan(TypedDict):
-    """Envelope of a single result."""
-
-    #: A plan: the modules, features and limit levels a tenant on it may use.
-    data: Plan
-
-
 class Data_PlatformNotice(TypedDict):
     """Envelope of a single result."""
 
@@ -2567,6 +2557,13 @@ class Data_TenantExportLink(TypedDict):
     data: TenantExportLink
 
 
+class Data_TenantLimits(TypedDict):
+    """Envelope of a single result."""
+
+    #: A tenant's limits and how much of each it uses.
+    data: TenantLimits
+
+
 class Data_TenantMove(TypedDict):
     """Envelope of a single result."""
 
@@ -2579,13 +2576,6 @@ class Data_TenantMovePlan(TypedDict):
 
     #: What a move would do (dry run). Nothing is changed.
     data: TenantMovePlan
-
-
-class Data_TenantPlanStatus(TypedDict):
-    """Envelope of a single result."""
-
-    #: A tenant's plan, what it may use and how much of each limit it uses.
-    data: TenantPlanStatus
 
 
 class Data_TenantRelocation(TypedDict):
@@ -2797,6 +2787,17 @@ class DeadJobView(TypedDict):
 
     #: The module whose queue holds the job.
     module: str
+
+
+class DefaultLimits(TypedDict):
+    """The levels of every tenant that has none of its own for the key."""
+
+    #: Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a
+    #: server default, like `kernel.api_rate_per_minute`, keeps that default).
+    limits: dict[str, int | None]
+
+    #: Version of these levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: none set.
+    version: NotRequired[str | None]
 
 
 class DelegationRequest(TypedDict):
@@ -3212,8 +3213,8 @@ class EndpointResponse(TypedDict):
     #: is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
     #: receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
     #: (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
-    #: the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
-    #: the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
+    #: for example a key with the old `axk_` format — also for an endpoint of
+    #: the whole tenant). `null` when a person turned it off, or
     #: while it is on. Turning it on again makes you the person who answers for it.
     paused_reason: NotRequired[str | None]
 
@@ -4036,7 +4037,7 @@ class LimitStatus(TypedDict):
     #: `count` (records that exist), `amount` (amount in use, in `unit`) or `metered` (used this month, UTC).
     kind: str
 
-    #: Most allowed; `null`: not limited (unlimited, or the plan does not set it).
+    #: Most allowed; `null`: not limited.
     max: NotRequired[int | None]
 
     #: Module that declared it.
@@ -4045,8 +4046,16 @@ class LimitStatus(TypedDict):
     #: Unit of an `amount` limit (e.g. `bytes`); `null` otherwise.
     unit: NotRequired[str | None]
 
-    #: In use (this month for a `metered` limit); `null` when not counted (a tenant with no plan is not counted).
+    #: In use (this month for a `metered` limit); `null` when not counted (a tenant with no level is not counted).
     used: NotRequired[int | None]
+
+
+class LimitsInput(TypedDict):
+    """The levels to set."""
+
+    #: Level of each limit by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited. Replaces the
+    #: whole map: a key left out has no level afterwards, `{}` removes every level.
+    limits: dict[str, int | None]
 
 
 class LinkStartRequest(TypedDict):
@@ -4620,20 +4629,8 @@ class ModuleEvent(TypedDict):
     stream_recipient: NotRequired[bool]
 
 
-class ModuleFeature(TypedDict):
-    """A feature a plan can turn on or off."""
-
-    description: str
-
-    key: str
-
-
 class ModuleInfo(TypedDict):
     """A module installed in this server, and everything it declares."""
-
-    #: `true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant
-    #: whose plan does not include the module gets `403 module_not_enabled` from its endpoints.
-    always_enabled: bool
 
     content: NotRequired[ModuleContent | None]
 
@@ -4646,9 +4643,6 @@ class ModuleInfo(TypedDict):
     #: Events the module emits.
     events: list[ModuleEvent]
 
-    #: Features of the module that a plan turns on or off (`<module>.<name>`).
-    features: list[ModuleFeature]
-
     #: `true` for the modules the server always installs (`kernel`, `antispam`).
     internal: bool
 
@@ -4658,7 +4652,7 @@ class ModuleInfo(TypedDict):
     #: Languages, besides English, the module's error messages are translated to.
     languages: list[str]
 
-    #: Limits of the module that a plan sets (`<module>.<name>`).
+    #: Limits of the module that the operator can set per tenant (`<module>.<name>`).
     limits: list[ModuleLimit]
 
     #: Database migrations of the module, in the order they apply.
@@ -4677,7 +4671,7 @@ class ModuleInfo(TypedDict):
     #: MCP prompts (templates for common jobs) the module offers at `/mcp`.
     prompts: list[ModulePrompt]
 
-    #: Modules this module uses; a plan that turns this module on must turn them on too.
+    #: Modules this module uses.
     requires: list[str]
 
     #: MCP resources (read-only documents) the module offers at `/mcp`.
@@ -4698,7 +4692,7 @@ class ModuleInfo(TypedDict):
 
 
 class ModuleLimit(TypedDict):
-    """A limit a plan can set."""
+    """A limit the operator can set per tenant."""
 
     description: str
 
@@ -4708,7 +4702,7 @@ class ModuleLimit(TypedDict):
     #: (use within a period, back to 0 at its start, see `period`).
     kind: str
 
-    #: When set, a plan can also cap each part separately with the key `<key>.<part>`; this says
+    #: When set, a level can also cap each part separately with the key `<key>.<part>`; this says
     #: what a part is (e.g. `unit type`: `organizations.units.store` caps units of type `store`).
     parts: NotRequired[str | None]
 
@@ -4946,14 +4940,8 @@ class NavItemView(TypedDict):
 
     mobile: NotRequired[MobileView | None]
 
-    required_feature: NotRequired[str | None]
-
     #: Label of the sub-group in the row of tabs, when there is one.
     section: NotRequired[str | None]
-
-    #: `available`, or `locked` when the tenant's plan lacks `required_feature` (show it with a
-    #: lock and a way to upgrade, do not hide it).
-    state: str
 
 
 class NavigationView(TypedDict):
@@ -4961,28 +4949,6 @@ class NavigationView(TypedDict):
 
     #: Groups in display order; a group without any visible item is left out.
     groups: list[NavGroupView]
-
-
-class NewPlan(TypedDict):
-    """A new plan."""
-
-    #: Stable code: 1 to 64 lower-case letters, digits, `_` and `-`; unique.
-    code: str
-
-    #: Features the plan switches on; `["*"]` (the default): every feature.
-    features: NotRequired[list[str] | None]
-
-    #: Make it the plan of every tenant with none assigned (the previous default stops being one).
-    is_default: NotRequired[bool]
-
-    #: Level of each limit by key; `null`: unlimited. Unlisted limits do not limit the tenant.
-    limits: NotRequired[dict[str, int | None]]
-
-    #: Modules the plan includes; `["*"]` (the default): every module.
-    modules: NotRequired[list[str] | None]
-
-    #: Name shown to people, 1 to 200 characters.
-    name: str
 
 
 class NewSandbox(TypedDict):
@@ -6227,10 +6193,6 @@ Page_Placement: TypeAlias = 'Page[Placement]'
 
 
 # One page of a list.
-Page_Plan: TypeAlias = 'Page[Plan]'
-
-
-# One page of a list.
 Page_ProviderResponse: TypeAlias = 'Page[ProviderResponse]'
 
 
@@ -6548,65 +6510,6 @@ class PlacementStorage(TypedDict):
 
     #: Region of the bucket (`s3`).
     region: NotRequired[str | None]
-
-
-class Plan(TypedDict):
-    """A plan: the modules, features and limit levels a tenant on it may use."""
-
-    #: Stable code, unique (`basic`, `pro`).
-    code: str
-
-    created_at: str
-
-    #: Features switched on; `["*"]`: every feature.
-    features: list[str]
-
-    id: str
-
-    #: The plan of every tenant that has no plan assigned. At most one plan is the default.
-    is_default: bool
-
-    #: Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.
-    #: A limit the plan does not list does not limit the tenant (a limit with a server default, like
-    #: `kernel.sandboxes`, keeps that default).
-    limits: dict[str, int | None]
-
-    #: Modules a tenant on the plan may use; `["*"]`: every module. Foundation modules (`auth`, `files`…) are
-    #: always on whatever the plan says.
-    modules: list[str]
-
-    name: str
-
-    updated_at: str
-
-
-class PlanChanges(TypedDict):
-    """Changes to a plan; a field left out stays as it is."""
-
-    #: Replaces the list of features (`["*"]`: every feature).
-    features: NotRequired[list[str] | None]
-
-    #: `true`: make it the default plan; `false`: there is no default plan afterwards if it was the one.
-    is_default: NotRequired[bool | None]
-
-    #: Replaces every limit level (send the whole map).
-    limits: NotRequired[dict[str, int | None] | None]
-
-    #: Replaces the list of modules (`["*"]`: every module).
-    modules: NotRequired[list[str] | None]
-
-    #: New name shown to people, 1 to 200 characters.
-    name: NotRequired[str | None]
-
-
-class PlanSummary(TypedDict):
-    """A plan, in short."""
-
-    code: str
-
-    id: str
-
-    name: str
 
 
 class PlatformNotice(TypedDict):
@@ -8650,20 +8553,14 @@ class TenantErasure(TypedDict):
 
 
 class TenantExpanded(TypedDict):
-    """Related records of a tenant, asked for with `expand`. All three fields are always present
+    """Related records of a tenant, asked for with `expand`. Both fields are always present
     (`null` when not asked for or when there is nothing).
     """
 
     placement: Placement | None
 
-    #: The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,
-    #: `default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own
-    #: describes its subscription its own way. `null` when not asked for.
-    subscription: dict[str, Any] | None
-
-    #: The tenant's use of every limit (`expand=usage`): with the built-in plans, the list of limits
-    #: with `key`, `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/plan` gives it. `null` when not
-    #: asked for.
+    #: The tenant's use of every limit (`expand=usage`): the list of limits with `key`,
+    #: `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/limits` gives it. `null` when not asked for.
     usage: list[dict[str, Any]] | None
 
 
@@ -8714,6 +8611,22 @@ class TenantFeatureFlagInput(TypedDict):
 
     #: `true`: on for every user of your tenant; `false`: off for every user of your tenant.
     enabled: bool
+
+
+class TenantLimits(TypedDict):
+    """A tenant's limits and how much of each it uses."""
+
+    #: Every limit declared by the installed modules, with the level that applies to the tenant and its use.
+    limits: list[LimitStatus]
+
+    #: The tenant's own levels, replacing the default ones key by key.
+    own: dict[str, int | None]
+
+    tenant_id: str
+
+    #: Version of the tenant's own levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: the
+    #: tenant has none of its own.
+    version: NotRequired[str | None]
 
 
 # A move of a tenant to another placement.
@@ -8802,44 +8715,6 @@ class TenantMoveRequest(TypedDict):
 
     #: Name of the placement (database) to move the data to.
     to: str
-
-
-class TenantPlanInput(TypedDict):
-    """The plan to put a tenant on."""
-
-    #: This tenant's own levels, replacing the plan's for the keys listed; `null`: unlimited.
-    limits: NotRequired[dict[str, int | None]]
-
-    #: Id or code of the plan.
-    plan: str
-
-
-class TenantPlanStatus(TypedDict):
-    """A tenant's plan, what it may use and how much of each limit it uses."""
-
-    #: Features switched on (`["*"]`: every feature).
-    features: list[str]
-
-    #: Every limit declared by the installed modules, with the tenant's level and use.
-    limits: list[LimitStatus]
-
-    #: Modules the tenant may use (`["*"]`: every module); foundation modules are always on.
-    modules: list[str]
-
-    #: This tenant's own levels replacing the plan's (only with `assigned`).
-    overrides: dict[str, int | None]
-
-    plan: NotRequired[PlanSummary | None]
-
-    #: `assigned` (the plan given to this tenant), `default` (no plan assigned: the default plan applies), `none`
-    #: (no plan and no default plan: nothing is limited) or `platform` (the platform tenant is never limited).
-    source: str
-
-    tenant_id: str
-
-    #: Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in
-    #: `If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
-    version: NotRequired[str | None]
 
 
 class TenantRelocation(TypedDict):

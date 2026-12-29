@@ -1,5 +1,5 @@
 //! Running one claimed job and recording its result: success, retry with backoff, a job put back for later (tenant being
-//! moved, plan-blocked), a left-over copy at an old placement. What follows a job that failed for good: [`ending`].
+//! moved), a left-over copy at an old placement. What follows a job that failed for good: [`ending`].
 
 use crate::time::Timestamp;
 use futures_util::FutureExt as _;
@@ -18,7 +18,6 @@ use ending::{ENDING_HOLD, failed_for_good, succeeded};
 pub(super) use ending::{Ending, KEEP_COMPLETED, cleanup_table, dead_letter_stranded, to_end};
 
 use super::each_tenant::{is_over, runner_key};
-use super::worker::Gate;
 use super::{ClaimedJob, JobContext, JobHandler, Schedule, Sweeps};
 use crate::config::DatabaseBackend;
 use crate::database::{Database, is_transient};
@@ -36,7 +35,7 @@ const MAX_ERROR_LENGTH: usize = 2000;
 /// A tenant already on another placement: this job row is a leftover copy at the source (a move with
 /// `keep_source`) - it is not run, and is marked permanently failed. A job of a tenant merged into another one is not run either: the clean
 /// step of the merge ends it. Everything a job needs to run: the
-/// database registry (to find the tenant), the per-kind runner, the plan condition.
+/// database registry (to find the tenant), the per-kind runner.
 pub(super) struct JobEnv<'a> {
     pub(super) bounces: &'a Bounces,
     pub(super) registry: &'a DatabaseRegistry,
@@ -44,7 +43,6 @@ pub(super) struct JobEnv<'a> {
     pub(super) sweeps: &'a HashMap<&'static str, Sweeps>,
     pub(super) timeouts: &'a HashMap<&'static str, Duration>,
     pub(super) schedules: &'a [Schedule],
-    pub(super) gate: &'a Gate,
     pub(super) lease: Duration,
     /// When the job was claimed: taken before the claim computed `claimed_until`, so the hold lasts at least `lease`
     /// from it.
@@ -59,17 +57,8 @@ pub(super) async fn run_job(
     worker: &str,
     job: ClaimedJob,
 ) -> Result<(), Error> {
-    let JobEnv {
-        registry,
-        handlers,
-        sweeps,
-        timeouts,
-        schedules,
-        gate,
-        lease,
-        bounces,
-        claimed_at,
-    } = env;
+    let JobEnv { registry, handlers, sweeps, timeouts, schedules, lease, bounces, claimed_at } =
+        env;
     // Khách của job (`NO_TENANT`: job của cả database). Khách không còn: một lần lỗi như mọi lỗi.
     let tenant = if job.tenant == NO_TENANT {
         Ok(None)
@@ -109,12 +98,6 @@ pub(super) async fn run_job(
         if is_over(schedules, &job, Timestamp::now()) {
             return pass_over(database, table, worker, &job).await;
         }
-        let module = crate::job::module_of(&job.kind).unwrap_or_default();
-        if gate.blocks(module, &job.kind, tenant.id()).await? {
-            metrics::counter!("entitlement_denials_total", "kind" => "job").increment(1);
-            let delay = gate.delay.unwrap_or(BLOCKED_DELAY);
-            return put_back_after(database, table, worker, &job, delay).await;
-        }
     }
     let outcome = match (handlers.get_key_value(runner_key(&job)), tenant) {
         (None, _) => Err(format!("no handler is registered for job kind `{}`", job.kind)),
@@ -133,11 +116,11 @@ pub(super) async fn run_job(
                 );
                 // Mặc định dừng trước khi hết hạn giữ, để không worker nào khác chạy chồng. Loại
                 // job khai thời gian dài hơn (`JobRegistration::timeout`) thì gia hạn giữ trong lúc
-                // chạy. Hạn giữ tính từ lúc nhận, không từ lúc chạy: tra khách / gói chậm (database
+                // chạy. Hạn giữ tính từ lúc nhận, không từ lúc chạy: tra khách chậm (database
                 // bận) đã ăn bớt phần của nó.
                 let held = (*claimed_at + *lease).saturating_duration_since(Instant::now());
                 if held <= hold_margin(*lease) {
-                    // Hạn giữ (gần) hết trước khi kịp chạy (tra khách / gói chậm): không chạy — worker khác có thể sắp
+                    // Hạn giữ (gần) hết trước khi kịp chạy (tra khách chậm): không chạy — worker khác có thể sắp
                     // nhận. Trả lại hàng đợi, không tính lượt này (job chưa chạy bước nào); worker khác đã nhận thì
                     // điều kiện `claimed_by` không cho đụng.
                     tracing::warn!(job_id = %job.id, kind = %job.kind, "job not run: its hold ended before it started");
@@ -385,9 +368,6 @@ const MOVING_DELAY: SignedDuration = SignedDuration::from_secs(30);
 
 /// What the dead-letter queue records for a job of a tenant merged into another one.
 pub(crate) const MERGED: &str = "the tenant was merged into another tenant; this work never ran";
-
-/// A plan-blocked job: wait this long (when the program does not set otherwise).
-const BLOCKED_DELAY: SignedDuration = SignedDuration::from_secs(3600);
 
 /// Jobs put back because their tenant is being moved: how many times each, so the wait grows (a tenant stuck in
 /// `moving` does not bring the job back every 30 seconds forever). In memory, per worker: a restart starts again from

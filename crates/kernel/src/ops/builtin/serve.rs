@@ -225,25 +225,22 @@ impl KernelModule {
     }
 
     /// The services that gather the sources of every module: one instance REST and MCP share (the same cache of work
-    /// counts). Built on the first call, after every module has started (needs plan entitlements).
+    /// counts). Built on the first call, after every module has started.
     fn gathered(&self) -> Option<Gathered> {
-        // Chưa có entitlements (trước `start`): không dựng, cũng không ghi nhớ "không có" — lần gọi sau `start` dựng.
-        let entitlements = self.entitlements.as_ref()?;
+        // Trước `start`: không dựng, cũng không ghi nhớ "không có" — lần gọi sau `start` dựng.
+        self.registry.as_ref()?;
         let built = self.gathered.get_or_init(|| {
             let work = crate::ops::work::WorkState::new(
                 self.catalog.work_sources(),
-                entitlements.clone(),
                 self.translations.clone(),
                 self.source_timeout,
             );
             let find = crate::ops::find::FindState {
                 sources: self.catalog.finder_sources(),
-                entitlements: entitlements.clone(),
                 timeout: self.source_timeout,
             };
             let figures = crate::ops::figures::FiguresState {
                 sources: self.catalog.figure_sources(),
-                entitlements: entitlements.clone(),
                 translations: self.translations.clone(),
                 timeout: self.source_timeout,
             };
@@ -303,7 +300,7 @@ impl KernelModule {
             );
         }
         jobs.extend(self.sandboxes.jobs());
-        jobs.extend(self.plans.jobs());
+        jobs.extend(self.limits.jobs());
         jobs.extend(self.imports.jobs());
         jobs.extend(self.row_exports.jobs());
         jobs.push(crate::job::JobRegistration::new(
@@ -393,7 +390,7 @@ impl KernelModule {
             schedules.push(crate::tenancy::dormant_seeds::schedule());
         }
         schedules.extend(self.sandboxes.schedules(multi));
-        schedules.extend(self.plans.schedules(multi));
+        schedules.extend(self.limits.schedules(multi));
         schedules
     }
 }

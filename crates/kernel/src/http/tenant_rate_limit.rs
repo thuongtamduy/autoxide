@@ -1,10 +1,9 @@
 //! Rate limit per tenant: the third layer after the limit per client address and
 //! the limit per API key, so one busy tenant cannot crowd out the others.
 //!
-//! - Level: the tenant's plan, limit `kernel.api_rate_per_minute` (requests per minute; the burst equals the
-//!   rate), when the plan sets it — "unlimited" included; otherwise `AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE`
-//!   / `_BURST` (`0`: off). The plan comes from the entitlements snapshot, which `plans` caches: no query per
-//!   request.
+//! - Level: the tenant's limit `kernel.api_rate_per_minute` (requests per minute; the burst equals the rate), when it
+//!   is set — "unlimited" included; otherwise `AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE` / `_BURST` (`0`: off). It
+//!   comes from the limits snapshot, which the provider caches: no query per request.
 //! - Counted like the limit per API key: in each process's memory (GCRA), or shared by every server through the
 //!   database with `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database` (fixed one-minute windows taken in lots).
 //! - Counts only callers that are signed in (session, API key, MCP token), against the tenant they act in
@@ -41,13 +40,13 @@ use crate::entitlement::{EntitlementsHandle, Limit};
 use crate::error::{Error, ErrorKind, RateLimitPolicy};
 use crate::tenancy::{DatabaseRegistry, SignedInTenant, TenantId};
 
-/// The plan's request rate of a tenant (declared by the kernel).
+/// The request rate of a tenant (declared by the kernel).
 pub const API_RATE: Limit = Limit::amount(
     "kernel.api_rate_per_minute",
     "API requests (REST and MCP) a tenant may make per minute, all its users and API keys together; \
      more are answered with 429 `tenant_rate_limited`. `0` blocks every request; unlimited lifts the \
-     limit. A plan that does not set it keeps the server's AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE \
-     (where `0` means off).",
+     limit. While it is not set, AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE applies (where `0` \
+     means off).",
     "requests per minute",
 );
 
@@ -85,10 +84,8 @@ impl TenantLimiter {
     async fn level(&self, tenant: TenantId) -> Result<Option<RateLimit>, Error> {
         if self.entitlements.is_enforced() {
             let snapshot = self.entitlements.snapshot(tenant).await?;
-            if !snapshot.unrestricted
-                && let Some(planned) = snapshot.limits.get(API_RATE.key())
-            {
-                return Ok(planned.map(|rate| {
+            if let Some(own) = snapshot.limits.get(API_RATE.key()) {
+                return Ok(own.map(|rate| {
                     let rate = u32::try_from(rate.max(0)).unwrap_or(u32::MAX);
                     RateLimit { per_minute: rate, burst: rate.max(1) }
                 }));
@@ -103,7 +100,7 @@ impl TenantLimiter {
         let tenant = tenant.id();
         let Some(level) = self.level(tenant).await? else { return Ok(()) };
         if level.per_minute == 0 {
-            // Gói đặt 0: không request nào qua.
+            // Hạn mức đặt 0: không request nào qua.
             let policy = RateLimitPolicy { name: "tenant", quota: 0, window: 60 };
             return Err(tenant_rate_limited(Duration::from_secs(60)).with_rate_limit(policy));
         }
@@ -126,7 +123,7 @@ impl TenantLimiter {
         }
     }
 
-    /// The shared counter for level `level` (one per distinct level, so plans with different levels count apart).
+    /// The shared counter for level `level` (one per distinct level, so tenants with different levels count apart).
     fn counter(&self, level: RateLimit, registry: &DatabaseRegistry) -> Option<Arc<SharedCounter>> {
         let mut shared = self.shared.lock().ok()?;
         let key = (level.per_minute, level.burst);
@@ -163,7 +160,7 @@ pub(crate) fn tenant_rate_limited(wait: Duration) -> Error {
     Error::too_many_requests(
         "tenant_rate_limited",
         "Too many requests for this tenant. Wait {seconds} seconds, then retry; send requests more \
-         slowly, or move to a plan with a higher rate.",
+         slowly, or ask the platform's operator for a higher rate.",
     )
     .with_param("seconds", seconds)
     .with_retry_after(seconds)

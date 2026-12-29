@@ -33,7 +33,7 @@
 //! Custom domains: `.domain("a", "shop-a.test")` attaches a verified domain to tenant `a`;
 //! `app.get(…).host("shop-a.test")` sends a request to that domain. The app never queries real DNS:
 //! the TXT record is set on `app.dns()` ([`FakeDns`]). `.domain_on("a", "north.shop-a.test", org)` attaches the domain
-//! to one organization unit. Tenants' plans: `.plans(&FakePlans)`; event delivery: `app.deliver_events()`.
+//! to one organization unit. Event delivery: `app.deliver_events()`.
 
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
@@ -215,11 +215,7 @@ impl TestApp {
         &self,
         manifest: &autoxide_kernel::module::Manifest,
     ) -> autoxide_kernel::tenancy::TenantDirectory {
-        crate::host_bridge::tenant_directory(
-            self.registry.clone(),
-            manifest,
-            self.modules.entitlements(),
-        )
+        crate::host_bridge::tenant_directory(self.registry.clone(), manifest)
     }
 
     /// The default tenant (the platform tenant) on the app's database.
@@ -231,6 +227,24 @@ impl TestApp {
     /// [`TestAppBuilder::tenant_dedicated`] (by slug).
     pub async fn tenant(&self, slug: &str) -> Result<TenantContext, TestAppError> {
         self.registry.tenant_by_slug(slug).await.map_err(|e| fail("tenant", e))
+    }
+
+    /// Makes tenant `slug` read-only, or writable again, as the operator does (`PATCH /api/v1/kernel/tenants/{id}` with
+    /// `read_only`): changes are then refused with `403 tenant_read_only`, except where a route or tool is marked
+    /// `allowed_while_read_only`. Not for the platform tenant, which cannot be read-only.
+    pub async fn set_read_only(&self, slug: &str, read_only: bool) -> Result<(), TestAppError> {
+        use autoxide_kernel::unstable::tenancy::{TenantAdmin, TenantChanges};
+
+        let admin = self
+            .api::<TenantAdmin>()
+            .ok_or_else(|| fail("set_read_only", "the kernel has no tenant service"))?;
+        let id = self.tenant(slug).await?.id().as_uuid();
+        let changes = TenantChanges::new().read_only(read_only);
+        admin
+            .update(autoxide_kernel::event::Actor::system(), id, changes, None)
+            .await
+            .map_err(|e| fail("set_read_only", e))?;
+        Ok(())
     }
 
     /// Treats every unfinished tenant move as having passed the wait for other servers to see the move

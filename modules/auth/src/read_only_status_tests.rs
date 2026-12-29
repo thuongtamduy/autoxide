@@ -74,7 +74,7 @@ async fn request_link(app: &TestApp, services: &crate::testing::Services, email:
     let body = json!({"email": email, "bind_device": true});
     let (status, body) = post(app, "/api/v1/auth/login/link", body, true).await;
     assert_eq!(status, StatusCode::ACCEPTED, "{body}");
-    let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+    let worker = app.modules().worker(4).unwrap();
     while worker.run_once().await.unwrap() > 0 {}
     let token = crate::read_only_tests::link_token(services);
     json!({"token": token, "device_secret": body["data"]["device_secret"]})

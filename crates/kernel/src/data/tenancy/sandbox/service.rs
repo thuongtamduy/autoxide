@@ -10,13 +10,12 @@ use uuid::Uuid;
 
 use super::entity::SandboxRow;
 use super::{
-    EXPIRE_SANDBOXES, SANDBOX_COPY, SANDBOX_DAYS, SANDBOX_MAX_PRODUCTS, SANDBOXES_LIMIT,
+    EXPIRE_SANDBOXES, MAX_SANDBOXES, SANDBOX_COPY, SANDBOX_DAYS, SANDBOX_MAX_PRODUCTS,
     SANDBOXES_MANAGE, SANDBOXES_READ, TenantKind, sandbox_nested, sandbox_not_found,
 };
 use crate::access::Principal;
 use crate::config::{ConfigReader, Invalid};
 use crate::db::{ControlPlane, Queries as _};
-use crate::entitlement::EntitlementsHandle;
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, Event, Outbox};
 use crate::job::{EnqueueOptions, JobContext, JobHandler, JobQueue, JobRegistration, Schedule};
@@ -147,7 +146,6 @@ pub struct TenantSandboxes {
     admin: Arc<TenantAdmin>,
     pub(super) outbox: Outbox,
     jobs: JobQueue,
-    entitlements: EntitlementsHandle,
     days: i64,
     max_products: u32,
     /// Copy / push of every module (filled after every module starts).
@@ -223,18 +221,6 @@ impl TenantSandboxes {
             .page(SandboxRow::ID, page)
             .await?;
         Ok(page.map(|row| describe(&row)))
-    }
-
-    /// Number of sandboxes the tenant may hold at once: the plan's level; 1 when the plan sets none (or no subscription).
-    async fn allowed(&self, source: TenantId) -> Result<Option<i64>, Error> {
-        let snapshot = self.entitlements.snapshot(source).await?;
-        if snapshot.unrestricted {
-            return Ok(Some(1));
-        }
-        Ok(match snapshot.limits.get(SANDBOXES_LIMIT.key()) {
-            None => Some(1),
-            Some(limit) => *limit,
-        })
     }
 
     /// Creates a sandbox of tenant `source_id`: a `provisioning` row on the same placement as the source
@@ -324,10 +310,12 @@ impl TenantSandboxes {
             .filter(SandboxRow::STATUS.ne(TenantStatus::Deleted.as_str().to_owned()))
             .count()
             .await?;
-        if let Some(max) = self.allowed(source.id()).await?
-            && used >= max
-        {
-            return Err(crate::entitlement::limit_exceeded(SANDBOXES_LIMIT.key(), used, max));
+        if used >= MAX_SANDBOXES {
+            return Err(crate::entitlement::limit_exceeded(
+                "kernel.sandboxes",
+                used,
+                MAX_SANDBOXES,
+            ));
         }
         let now = Timestamp::now();
         let id = Uuid::now_v7();
@@ -648,7 +636,6 @@ impl Wiring {
             admin,
             outbox: context.outbox()?,
             jobs: context.jobs(),
-            entitlements: context.entitlements(),
             days: self.days,
             max_products: self.max_products,
             catalog: context.sandbox_catalog(),

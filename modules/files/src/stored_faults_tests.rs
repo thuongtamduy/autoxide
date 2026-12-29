@@ -338,7 +338,7 @@ async fn han_muc_dung_luong() {
         Arc::get_mut(&mut files).unwrap().entitlements = handle.lock().unwrap().take().unwrap();
         fx.blog = owned_by(&files, "blog");
         fx.files = files;
-        // Khách mặc định thì kernel không hỏi gói.
+        // Khách mặc định thì kernel không hỏi hạn mức.
         fx.tenant = crate::testing::other_tenant(&fx.database);
         let post = article("1");
         let soon = Timestamp::now() + Duration::from_hours(1);

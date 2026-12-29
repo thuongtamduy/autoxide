@@ -10,16 +10,14 @@ use futures_util::StreamExt as _;
 use uuid::Uuid;
 
 use crate::access::{OrgTarget, Permission, Principal};
-use crate::entitlement::{EntitlementsHandle, TenantEntitlements};
 use crate::error::{Error, FieldError};
 use crate::tenancy::{OrgId, TenantContext, UnitScope, root_of};
 
 /// At most this many sources are asked at the same time for one request (each holds a read connection).
 const PARALLEL_SOURCES: usize = 2;
 
-/// One contributed source: its module, its id (`<module>.<name>`), the source.
+/// One contributed source: its id (`<module>.<name>`), the source.
 pub(crate) struct Entry<S: ?Sized> {
-    pub module: &'static str,
     pub id: &'static str,
     pub source: Arc<S>,
 }
@@ -27,7 +25,7 @@ pub(crate) struct Entry<S: ?Sized> {
 // Viết tay thay vì `derive`: `derive(Clone)` đòi `S: Clone`, mà `S` ở đây là `dyn Trait`; clone `Arc` không cần.
 impl<S: ?Sized> Clone for Entry<S> {
     fn clone(&self) -> Self {
-        Entry { module: self.module, id: self.id, source: self.source.clone() }
+        Entry { id: self.id, source: self.source.clone() }
     }
 }
 
@@ -69,7 +67,7 @@ impl<S: ?Sized> Sources<S> {
         if entries.iter().any(|entry| entry.id == id) {
             return Err(Error::internal(format!("{what} `{id}` is registered twice")));
         }
-        entries.push(Entry { module, id, source });
+        entries.push(Entry { id, source });
         Ok(())
     }
 
@@ -112,58 +110,27 @@ pub(crate) enum TenantWide {
 
 /// Decides which sources one caller may ask in one request.
 ///
-/// The tenant's plan is read once, and only when a module depends on it; each permission is decided once, since
-/// sources often share one.
+/// Each permission is decided once, since sources often share one.
 pub(crate) struct Gate<'a> {
-    entitlements: &'a EntitlementsHandle,
     tenant: &'a TenantContext,
     principal: &'a Principal,
     units: UnitScope,
     tenant_wide: TenantWide,
-    plan: Option<Arc<TenantEntitlements>>,
     decided: Vec<(Permission, bool)>,
 }
 
 impl<'a> Gate<'a> {
     pub(crate) fn new(
-        entitlements: &'a EntitlementsHandle,
         tenant: &'a TenantContext,
         principal: &'a Principal,
         units: UnitScope,
         tenant_wide: TenantWide,
     ) -> Self {
-        Gate {
-            entitlements,
-            tenant,
-            principal,
-            units,
-            tenant_wide,
-            plan: None,
-            decided: Vec::new(),
-        }
+        Gate { tenant, principal, units, tenant_wide, decided: Vec::new() }
     }
 
-    /// Whether the tenant's plan turns `module` on.
-    pub(crate) async fn includes(&mut self, module: &str) -> Result<bool, Error> {
-        if self.entitlements.catalog().is_always_enabled(module) {
-            return Ok(true);
-        }
-        let plan = match &self.plan {
-            Some(plan) => plan,
-            None => self.plan.insert(self.entitlements.snapshot(self.tenant.id()).await?),
-        };
-        Ok(plan.has_module(module))
-    }
-
-    /// Whether the tenant's plan turns `module` on and the caller holds `permission` in the units asked about.
-    pub(crate) async fn admits(
-        &mut self,
-        module: &str,
-        permission: Permission,
-    ) -> Result<bool, Error> {
-        if !self.includes(module).await? {
-            return Ok(false);
-        }
+    /// Whether the caller holds `permission` in the units asked about.
+    pub(crate) async fn admits(&mut self, permission: Permission) -> Result<bool, Error> {
         if let Some((_, permitted)) = self.decided.iter().find(|(known, _)| *known == permission) {
             return Ok(*permitted);
         }

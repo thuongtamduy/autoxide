@@ -4,7 +4,7 @@
 //! Chỉ biên dịch khi bật cargo feature `bench-seed` (và trong test). Cấu trúc cây (cha, độ sâu, bảng tổ tiên
 //! `kernel_org_closure`) do kernel giữ, nên mỗi nút đi qua `OrgTree::insert` như `OrgService::create` (cùng khoá gốc
 //! `OrgTree::lock`, cùng giới hạn độ sâu); phần nghĩa (`organizations_unit`) ghi theo lô trong CÙNG transaction, nên
-//! cây và bảng của module không bao giờ lệch nhau. Không giữ chỗ hạn mức từng nút (job đối soát của gói đếm lại bằng
+//! cây và bảng của module không bao giờ lệch nhau. Không giữ chỗ hạn mức từng nút (job đối soát hạn mức đếm lại bằng
 //! `UnitCounter`) và không phát event: dữ liệu giả không cần audit.
 //!
 //! Hình cây theo `count` (mặc định 10 000) dưới gốc của khách: tầng 1 vùng (`count / 1000`), tầng 2 khu

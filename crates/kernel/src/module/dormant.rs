@@ -94,7 +94,6 @@ impl DormantContext<'_> {
             self.tenancy.clone(),
             self.module,
             self.cross_tenant.iter().copied(),
-            self.entitlements.clone(),
         )
     }
 
@@ -198,8 +197,8 @@ impl DormantContext<'_> {
         Ok(())
     }
 
-    /// The tenants' plans and usage (the same handle as `StartContext::kernel::<EntitlementsHandle>()`), e.g. for a
-    /// [`relocation_check`](Self::relocation_check) about a plan limit.
+    /// The tenants' limits and usage (the same handle as `StartContext::kernel::<EntitlementsHandle>()`), e.g. for a
+    /// [`relocation_check`](Self::relocation_check) about a limit.
     #[autoxide_macros::unstable_pub]
     pub fn entitlements(&self) -> crate::entitlement::EntitlementsHandle {
         self.entitlements.clone()

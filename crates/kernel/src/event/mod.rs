@@ -23,7 +23,6 @@
 
 // Danh mục event: hạng thử nghiệm (`crate::unstable::event`).
 mod actor;
-mod admission;
 pub(crate) mod catalog;
 pub(crate) mod catch_ups;
 pub(crate) mod deliveries;
@@ -199,7 +198,7 @@ impl EventInfo {
         self
     }
 
-    /// The event concerns the whole tenant, not one organization unit (e.g. a user account, a plan): it
+    /// The event concerns the whole tenant, not one organization unit (e.g. a user account): it
     /// carries no `org_id`, and only tenant-wide consumers see it.
     pub const fn about_tenant(mut self) -> Self {
         self.scope = Some(EventScope::Tenant);

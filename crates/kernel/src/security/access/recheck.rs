@@ -121,7 +121,7 @@ impl PrincipalSnapshot {
     ///   another tenant (delegation, support, platform staff: their entry cannot be checked without a request) or who
     ///   views as another user (read-only); no account module is installed to ask;
     /// - [`PERMISSION_REVOKED`]: the result lacks one of `needs` (under [`Rights::Acting`] also when a membership's
-    ///   hours do not hold now, or the plan no longer allows API keys).
+    ///   hours do not hold now).
     ///
     /// Any other error comes from the account module (e.g. its database) and is worth retrying. Call it when the work
     /// starts and again between its batches.

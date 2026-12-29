@@ -1,6 +1,6 @@
-//! Thứ tự lớp: gói của khách chặn TRƯỚC duyệt của agent. Lệnh bị gói từ chối (module ngoài gói, thuê bao chỉ đọc, hết
-//! hạn mức request) không tạo yêu cầu duyệt và không tiêu lượt duyệt đã có: gói mở lại, gửi lại thì lệnh chạy. Câu trả
-//! lời 202 (lệnh chưa chạy) không tính vào hạn mức `kernel.api_requests`. Tool MCP cùng thứ tự. Cả SQLite và Postgres.
+//! Thứ tự lớp: khách chỉ đọc và hạn mức request chặn TRƯỚC duyệt của agent. Lệnh bị từ chối vì chúng không tạo yêu cầu
+//! duyệt và không tiêu lượt duyệt đã có: hết bị chặn, gửi lại thì lệnh chạy. Câu trả lời 202 (lệnh chưa chạy) không tính
+//! vào hạn mức `kernel.api_requests`. Tool MCP cùng thứ tự. Cả SQLite và Postgres.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -16,9 +16,7 @@ use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::Data;
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use autoxide_kernel::unstable::entitlement::{
-    Entitlements, Limit, TenantAccess, TenantEntitlements,
-};
+use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{MemoryIdempotencyStore, TestApp, TestDatabase, TestResponse, tool};
@@ -57,26 +55,17 @@ impl Module for Shop {
     }
 }
 
-/// Gói đổi được giữa chừng; `counted`: tổng request đã ghi vào sổ lượng dùng.
+/// Sổ lượng dùng; `counted`: tổng request đã ghi vào sổ.
 #[derive(Default)]
-struct Plan {
-    missing: AtomicBool,
-    locked: AtomicBool,
+struct Ledger {
     exhausted: AtomicBool,
     counted: AtomicI64,
 }
 
 #[async_trait::async_trait]
-impl Entitlements for Plan {
+impl Entitlements for Ledger {
     async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
-        let mut plan = TenantEntitlements::default();
-        if !self.missing.load(Ordering::SeqCst) {
-            plan = plan.enable_module("shop");
-        }
-        if self.locked.load(Ordering::SeqCst) {
-            plan.access = TenantAccess::ReadOnly;
-        }
-        Ok(Arc::new(plan))
+        Ok(Arc::new(TenantEntitlements::default()))
     }
 
     async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
@@ -109,57 +98,62 @@ impl Entitlements for Plan {
     }
 }
 
-/// Ba cách gói chặn một lệnh: tên, trạng thái và mã lỗi.
-const REFUSALS: [(&str, StatusCode, &str); 3] = [
-    ("missing", StatusCode::FORBIDDEN, "module_not_enabled"),
-    ("locked", StatusCode::FORBIDDEN, "tenant_read_only"),
+/// Hai cách một lệnh bị chặn trước lớp duyệt: tên, trạng thái và mã lỗi.
+const REFUSALS: [(&str, StatusCode, &str); 2] = [
+    ("read_only", StatusCode::FORBIDDEN, "tenant_read_only"),
     ("exhausted", StatusCode::TOO_MANY_REQUESTS, "quota_exhausted"),
 ];
 
 struct Setup {
     app: TestApp,
-    plan: Arc<Plan>,
+    ledger: Arc<Ledger>,
     runs: Arc<AtomicUsize>,
     slot: AtomicI64,
 }
 
 async fn setup(test: &TestDatabase) -> Setup {
-    let (plan, runs) = (Arc::new(Plan::default()), Arc::new(AtomicUsize::new(0)));
+    let (ledger, runs) = (Arc::new(Ledger::default()), Arc::new(AtomicUsize::new(0)));
     let agent = Principal::new(Uuid::from_u128(1), ["shop.run".to_owned()])
         .via_api_key(Uuid::from_u128(9))
         .with_actor_kind(ActorKind::Agent);
     let app = TestApp::builder(test)
         .tenant("acme")
+        .user("platform", 3, &["kernel.tenants.manage", "kernel.tenants.read"])
         .user_in("acme", "owner", 2, &["shop.run"])
         .principal_in("acme", "agent", agent)
-        .provide::<dyn Entitlements>(plan.clone())
+        .provide::<dyn Entitlements>(ledger.clone())
         .provide::<dyn IdempotencyStore>(Arc::new(MemoryIdempotencyStore::default()))
         .module(Shop(runs.clone()))
         .build()
         .await
         .unwrap();
-    Setup { app, plan, runs, slot: AtomicI64::new(0) }
+    Setup { app, ledger, runs, slot: AtomicI64::new(0) }
 }
 
 impl Setup {
     /// Ghi lượng đã đếm vào sổ; trả số request được đếm từ lần ghi trước.
     async fn flush(&self) -> i64 {
         let slot = self.slot.fetch_add(1, Ordering::SeqCst);
-        let before = self.plan.counted.load(Ordering::SeqCst);
+        let before = self.ledger.counted.load(Ordering::SeqCst);
         self.app.modules().entitlements().flush_usage("test", slot).await;
-        self.plan.counted.load(Ordering::SeqCst) - before
+        self.ledger.counted.load(Ordering::SeqCst) - before
     }
 
     /// Bật hay tắt cách chặn `name`.
     async fn refuse(&self, name: &str, on: bool) {
         match name {
-            "missing" => self.plan.missing.store(on, Ordering::SeqCst),
-            "locked" => self.plan.locked.store(on, Ordering::SeqCst),
+            "read_only" => {
+                let id = self.app.tenant("acme").await.unwrap().id();
+                let path = format!("/api/v1/kernel/tenants/{id}");
+                let request = self.app.patch(&path).token("platform");
+                let answer = request.json(json!({"read_only": on})).send().await.unwrap();
+                assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+            }
             _ => {
                 // Khách thành "hết lượng" ở lần ghi sổ kế tiếp có request đã đếm (đọc danh sách yêu cầu duyệt là một);
                 // tắt đi thì lần ghi sổ sau gỡ chặn.
                 self.pending().await;
-                self.plan.exhausted.store(on, Ordering::SeqCst);
+                self.ledger.exhausted.store(on, Ordering::SeqCst);
                 self.flush().await;
             }
         }
@@ -191,9 +185,9 @@ impl Setup {
     }
 }
 
-/// Lệnh đã được duyệt gửi lại lúc gói chặn: lượt duyệt còn nguyên; gói mở lại thì đúng lệnh đó chạy, một lần.
+/// Lệnh đã được duyệt gửi lại lúc bị chặn: lượt duyệt còn nguyên; hết bị chặn thì đúng lệnh đó chạy, một lần.
 #[tokio::test]
-async fn goi_chan_khong_tieu_luot_duyet() {
+async fn bi_chan_khong_tieu_luot_duyet() {
     TestDatabase::run(async |test| {
         let setup = setup(test).await;
         for (index, (name, status, code)) in REFUSALS.into_iter().enumerate() {
@@ -222,9 +216,9 @@ async fn goi_chan_khong_tieu_luot_duyet() {
     .unwrap();
 }
 
-/// Lệnh mới lúc gói chặn: lời từ chối của gói, không phải 202, và không ai bị nhờ duyệt.
+/// Lệnh mới lúc bị chặn: đúng lời từ chối đó, không phải 202, và không ai bị nhờ duyệt.
 #[tokio::test]
-async fn goi_chan_thi_khong_tao_yeu_cau_duyet() {
+async fn bi_chan_thi_khong_tao_yeu_cau_duyet() {
     TestDatabase::run(async |test| {
         let setup = setup(test).await;
         for (name, status, code) in REFUSALS {
@@ -267,8 +261,8 @@ async fn cho_duyet_khong_tinh_vao_han_muc() {
     .unwrap();
 }
 
-/// Tool MCP cần duyệt: gói chặn thì agent nhận lời từ chối của gói, không bị chỉ sang REST để xin duyệt một lệnh đằng
-/// nào cũng bị chặn; gói mở thì `approval_required`, không tính vào hạn mức.
+/// Tool MCP cần duyệt: lúc bị chặn thì agent nhận đúng lời từ chối đó, không bị chỉ sang REST để xin duyệt một lệnh đằng
+/// nào cũng bị chặn; hết bị chặn thì `approval_required`, không tính vào hạn mức.
 #[tokio::test]
 async fn tool_mcp_cung_thu_tu() {
     TestDatabase::run(async |test| {

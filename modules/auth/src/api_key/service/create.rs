@@ -52,11 +52,6 @@ impl ApiKeyService {
         input: NewApiKey,
         replacing: Option<super::super::rotate::Replacing>,
     ) -> Result<CreatedApiKey, Error> {
-        // Tính năng theo gói: khách bị gói giới hạn cần `auth.api_keys`.
-        self.roles
-            .entitlements()
-            .require_feature(tenant.id(), &super::super::API_KEYS_FEATURE)
-            .await?;
         if !creator.is_session() {
             return Err(Error::forbidden(
                 "auth.api_key_cannot_create_keys",
