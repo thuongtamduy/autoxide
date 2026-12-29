@@ -29,10 +29,12 @@
   longer enter the former child tenant. List them on 0.9 (`GET /api/v1/auth/delegations`) and give whoever still needs to get in an account
   in that tenant. When one of them later deletes the account they have in the former parent tenant, what they left in the former child
   tenant is erased only when they ask that tenant.
-- **Check the webhooks of every former child tenant** (`GET /api/v1/webhooks`): one that someone of the parent tenant set up for the whole
-  tenant has no owner to check, so it goes on sending that tenant's events to its address. Delete those the tenant does not want
-  (the audit entry of its creation says who made it). Links that person handed out before (shared files, a finished data export) work
-  until they expire or are revoked.
+- **Webhooks that someone from outside set up in a former child tenant are paused** by the upgrade (`paused_reason`
+  `creator_outside_tenant`), so that tenant's events no longer reach an address chosen by someone who lost access. That covers every
+  endpoint of the whole tenant that people of the parent tenant, support or platform staff created, pointed or turned on last, also in a
+  tenant a child tenant was merged into. Someone of the tenant looks at the address (`GET /api/v1/webhooks?status=disabled`), turns on those it wants
+  (`PATCH` with `"disabled": false`) and sends what was missed (`POST /api/v1/webhooks/{id}/replay-skipped`, within `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`).
+  Links such a person handed out before (shared files, a finished data export) work until they expire or are revoked.
 - An AI agent's command that someone from outside the tenant approved (a former parent
   tenant, platform support), and the agent did not run yet, has to be approved again by someone of the tenant.
 - **Remove the settings that are gone** from your configuration: `AUTOXIDE_TENANCY_MAX_OPEN_DATABASES`,

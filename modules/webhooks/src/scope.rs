@@ -30,6 +30,8 @@ use crate::service::Endpoint;
 pub(crate) const OWNER_UNAVAILABLE: &str = "owner_unavailable";
 pub(crate) const PERMISSION_LOST: &str = "permission_lost";
 pub(crate) const CREDENTIAL_REVOKED: &str = "credential_revoked";
+/// Endpoint cả khách ở một khách từng là khách con (bản 0.9), do người ngoài khách dựng: `m0005_pause_outside_endpoints`.
+pub(crate) const CREATOR_OUTSIDE_TENANT: &str = "creator_outside_tenant";
 
 /// Nút của endpoint (`None`: gốc của khách).
 pub(crate) fn node(tenant: &TenantContext, org: Option<Uuid>) -> OrgId {

@@ -474,3 +474,45 @@ async fn con_event_no_khach_thi_dung_nang_cap() {
     .await
     .unwrap();
 }
+
+// Khách nào từng nằm dưới khách khác: chính nó, khách dưới nó, và mọi khách nhận gộp từ chúng (cả gộp nối tiếp) — cấu
+// hình người ngoài dựng đi theo lượt gộp. Khách trên cùng, và lượt gộp không xong thì không.
+#[tokio::test]
+async fn nho_khach_tung_la_khach_con() {
+    TestDatabase::run(async |test| {
+        let old = Old::new(test).await;
+        let top = old.tenant("top", "active").await;
+        let child = old.tenant("child", "active").await;
+        let below = old.tenant("below", "active").await;
+        let gone = old.tenant("gone", "merged").await;
+        let between = old.tenant("between", "merged").await;
+        let took_in = old.tenant("took-in", "active").await;
+        let failed = old.tenant("failed", "active").await;
+        let split = old.tenant("split", "active").await;
+        let write = old.write().await;
+        for (id, parent) in [(child, top), (below, child), (gone, top)] {
+            let update = write.sql("UPDATE kernel_tenants SET parent_id = :parent WHERE id = :id");
+            update.bind("parent", parent).bind("id", id).execute().await.unwrap();
+        }
+        write.commit().await.unwrap();
+        let now = Timestamp::now();
+        // Lượt sau ghi trước: thứ tự trong sổ không quyết định.
+        old.relocated("merge", "done", (between, took_in), now).await;
+        old.relocated("merge", "done", (gone, between), now).await;
+        old.relocated("merge", "failed", (child, failed), now).await;
+        old.relocated("split", "done", (child, split), now).await;
+        old.migrator.up(&old.database).await.unwrap();
+
+        let write = old.write().await;
+        let sql = "SELECT id FROM kernel_tenants WHERE child_until IS NOT NULL";
+        let mut found: Vec<Uuid> =
+            write.sql(sql).all::<(Uuid,)>().await.unwrap().into_iter().map(|(id,)| id).collect();
+        write.commit().await.unwrap();
+        found.sort_unstable();
+        let mut expect = vec![child, below, gone, between, took_in];
+        expect.sort_unstable();
+        assert_eq!(found, expect);
+    })
+    .await
+    .unwrap();
+}

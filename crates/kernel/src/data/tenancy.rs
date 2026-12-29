@@ -28,6 +28,7 @@ pub(crate) mod dormant_seeds;
 pub(crate) mod erasure;
 pub(crate) mod errors;
 pub(crate) mod exports;
+mod former_children;
 mod hold;
 pub(crate) mod lease;
 pub(crate) mod link_token;

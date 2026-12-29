@@ -4,12 +4,15 @@
 //! [`FlatTenants`] removes their tables and columns.
 //!
 //! The upgrade stops, changing nothing, while something is left that only 0.9 can finish or clean up
-//! ([`Refuse`]). What finished runs still mean for the data stays in two places:
+//! ([`Refuse`]). What 0.9 still means for the data stays in three places:
 //!
 //! - `kernel_tenants.data_shared_until`: until when the tenant's data was in one place with another tenant's (the end
 //!   of its last split or merge). A person's account may have existed on both sides until then.
 //! - A tenant merged into another one becomes `abandoned`: its data is with the tenant that received it, and all that
 //!   is left to do with it is to delete it for good.
+//! - `kernel_tenants.child_until`: when the upgrade took the tenant from below another one. People of the tenant above
+//!   could work in it; a module looks again at what they left running
+//!   ([`MigrationDb::former_child_tenants`](crate::db::MigrationDb::former_child_tenants)).
 
 use super::control;
 use crate::db::MigrationDb;
@@ -35,6 +38,8 @@ impl Migration for FlatTenants {
     fn up(&self, plan: &mut Plan) {
         // migration-safety: bản này đòi dừng mọi máy chủ 0.9 trước khi nâng cấp, nên không bản cũ nào còn đọc các bảng và
         // cột bỏ ở đây.
+        // Trước `moves`: còn cần sổ các lượt gộp.
+        tree::remember(plan);
         moves::up(plan);
         sandboxes::up(plan);
         tree::up(plan);

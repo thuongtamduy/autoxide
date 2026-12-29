@@ -86,7 +86,8 @@ pub(crate) struct EndpointResponse {
     /// for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
     /// `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
     /// is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
-    /// receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
+    /// receiver answered 410 Gone: turn it on once the address takes deliveries again), `creator_outside_tenant` (someone from outside the tenant set it up while the tenant was a
+    /// child tenant of version 0.9: check the address before turning it on) or `credential_revoked`
     /// (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
     /// the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
     /// the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or

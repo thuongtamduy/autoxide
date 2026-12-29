@@ -34,6 +34,7 @@ mod answers;
 mod api;
 mod contract;
 mod extras;
+mod former_child;
 mod insecure_url;
 mod latest_plan;
 mod load;
