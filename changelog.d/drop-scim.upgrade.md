@@ -38,5 +38,5 @@
     `auth.scim_*` no longer show `before`, `after` and `details` to anyone, as for any event the server does not
     know: export them, in each tenant that used SCIM, once `events_pending` is 0 and before you stop the old
     release, if you need to look up who got a role through which group: `GET /api/v1/audit/export` with
-    `actor_kind=scim` for what SCIM did, and with `action` set to `auth.scim_group_mapped`,
-    `auth.scim_group_unmapped` and `auth.scim_group_updated` for what administrators did. The content stays stored.
+    `actor_kind=scim` for what SCIM did, and one request for each `action` (`auth.scim_group_mapped`,
+    `auth.scim_group_unmapped`, `auth.scim_group_updated`) for what administrators did. The content stays stored.

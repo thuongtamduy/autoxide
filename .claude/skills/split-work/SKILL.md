@@ -81,7 +81,7 @@ Mục nào chỉ sửa một crate mới hay crate không ai khác sửa trong �
 - **Migration không chia song song** trong cùng một module: thứ tự là một phần của
   nội dung.
 - Subagent **không** commit vào nhánh chính, không push. Agent chính gộp kết quả,
-  chạy `./gate.sh` trên bản đã gộp rồi mới commit.
+  chạy `./gate.sh --quick` trên bản đã gộp rồi mới commit.
 
 ## 4. Giao việc
 
