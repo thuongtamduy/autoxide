@@ -47,7 +47,7 @@ pub(crate) fn is_text_index(table: &str, index: &str, columns: &[String]) -> boo
 }
 
 /// The FTS5 tables (SQLite) of every "contains" index, as a subquery for `name IN (...)`: a virtual table named
-/// exactly [`text_index_name`] of a table and one of its columns that exist in the database. Backup, relocation
+/// exactly [`text_index_name`] of a table and one of its columns that exist in the database. Backup
 /// and rollback skip exactly these (rebuilt from the source table by triggers); a module's own virtual table
 /// under any other name is still copied.
 pub(crate) fn text_index_tables_sql() -> &'static str {

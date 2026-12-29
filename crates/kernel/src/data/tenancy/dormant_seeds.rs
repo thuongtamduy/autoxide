@@ -4,18 +4,14 @@
 //! only from the modules that are turned on in the process that provisions it: a turned-off module never
 //! starts, so it has no seeder. The kernel remembers the gap per tenant and fills it once the module is on.
 //!
-//! - Provisioning a tenant (create, rerun, sandbox, split) first writes one row per module turned off in that
+//! - Provisioning a tenant (create, rerun, sandbox) first writes one row per module turned off in that
 //!   process into `kernel_dormant_seeds` (control plane): `(module, tenant_id)`.
 //! - The job `kernel.seed_dormant` (every 10 minutes, control database only, multi-tenant mode) walks the rows
 //!   of every module that is turned on with a seeder in the process running it. It reads the tenant's status
 //!   again and, for an `active` tenant, puts the job `kernel.seed_dormant_tenant` (unique per tenant and
-//!   module) on the job queue of the tenant's own database. A tenant still being provisioned, suspended, in
-//!   maintenance or moving keeps its row until it is active again; a deleted or merged tenant drops its row.
-//! - The tenant job seeds the module and deletes the row. Because it is an ordinary job of the tenant, a move or
-//!   split waits for the jobs held at the source (and copies the ones not run yet) and workers take no job of a
-//!   `moving` tenant: a seeding never writes into a copy, so there is no gap between reading `active` and the
-//!   end of the seeding (the job rereads the status before writing, and a stale worker cache is the same weakness
-//!   every job of a tenant has). A job that finds the tenant no longer `active`, or the row gone, ends without writing;
+//!   module) on the job queue of the tenant's own database. A tenant still being provisioned, or
+//!   suspended keeps its row until it is active again; a deleted tenant drops its row.
+//! - The tenant job seeds the module and deletes the row. It rereads the status before writing: a job that finds the tenant no longer `active`, or the row gone, ends without writing;
 //!   a seeder error runs it again with backoff. Each tenant is seeded once per row, so data a tenant removed on
 //!   purpose afterwards does not come back; seeders are safe to rerun.
 //! - Modules turned on without a seeder drop their rows; rows of modules this process does not know are left
@@ -187,7 +183,7 @@ enum Step {
     Queued,
     /// The tenant is not active yet, or its job is already queued: the row stays.
     Waiting,
-    /// The tenant is gone (deleted, merged): the row was deleted.
+    /// The tenant is gone (deleted): the row was deleted.
     Dropped,
 }
 
@@ -217,7 +213,7 @@ async fn hand_over(
         .await?
         .map(|row| TenantStatus::parse(&row.status));
     match status {
-        None | Some(Some(TenantStatus::Deleted | TenantStatus::Merged)) => {
+        None | Some(Some(TenantStatus::Deleted)) => {
             row::Entity::delete_many()
                 .filter(key(module, tenant))
                 .exec(registry.control().write())
@@ -228,9 +224,7 @@ async fn hand_over(
             let id = TenantId::from_uuid(tenant);
             registry.invalidate(id);
             let context = registry.tenant(id).await?;
-            // Job nằm trong hàng đợi của chính database của khách: dời / tách khách chờ job đang chạy nhả (và
-            // chép luôn job chưa chạy), worker không nhận job của khách đang dời — nên bước gieo không còn khe
-            // giữa lúc đọc trạng thái và lúc ghi.
+            // Job nằm trong hàng đợi của chính database của khách.
             let transaction = context.database().begin_write().await?;
             let queued = jobs
                 .enqueue(
@@ -244,7 +238,7 @@ async fn hand_over(
             // Đã có job cùng khoá trong giờ này (lượt quét khác xếp rồi): không đếm là vừa xếp.
             Ok(if queued.is_some() { Step::Queued } else { Step::Waiting })
         }
-        // Đang tạo, tạm khoá (có thể sắp bị xoá), bảo trì, đang dời hay trạng thái lạ: chờ lượt sau.
+        // Đang tạo, tạm khoá (có thể sắp bị xoá) hay trạng thái lạ: chờ lượt sau.
         Some(_) => Ok(Step::Waiting),
     }
 }

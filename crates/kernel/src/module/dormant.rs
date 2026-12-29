@@ -1,6 +1,6 @@
 //! Dormant mode: a module that is in the program but turned off
 //! (`AUTOXIDE_MODULES`) still takes part in personal data and the tenant lifecycle, so its data is never
-//! left out when a person asks for their data or for its deletion, or when a tenant is moved or deleted
+//! left out when a person asks for their data or for its deletion, or when a tenant is exported or deleted
 //! (Vietnam, Personal Data Protection Law 91/2025/QH15 and Decree 356/2025/ND-CP; check the original texts).
 //!
 //! - A turned-off module never starts: no routes, no MCP tools, no jobs, no event other than
@@ -15,9 +15,9 @@
 //!   ([`DormantContext::subject_data`]) — usually the same objects it registers in `start`.
 //! - The kernel calls those parts only for a tenant whose database has the module's tables (its migration
 //!   history): a database that never ran the module holds none of its data.
-//! - The tenant lifecycle covers the tables of turned-off modules by their declarations: deleting, exporting and
-//!   moving a tenant need nothing more from the module (`Manifest::retained_tables`,
-//!   `Manifest::control_plane_tables`, `Manifest::relocation`, `Manifest::migrations`). What the module keeps
+//! - The tenant lifecycle covers the tables of turned-off modules by their declarations: deleting and
+//!   exporting a tenant need nothing more from the module (`Manifest::retained_tables`,
+//!   `Manifest::control_plane_tables`, `Manifest::migrations`). What the module keeps
 //!   OUTSIDE the tenant's database and storage it deletes in a hook run before a tenant is erased for good
 //!   ([`DormantContext::before_tenant_erased`]).
 
@@ -33,7 +33,7 @@ use crate::tenancy::{DatabaseRegistry, TenantContext};
 /// What a turned-off module can use and register in [`Module::dormant`](super::Module::dormant).
 ///
 /// Boundary: a turned-off module reads its configuration and may open its own resources (e.g. its file store)
-/// only to export, delete and move personal data. Nothing registered here serves requests: no routes, MCP
+/// only to export and delete personal data. Nothing registered here serves requests: no routes, MCP
 /// tools, events other than [`USER_DELETED`](crate::privacy::USER_DELETED), no trait for other modules, and no
 /// jobs other than retention jobs ([`retention_job`](Self::retention_job)). [`tenancy`](Self::tenancy) hands out the whole database registry because a dormant part reads
 /// a tenant's database at call time; a dormant part uses it only to reach tenant databases and the shared file
@@ -50,7 +50,6 @@ pub struct DormantContext<'a> {
     pub(super) storage: &'a mut Option<SharedStorage>,
     pub(super) erase_hooks: &'a mut Vec<crate::tenancy::erasure::NamedEraseHook>,
     pub(super) jobs: &'a mut Vec<(&'static str, crate::job::JobRegistration)>,
-    pub(super) checks: &'a mut Vec<Arc<dyn crate::tenancy::RelocationCheck>>,
     pub(super) entitlements: crate::entitlement::EntitlementsHandle,
 }
 
@@ -65,8 +64,6 @@ pub(super) struct Started {
     pub erase_hooks: Vec<crate::tenancy::erasure::NamedEraseHook>,
     /// Their retention jobs.
     pub jobs: Vec<(&'static str, crate::job::JobRegistration)>,
-    /// Their checks of split / merge runs.
-    pub checks: Vec<Arc<dyn crate::tenancy::RelocationCheck>>,
 }
 
 /// The file store a turned-off module opened itself, with its opener of placement stores.
@@ -198,22 +195,6 @@ impl DormantContext<'_> {
         Ok(())
     }
 
-    /// The tenants' plans and usage (the same handle as `StartContext::kernel::<EntitlementsHandle>()`), e.g. for a
-    /// [`relocation_check`](Self::relocation_check) about a plan limit.
-    #[autoxide_macros::unstable_pub]
-    pub fn entitlements(&self) -> crate::entitlement::EntitlementsHandle {
-        self.entitlements.clone()
-    }
-
-    /// Registers a check of split / merge runs (the same
-    /// [`RelocationCheck`](crate::tenancy::RelocationCheck) it contributes in `start`): the module's rows still
-    /// move while it is off, so a rule about them still holds. Asked only when the source database has the module's
-    /// tables; the target may lack them.
-    #[autoxide_macros::unstable_pub]
-    pub fn relocation_check(&mut self, check: Arc<dyn crate::tenancy::RelocationCheck>) {
-        self.checks.push(Arc::new(CheckWhenInstalled { module: self.module, inner: check }));
-    }
-
     /// Registers what the module does before a tenant is erased for good (the same
     /// [`BeforeTenantErased`](crate::tenancy::BeforeTenantErased) it contributes in `start`), e.g. deleting call
     /// recordings still held by a provider. Called only for tenants whose database has the module's tables.
@@ -260,7 +241,6 @@ pub(super) fn start(
             storage: &mut started.storage,
             erase_hooks: &mut started.erase_hooks,
             jobs: &mut started.jobs,
-            checks: &mut started.checks,
             entitlements: entitlements.clone(),
         };
         module.module().dormant(&mut context).map_err(|error| {
@@ -277,26 +257,6 @@ pub(super) fn start(
         }
     }
     Ok(started)
-}
-
-/// One migrator per turned-off module (its own migrations only), keyed on the control database like the
-/// placements' migrator: a move applies them only where the module already has tables.
-pub(super) fn migrators(
-    dormant: &[super::Loaded],
-    keys: &crate::secret::KeyConfig,
-    tenancy: &DatabaseRegistry,
-) -> Result<Vec<(&'static str, crate::migration::Migrator)>, ModuleError> {
-    dormant
-        .iter()
-        .map(|module| {
-            let migrations = crate::migration::ModuleMigrations::of_manifest(module.manifest());
-            let migrator = crate::migration::Migrator::new(vec![migrations])
-                .map_err(|error| ModuleError::new(error.to_string()))?
-                .with_keys(keys.clone())
-                .keyed_on(tenancy.control());
-            Ok((module.name(), migrator))
-        })
-        .collect()
 }
 
 /// Whether the tables of module `module` exist in the database of `tenant` (it has the module's migration history).
@@ -318,97 +278,6 @@ struct WhenInstalled {
 struct EraseWhenInstalled {
     module: &'static str,
     inner: Arc<dyn crate::tenancy::BeforeTenantErased>,
-}
-
-/// Asks a turned-off module's check only when the source database has the module's tables: otherwise none of its
-/// rows move.
-struct CheckWhenInstalled {
-    module: &'static str,
-    inner: Arc<dyn crate::tenancy::RelocationCheck>,
-}
-
-#[async_trait::async_trait]
-impl crate::tenancy::RelocationCheck for CheckWhenInstalled {
-    fn applies(&self, kind: crate::tenancy::relocate::RelocationKind) -> bool {
-        self.inner.applies(kind)
-    }
-
-    async fn refusals(
-        &self,
-        context: &crate::tenancy::relocate::RelocationContext,
-    ) -> Result<Vec<Error>, Error> {
-        if context.source_has_module(self.module).await? {
-            self.inner.refusals(context).await
-        } else {
-            Ok(Vec::new())
-        }
-    }
-
-    async fn before_freeze(&self, tenant: &TenantContext) -> Result<bool, Error> {
-        if installed(self.module, tenant).await? {
-            self.inner.before_freeze(tenant).await
-        } else {
-            Ok(false)
-        }
-    }
-
-    async fn narrow(
-        &self,
-        context: &crate::tenancy::relocate::RelocationContext,
-    ) -> Result<crate::tenancy::relocate::Narrowed, Error> {
-        if context.source_has_module(self.module).await? {
-            self.inner.narrow(context).await
-        } else {
-            Ok(crate::tenancy::relocate::Narrowed::default())
-        }
-    }
-
-    async fn split_warnings(
-        &self,
-        context: &crate::tenancy::relocate::RelocationContext,
-    ) -> Result<Vec<crate::tenancy::relocate::RelocationWarning>, Error> {
-        if context.source_has_module(self.module).await? {
-            self.inner.split_warnings(context).await
-        } else {
-            Ok(Vec::new())
-        }
-    }
-
-    async fn complete_split(
-        &self,
-        context: &crate::tenancy::relocate::RelocationContext,
-        created: &crate::db::TenantTx,
-    ) -> Result<(), Error> {
-        if context.source_has_module(self.module).await? {
-            self.inner.complete_split(context, created).await
-        } else {
-            Ok(())
-        }
-    }
-
-    async fn complete_merge(
-        &self,
-        context: &crate::tenancy::relocate::RelocationContext,
-        receiving: &crate::db::TenantTx,
-    ) -> Result<(), Error> {
-        if context.source_has_module(self.module).await? {
-            self.inner.complete_merge(context, receiving).await
-        } else {
-            Ok(())
-        }
-    }
-
-    async fn keep_on_split(
-        &self,
-        context: &crate::tenancy::relocate::RelocationContext,
-        source: &crate::db::TenantTx,
-    ) -> Result<(), Error> {
-        if context.source_has_module(self.module).await? {
-            self.inner.keep_on_split(context, source).await
-        } else {
-            Ok(())
-        }
-    }
 }
 
 #[async_trait::async_trait]

@@ -59,6 +59,9 @@ pub(crate) mod kind;
 /// fails is recorded in the run instead), so a few retries are enough.
 const RUN_ATTEMPTS: i32 = 10;
 
+/// How long one run may take: a placement's migrations may rewrite large tables.
+pub(crate) const JOB_LIMIT: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
 /// How long the job waits for another process that holds the migration lock before trying again later.
 const JOB_LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -177,14 +180,14 @@ impl Job for MigratePlacements {
 /// Migrates placements through the API.
 pub(crate) struct MigrationRuns {
     registry: DatabaseRegistry,
-    setup: super::moves::MoveSetup,
+    setup: super::setup::TenantSetup,
     jobs: JobQueue,
 }
 
 impl MigrationRuns {
     pub(crate) fn new(
         registry: DatabaseRegistry,
-        setup: super::moves::MoveSetup,
+        setup: super::setup::TenantSetup,
         jobs: JobQueue,
     ) -> Self {
         MigrationRuns { registry, setup, jobs }

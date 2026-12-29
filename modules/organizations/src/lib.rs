@@ -68,7 +68,6 @@ struct OrganizationsModule {
 // gì cần service (route, tool MCP, seed khách mới, trait cho module khác).
 impl Module for OrganizationsModule {
     fn manifest(&self) -> Manifest {
-        use autoxide_kernel::tenancy::Relocation;
         use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
         use autoxide_kernel::unstable::tenancy::TablePolicy;
         let navigation = Navigation::default()
@@ -87,17 +86,6 @@ impl Module for OrganizationsModule {
         // Module nền: không gói nào tắt được.
         .always_enabled()
         .navigation(navigation)
-        // Tách / gộp khách.
-        .relocation(
-            Relocation::new()
-                .copy_on_split(&["organizations_unit_type"])
-                .table("organizations_unit", TablePolicy::OrgTree { id: "id", parent: "parent_id" })
-                .by_org(&["organizations_setting"])
-                // Nhóm nút: nhóm chép sang khách mới khi tách (nhập khi gộp), thành viên đi theo
-                // nút của nó.
-                .copy_on_split(&["organizations_group"])
-                .table("organizations_group_member", TablePolicy::ByOrg { column: "org_id" }),
-        )
         .migrations(migration::all)
         .records([
             RecordInfo::of::<entity::Unit>(),

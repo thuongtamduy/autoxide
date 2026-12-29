@@ -547,7 +547,7 @@ impl StartContext<'_> {
     /// It is also the one way to plug into the kernel's extension points: initial data for a new tenant
     /// (`dyn TenantSeed`), sandbox copy (`dyn SandboxCopy`), personal data
     /// (`dyn PersonalData`, `dyn SubjectData`), data processors (`dyn DataProcessors`), checks of a setting's
-    /// new value (`dyn SettingGuard`), relocation switch hooks (`dyn SwitchHook`),
+    /// new value (`dyn SettingGuard`),
     /// the answer to "is this queued mail still wanted" (`dyn MailRecheck`),
     /// what a content scanner may read (`dyn ContentSource`),
     /// work inbox, find and connection probes — see the table in the `module::contribute` source,

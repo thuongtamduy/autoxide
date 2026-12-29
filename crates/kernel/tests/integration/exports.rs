@@ -50,7 +50,7 @@ const EXPORT_FILTERS: [ExportFilter; 5] = [
     // `LabItems` trả lỗi có chép giá trị của `name`.
     ExportFilter::choice(
         "fails",
-        &["refused", "built", "code", "broken", "down", "moving", "put_off"],
+        &["refused", "built", "code", "broken", "down", "put_off"],
         "How it fails.",
     ),
 ];
@@ -86,7 +86,6 @@ fn repeating(how: &str, value: &str) -> Error {
             .with_param("name", value),
         "built" => Error::conflict("lab.odd", format!("Item {value} is odd.")),
         "code" => Error::conflict(format!("lab.{value}"), "Odd."),
-        "moving" => Error::conflict("tenant_moving", format!("{value} is moving")),
         "put_off" => Error::conflict("lab.wait", format!("{value} waits"))
             .with_source(Deferred::by(std::time::Duration::from_secs(600))),
         "broken" => Error::internal(format!("cannot read {value}")),

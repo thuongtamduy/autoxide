@@ -1,4 +1,4 @@
-//! Xoay khoá gốc đi trọn: kernel niêm phong lại mọi cột module khai (`Relocation::sealed` / `sealed_when`) và URL
+//! Xoay khoá gốc đi trọn: kernel niêm phong lại mọi cột module khai (`Manifest::sealed` / `sealed_when`) và URL
 //! placement, theo lô, chạy lại được; rồi báo khoá `AUTOXIDE_SECRET_KEY_PREVIOUS` còn được cần ở đâu. Giá trị khoá lạ
 //! niêm phong thì dừng, nêu bảng và cột. Chạy trên cả SQLite và Postgres.
 
@@ -11,7 +11,7 @@ use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Plan, Table};
 use autoxide_kernel::module::{Manifest, Module};
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::tenancy::{Relocation, TenantId};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::config::{Config, ConfigSource};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::{
@@ -51,17 +51,15 @@ impl autoxide_kernel::migration::Migration for CreateVault {
     }
 }
 
-/// Module giả giữ secret niêm phong theo khách, khai cột cho tách / gộp — và nhờ đó cho việc niêm phong lại.
+/// Module giả giữ secret niêm phong theo khách, khai cột cho việc niêm phong lại.
 struct Vault;
 
 impl Module for Vault {
     fn manifest(&self) -> Manifest {
-        Manifest::new("vault", "").migrations(|| vec![Box::new(CreateVault)]).relocation(
-            Relocation::new()
-                .stay(&["vault_items"])
-                .sealed("vault_items", "secret", PURPOSE, "id")
-                .sealed_when("vault_items", "note", PURPOSE, "id", "private"),
-        )
+        Manifest::new("vault", "")
+            .migrations(|| vec![Box::new(CreateVault)])
+            .sealed("vault_items", "secret", PURPOSE, "id")
+            .sealed_when("vault_items", "note", PURPOSE, "id", "private")
     }
 }
 
@@ -454,51 +452,12 @@ async fn reseal_hong_khong_danh_dau_khoa_cu() {
         assert_eq!(error.code(), "kernel.reseal_unknown_key", "{error}");
         start(test, &[("AUTOXIDE_SECRET_KEY", OLD_KEY)]).await.key.check_current().await.unwrap();
 
-        // Lượt dời khách đang chạy: từ chối, không dấu.
+        // Hết giá trị niêm phong bằng khoá lạ: lượt chạy thành công mới đánh dấu.
         let delete = Query::delete()
             .from_table(Alias::new("vault_items"))
             .and_where(Expr::col(Alias::new("id")).eq(lost_id))
             .to_owned();
         new.database.write().execute(&delete).await.unwrap();
-        let now = autoxide_kernel::time::Timestamp::now();
-        let moving = Query::insert()
-            .into_table(Alias::new("kernel_tenant_moves"))
-            .columns(
-                [
-                    "id",
-                    "tenant_id",
-                    "from_placement_id",
-                    "to_placement_id",
-                    "keep_source",
-                    "state",
-                    "tables",
-                    "moving_since",
-                    "created_at",
-                    "updated_at",
-                ]
-                .map(Alias::new),
-            )
-            .values_panic([
-                Uuid::now_v7().into(),
-                Uuid::now_v7().into(),
-                Uuid::now_v7().into(),
-                Uuid::now_v7().into(),
-                false.into(),
-                "copying".into(),
-                "[]".into(),
-                now.into(),
-                now.into(),
-                now.into(),
-            ])
-            .to_owned();
-        new.database.write().execute(&moving).await.unwrap();
-        let error = new.key.reseal_stored(&new.registry, &columns).await.unwrap_err();
-        assert_eq!(error.code(), "kernel.stored_root_key_busy", "{error}");
-        start(test, &[("AUTOXIDE_SECRET_KEY", OLD_KEY)]).await.key.check_current().await.unwrap();
-
-        // Hết lượt dời khách: lượt chạy thành công mới đánh dấu.
-        let done = Query::delete().from_table(Alias::new("kernel_tenant_moves")).to_owned();
-        new.database.write().execute(&done).await.unwrap();
         new.key.reseal_stored(&new.registry, &columns).await.unwrap();
         assert_retired(
             start(test, &[("AUTOXIDE_SECRET_KEY", OLD_KEY)]).await.key.check_current().await,

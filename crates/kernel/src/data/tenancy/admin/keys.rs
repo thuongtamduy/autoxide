@@ -14,13 +14,13 @@ impl TenantAdmin {
     /// with `tenant_provisioning_busy` while the tenant is provisioned, erased or reseeded.
     pub async fn init_key(&self, id: TenantId) -> Result<KeyCheck, Error> {
         let keys = self.data_keys().ok_or_else(key_store_not_configured)?;
-        let database = |placement| self.registry.placement_database(placement);
         // Khách nền tảng không bao giờ bị xoá, và ở chế độ một khách không có sổ khách.
         if id == DEFAULT_TENANT {
             return keys.init_tenant(self.registry.default_tenant().database(), id).await;
         }
         let row = self.latest(id.as_uuid()).await?;
-        let at = database(PlacementId::from_uuid(row.placement_id)).await?;
+        let at =
+            self.registry.placement_database(PlacementId::from_uuid(row.placement_id)).await?;
         // Đã ghi nhận khoá: lần khởi tạo chỉ kiểm, không ghi gì.
         if keys.tenant_key_state(&at, id).await? != TenantKeyState::None {
             return keys.init_tenant(&at, id).await;
@@ -34,9 +34,6 @@ impl TenantAdmin {
             if !lease::take(control, id.as_uuid(), holder, &ANY_STATUS).await? {
                 return Err(errors::tenant_provisioning_busy());
             }
-            // Khách vừa dời xong trước khi bị giữ thì khoá thuộc về chỗ mới.
-            let row = self.latest(id.as_uuid()).await?;
-            let at = database(PlacementId::from_uuid(row.placement_id)).await?;
             tokio::time::timeout(LEASE / 2, keys.init_tenant(&at, id))
                 .await
                 .unwrap_or_else(|_| Err(errors::tenant_provisioning_lost()))

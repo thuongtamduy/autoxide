@@ -397,7 +397,7 @@ impl PlanService {
         Ok(plan.id)
     }
 
-    /// Tenant `id_or_slug`, which must exist and be neither deleted nor merged into another tenant (an `abandoned`
+    /// Tenant `id_or_slug`, which must exist and not be deleted (an `abandoned`
     /// tenant is found: its plan can be read and taken off, [`Self::assign`] refuses it).
     pub(crate) async fn tenant(&self, id_or_slug: &str) -> Result<TenantId, Error> {
         let plane = self.plane();
@@ -408,11 +408,8 @@ impl PlanService {
             Err(_) => query.filter(TenantRow::SLUG.eq(id_or_slug.to_owned())).one().await?,
         };
         match found {
-            // Khách đã xoá hay đã gộp vào khách khác không nhận gói nữa (job bảo trì gỡ gói của họ).
-            Some(row)
-                if row.status != TenantStatus::Deleted.as_str()
-                    && row.status != TenantStatus::Merged.as_str() =>
-            {
+            // Khách đã xoá không nhận gói nữa (job bảo trì gỡ gói của họ).
+            Some(row) if row.status != TenantStatus::Deleted.as_str() => {
                 Ok(TenantId::from_uuid(row.id))
             }
             _ => Err(crate::tenancy::errors::tenant_not_found(id_or_slug)),
@@ -575,14 +572,14 @@ impl PlanService {
     }
 }
 
-/// The status of tenant row `row` when it can still be put on a plan; refused when the tenant is gone (deleted or
-/// merged: `tenant_not_found`) or set aside to be deleted (`tenant_status_final`).
+/// The status of tenant row `row` when it can still be put on a plan; refused when the tenant is gone (deleted:
+/// `tenant_not_found`) or set aside to be deleted (`tenant_status_final`).
 fn still_live(row: Option<&TenantRow>, tenant: TenantId) -> Result<String, Error> {
     let Some(row) = row else {
         return Err(crate::tenancy::errors::tenant_not_found(&tenant.to_string()));
     };
     match TenantStatus::parse(&row.status) {
-        Some(TenantStatus::Deleted | TenantStatus::Merged) => {
+        Some(TenantStatus::Deleted) => {
             Err(crate::tenancy::errors::tenant_not_found(&tenant.to_string()))
         }
         Some(found) if found.is_final() => {

@@ -185,7 +185,7 @@ impl NotificationsService {
             request = request.after(after);
         }
         let page = match holders.reach(tenant, &query, &request).await {
-            // Một đơn vị rời khách sau lúc xếp hàng (tách khách): bỏ đơn vị đó, người của các đơn vị còn lại vẫn nhận. Lúc
+            // Một đơn vị rời cây sau lúc xếp hàng: bỏ đơn vị đó, người của các đơn vị còn lại vẫn nhận. Lúc
             // xếp hàng thì vẫn là lỗi 404 cho bên gọi.
             Err(error) if error.code() == ORG_NOT_FOUND => {
                 let query = still_here(tenant, query).await?;

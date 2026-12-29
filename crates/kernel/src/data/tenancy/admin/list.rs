@@ -20,8 +20,7 @@ impl TenantAdmin {
                 problems.push(FieldError::new(
                     "status",
                     "invalid",
-                    "must be one of provisioning, active, suspended, maintenance, moving, abandoned, merged, \
-                     deleted",
+                    "must be one of provisioning, active, suspended, abandoned, deleted",
                 ));
             }
             select = select.filter(TenantRow::STATUS.eq(status.clone()));

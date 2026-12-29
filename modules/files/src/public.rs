@@ -13,8 +13,6 @@
 //!   phạm vi của khách đó, nên ID file của khách A ghép với tiền tố khách B chỉ tìm ở B, không thấy gì. Địa chỉ không
 //!   đổi khi đánh dấu lại (không có token ngẫu nhiên). Không có danh sách file công khai; đoán ID không khả thi (UUIDv7:
 //!   74 bit ngẫu nhiên, ít nhất 32 bit kể cả với file tạo cùng mili giây).
-//! - Tách / gộp khách: địa chỉ cũ vẫn mở file ở khách đang giữ nó (`TenantDirectory::link_tenants`,
-//!   [`addressed`](FileService::addressed)).
 //! - Không phục vụ (404 `files.public_file_not_found`, cùng một câu trả lời — không lộ file có tồn tại không): không
 //!   công khai, bị giữ lại vì bản ghi đang ẩn (`takedown.rs`), trong thùng rác, đã xoá, khách khác, chưa quét sạch
 //!   (đang chờ, nhiễm, quét hỏng). Vào thùng rác hay bị cách ly thì dấu công khai bị xoá luôn (`share::close_public_access`): khôi phục không công khai lại.
@@ -249,20 +247,15 @@ impl FileService {
         }
     }
 
-    /// Dòng file `id` ở khách `tenant` (cả trong thùng rác, cả không công khai) nếu khách đó trả lời cho địa chỉ công khai
-    /// mà khách `issuer` đã cấp. `None`: khách này không có file, hay dòng ở đây là bản chép trong khi `issuer` giữ bản của
-    /// mình — `issuer` xoá bản đó rồi thì địa chỉ của nó hết hiệu lực, không mở nhờ bản của khách khác. Một câu đọc, dùng
-    /// luôn cho lần tải.
+    /// Dòng file `id` ở khách `tenant` (cả trong thùng rác, cả không công khai). Một câu đọc, dùng luôn cho lần tải.
     pub(crate) async fn addressed(
         &self,
         tenant: &TenantContext,
-        issuer: TenantId,
         id: Uuid,
     ) -> Result<Option<FileRecord>, Error> {
         // Bản MỚI NHẤT: thôi công khai, vào thùng rác, quét lại ra nhiễm có hiệu lực ngay (bản sao đọc trễ thì không).
         let read = tenant.db().read_latest();
-        let found = read.find::<FileRow>().with_deleted().filter(FileRow::ID.eq(id)).one().await?;
-        Ok(found.filter(|file| tenant.id() == issuer || !file.copy_of(issuer)))
+        read.find::<FileRow>().with_deleted().filter(FileRow::ID.eq(id)).one().await
     }
 
     /// Test: tải file `id` như qua địa chỉ mà chính `tenant` cấp.
@@ -275,7 +268,7 @@ impl FileService {
         range: &RangeRequest,
         unchanged: impl FnOnce(&str) -> bool,
     ) -> Result<Option<Download>, Error> {
-        let file = self.addressed(tenant, tenant.id(), id).await?;
+        let file = self.addressed(tenant, id).await?;
         let file = file.ok_or_else(public_file_not_found)?;
         self.download_public(tenant, file, variant, range, unchanged).await
     }

@@ -1,11 +1,11 @@
-//! Tenants that are gone (`deleted`, `merged` into another tenant, or `abandoned`: set aside to be deleted, never
+//! Tenants that are gone (`deleted`, or `abandoned`: set aside to be deleted, never
 //! serving again): their assignment and usage ledger are taken away, as erasing a tenant does in its own
-//! transaction. A merge leaves the rows behind (the tenant row stays as a tombstone); without this, the merged tenant
-//! would keep a plan "in use" forever (the plan could not be deleted), and the upkeep would keep reconciling and
+//! transaction. Setting a tenant aside leaves the rows behind; without this, it would
+//! keep a plan "in use" forever (the plan could not be deleted), and the upkeep would keep reconciling and
 //! listing a tenant that no longer serves.
 //!
 //! Run by the upkeep job (every gone tenant still holding rows) and before a plan is deleted (gone tenants on that
-//! plan), so a merge never blocks deleting the plan it was on.
+//! plan), so a gone tenant never blocks deleting the plan it was on.
 //!
 //! A gone tenant that still has a live sandbox keeps its rows until the sandbox is removed: the sandbox takes the
 //! entitlements of the tenant it copies, and forgetting them would leave the sandbox unlimited. The status is read
@@ -26,17 +26,11 @@ use crate::tenancy::{TenantId, TenantStatus};
 
 /// Statuses of a tenant that no longer serves and whose plan rows go away (the final statuses,
 /// [`TenantStatus::is_final`]).
-const GONE: [TenantStatus; 3] =
-    [TenantStatus::Deleted, TenantStatus::Merged, TenantStatus::Abandoned];
+const GONE: [TenantStatus; 2] = [TenantStatus::Deleted, TenantStatus::Abandoned];
 
 /// Statuses of a sandbox that still exists (it may serve again).
-const LIVE: [TenantStatus; 5] = [
-    TenantStatus::Provisioning,
-    TenantStatus::Active,
-    TenantStatus::Suspended,
-    TenantStatus::Maintenance,
-    TenantStatus::Moving,
-];
+const LIVE: [TenantStatus; 3] =
+    [TenantStatus::Provisioning, TenantStatus::Active, TenantStatus::Suspended];
 
 impl PlanService {
     /// Takes away the assignment and the usage ledger of every gone tenant that still has them (only the gone

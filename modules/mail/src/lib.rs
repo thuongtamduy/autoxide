@@ -75,7 +75,6 @@ use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
-use autoxide_kernel::tenancy::Relocation;
 use autoxide_kernel::unstable::connections::ConnectionProbe;
 use autoxide_kernel::unstable::content::ContentField;
 
@@ -122,21 +121,6 @@ impl Module for MailModule {
             RecordInfo::of::<private::entity::PrivateRecipient>(),
             RecordInfo::of::<private::entity::PrivateBlock>(),
         ])
-        // `mail_private_recipients` ở lại cùng job của nó: tách khách thì job không đi theo (kernel chỉ chờ job tới hạn
-        // chạy xong), chạy tiếp ở khách nguồn; gộp thì kernel đưa job chưa xong vào dead-letter. `mail_private_blocks`
-        // như sổ dội (HMAC theo khoá của khách nguồn).
-        // Nhật ký thư như sổ dội: mã băm người nhận dùng khoá của khách nguồn, gộp sang khách khác thì không tra được nữa —
-        // ở lại khách nguồn khi tách, bỏ khi gộp.
-        .relocation(Relocation::new().ephemeral(&[
-            "mail_bounces",
-            "mail_throttle",
-            "mail_messages",
-            "mail_private_recipients",
-            "mail_private_blocks",
-        ])
-        // Thư chờ gửi lại: địa chỉ bị chặn và nhật ký thư không sang khách nào, nên thư cũng không — gửi từ khách nhận thì
-        // có thể tới người đã từ chối thư.
-        .ephemeral_jobs(&[service::SEND, accept::ACCEPT]))
         // Thư riêng tư (nhật ký riêng, dấu chặn): người quản trị của khách không được biết người nhận — không vào bản
         // xuất dữ liệu khách.
         .unexported_tables(["mail_private_recipients", "mail_private_blocks"])

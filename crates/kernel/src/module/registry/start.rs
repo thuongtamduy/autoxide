@@ -193,7 +193,6 @@ impl Modules {
             self.modules.iter().map(|module| module.name()).collect(),
             self.dormant.iter().map(|module| module.name()).collect(),
         );
-        let migrator = self.migrator().map_err(|error| ModuleError(error.to_string()))?;
         let placements = crate::tenancy::Placements::new(
             registry.clone(),
             self.migrator().map_err(|error| ModuleError(error.to_string()))?,
@@ -232,191 +231,88 @@ impl Modules {
                 retained_keys.push(purpose);
             }
         }
-        // Cột secret khai thêm: chỉ trên bảng của chính module (`<module>_…`).
+        // Bảng khai kèm một tính chất (cột secret, cột niêm phong, bảng quyết quyền): chỉ bảng của chính module
+        // (`<module>_…`).
         let mut secret_columns = Vec::new();
+        let mut sealed = Vec::new();
+        let mut access_scoped = Vec::new();
         for module in every() {
-            for (table, column) in module.manifest().secret_columns {
-                if !table.starts_with(&format!("{}_", module.name())) {
-                    return Err(ModuleError(format!(
-                        "module `{}` declares secret column `{table}.{column}` of a table that is not its own",
+            let manifest = module.manifest();
+            let foreign = |what: &str, table: &str| {
+                let own = table.starts_with(&format!("{}_", module.name()));
+                (!own).then(|| {
+                    ModuleError(format!(
+                        "module `{}` declares {what} of a table that is not its own",
                         module.name()
-                    )));
+                    ))
+                })
+            };
+            for (table, column) in manifest.secret_columns {
+                if let Some(error) = foreign(&format!("secret column `{table}.{column}`"), table) {
+                    return Err(error);
                 }
                 secret_columns.push((table, column));
             }
+            for place in manifest.sealed {
+                let what = format!("sealed column `{}.{}`", place.table, place.column);
+                if let Some(error) = foreign(&what, place.table) {
+                    return Err(error);
+                }
+                sealed.push(place);
+            }
+            for table in manifest.access_scoped {
+                if let Some(error) = foreign(&format!("access-scoped rows `{table}`"), table) {
+                    return Err(error);
+                }
+                access_scoped.push(table);
+            }
         }
-        // Bảng không xuất: chỉ bảng chính module khai chính sách tách / gộp. Kiểm tiền tố `<module>_` thôi thì module `a`
-        // giấu được bảng `a_b_x` của module `a_b`, và gõ sai tên thì bảng vẫn bị xuất mà không ai biết; chính sách tách /
-        // gộp thì phải phủ đúng mọi bảng thật của khách (test của binary chặn bảng thiếu), nên tên ở đó là tên thật.
+        // Bảng không xuất: chỉ bảng của record hay bảng phụ (event, job…) của chính module. Kiểm tiền tố `<module>_` thôi
+        // thì module `a` giấu được bảng `a_b_x` của module `a_b`, và gõ sai tên thì bảng vẫn bị xuất mà không ai biết;
+        // record thì được đối chiếu với schema thật, nên tên ở đó là tên thật.
         let mut unexported_tables = Vec::new();
         for module in every() {
             let manifest = module.manifest();
+            let helpers = crate::migration::helper_table_names(module.name());
             for table in manifest.unexported_tables {
-                if !manifest.relocation.tables().iter().any(|(own, _)| *own == table) {
+                let own = manifest.records.iter().any(|record| record.table == table)
+                    || helpers.iter().any(|helper| helper == table);
+                if !own {
                     return Err(ModuleError(format!(
-                        "module `{}` leaves table `{table}` out of exports, but it is not one of the tables its \
-                         relocation policy declares",
+                        "module `{}` leaves table `{table}` out of exports, but it is not the table of one of its \
+                         records (`Manifest::records`) or one of its helper tables",
                         module.name()
                     )));
                 }
                 unexported_tables.push(table);
             }
         }
-        // Bảng đi theo bảng không xuất tự ẩn theo, không bắt module nhớ khai (tới khi không thêm được, mọi tầng):
-        // - bản xuất dữ liệu khách bỏ bảng `follow` (dòng con của dòng ẩn) và bảng `handled_by` (dẫn xuất từ nó: đầu
-        //   chuỗi băm, bộ đếm);
-        // - góc nhìn của khách về lượt tách / gộp bỏ thêm bảng `referenced` bởi bảng ẩn: số dòng chép theo bảng ẩn lộ số
-        //   dòng của bảng ẩn. Bảng `referenced` là thực thể riêng (tài khoản…): vẫn vào bản xuất.
-        let policies: Vec<(&'static str, crate::tenancy::relocate::TablePolicy)> =
-            every().flat_map(|module| module.manifest().relocation.tables().to_vec()).collect();
-        let withheld_tables = follow_hidden(unexported_tables.clone(), &policies, true);
-        let unexported_tables = follow_hidden(unexported_tables, &policies, false);
         let mut control_plane = self.control_plane_tables();
         control_plane
             .extend(self.dormant.iter().flat_map(|module| module.manifest().control_plane_tables));
-        // Chính sách tách / gộp: bảng thuộc chính module, không khai hai lần.
-        let mut policies = crate::tenancy::relocate::Policies::collect(
-            every().map(|module| (module.name(), module.manifest().relocation)).collect(),
-        )
-        .map_err(|problems| ModuleError(problems.join("; ")))?;
-        // Hook của bước chuyển cần service nên đóng góp trong `start`; module đang nghỉ không `start` nên không có.
-        let hooks = self.apis.contributions::<dyn crate::tenancy::SwitchHook>();
-        policies.add_switch_hooks(hooks);
-        policies.add_checks(self.apis.contributions::<dyn crate::tenancy::RelocationCheck>());
-        // Module đang nghỉ: bảng của nó vẫn đi theo lượt tách / gộp, nên kiểm của nó vẫn được hỏi.
-        policies.add_checks(dormant_started.checks);
-        // Luồng thay đổi của đồng bộ ngoại tuyến: tách / gộp ghi mốc "đồng bộ lại từ đầu" vào đó.
-        policies.add_sync_tables(
-            every()
-                .filter(|module| !module.manifest().unstable.sync_resources.is_empty())
-                .map(|module| crate::sync::table_name(module.name())),
-        );
-        // Loại job module bật đăng ký, trừ job của lịch (của cả database, không của khách nào): test nêu loại chưa khai.
-        for module in &self.modules {
-            let scheduled: Vec<&str> =
-                module.manifest().schedules.iter().map(|schedule| schedule.kind).collect();
-            let kinds = module.registered().jobs.iter().map(|job| job.kind());
-            policies.add_job_kinds(kinds.filter(|kind| !scheduled.contains(kind)));
-        }
-        // Hàng đợi của module tắt: chỉ job dọn theo hạn còn chạy ở đó; bước rút hàng đợi chỉ chờ những job đó.
-        for module in &self.dormant {
-            let kinds = self
-                .dormant_jobs
-                .iter()
-                .filter(|(owner, _)| *owner == module.name())
-                .map(|(_, job)| job.kind())
-                .collect();
-            policies.add_dormant(module.name(), kinds);
-        }
-        // Job mỗi khách của lịch, và job đối chiếu sau khi module tắt: kernel xếp nên kernel biết chúng đi theo thế nào.
-        for module in every() {
-            let manifest = module.manifest();
-            let each_tenant = manifest.schedules.iter().filter(|one| one.is_for_each_tenant());
-            policies.add_kernel_jobs(
-                each_tenant.map(|schedule| schedule.kind),
-                manifest.after_missed_events,
-            );
-        }
-        let dormant = crate::module::dormant::migrators(&self.dormant, &self.keys, registry)?;
         // Hook trước khi xoá khách: của module bật (đóng góp trong `start`) rồi của module tắt.
         let mut erase_hooks = self.per_module::<dyn crate::tenancy::BeforeTenantErased>()?;
         erase_hooks.extend(dormant_started.erase_hooks);
-        let every_dormant: Vec<&str> = self.dormant.iter().map(|module| module.name()).collect();
+        let every_dormant: Vec<&'static str> = self.dormant.iter().map(|module| module.name()).collect();
         let backup_migrator = self
             .migrator_with(&every_dormant)
             .map_err(|error| ModuleError(error.to_string()))?
             .keyed_on(registry.control());
-        self.moves.fill(crate::tenancy::moves::Setup {
+        self.setup.fill(crate::tenancy::setup::Setup {
             modules: self.names(),
             control_plane,
-            migrator,
             backup_migrator,
             placements,
             retained,
             retained_keys,
             secret_columns,
             unexported_tables,
-            withheld_tables,
-            policies,
-            dormant,
+            sealed,
+            access_scoped,
+            dormant: every_dormant,
             erase_hooks,
         });
         self.backlog.fill(self.job_modules(), self.events.modules());
         Ok(())
-    }
-}
-
-/// `hidden` and every table that follows one of them (at any depth): `follow` a hidden table or `handled_by` one (rows
-/// derived from its rows), and with `counted` also `referenced` by one (its row count in a split / merge plan follows the
-/// hidden table's rows; its rows are data of their own and stay in the export).
-fn follow_hidden(
-    mut hidden: Vec<&'static str>,
-    policies: &[(&'static str, crate::tenancy::relocate::TablePolicy)],
-    counted: bool,
-) -> Vec<&'static str> {
-    use crate::tenancy::relocate::TablePolicy;
-    loop {
-        let before = hidden.len();
-        for (table, policy) in policies {
-            if hidden.contains(table) {
-                continue;
-            }
-            let follows = match policy {
-                TablePolicy::FollowParent { parent_table, .. }
-                | TablePolicy::FollowLeaving { parent_table, .. } => hidden.contains(parent_table),
-                TablePolicy::Referenced { by_table, .. } | TablePolicy::HeldBy { by_table, .. } => {
-                    counted && hidden.contains(by_table)
-                }
-                // Số dòng chép lên từ nút trên lộ số dòng ẩn trỏ tới chúng.
-                TablePolicy::SharedFromAbove { used_by, .. } => {
-                    counted && used_by.iter().any(|(table, _)| hidden.contains(table))
-                }
-                // Bảng dẫn xuất xử lý cùng bảng ẩn (đầu chuỗi băm, bộ đếm…): lộ số dòng của nó ở cả hai nơi.
-                TablePolicy::HandledBy { by } => hidden.contains(by),
-                _ => false,
-            };
-            if follows {
-                hidden.push(table);
-            }
-        }
-        if hidden.len() == before {
-            return hidden;
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::follow_hidden;
-    use crate::tenancy::relocate::TablePolicy;
-
-    // Bản xuất kéo theo chuỗi `follow` và bảng `handled_by` (mọi tầng); góc nhìn tách / gộp kéo thêm `referenced` (và bảng
-    // `follow` những bảng đó); bảng khác giữ nguyên.
-    #[test]
-    fn bang_di_theo_bang_an_an_theo() {
-        let follow = |parent| TablePolicy::FollowParent {
-            parent_table: parent,
-            column: "p",
-            parent_column: "id",
-        };
-        let policies = vec![
-            ("x_items", follow("x_private")),
-            ("x_notes", follow("x_items")),
-            (
-                "x_people",
-                TablePolicy::Referenced { by_table: "x_private", by_column: "p", column: "id" },
-            ),
-            ("x_people_tags", follow("x_people")),
-            ("x_head", TablePolicy::HandledBy { by: "x_private" }),
-            ("x_other", TablePolicy::ByOrg { column: "org_id" }),
-        ];
-        let exported = follow_hidden(vec!["x_private"], &policies, false);
-        assert_eq!(exported, ["x_private", "x_items", "x_notes", "x_head"]);
-        let mut counted = follow_hidden(vec!["x_private"], &policies, true);
-        counted.sort_unstable();
-        assert_eq!(
-            counted,
-            ["x_head", "x_items", "x_notes", "x_people", "x_people_tags", "x_private"]
-        );
     }
 }

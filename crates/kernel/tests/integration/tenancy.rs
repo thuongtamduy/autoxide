@@ -227,7 +227,7 @@ async fn multi_tra_theo_id_slug_ten_mien_va_gioi_han_so_pool() {
             .execute(
                 &Query::update()
                     .table(Alias::new("kernel_tenants"))
-                    .value(Alias::new("status"), "maintenance")
+                    .value(Alias::new("status"), "provisioning")
                     .and_where(sea_orm::sea_query::Expr::col(Alias::new("slug")).eq("a"))
                     .to_owned(),
             )
@@ -236,7 +236,7 @@ async fn multi_tra_theo_id_slug_ten_mien_va_gioi_han_so_pool() {
         assert_eq!(registry.tenant(a).await.unwrap().status(), TenantStatus::Active, "cached");
         registry.invalidate(a);
         let refreshed = registry.tenant(a).await.unwrap();
-        assert_eq!(refreshed.status(), TenantStatus::Maintenance);
+        assert_eq!(refreshed.status(), TenantStatus::Provisioning);
         assert_eq!(ensure_serving(&refreshed).unwrap_err().code(), "tenant_maintenance");
         // Worker duyệt mọi placement.
         assert_eq!(registry.databases().await.unwrap().len(), 4);

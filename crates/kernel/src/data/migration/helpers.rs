@@ -97,6 +97,17 @@ pub fn drop_helper_tables(plan: &mut Plan, module: &str, tables: &[HelperTable])
     }
 }
 
+/// The names of every helper table the kernel may keep for `module` (whether or not the module creates them).
+pub(crate) fn helper_table_names(module: &str) -> [String; 5] {
+    [
+        crate::event::table_name(module),
+        crate::job::table_name(module),
+        crate::throttle::table_name(module),
+        crate::antispam::nonce::table_name(module),
+        crate::sync::table_name(module),
+    ]
+}
+
 /// A kernel upgrade of one helper table (see the top of the file). Its steps take the module whose table it upgrades.
 pub(crate) struct HelperUpgrade {
     /// `h0001_<what>`: the key in the history table of each module, never changed.

@@ -8,22 +8,23 @@
 //! từ bản 0.4 trở về trước không có lúc cấp, vẫn nhận). HMAC ký bằng khoá riêng của khách
 //! (`SecretKey::derive_for`), nên token của khách này mang sang khách khác không mở được. Không hạn dùng: thư cũ vẫn huỷ
 //! được (RFC 8058 khuyên link dùng được lâu); token chỉ làm được đúng một việc — tắt một loại email của một người —
-//! và gọi lại không đổi gì thêm. Khách cấp thư đã tách hay gộp: lời từ chối có hiệu lực ở MỌI khách đang giữ tài khoản đó
-//! mà dữ liệu đi ra từ khách cấp (`TenantDirectory::link_tenants`), vì cả hai bên của lượt tách đều gửi tiếp loại tin đó;
-//! khách tách ra trước lúc cấp thư thì không liên quan. Chỉ `POST`: trình quét link (GET) không huỷ thay người nhận (RFC 8058 §4).
+//! và gọi lại không đổi gì thêm. Token đúng chữ ký mà khách đang tạm ngừng hay nâng cấp thì trả lỗi của khách đó (403 / 503)
+//! để hộp thư gửi lại, không nói "link hỏng". Chỉ `POST`: trình quét link (GET) không huỷ thay người nhận (RFC 8058 §4).
 
 use std::sync::Arc;
 
-use autoxide_kernel::error::Error;
+use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::{NoContent, Path, Routes, State, endpoint};
 use autoxide_kernel::mail::Mail;
 use autoxide_kernel::response::Problem;
 use autoxide_kernel::routes;
 use autoxide_kernel::secret::{constant_time_eq, hex, hmac_sha256};
-use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::tenancy::{OptionalTenant, link_token};
+use autoxide_kernel::tenancy::{
+    DEFAULT_TENANT, OptionalTenant, TenantContext, TenantId, link_token, split_link_token,
+};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::ensure_serving;
 use uuid::Uuid;
 
 use crate::api::{Category, Channel, NotificationKind};
@@ -99,10 +100,9 @@ impl NotificationsService {
         request: Option<&TenantContext>,
         token: &str,
     ) -> Result<(), Error> {
-        let reason = &crate::cross_tenant::UNSUBSCRIBE;
-        let mut tenants =
-            self.directory.link_tenants(reason, request, token)?.ok_or_else(invalid)?;
-        let raw = tenants.raw();
+        let (named, raw) = split_link_token(token.trim()).ok_or_else(invalid)?;
+        let issuer =
+            named.or_else(|| request.map(TenantContext::id)).unwrap_or(DEFAULT_TENANT);
         let secret = self.secret.as_ref().ok_or_else(invalid)?;
         if ![RAW_LEN, RAW_LEN_UNDATED].contains(&raw.len())
             || !raw.bytes().all(|byte| byte.is_ascii_hexdigit())
@@ -114,8 +114,8 @@ impl NotificationsService {
         let (issued, tag) = rest.split_at(rest.len() - 32);
         let user = Uuid::try_parse(user).map_err(|_| invalid())?;
         let tag = tag.to_ascii_lowercase();
-        // Khoá của khách CẤP thư, kiểm một lần, trước khi mở khách nào: còn kiểm được cả khi khách đó đã gộp.
-        let keys = secret.verification_keys_for(tenants.issued_by(), PURPOSE).await?;
+        // Chữ ký kiểm trước khi mở khách: chỉ người cầm thư thật mới biết khách đó đang tạm ngừng hay nâng cấp.
+        let keys = secret.verification_keys_for(issuer, PURPOSE).await?;
         // Loại tin: trong các loại tắt được đã khai, loại có băm khớp VÀ chữ ký khớp với một khoá (khoá cũ còn nhận sau
         // khi đổi khoá gốc).
         let kind = self.kinds.all().into_iter().filter(has_unsubscribe).find(|kind| {
@@ -130,11 +130,7 @@ impl NotificationsService {
         let Some(kind) = kind else {
             return Err(invalid());
         };
-        if let Some(at) =
-            i64::from_str_radix(issued, 16).ok().and_then(Timestamp::from_unix_seconds)
-        {
-            tenants = tenants.issued_at(at);
-        }
+        let tenant = self.issuer_of(request, token, issuer).await?;
         // Máy chủ không có module tài khoản thì không có ai để tắt.
         let Some(users) = &self.users else {
             return Ok(());
@@ -144,27 +140,37 @@ impl NotificationsService {
             channel: Channel::Email.as_str().to_owned(),
             enabled: false,
         };
-        let mut served = false;
-        while let Some(tenant) = tenants.next().await? {
-            served = true;
-            // Tài khoản đã xoá (dữ liệu cá nhân đã xoá theo yêu cầu): không ghi lại tuỳ chọn gắn ID của họ; trả như thành
-            // công (không lộ tài khoản còn hay không).
-            if users.find(&tenant, user).await?.is_none() {
-                continue;
-            }
-            // Khách chỉ đọc vẫn ghi: từ chối nhận thư phải làm được bất cứ lúc nào (route đánh dấu
-            // `allowed_while_read_only`), nên không gọi `ensure_writable`.
-            let change = std::slice::from_ref(&change);
-            self.store_preferences(&tenant, user, Actor::system(), change).await?;
+        // Tài khoản đã xoá (dữ liệu cá nhân đã xoá theo yêu cầu): không ghi lại tuỳ chọn gắn ID của họ; trả như thành công
+        // (không lộ tài khoản còn hay không).
+        if users.find(&tenant, user).await?.is_none() {
+            return Ok(());
         }
-        // Một khách còn giữ tài khoản đang đóng băng (đang tách / gộp) hay tạm ngừng: báo lỗi để hộp thư gửi lại, không nói
-        // "xong" khi khách đó mở lại vẫn gửi. Ghi lại lần nữa ở khách đã tắt không đổi gì.
-        tenants.ensure_complete()?;
-        if !served {
-            return Err(invalid());
-        }
+        // Khách chỉ đọc vẫn ghi: từ chối nhận thư phải làm được bất cứ lúc nào (route đánh dấu
+        // `allowed_while_read_only`), nên không gọi `ensure_writable`.
+        let change = std::slice::from_ref(&change);
+        self.store_preferences(&tenant, user, Actor::system(), change).await?;
         tracing::info!(user_id = %user, kind = kind.key(), "notification email turned off from the mail");
         Ok(())
+    }
+
+    /// Khách `issuer` đã cấp token (chữ ký đã kiểm). Khách không phục vụ được lúc này: lỗi của chính nó.
+    async fn issuer_of(
+        &self,
+        request: Option<&TenantContext>,
+        token: &str,
+        issuer: TenantId,
+    ) -> Result<TenantContext, Error> {
+        let reason = &crate::cross_tenant::UNSUBSCRIBE;
+        if let Some((tenant, _)) = self.directory.resolve_link_token(reason, request, token).await? {
+            return Ok(tenant);
+        }
+        let gone = |error: Error| {
+            if error.kind() == ErrorKind::NotFound { invalid() } else { error }
+        };
+        let tenant = self.directory.open_other_tenant(issuer, reason).await.map_err(gone)?;
+        ensure_serving(&tenant).map_err(gone)?;
+        // Khách vẫn phục vụ: request đến từ trang trên tên miền của khách khác.
+        Err(invalid())
     }
 }
 
@@ -185,10 +191,9 @@ pub(crate) fn routes(service: Arc<NotificationsService>) -> Routes {
 /// `List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
 /// mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
 /// recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
-/// no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. After a split or a
-/// merge of that tenant it applies at every tenant that has the account. Works while the
-/// tenant is read-only: a person may refuse mail at any time. Only POST: a link
-/// scanner that GETs the address unsubscribes nobody.
+/// no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Works while the
+/// tenant is read-only: a person may refuse mail at any time. Only POST: a link scanner that GETs the address
+/// unsubscribes nobody.
 #[endpoint(
     post,
     path = "/public/unsubscribe/{token}",
@@ -198,8 +203,8 @@ pub(crate) fn routes(service: Arc<NotificationsService>) -> Routes {
     responses(
         (status = 204, description = "That kind of email is turned off for the recipient."),
         (status = 400, description = "The token is wrong, or names a tenant or a kind that no longer exists; code `notifications.unsubscribe_invalid`.", body = Problem),
-        (status = 403, description = "A tenant that has the account is suspended; code `tenant_suspended`.", body = Problem),
-        (status = 503, description = "A tenant that has the account does not serve for a moment; code `tenant_maintenance`. Send the request again.", body = Problem),
+        (status = 403, description = "The tenant is suspended; code `tenant_suspended`.", body = Problem),
+        (status = 503, description = "The tenant does not serve for a moment; code `tenant_maintenance`. Send the request again.", body = Problem),
     )
 )]
 async fn unsubscribe(
@@ -233,7 +238,7 @@ mod tests {
         let signed = signature(&key, user, "shop.shipped", "");
         assert_ne!(signed, signature(&key, user, "shop.paid", ""));
         assert_ne!(signed, signature(&[8u8; 32], user, "shop.shipped", ""));
-        // Lúc cấp nằm trong chữ ký: không ai sửa hay bỏ nó để với tới khách đã tách ra trước đó.
+        // Lúc cấp nằm trong chữ ký: không ai sửa hay bỏ nó.
         assert_ne!(signed, signature(&key, user, "shop.shipped", "6a0b1c2d"));
     }
 }

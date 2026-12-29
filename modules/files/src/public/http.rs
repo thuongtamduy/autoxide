@@ -163,24 +163,18 @@ async fn serve_public(
     // Khách CHỈ lấy từ token, không từ request (tên miền, header `Autoxide-Tenant`, credential, `Origin`): câu trả lời
     // chỉ phụ thuộc URL, nên cache dùng chung (CDN, khoá theo URL) không bao giờ trả bản của khách này cho request kia.
     // Token không tiền tố là khách mặc định. Token sai dạng, nêu khách không có / không phục vụ: như không công khai.
-    let mut tenants = public
+    let (tenant, raw) = public
         .tenants
-        .link_tenants(&PUBLIC_FILE_REASON, None, token)?
+        .resolve_link_token(&PUBLIC_FILE_REASON, None, token)
+        .await?
         .ok_or_else(public_file_not_found)?;
-    let id = Uuid::try_parse(tenants.raw()).map_err(|_| public_file_not_found())?;
-    // Mỗi khách cấp cho một file đúng một địa chỉ (dạng UUID chuẩn; khách mặc định không tiền tố), như `public_url_of`:
-    // không có bản sao dưới cách viết khác mà thôi công khai / xoá cache CDN bỏ sót.
-    if address_token(tenants.issued_by(), id) != token {
+    let id = Uuid::try_parse(raw).map_err(|_| public_file_not_found())?;
+    // Mỗi file đúng một địa chỉ (dạng UUID chuẩn; khách mặc định không tiền tố), như `public_url_of`: không có bản sao
+    // dưới cách viết khác mà thôi công khai / xoá cache CDN bỏ sót.
+    if address_token(tenant.id(), id) != token {
         return Err(public_file_not_found());
     }
-    // Khách đầu tiên có dòng của file quyết định, kể cả khi file ở đó không (còn) công khai: file đã sang khách khác
-    // (tách / gộp) thì khách cấp địa chỉ không còn dòng nào.
-    let (tenant, file) = loop {
-        let tenant = tenants.next().await?.ok_or_else(public_file_not_found)?;
-        if let Some(file) = public.service.addressed(&tenant, tenants.issued_by(), id).await? {
-            break (tenant, file);
-        }
-    };
+    let file = public.service.addressed(&tenant, id).await?.ok_or_else(public_file_not_found)?;
     // Không nhận `Range`: câu trả lời luôn là cả file (200 / 304), không có 206 / 416 mang `Cache-Control: public` mà
     // cache dùng chung giữ nhầm cho mọi người xem.
     let range = RangeRequest { head, ..RangeRequest::default() };

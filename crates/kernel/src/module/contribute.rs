@@ -1,6 +1,6 @@
 //! Contributions to the kernel's own extension points through [`StartContext::contribute`]: one registration call
 //! for every "many modules plug in an implementation" concept - [`TenantSeed`](crate::tenancy::TenantSeed),
-//! `SandboxCopy` (experimental), [`SwitchHook`](crate::tenancy::SwitchHook),
+//! `SandboxCopy` (experimental),
 //! [`PersonalData`](crate::privacy::PersonalData), [`SubjectData`](crate::privacy::SubjectData),
 //! [`DataProcessors`](crate::privacy::DataProcessors), [`SettingGuard`](crate::tenancy::SettingGuard), `WorkSource`,
 //! [`FinderSource`](crate::find::FinderSource),

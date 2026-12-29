@@ -88,7 +88,7 @@ pub struct Worker {
     last_cleanup: Mutex<Option<Instant>>,
     /// When jobs whose last attempt never recorded a result were last moved to the dead-letter queue.
     last_stranded: Mutex<Option<Instant>>,
-    /// Jobs of tenants being moved that were put back, with how many times (the wait grows).
+    /// Jobs of tenants being provisioned that were put back, with how many times (the wait grows).
     bounces: Arc<super::execute::Bounces>,
     /// Modules' sync change streams: expired rows are cleaned up in the same pass as job cleanup.
     sync: Vec<crate::sync::SyncLog>,

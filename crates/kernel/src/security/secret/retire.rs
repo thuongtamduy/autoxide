@@ -4,8 +4,7 @@
 //! opens what it sealed. It can go once nothing stored needs it: no value sealed with it (`sealed:v1:<id>:` in
 //! any text column of any database, also inside JSON) and no key wrapped with the installation key derived from
 //! it (`kek:v1:<id>:` in `kernel_data_keys` or in a key store file; every tenant key a database records must have
-//! its file in the key store, so a key store missing from the command's environment never passes). Refused while a
-//! tenant move, split or merge runs (rows travel between databases during the scan). The check reads every text
+//! its file in the key store, so a key store missing from the command's environment never passes). The check reads every text
 //! column: it is an operator step (`autoxide secrets remove-generated-key`), never on a request path.
 
 use std::path::Path;
@@ -17,7 +16,6 @@ use uuid::Uuid;
 use super::{SIGNING_KEY, SIGNING_KEY_RETIRED, SecretKey, read_key};
 use crate::database::Database;
 use crate::error::Error;
-use crate::tenancy::registry::homes::{MoveMark, moves};
 use crate::tenancy::{DatabaseRegistry, TenantId};
 use crate::time::Timestamp;
 
@@ -56,15 +54,10 @@ impl SecretKey {
         // Cùng giá trị với khoá đang cấu hình (người vận hành chép khoá cũ sang biến môi trường): không giá trị nào cần
         // riêng bản trong database.
         if stored.as_slice() != configured.as_slice() {
-            // Chuyển / tách / gộp khách chép dòng giữa các database trong lúc quét từng database một: một giá trị có
-            // thể rời database chưa quét sang database đã quét. Không gỡ khi có lượt đang chạy.
-            let mark = refuse_while_moving(control).await?;
             let uses = uses_of(registry, key_store, &stored).await?;
             if !uses.is_empty() {
                 return Err(in_use(&uses));
             }
-            // Lượt chuyển bắt đầu (kể cả đã xong) trong lúc quét: kiểm lại trước khi xoá.
-            refuse_if_moved_since(control, mark).await?;
         }
         // Dấu trước, xoá sau: dừng giữa chừng thì khoá vẫn còn (gọi lại là xong), không bao giờ có lúc không khoá
         // mà cũng không dấu. Chỉ xoá đúng giá trị vừa kiểm.
@@ -169,39 +162,6 @@ async fn scan_database(database: &Database, markers: &[String]) -> Result<Uses, 
         }
     }
     Ok(uses)
-}
-
-/// `kernel.stored_root_key_busy` while a tenant move, split or merge copies rows between databases; otherwise a mark
-/// to compare after a scan (one that started and ended during the scan may have carried a value from a database not
-/// scanned yet to one already scanned).
-pub(super) async fn refuse_while_moving(control: &Database) -> Result<MoveMark, Error> {
-    let now = moves(control).await?;
-    // Lượt dời đã bỏ cuộc cũng tính: bản dở ở nơi kia còn giá trị niêm phong bằng khoá cũ, và lượt đó còn chạy tiếp được.
-    let busy = now.running + now.given_up();
-    if busy > 0 {
-        return Err(busy_error(busy));
-    }
-    Ok(now.mark)
-}
-
-/// Like [`refuse_while_moving`], after a scan that started at `mark`: also refused when a move was recorded since.
-pub(super) async fn refuse_if_moved_since(control: &Database, mark: MoveMark) -> Result<(), Error> {
-    let now = moves(control).await?;
-    let busy = now.running + now.given_up();
-    if busy > 0 || now.mark != mark {
-        return Err(busy_error(Ord::max(busy, 1)));
-    }
-    Ok(())
-}
-
-fn busy_error(count: u64) -> Error {
-    Error::conflict(
-        "kernel.stored_root_key_busy",
-        "{count} tenant move(s), split(s) or merge(s) ran during the check: they copy stored values between \
-         databases, so what still needs an old root key cannot be told until they finish or are aborted. Try again \
-         then.",
-    )
-    .with_param("count", count)
 }
 
 /// Tenants whose key (not destroyed) the default key store keeps, as recorded on `database`: each key is a file in

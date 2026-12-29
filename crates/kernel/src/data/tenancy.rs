@@ -12,8 +12,6 @@
 //!   per request) or `multi`.
 //! - A tenant's own domains ([`TenantDomains`], `domains.rs`): verified with a TXT record; a request
 //!   to a verified domain goes straight to the tenant.
-//! - Moving a tenant between placements ([`TenantMoves`], `moves.rs`): `shared` ↔ `dedicated`, safe to rerun
-//!   after a failure midway.
 //! - The token in an email link that carries the tenant ([`link_token`], [`TenantDirectory::resolve_link_token`],
 //!   [`OptionalTenant`]): clicking a link on the main domain still reaches the right tenant.
 //!
@@ -32,22 +30,23 @@ pub(crate) mod dormant_seeds;
 pub(crate) mod erasure;
 pub(crate) mod errors;
 pub(crate) mod exports;
+mod fence;
+mod hold;
 pub(crate) mod lease;
 pub(crate) mod link_token;
 pub(crate) mod migration_runs;
-mod moved_links;
-pub(crate) mod moves;
 pub(crate) mod org_settings;
 pub(crate) mod org_tree;
 mod placement_health;
 pub(crate) mod placements;
 pub(crate) mod registry;
-pub(crate) mod relocate;
 pub(crate) mod request;
 mod request_domain;
 pub(crate) mod sandbox;
 pub(crate) mod settings;
+pub(crate) mod setup;
 pub(crate) mod status;
+pub(crate) mod stray_units;
 mod verified_domains;
 
 use crate::time::Timestamp;
@@ -66,9 +65,7 @@ pub use admin::TenantSeed;
 pub use caller_scope::{CallerScope, UnitScope};
 pub use directory::{CrossTenant, TenantDirectory};
 pub use link_token::{OptionalTenant, link_token, split_link_token};
-pub use moved_links::LinkTenants;
 pub use org_tree::{OrgTree, root_of};
-pub use relocate::{CombineRow, OnSplit, Relocation};
 pub use request_domain::RequestDomain;
 pub use settings::{
     ProposedSetting, SettingChanged, SettingGuard, SettingValue, SiteLinks, TenantSetting,
@@ -94,15 +91,11 @@ pub(crate) fn placement_health(
 ) -> std::sync::Arc<dyn crate::doctor::Probe> {
     std::sync::Arc::new(placement_health::PlacementHealth { registry })
 }
-pub(crate) use moves::{TENANTS_MOVE, TenantMoves};
-// Dùng chung với xoá, xuất và tách/gộp khách, dù khai ở `moves`.
-pub(crate) use moves::TenantTableRows;
 pub(crate) use org_settings::{OrgSetting, OrgSettingCatalog};
 pub(crate) use org_tree::{OrgNodes, nearest};
 pub(crate) use placements::{Placements, SchemaState};
 pub(crate) use registry::{DatabaseRegistry, PLACEMENT_URL, WorkPlacement};
 pub(crate) use registry::{PLACEMENT_READ_URL, PLACEMENT_STORAGE};
-pub(crate) use relocate::{RELOCATIONS_REQUEST, RelocationCheck, SwitchHook, TENANTS_RELOCATE};
 pub(crate) use request::{SignedInTenant, TENANT_HEADER, TenantHint};
 pub(crate) use sandbox::{SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ, TenantKind};
 pub(crate) use settings::{PUBLIC_URL, SETTINGS_MANAGE, SettingSystem};
@@ -114,13 +107,13 @@ pub(crate) use status::{
 pub(crate) use config::read_setting;
 
 /// Where the `kernel` module receives what every module provides once they have started (filled by
-/// `Modules::start_in`): the seeders for new tenants, the DNS lookup, the organization tree, and what
-/// moving a tenant needs.
+/// `Modules::start_in`): the seeders for new tenants, the DNS lookup, the organization tree, and what erasing, exporting
+/// and backing up a tenant need.
 pub(crate) struct Slots {
     pub(crate) seeds: admin::Seeds,
     pub(crate) dns: domains::DnsSlot,
     pub(crate) orgs: domains::OrgSlot,
-    pub(crate) moves: moves::MoveSetup,
+    pub(crate) setup: setup::TenantSetup,
 }
 
 /// The ID of a tenant.
@@ -377,7 +370,7 @@ impl TenantContext {
         &self.0.name
     }
 
-    /// The tenant's status (suspended, in maintenance…); a request to a tenant that is not serving never
+    /// The tenant's status (suspended, being provisioned…); a request to a tenant that is not serving never
     /// reaches a module.
     #[autoxide_macros::unstable_pub]
     pub fn status(&self) -> TenantStatus {
@@ -499,10 +492,7 @@ mod tests {
             TenantStatus::Provisioning,
             TenantStatus::Active,
             TenantStatus::Suspended,
-            TenantStatus::Maintenance,
-            TenantStatus::Moving,
             TenantStatus::Deleted,
-            TenantStatus::Merged,
             TenantStatus::Abandoned,
         ] {
             assert_eq!(TenantStatus::parse(status.as_str()), Some(status));

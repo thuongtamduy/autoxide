@@ -1,8 +1,6 @@
-//! Nơi lưu file riêng của placement: đặt / bỏ bằng `Placements`, lưu mã
-//! hoá, API không bao giờ trả khoá bí mật; khách trên placement đó lưu file ở nơi lưu riêng
-//! (`TenantStorage` tự chọn); dời khách sang placement có nơi lưu riêng chép file sang đó và xoá ở
-//! nguồn, `keep_source` giữ lại, `purge` xoá bản sao; hai cấu hình cùng một chỗ thì không chép, không
-//! xoá. Chạy trên cả SQLite và Postgres (placement là một database thêm cùng loại).
+//! Nơi lưu file riêng của placement: đặt / bỏ bằng `Placements`, lưu mã hoá, API không bao giờ trả khoá bí mật; khách trên
+//! placement đó lưu file ở nơi lưu riêng (`TenantStorage` tự chọn), xoá hẳn khách thì xoá file ở đó; đổi nơi lưu khi còn
+//! khách cần `force`. Chạy trên cả SQLite và Postgres (placement là một database thêm cùng loại).
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -13,14 +11,13 @@ use autoxide_kernel::config::DatabaseBackend;
 use autoxide_kernel::db::AllTenantsTx;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::host::tenancy::Placements;
-use autoxide_kernel::i18n::Language;
 use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::storage::{
     S3Location, Storage, StorageLocation, StorageOpener, TenantStorage,
 };
-use autoxide_kernel::unstable::tenancy::{NewTenant, TenantAdmin, TenantMoves};
+use autoxide_kernel::unstable::tenancy::{NewTenant, TenantAdmin, TenantChanges};
 use autoxide_testkit::http::Method;
 use autoxide_testkit::{MemoryStorage, MemoryStorageOpener, TestApp, TestDatabase, all_tenants};
 use futures_util::{StreamExt as _, TryStreamExt as _};
@@ -39,13 +36,12 @@ async fn world(test: &TestDatabase) -> World {
     let shared_api: Arc<dyn Storage> = shared.clone();
     let opener_api: Arc<dyn StorageOpener> = Arc::new(opener.clone());
     let app = TestApp::builder(test)
-        // Dời chờ TTL cache + thời gian tối đa của request: test bỏ qua bằng `skip_move_wait`.
         .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
         .provide::<dyn Storage>(shared_api)
         .provide::<dyn StorageOpener>(opener_api)
         .tenant("a")
         .placement("spare")
-        .user("platform", 1, &["kernel.placements.read", "kernel.tenants.move"])
+        .user("platform", 1, &["kernel.placements.read"])
         .build()
         .await
         .unwrap();
@@ -57,10 +53,6 @@ impl World {
         autoxide_kernel::host::tenancy::placements(self.app.modules(), self.app.registry()).unwrap()
     }
 
-    fn moves(&self) -> Arc<TenantMoves> {
-        self.app.api::<TenantMoves>().unwrap()
-    }
-
     async fn tenant(&self, slug: &str) -> TenantContext {
         self.app.registry().invalidate(self.app.tenant(slug).await.unwrap().id());
         self.app.tenant(slug).await.unwrap()
@@ -69,13 +61,6 @@ impl World {
     /// Nơi lưu của khách `tenant`, như module dùng.
     fn store(&self, tenant: &TenantContext) -> TenantStorage {
         TenantStorage::new(self.shared.clone(), tenant)
-    }
-
-    async fn move_to(&self, to: &str, keep_source: bool) {
-        let moves = self.moves();
-        let started = moves.start(Actor::system(), "a", to, keep_source, false).await.unwrap();
-        self.app.skip_move_wait().await.unwrap();
-        assert_eq!(moves.run(started.id, "test").await.unwrap().state, "done");
     }
 }
 
@@ -154,7 +139,7 @@ async fn noi_luu_rieng_luu_ma_hoa_va_khong_bao_gio_lo_khoa() {
 }
 
 #[tokio::test]
-async fn doi_khach_sang_placement_co_noi_luu_rieng_chep_file() {
+async fn khach_tren_placement_co_noi_luu_rieng_ghi_file_vao_do() {
     TestDatabase::run(async |test| {
         let world = world(test).await;
         world.placements().set_storage("spare", local("spare-dir"), false).await.unwrap();
@@ -167,64 +152,33 @@ async fn doi_khach_sang_placement_co_noi_luu_rieng_chep_file() {
         let key = format!("tenants/{}/files/one", a.id());
         assert!(world.shared.bytes(&key).is_some());
 
-        // Kế hoạch đếm file sẽ chép.
-        let plan = world.moves().plan("a", "spare", false, Language::En).await.unwrap();
-        assert!(plan.ready, "{plan:?}");
-        assert_eq!(plan.files, 1);
-
-        world.move_to("spare", false).await;
-        let a = world.tenant("a").await;
-        assert!(a.own_storage().is_some());
-        assert_eq!(a.storage_placement(), Some(a.placement()));
-        assert_eq!(read(&world.store(&a), "files/one").await.as_deref(), Some("one"));
-        assert!(spare.bytes(&key).is_some());
-        assert!(world.shared.bytes(&key).is_none(), "the source copy is deleted");
-        // File mới của khách vào nơi lưu riêng.
-        world.store(&a).put("files/two", body("two")).await.unwrap();
-        let two = format!("tenants/{}/files/two", a.id());
+        // Khách tạo trên `spare`: file vào nơi lưu riêng.
+        let admin = world.app.api::<TenantAdmin>().unwrap();
+        let new = NewTenant::new("c", "C").placement(Some("spare".to_owned()));
+        admin.create(Actor::system(), new).await.unwrap();
+        let c = world.tenant("c").await;
+        assert!(c.own_storage().is_some());
+        assert_eq!(c.storage_placement(), Some(c.placement()));
+        world.store(&c).put("files/two", body("two")).await.unwrap();
+        assert_eq!(read(&world.store(&c), "files/two").await.as_deref(), Some("two"));
+        let two = format!("tenants/{}/files/two", c.id());
         assert!(spare.bytes(&two).is_some() && world.shared.bytes(&two).is_none());
+        assert!(spare.bytes(&key).is_none());
 
         // Placement đang có khách: đổi nơi lưu cần `force`.
         let error =
             world.placements().set_storage("spare", local("other"), false).await.unwrap_err();
         assert_eq!(error.code(), "tenant_placement_storage_in_use");
+        world.placements().set_storage("spare", local("other"), true).await.unwrap();
 
-        // Dời về `main`, giữ bản sao: file chép về nơi lưu chung, nơi lưu riêng còn nguyên; xoá bản
-        // sao thì xoá cả file ở nơi lưu riêng.
-        let back = world.moves().plan("a", "main", true, Language::En).await.unwrap();
-        assert_eq!(back.files, 2);
-        world.move_to("main", true).await;
-        let a = world.tenant("a").await;
-        assert!(a.own_storage().is_none());
-        assert_eq!(read(&world.store(&a), "files/two").await.as_deref(), Some("two"));
-        assert!(spare.bytes(&key).is_some(), "keep_source keeps the files");
-        world.moves().purge("a", "spare").await.unwrap();
-        assert!(spare.keys_with_prefix(&format!("tenants/{}/", a.id())).await.unwrap().is_empty());
-        assert!(world.shared.bytes(&key).is_some() && world.shared.bytes(&two).is_some());
-    })
-    .await
-    .unwrap();
-}
-
-/// Nơi lưu riêng cấu hình khác nhưng trỏ đúng nơi lưu chung: dời không chép, và nhất là không xoá
-/// file đang dùng ở "nguồn".
-#[tokio::test]
-async fn noi_luu_rieng_trung_noi_luu_chung_thi_khong_xoa() {
-    TestDatabase::run(async |test| {
-        let world = world(test).await;
-        world.opener.alias("same-as-shared", world.shared.clone());
-        world.placements().set_storage("spare", local("same-as-shared"), false).await.unwrap();
-        let a = world.tenant("a").await;
-        world.store(&a).put("files/one", body("one")).await.unwrap();
-        let key = format!("tenants/{}/files/one", a.id());
-
-        world.move_to("spare", false).await;
-        let a = world.tenant("a").await;
-        assert_eq!(read(&world.store(&a), "files/one").await.as_deref(), Some("one"));
+        // Xoá hẳn khách: file của nó ở nơi lưu riêng mất, nơi lưu chung còn nguyên.
+        world.placements().set_storage("spare", local("spare-dir"), true).await.unwrap();
+        let mut closed = TenantChanges::default();
+        closed.status = Some("suspended".to_owned());
+        admin.update(Actor::system(), c.id().as_uuid(), closed, None).await.unwrap();
+        admin.erase(Actor::system(), "c", "Closed.").await.unwrap();
+        assert!(spare.keys_with_prefix(&format!("tenants/{}/", c.id())).await.unwrap().is_empty());
         assert!(world.shared.bytes(&key).is_some());
-        // Không còn file đánh dấu nào.
-        let left = world.shared.keys_with_prefix(&format!("tenants/{}/", a.id())).await.unwrap();
-        assert_eq!(left, [key]);
     })
     .await
     .unwrap();
@@ -354,89 +308,6 @@ async fn tao_sandbox_cho_placement_dang_doi() {
         assert_eq!(listed.json()["data"], serde_json::json!([]), "{}", listed.text());
         let created = sandbox().send().await.unwrap();
         assert_eq!(created.status_code(), 201, "{}", created.text());
-    })
-    .await
-    .unwrap();
-}
-
-/// Lượt dời chưa xong chép file vào nơi lưu mà placement có lúc này: đổi nơi lưu của đích bị từ chối tới khi lượt xong hay
-/// bị huỷ, trừ khi `force`.
-#[tokio::test]
-async fn doi_noi_luu_khi_luot_doi_chua_xong() {
-    TestDatabase::run(async |test| {
-        let world = world(test).await;
-        let (placements, moves) = (world.placements(), world.moves());
-        placements.set_storage("spare", local("x"), false).await.unwrap();
-        let key = "photo.jpg";
-        world.store(&world.tenant("a").await).put(key, body("photo")).await.unwrap();
-        let moving = moves.start(Actor::system(), "a", "spare", false, false).await.unwrap().id;
-        world.app.skip_move_wait().await.unwrap();
-        for state in ["copying", "copied"] {
-            assert_eq!(moves.get("a", moving).await.unwrap().state, state);
-            let refused = placements.set_storage("spare", local("y"), false).await.unwrap_err();
-            assert_eq!(refused.code(), "tenant_placement_storage_moving", "{state}");
-            assert!(refused.message().contains(&moving.to_string()), "{refused:?}");
-            if state == "copying" {
-                moves.step(moving, "test").await.unwrap();
-            }
-        }
-        // Cùng nơi, chỉ đổi cách vào: người vận hành nói rõ bằng `force`.
-        placements.set_storage("spare", local("x"), true).await.unwrap();
-        assert_eq!(moves.run(moving, "test").await.unwrap().state, "done");
-        let store = world.store(&world.tenant("a").await);
-        assert_eq!(read(&store, key).await.as_deref(), Some("photo"));
-        // Hết lượt dời và không còn khách: đổi được.
-        world.move_to("main", false).await;
-        placements.set_storage("spare", local("y"), false).await.unwrap();
-    })
-    .await
-    .unwrap();
-}
-
-/// Placement còn giữ bản sao của khách đã dời đi: đổi nơi lưu thì file của bản sao không ai dọn nữa, nên phải dọn trước.
-#[tokio::test]
-async fn doi_noi_luu_khi_con_ban_sao() {
-    TestDatabase::run(async |test| {
-        let world = world(test).await;
-        let placements = world.placements();
-        placements.set_storage("spare", local("x"), false).await.unwrap();
-        world.move_to("spare", false).await;
-        world.move_to("main", true).await;
-        let refused = placements.set_storage("spare", local("y"), false).await.unwrap_err();
-        assert_eq!(refused.code(), "tenant_placement_storage_in_use");
-        assert!(refused.message().contains("purge-copy"), "{refused:?}");
-        world.moves().purge("a", "spare").await.unwrap();
-        placements.set_storage("spare", local("y"), false).await.unwrap();
-    })
-    .await
-    .unwrap();
-}
-
-/// Đích của lượt dời tụt lại sau schema giữa chừng: bước chuyển chờ lần ghi đang mở, rồi từ chối thay vì chuyển khách vào.
-#[tokio::test]
-async fn doi_khach_sang_placement_vua_tut_lai() {
-    TestDatabase::run(async |test| {
-        let world = world(test).await;
-        let moves = world.moves();
-        let schema = async |state: &str| {
-            let tx = all_tenants(world.app.database()).begin_write().await.unwrap();
-            let sql = "UPDATE kernel_placements SET schema_state = :s WHERE name = 'spare'";
-            tx.sql(sql).bind("s", state.to_owned()).execute().await.unwrap();
-            tx
-        };
-        let moving = moves.start(Actor::system(), "a", "spare", false, false).await.unwrap().id;
-        world.app.skip_move_wait().await.unwrap();
-        assert_eq!(moves.step(moving, "test").await.unwrap().state, "copied");
-        let tx = schema("behind").await;
-        let switch = moves.step(moving, "test");
-        tokio::pin!(switch);
-        let early = tokio::time::timeout(std::time::Duration::from_millis(500), &mut switch).await;
-        assert!(early.is_err(), "must wait for the placement being changed: {early:?}");
-        tx.commit().await.unwrap();
-        assert_eq!(switch.await.unwrap_err().code(), "tenant_placement_behind");
-        assert_eq!(moves.get("a", moving).await.unwrap().state, "copied");
-        schema("ready").await.commit().await.unwrap();
-        assert_eq!(moves.run(moving, "test").await.unwrap().state, "done");
     })
     .await
     .unwrap();

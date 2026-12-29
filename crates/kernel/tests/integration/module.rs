@@ -243,7 +243,7 @@ async fn hai_muc_thoi_han_luu_trung_ten_trong_mot_module_la_loi() {
     .unwrap();
 }
 
-/// `Manifest::unexported_tables` chỉ nhận bảng mà chính module khai chính sách tách / gộp: không bỏ được bảng của module
+/// `Manifest::unexported_tables` chỉ nhận bảng của chính module: không bỏ được bảng của module
 /// khác khỏi bản xuất (kể cả module tên bắt đầu bằng tên mình, `shop_extra`), không gõ sai tên mà không ai biết.
 #[tokio::test]
 async fn bang_khong_xuat_phai_cua_chinh_module() {
@@ -252,9 +252,6 @@ async fn bang_khong_xuat_phai_cua_chinh_module() {
         impl Module for Hides {
             fn manifest(&self) -> Manifest {
                 Manifest::new("shop", "")
-                    .relocation(
-                        autoxide_kernel::tenancy::Relocation::new().ephemeral(&["shop_private"]),
-                    )
                     .unexported_tables([self.0])
             }
         }
@@ -452,9 +449,6 @@ async fn module_nhan_database_va_khai_route() {
                     "/plans/{plan}".to_owned(),
                     "/records/types".to_owned(),
                     "/records/{kind}/{id}/activity".to_owned(),
-                    "/relocations".to_owned(),
-                    "/relocations/{id}".to_owned(),
-                    "/relocations/{id}/cancel".to_owned(),
                     "/sandbox/messages".to_owned(),
                     "/sandboxes/{id}".to_owned(),
                     "/sandboxes/{id}/extend".to_owned(),
@@ -465,13 +459,9 @@ async fn module_nhan_database_va_khai_route() {
                     "/shares/kinds".to_owned(),
                     "/shares/{id}".to_owned(),
                     "/tenant".to_owned(),
-                    "/tenant/relocation-requests".to_owned(),
-                    "/tenant/relocation-requests/{id}".to_owned(),
                     "/tenants".to_owned(),
                     "/tenants/{id}".to_owned(),
                     "/tenants/{id}/erase".to_owned(),
-                    "/tenants/{id}/move".to_owned(),
-                    "/tenants/{id}/moves/{move_id}".to_owned(),
                     "/tenants/{id}/plan".to_owned(),
                     "/tenants/{id}/sandboxes".to_owned(),
                     "/tenants/{id}/settings".to_owned(),
@@ -551,16 +541,13 @@ async fn module_thay_danh_muc_permission_cua_moi_module() {
                 "kernel.placements.read",
                 "kernel.plans.manage",
                 "kernel.plans.read",
-                "kernel.relocations.request",
                 "kernel.sandboxes.manage",
                 "kernel.sandboxes.read",
                 "kernel.settings.manage",
                 "kernel.tenants.delete",
                 "kernel.tenants.manage",
-                "kernel.tenants.move",
                 "kernel.tenants.operate",
                 "kernel.tenants.read",
-                "kernel.tenants.relocate",
                 "kernel.usage.read",
                 "notes.write"
             ]

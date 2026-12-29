@@ -62,6 +62,8 @@ pub struct Manifest {
     pub(crate) retained_keys: Vec<&'static str>,
     pub(crate) secret_columns: Vec<(&'static str, &'static str)>,
     pub(crate) unexported_tables: Vec<&'static str>,
+    pub(crate) sealed: Vec<crate::secret::SealedColumn>,
+    pub(crate) access_scoped: Vec<&'static str>,
     pub(crate) retention: Vec<crate::privacy::RetentionPolicy>,
     pub(crate) control_plane_tables: Vec<&'static str>,
     pub(crate) cross_tenant: Vec<crate::tenancy::CrossTenant>,
@@ -83,7 +85,6 @@ pub struct Manifest {
     pub(crate) translations: Vec<(&'static str, &'static str)>,
     pub(crate) error_docs: Option<&'static str>,
     pub(crate) navigation: Navigation,
-    pub(crate) relocation: crate::tenancy::Relocation,
     pub(crate) unstable: UnstableManifest,
 }
 
@@ -110,6 +111,8 @@ impl Manifest {
             retained_keys: Vec::new(),
             secret_columns: Vec::new(),
             unexported_tables: Vec::new(),
+            sealed: Vec::new(),
+            access_scoped: Vec::new(),
             retention: Vec::new(),
             control_plane_tables: Vec::new(),
             cross_tenant: Vec::new(),
@@ -131,7 +134,6 @@ impl Manifest {
             translations: Vec::new(),
             error_docs: None,
             navigation: Navigation::default(),
-            relocation: crate::tenancy::Relocation::new(),
             unstable: UnstableManifest::default(),
         }
     }
@@ -346,14 +348,9 @@ impl Manifest {
     }
 
     /// Tables left out of a tenant's data export entirely (no rows, no row count): data the tenant's own
-    /// administrators must not read, such as mail whose sender hid the recipient from them. Each table must be one
-    /// the module's own [`relocation`](Self::relocation) policy declares, or the modules do not start. Splitting and
-    /// merging tenants still follow that policy; the plan platform staff see lists every table with its row count,
-    /// while the tenant's own view of its request leaves these tables out (no row count, conflict or warning). A
-    /// table that `follow`s or is `handled_by` one of them (at any depth) is left out of the export and of that view
-    /// without being listed here; a table `referenced` by one of them is left out of that view only (it is data of its
-    /// own, such as accounts, and stays in the export). The other way round is not followed: an unexported table that
-    /// is `handled_by` a table handled by the module itself (`custom`) leaves that table's own counts as they are.
+    /// administrators must not read, such as mail whose sender hid the recipient from them. Each table must be one of
+    /// the module's own [`records`](Self::records) or helper tables, or the modules do not start. Only the tables
+    /// listed are left out: list the tables that hold details of their rows, or numbers derived from them, too.
     pub fn unexported_tables(mut self, tables: impl IntoIterator<Item = &'static str>) -> Self {
         self.unexported_tables.extend(tables);
         self
@@ -506,8 +503,7 @@ impl Manifest {
     /// the server, any event of the tenant counts. The first installation of the module on a database is not a return,
     /// and a delivery that failed for good is in the dead-letter queue instead.
     ///
-    /// When a tenant is split, a waiting job goes to both tenants; on a merge, to the receiving one. Say nothing about the
-    /// kind in [`relocation`](Self::relocation). The kind is neither `allowed_while_read_only` nor a retention job of the
+    /// The kind is neither `allowed_while_read_only` nor a retention job of the
     /// module's dormant part: it would run while the module is off.
     pub fn after_missed_events(mut self, kind: &'static str) -> Self {
         self.after_missed_events = Some(kind);
@@ -580,12 +576,43 @@ impl Manifest {
         self
     }
 
-    /// How each tenant-level table travels when a branch is split off into a tenant of its own or two tenants are
-    /// merged: every table with a `tenant_id`, once. A split or merge is blocked
-    /// (`tenancy.relocation_table_undeclared`) while a module has a table that is neither declared nor known to the
-    /// kernel for certain; see [`Relocation`](crate::tenancy::Relocation).
-    pub fn relocation(mut self, relocation: crate::tenancy::Relocation) -> Self {
-        self.relocation = relocation;
+    /// Column `table.column` holds a secret encrypted per tenant with `purpose`
+    /// ([`Sealer`](crate::secret::Sealer)), rows identified by `row_column` (usually `id`): what
+    /// `autoxide secrets reseal` encrypts again after a rotation of the root key. Declare every sealed column. The
+    /// table is the module's own.
+    pub fn sealed(
+        mut self,
+        table: &'static str,
+        column: &'static str,
+        purpose: &'static str,
+        row_column: &'static str,
+    ) -> Self {
+        let when = None;
+        self.sealed.push(crate::secret::SealedColumn { table, column, purpose, row_column, when });
+        self
+    }
+
+    /// Like [`sealed`](Self::sealed), for a column that holds a sealed value only where the boolean column `when`
+    /// is true (plain values elsewhere).
+    pub fn sealed_when(
+        mut self,
+        table: &'static str,
+        column: &'static str,
+        purpose: &'static str,
+        row_column: &'static str,
+        when: &'static str,
+    ) -> Self {
+        let when = Some(when);
+        self.sealed.push(crate::secret::SealedColumn { table, column, purpose, row_column, when });
+        self
+    }
+
+    /// The organization unit of the rows of `tables` decides what someone may do (a membership, the fence of an API
+    /// key, an invitation, a delegation, a rule acting on a branch) rather than labelling data. Re-attaching such a
+    /// row to another unit would grant access, so `autoxide tenant stray-units` never lists or re-attaches them: fix
+    /// them through the module's own API. Tables are the module's own.
+    pub fn access_scoped(mut self, tables: impl IntoIterator<Item = &'static str>) -> Self {
+        self.access_scoped.extend(tables);
         self
     }
 

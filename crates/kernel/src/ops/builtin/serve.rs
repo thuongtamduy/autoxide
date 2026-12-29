@@ -124,13 +124,9 @@ impl KernelModule {
         if let Some(domains) = &self.domains {
             routes = routes.merge(crate::tenancy::domains::routes(domains.clone()));
         }
-        if let Some(moves) = &self.moves {
-            routes = routes.merge(crate::tenancy::moves::routes(moves.clone()));
-        }
         if let Some(runs) = &self.migration_runs {
             routes = routes.merge(crate::tenancy::migration_runs::routes(runs.clone()));
         }
-        routes = routes.merge(self.relocations.routes());
         routes = routes.merge(self.sandboxes.routes());
         if let Some(flags) = &self.feature_flags {
             routes = routes.merge(crate::ops::flags::routes(flags.clone()));
@@ -179,16 +175,12 @@ impl KernelModule {
         if let Some(domains) = &self.domains {
             tools.extend(crate::tenancy::domains::tools(domains.clone()));
         }
-        if let Some(moves) = &self.moves {
-            tools.extend(crate::tenancy::moves::tools(moves.clone()));
-        }
         // Tool xuất dữ liệu của khách chen vào đúng chỗ này khi đã biết kho file (`register`).
         let exports_at = tools.len();
         if let Some(runs) = &self.migration_runs {
             tools.extend(crate::tenancy::migration_runs::tools(runs.clone()));
         }
         tools.extend(crate::ops::request_log::tools());
-        tools.extend(self.relocations.tools());
         tools.extend(self.sandboxes.tools());
         if let Some(flags) = &self.feature_flags {
             tools.extend(crate::ops::flags::tools(flags.clone()));
@@ -272,15 +264,6 @@ impl KernelModule {
                 Arc::new(crate::tenancy::domains::VerifyDomains(domains.clone())),
             ));
         }
-        if let Some(moves) = &self.moves {
-            jobs.push(
-                crate::job::JobRegistration::new(
-                    crate::tenancy::moves::MOVE_TENANT,
-                    Arc::new(crate::tenancy::moves::MoveTenantRunner(moves.clone())),
-                )
-                .timeout(crate::tenancy::moves::JOB_LIMIT),
-            );
-        }
         // Job xuất dữ liệu của khách chen vào đúng chỗ này khi đã biết kho file (`register`).
         let exports_at = jobs.len();
         if let Some(runs) = &self.migration_runs {
@@ -289,10 +272,9 @@ impl KernelModule {
                     crate::tenancy::migration_runs::MIGRATE_PLACEMENTS,
                     Arc::new(crate::tenancy::migration_runs::MigrateRunner(runs.clone())),
                 )
-                .timeout(crate::tenancy::moves::JOB_LIMIT),
+                .timeout(crate::tenancy::migration_runs::JOB_LIMIT),
             );
         }
-        jobs.extend(self.relocations.jobs());
         if let Some(backups) = &self.backups {
             jobs.push(
                 crate::job::JobRegistration::new(

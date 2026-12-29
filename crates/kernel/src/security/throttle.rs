@@ -324,7 +324,7 @@ fn seconds_up(duration: SignedDuration) -> u64 {
     Ord::max(<u64 as TryFrom<i64>>::try_from((millis + 999) / 1000).unwrap_or(1), 1)
 }
 
-fn table_name(module: &str) -> String {
+pub(crate) fn table_name(module: &str) -> String {
     format!("{module}_throttle")
 }
 

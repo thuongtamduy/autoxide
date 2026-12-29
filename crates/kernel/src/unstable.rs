@@ -282,8 +282,7 @@ pub mod mcp {
 }
 
 /// The experimental part of multi-tenancy: tenant administration, statuses and placements, the database registry,
-/// moving / splitting / merging tenants, sandboxes, custom domains and organization-tree
-/// settings. The stable part stays in [`crate::tenancy`].
+/// sandboxes, custom domains and organization-tree settings. The stable part stays in [`crate::tenancy`].
 pub mod tenancy {
     pub use crate::data::tenancy::admin::view::{
         NewTenant, Placement, Tenant, TenantChanges, TenantFilter,
@@ -298,9 +297,6 @@ pub mod tenancy {
     };
     pub use crate::data::tenancy::erasure::BeforeTenantErased;
     pub use crate::data::tenancy::exports::TenantExports;
-    pub use crate::data::tenancy::moves::{
-        TENANTS_MOVE, TenantMove, TenantMoveBlocker, TenantMovePlan, TenantMoves,
-    };
     pub use crate::data::tenancy::org_settings::{
         OrgSetting, OrgSettingCatalog, OrgSettingConvert,
     };
@@ -308,14 +304,6 @@ pub mod tenancy {
     pub use crate::data::tenancy::registry::homes::TenantHomes;
     pub use crate::data::tenancy::registry::{
         ChildTenant, DatabaseRegistry, FileStore, PLACEMENT_URL,
-    };
-    pub use crate::data::tenancy::relocate::TenantSources;
-    pub use crate::data::tenancy::relocate::{
-        MergeRemap, Narrowed, NarrowedValue, OnMerge, RelocateTable, RelocationBlocker,
-        RelocationCheck, RelocationConflict, RelocationContext, RelocationInput, RelocationKind,
-        RelocationPlan, RelocationSwitch, RelocationTable, RelocationTx, RelocationWarning,
-        SealedColumn, StrayUnit, SwitchHook, TablePolicy, TableReport, TenantRelocation,
-        TenantRelocations,
     };
     pub use crate::data::tenancy::request::{SignedInTenant, TenantHint};
     pub use crate::data::tenancy::sandbox::{
@@ -328,6 +316,7 @@ pub mod tenancy {
     pub use crate::data::tenancy::settings::{
         CONNECTION_GROUP, StaleReport, StaleSetting, StaleTenantSettings,
     };
+    pub use crate::data::tenancy::stray_units::StrayUnit;
     pub use crate::data::tenancy::status::{
         DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, PlacementKind, TenancyMode,
         TenantStatus, ensure_serving,

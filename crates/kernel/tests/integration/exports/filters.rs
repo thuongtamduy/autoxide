@@ -237,7 +237,6 @@ async fn loi_cua_handler_khong_mang_gia_tri_loc() {
             ("broken", None),
             ("down", None),
             // Tín hiệu cho hàng đợi: lượt chờ, không hỏng.
-            ("moving", None),
             ("put_off", None),
         ] {
             let (status, created) =

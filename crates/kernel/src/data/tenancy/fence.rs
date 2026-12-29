@@ -60,7 +60,7 @@ impl Fence {
         if let Some(control) = self.control
             && let Err(error) = control.commit().await
         {
-            tracing::warn!(error = %error, "the control side of a tenant run did not commit");
+            tracing::warn!(error = %error, "the control side of a fenced commit did not commit");
         }
         Ok(())
     }

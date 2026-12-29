@@ -132,7 +132,7 @@ pub struct Tx<A> {
 /// databases that moment is the snapshot's FIRST read, not the call that opened it: a change committed between
 /// opening and the first read is seen. For
 /// checks that compare many rows with each other, such as verifying a hash chain. `begin_snapshot` opens it on the
-/// read connection (`RelocationContext::source_snapshot` on a connection that sees every committed change); end it
+/// read connection; end it
 /// with [`finish`](Snapshot::finish) (dropping it does the same). Reads only: no `insert` / `update` / `delete`, and
 /// a time limit (`within`) is not available on it.
 pub struct Snapshot<A> {
@@ -375,11 +375,6 @@ impl<'a> TenantDb<'a> {
         }
     }
 
-    // Khách ở một database cụ thể, không qua sổ khách: lượt gộp đọc khách đang đóng băng ở đúng database của lượt.
-    pub(crate) fn on(database: &'a Database, tenant: crate::tenancy::TenantId) -> Self {
-        TenantDb { database, tenant: tenant.as_uuid(), control_plane: false }
-    }
-
     /// Reads (read connection).
     pub fn read(&self) -> TenantRead<'a> {
         Read {
@@ -592,15 +587,6 @@ impl<'a> AllTenants<'a> {
         Work: Future<Output = Result<T, Error>>,
     {
         self.database.write_with_retry(work).await
-    }
-
-    // Snapshot luôn thấy dữ liệu mới nhất (`Database::begin_fresh_snapshot`): việc của kernel cần đọc đúng dữ liệu
-    // vừa commit, như đọc nguồn khi tách / gộp khách.
-    pub(crate) async fn begin_fresh_snapshot(&self) -> Result<AllTenantsSnapshot, Error> {
-        Ok(Snapshot {
-            transaction: self.database.begin_fresh_snapshot().await?,
-            access: EveryTenant,
-        })
     }
 }
 

@@ -4,8 +4,8 @@
 //! because every decision on a unit now requires the unit to be in the tree. The operator lists them, then
 //! attaches them to a real unit (`autoxide tenant stray-units`).
 //
-// Bảng nào mang đơn vị lấy từ chính sách dời khách (cột của `ByOrg`, hay cột `org_id` UUID) — cùng nguồn với
-// tách khách, nên bảng mới của module tự được xét, không phải khai thêm. Câu lệnh chỉ dùng `NOT IN (SELECT …)`
+// Bảng nào có cột `org_id` UUID thì tự được xét, module không phải khai gì; bảng mà đơn vị quyết định quyền thì module khai
+// (`Manifest::access_scoped`) để không bao giờ bị xét. Câu lệnh chỉ dùng `NOT IN (SELECT …)`
 // và `GROUP BY`, chạy như nhau trên SQLite và Postgres.
 
 use sea_orm::ConnectionTrait;
@@ -13,11 +13,19 @@ use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query, SelectSt
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::TenantRelocations;
+use super::admin::TenantAdmin;
 use crate::database::Database;
 use crate::error::Error;
-use crate::event::{Actor, Event};
-use crate::tenancy::{OrgId, OrgTree, TenantId, TenantStatus, root_of};
+use crate::event::{Actor, Event, EventInfo};
+use crate::tenancy::{OrgId, OrgTree, TenantId, TenantStatus, errors, root_of};
+use crate::transfer::{TableKind, TenantTables};
+
+pub(crate) const STRAY_UNITS_ATTACHED: EventInfo = EventInfo::of::<StrayUnitsAttached>(
+    "An operator attached the rows of one table that named a unit outside the organization tree to a unit of it.",
+);
+
+/// The column that attaches a row to a unit of the organization tree.
+const UNIT: &str = "org_id";
 
 /// Rows of one table attached to one unit that is not in the tenant's organization tree.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -50,27 +58,27 @@ impl Event for StrayUnitsAttached {
     const NAME: &'static str = "kernel.stray_units_attached";
 }
 
-impl TenantRelocations {
+impl TenantAdmin {
     /// Every unit that rows of `tenant` are attached to but that is not in its organization tree, by table,
     /// changing nothing.
     pub async fn stray_units(&self, tenant: TenantId) -> Result<Vec<StrayUnit>, Error> {
-        let context = self.registry.tenant(tenant).await?;
+        let context = self.registry().tenant(tenant).await?;
         let database = context.database();
         let mut found = Vec::new();
-        for (table, column) in self.unit_columns(database).await? {
+        for table in self.unit_tables(database).await? {
             let select = Query::select()
-                .expr_as(Expr::col(Alias::new(column)), Alias::new("org"))
-                .expr_as(Expr::col(Alias::new(column)).count(), Alias::new("rows"))
+                .expr_as(Expr::col(Alias::new(UNIT)), Alias::new("org"))
+                .expr_as(Expr::col(Alias::new(UNIT)).count(), Alias::new("rows"))
                 .from(Alias::new(&table))
-                .cond_where(stray(tenant, column))
-                .group_by_col(Alias::new(column))
+                .cond_where(stray(tenant))
+                .group_by_col(Alias::new(UNIT))
                 .to_owned();
             // Kết nối ghi: thấy mọi thay đổi đã commit (bản sao đọc có thể trễ).
             for row in database.write().query_all(&select).await? {
                 let rows: i64 = row.try_get("", "rows")?;
                 found.push(StrayUnit {
                     table: table.clone(),
-                    column: column.to_owned(),
+                    column: UNIT.to_owned(),
                     org_id: row.try_get("", "org")?,
                     rows: u64::try_from(rows).unwrap_or_default(),
                 });
@@ -86,7 +94,7 @@ impl TenantRelocations {
     /// profile) that a bulk change must not move silently; a table that is not listed by
     /// [`stray_units`](Self::stray_units) is a validation error. A table whose rows cannot move (e.g. the unit is part
     /// of a unique key and `to` already has its row) stops the run with that table named; the tables before it stay
-    /// done, and running again picks up from there. Refused (409 `tenant_moving`) unless the tenant is active or
+    /// done, and running again picks up from there. Refused unless the tenant is active or
     /// suspended — checked again inside each table's transaction — and each table's change records the event
     /// `kernel.stray_units_attached` in the same transaction; and (403 `org_frozen`) when `to` is in a branch closed to
     /// changes.
@@ -98,7 +106,6 @@ impl TenantRelocations {
     ) -> Result<Vec<StrayUnit>, Error> {
         let context = self.active(tenant).await?;
         let database = context.database().clone();
-        let placement = context.placement();
         OrgTree::ensure_exists(&context.db().read(), tenant, to).await?;
         let found = self.stray_units(tenant).await?;
         let unknown: Vec<crate::error::FieldError> = tables
@@ -122,27 +129,20 @@ impl TenantRelocations {
         }
         let chosen: Vec<StrayUnit> =
             found.into_iter().filter(|unit| tables.contains(&unit.table)).collect();
-        let mut pairs: Vec<(&str, &str)> =
-            chosen.iter().map(|unit| (unit.table.as_str(), unit.column.as_str())).collect();
-        pairs.dedup();
-        for (table, column) in pairs {
+        let mut named: Vec<&str> = chosen.iter().map(|unit| unit.table.as_str()).collect();
+        named.dedup();
+        for table in named {
             let transaction = database.begin_write().await?;
-            // Trạng thái đọc lại SAU khi transaction ghi đã mở, ngay trước lệnh ghi: lượt dời / tách / gộp bắt đầu giữa
-            // chừng thì dừng, không ghi tiếp. Trạng thái khách nằm ở database điều khiển (có thể khác database của
-            // khách) nên không gộp được vào một transaction; khe còn lại chỉ bằng thời gian một lệnh `UPDATE`, mà lượt dời
-            // chờ công việc đang chạy xong (`settle`) trước khi chép.
+            // Trạng thái đọc lại SAU khi transaction ghi đã mở, ngay trước lệnh ghi: khách bị xoá giữa chừng thì dừng, không
+            // ghi tiếp. Trạng thái khách nằm ở database điều khiển (có thể khác database của khách) nên không gộp được vào
+            // một transaction; khe còn lại chỉ bằng thời gian một lệnh `UPDATE`.
             let context = self.active(tenant).await?;
-            // Cả vị trí dữ liệu: khách vừa dời sang database khác (xong hẳn giữa hai bảng) thì `database` đã mở ở đầu hàm
-            // là bản cũ, không được ghi vào đó.
-            if context.placement() != placement {
-                return Err(crate::tenancy::errors::tenant_moving());
-            }
             // Đích phải ghi được (không nằm trong nhánh đang khoá), kiểm trong cùng transaction với lệnh ghi.
             OrgTree::ensure_writable(&crate::db::Raw::of(&transaction), tenant, to).await?;
             let update = Query::update()
                 .table(Alias::new(table))
-                .value(Alias::new(column), to.as_uuid())
-                .cond_where(stray(tenant, column))
+                .value(Alias::new(UNIT), to.as_uuid())
+                .cond_where(stray(tenant))
                 .to_owned();
             let changed = transaction.execute(&update).await.map_err(|error| {
                 Error::internal(format!(
@@ -156,11 +156,11 @@ impl TenantRelocations {
             if rows > 0 {
                 let event = StrayUnitsAttached {
                     table: table.to_owned(),
-                    column: column.to_owned(),
+                    column: UNIT.to_owned(),
                     org_id: to.as_uuid(),
                     rows,
                 };
-                self.outbox
+                self.outbox()
                     .record(
                         &crate::db::Raw::of(&transaction),
                         &context,
@@ -176,48 +176,49 @@ impl TenantRelocations {
         Ok(chosen)
     }
 
-    // Khách đọc lại (không qua cache), chỉ khi đang hoạt động hay tạm khoá: đang dời, tách / gộp (bảo trì) thì 409.
+    // Khách đọc lại (không qua cache), chỉ khi đang hoạt động hay tạm khoá.
     async fn active(&self, tenant: TenantId) -> Result<crate::tenancy::TenantContext, Error> {
-        self.registry.invalidate(tenant);
-        let context = self.registry.tenant(tenant).await?;
-        if !matches!(context.status(), TenantStatus::Active | TenantStatus::Suspended) {
-            return Err(crate::tenancy::errors::tenant_moving());
+        self.registry().invalidate(tenant);
+        let context = self.registry().tenant(tenant).await?;
+        match context.status() {
+            TenantStatus::Active | TenantStatus::Suspended => Ok(context),
+            TenantStatus::Provisioning => Err(errors::tenant_maintenance(30)),
+            status => Err(errors::tenant_status_final(status.as_str())),
         }
-        Ok(context)
     }
 
-    /// Tables of `database` whose rows name a unit, with the column (see [`Policies::unit_column`]).
-    ///
-    /// [`Policies::unit_column`]: super::Policies::unit_column
-    async fn unit_columns(
-        &self,
-        database: &Database,
-    ) -> Result<Vec<(String, &'static str)>, Error> {
-        let (modules, control_plane) = self.setup.tenant_tables()?;
-        let tables =
-            crate::transfer::TenantTables::read(database, database, &modules, &control_plane)
-                .await
-                .map_err(|error| Error::internal(error.to_string()))?;
-        let policies = self.setup.policies()?;
+    /// Tables of `database` whose rows name a unit as a label: those with a UUID column [`UNIT`], except the queues and
+    /// the tables whose unit decides access (`Manifest::access_scoped`).
+    async fn unit_tables(&self, database: &Database) -> Result<Vec<String>, Error> {
+        let setup = self.setup()?;
+        let (modules, control_plane) = setup.tenant_tables()?;
+        // Đơn vị quyết định quyền (membership, rào của API key…): gắn lại về nút khác là cấp quyền — không xét.
+        let access = setup.access_scoped()?;
+        let tables = TenantTables::read(database, &modules, &control_plane)
+            .await
+            .map_err(|error| Error::internal(error.to_string()))?;
         Ok(tables
             .names()
             .into_iter()
-            .filter_map(|table| {
-                policies.unit_column(&tables, table).map(|column| (table.to_owned(), column))
+            .filter(|table| {
+                tables.kind(table) == TableKind::Data
+                    && !access.contains(table)
+                    && tables.is_uuid_column(table, UNIT)
             })
+            .map(str::to_owned)
             .collect())
     }
 }
 
-/// Rows of `tenant` whose `column` names a unit that is neither the root nor a node of the tree.
-fn stray(tenant: TenantId, column: &str) -> Condition {
+/// Rows of `tenant` whose [`UNIT`] is neither the root nor a node of the tree.
+fn stray(tenant: TenantId) -> Condition {
     let nodes: SelectStatement = Query::select()
         .column(Alias::new("descendant_id"))
         .from(Alias::new("kernel_org_closure"))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
         .to_owned();
     crate::transfer::tenant_is(tenant)
-        .add(Expr::col(Alias::new(column)).is_not_null())
-        .add(Expr::col(Alias::new(column)).ne(root_of(tenant).as_uuid()))
-        .add(Expr::col(Alias::new(column)).not_in_subquery(nodes))
+        .add(Expr::col(Alias::new(UNIT)).is_not_null())
+        .add(Expr::col(Alias::new(UNIT)).ne(root_of(tenant).as_uuid()))
+        .add(Expr::col(Alias::new(UNIT)).not_in_subquery(nodes))
 }

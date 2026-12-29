@@ -374,13 +374,9 @@ async fn khoa_env_trung_khoa_luu_thi_go_ngay() {
     .unwrap();
 }
 
-/// Giá trị cần khoá cũ nằm ở database của một placement riêng cũng chặn việc gỡ; đang có lượt chuyển khách thì từ
-/// chối (dòng đi giữa các database trong lúc quét).
+/// Giá trị cần khoá cũ nằm ở database của một placement riêng cũng chặn việc gỡ.
 #[tokio::test]
-async fn quet_ca_placement_va_tu_choi_khi_dang_chuyen_khach() {
-    use autoxide_kernel::time::Timestamp;
-    use sea_orm::sea_query::{Alias, Query};
-
+async fn quet_ca_placement() {
     TestDatabase::run(async |test| {
         let app = autoxide_testkit::TestApp::builder(test)
             .setting("AUTOXIDE_SECRET_KEY", KEY)
@@ -419,75 +415,6 @@ async fn quet_ca_placement_va_tu_choi_khi_dang_chuyen_khach() {
         assert!(error.message().contains("eu: vault_items.secret (1)"), "{}", error.message());
         execute(&eu, "DELETE FROM vault_items").await;
 
-        let now = Timestamp::now();
-        let insert = Query::insert()
-            .into_table(Alias::new("kernel_tenant_moves"))
-            .columns(
-                [
-                    "id",
-                    "tenant_id",
-                    "from_placement_id",
-                    "to_placement_id",
-                    "keep_source",
-                    "state",
-                    "tables",
-                    "moving_since",
-                    "created_at",
-                    "updated_at",
-                ]
-                .map(Alias::new),
-            )
-            .values_panic([
-                uuid::Uuid::now_v7().into(),
-                uuid::Uuid::now_v7().into(),
-                uuid::Uuid::now_v7().into(),
-                id.into(),
-                false.into(),
-                "copying".into(),
-                "[]".into(),
-                now.into(),
-                now.into(),
-                now.into(),
-            ])
-            .to_owned();
-        connection.execute(&insert).await.unwrap();
-        let error = key.retire_stored_key(registry, None).await.unwrap_err();
-        assert_eq!(error.code(), "kernel.stored_root_key_busy");
-        execute(app.database(), "DELETE FROM kernel_tenant_moves").await;
-
-        // Tách / gộp mới chỉ là yêu cầu (chưa lập kế hoạch): không dòng nào đang đi, không chặn.
-        let requested = Query::insert()
-            .into_table(Alias::new("kernel_relocations"))
-            .columns(
-                [
-                    "id",
-                    "kind",
-                    "state",
-                    "source_tenant_id",
-                    "options",
-                    "tables",
-                    "created_at",
-                    "updated_at",
-                ]
-                .map(Alias::new),
-            )
-            .values_panic([
-                uuid::Uuid::now_v7().into(),
-                "split".into(),
-                "requested".into(),
-                uuid::Uuid::now_v7().into(),
-                "{}".into(),
-                "[]".into(),
-                now.into(),
-                now.into(),
-            ])
-            .to_owned();
-        connection.execute(&requested).await.unwrap();
-        // Đã đóng băng khách (dòng sắp đi giữa các database): chặn.
-        execute(app.database(), "UPDATE kernel_relocations SET state = 'frozen'").await;
-        let error = key.retire_stored_key(registry, None).await.unwrap_err();
-        assert_eq!(error.code(), "kernel.stored_root_key_busy");
-        execute(app.database(), "UPDATE kernel_relocations SET state = 'requested'").await;
         assert!(key.retire_stored_key(registry, None).await.unwrap());
     })
     .await

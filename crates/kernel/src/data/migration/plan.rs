@@ -534,8 +534,8 @@ impl Index {
     }
 }
 
-/// The condition of [`Index::live_only`]; the relocation plan recognises it to check unique values of live rows.
-pub(crate) const LIVE_ONLY: &str = "\"deleted_at\" IS NULL";
+/// The condition of [`Index::live_only`].
+const LIVE_ONLY: &str = "\"deleted_at\" IS NULL";
 const TRASHED_ONLY: &str = "\"deleted_at\" IS NOT NULL";
 
 /// What a foreign key does to the referencing rows when the referenced row is deleted.

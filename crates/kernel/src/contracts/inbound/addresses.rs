@@ -12,15 +12,15 @@ use utoipa_axum::routes;
 
 use super::{InboundWebhook, webhook_unknown};
 use crate::access::Principal;
-use crate::error::Error;
+use crate::error::{Error, ErrorKind};
 use crate::http::Validate;
 use crate::mcp::Tool;
 use crate::public_url::PublicUrl;
 use crate::response::Problem;
 use crate::secret::{SecretKey, constant_time_eq, hmac_sha256};
 use crate::tenancy::{
-    CrossTenant, DatabaseRegistry, LinkTenants, SETTINGS_MANAGE, TenantContext, TenantDirectory,
-    link_token,
+    CrossTenant, DEFAULT_TENANT, DatabaseRegistry, SETTINGS_MANAGE, TenantContext, TenantDirectory,
+    TenantStatus, link_token, split_link_token,
 };
 
 /// Purpose of the derived key for the tokens. Never changed: tokens are in addresses tenants pasted at their providers.
@@ -28,11 +28,10 @@ const PURPOSE: &str = "kernel.provider_webhook";
 /// Number of base64url characters in the raw part of a token (32 characters = 192 bits).
 const TOKEN_LEN: usize = 32;
 
-/// The tenant an inbound webhook is for, and those its data went to.
+/// The tenant an inbound webhook is for.
 const INBOUND: CrossTenant = CrossTenant::new(
     "kernel.inbound_webhook",
-    "The address of an inbound webhook carries its tenant: a provider calls it without signing in, and keeps calling it after \
-     the tenant's data went to another tenant in a split or a merge.",
+    "The address of an inbound webhook carries its tenant: a provider calls it without signing in.",
 );
 
 struct Inner {
@@ -144,22 +143,30 @@ impl InboundWebhooks {
         &self.0.directory
     }
 
-    /// The tenants to offer a request to `path` with token `token`: the one that issued the address, then those its data went
-    /// to. A token that is not one: [`webhook_unknown`], without having opened any tenant.
-    pub(super) async fn tenants_of<'t>(
-        &self,
-        path: &str,
-        token: &'t str,
-    ) -> Result<LinkTenants<'t>, Error> {
-        let link = self.0.directory.link_tenants(&INBOUND, None, token)?;
-        let link = link.ok_or_else(webhook_unknown)?;
+    /// The tenant that gave out the address of `path` with token `token`, whether it serves right now or not. A token that is
+    /// not one, or of a tenant that was deleted: [`webhook_unknown`]; a wrong token opens no tenant.
+    pub(super) async fn tenant_of(&self, path: &str, token: &str) -> Result<TenantContext, Error> {
+        let (named, raw) = split_link_token(token).ok_or_else(webhook_unknown)?;
+        let id = named.unwrap_or(DEFAULT_TENANT);
         // Mọi khoá còn kiểm được (khoá gốc cũ khi đang xoay): địa chỉ đã dán ở nhà cung cấp dùng tiếp được tới khi khoá cũ bị
-        // bỏ. Khoá của khách CẤP địa chỉ, dẫn xuất được cả khi khách đó đã gộp đi.
-        let keys = self.0.secret.verification_keys_for(link.issued_by(), PURPOSE).await?;
+        // bỏ.
+        let keys = self.0.secret.verification_keys_for(id, PURPOSE).await?;
         let genuine = keys
             .iter()
-            .any(|key| constant_time_eq(raw_token(key, path).as_bytes(), link.raw().as_bytes()));
-        if genuine { Ok(link) } else { Err(webhook_unknown()) }
+            .any(|key| constant_time_eq(raw_token(key, path).as_bytes(), raw.as_bytes()));
+        if !genuine {
+            return Err(webhook_unknown());
+        }
+        let found = if id == DEFAULT_TENANT {
+            self.0.directory.platform_tenant(&INBOUND)
+        } else {
+            self.0.directory.open_other_tenant(id, &INBOUND).await
+        };
+        match found {
+            Ok(tenant) if tenant.status() == TenantStatus::Deleted => Err(webhook_unknown()),
+            Err(error) if error.kind() == ErrorKind::NotFound => Err(webhook_unknown()),
+            found => found,
+        }
     }
 
     /// Every declared webhook with its address for `tenant`, by path. The webhooks are declared in code (a fixed set per

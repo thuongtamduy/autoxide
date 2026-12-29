@@ -20,7 +20,6 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::job::JobRegistration;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
-use autoxide_kernel::tenancy::Relocation;
 use autoxide_kernel::unstable::content::ContentField;
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 
@@ -65,8 +64,6 @@ impl Module for IdempotencyModule {
         })
         .schedules([store::cleanup_schedule()])
         .cross_tenant(cross_tenant::ALL.into_iter().chain([BENCH_SEED]))
-        // Tách / gộp khách: key là dữ liệu tạm, không chép.
-        .relocation(Relocation::new().ephemeral(&["idempotency_record"]))
         // Câu trả lời đã lưu là của riêng người gửi request: người xuất dữ liệu khách không được đọc nhờ (có khi chính API
         // giấu với họ). Bản gốc của mọi dữ liệu trong đó vẫn nằm ở bảng của module chủ.
         .unexported_tables(["idempotency_record"])

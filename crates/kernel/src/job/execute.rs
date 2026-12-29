@@ -1,5 +1,5 @@
 //! Running one claimed job and recording its result: success, retry with backoff, a job put back for later (tenant being
-//! moved, plan-blocked), a left-over copy at an old placement. What follows a job that failed for good: [`ending`].
+//! provisioned, plan-blocked), a job of a tenant kept elsewhere. What follows a job that failed for good: [`ending`].
 
 use crate::time::Timestamp;
 use futures_util::FutureExt as _;
@@ -30,13 +30,10 @@ const MAX_ERROR_LENGTH: usize = 2000;
 
 /// Runs a claimed job and records the result.
 ///
-/// A tenant being moved to another placement (`moving`): the job is returned to the queue, the run is not
-/// counted - the tenant's data is being copied, and the job runs at the destination after the move finishes.
-/// The same while the tenant is being provisioned: a split may copy the rows and the job again.
-/// A tenant already on another placement: this job row is a leftover copy at the source (a move with
-/// `keep_source`) - it is not run, and is marked permanently failed. A job of a tenant merged into another one is not run either: the clean
-/// step of the merge ends it. Everything a job needs to run: the
-/// database registry (to find the tenant), the per-kind runner, the plan condition.
+/// A tenant being provisioned: the job is returned to the queue, the run is not counted; it runs once the tenant
+/// serves. A job row of a tenant whose data is on another placement (a database copied by hand) is not run: it is
+/// marked permanently failed. Everything a job needs to run: the database registry (to find the tenant), the per-kind
+/// runner, the plan condition.
 pub(super) struct JobEnv<'a> {
     pub(super) bounces: &'a Bounces,
     pub(super) registry: &'a DatabaseRegistry,
@@ -77,22 +74,13 @@ pub(super) async fn run_job(
         registry.tenant(job.tenant).await.map(Some).map_err(|error| describe(&error))
     };
     if let Ok(Some(tenant)) = &tenant {
-        // Khách đang dựng (lượt tách chép dữ liệu vào nó, seed chưa xong) cũng chưa chạy việc: bước chép làm lại từ đầu
-        // được, việc đã chạy một lần rồi sẽ chạy lần nữa.
-        // Khách đã gộp: dữ liệu và việc của nó ở khách nhận. Trả lại, để bước dọn của lượt gộp phân loại (xoá việc đã sang,
-        // đánh dấu hỏng việc còn lại); chờ mãi (việc ai đó xếp sau khi gộp xong) thì đánh dấu hỏng ở đây.
-        let merged = tenant.status() == TenantStatus::Merged;
-        if merged || matches!(tenant.status(), TenantStatus::Moving | TenantStatus::Provisioning) {
+        // Khách đang dựng (seed chưa xong): chưa chạy việc của nó.
+        if tenant.status() == TenantStatus::Provisioning {
             let (delay, times) = bounces.bump(job.id);
-            if merged && times >= MOVING_WARN_AT {
-                bounces.forget(job.id);
-                return left_over(database, table, worker, &job, MERGED.to_owned()).await;
-            }
-            if times == MOVING_WARN_AT {
+            if times == WAITING_WARN_AT {
                 tracing::warn!(
                     job_id = %job.id, kind = %job.kind, tenant_id = %job.tenant, times,
-                    status = tenant.status().as_str(),
-                    "a job keeps waiting for its tenant to serve: check the tenant's move, split or provisioning"
+                    "a job keeps waiting for its tenant to serve: check the tenant's provisioning"
                 );
             }
             return put_back_after(database, table, worker, &job, delay).await;
@@ -100,8 +88,7 @@ pub(super) async fn run_job(
         bounces.forget(job.id);
         if tenant.placement() != placement {
             let message = format!(
-                "the tenant's data moved to placement {}; this job is a left-over copy at the old placement and is \
-                 not run",
+                "the tenant's data is on placement {}, not here; this copy of the job is not run",
                 tenant.placement()
             );
             return left_over(database, table, worker, &job, message).await;
@@ -196,12 +183,6 @@ pub(super) async fn run_job(
                     // khi `claimed_by` còn là worker này nên cũng không ghi được).
                     None => return Ok(()),
                     Some(Ok(Ok(Ok(())))) => Ok(()),
-                    // Khách mà job làm việc trên đó đang dời (job của cả database ghi vào khách): chưa chạy
-                    // được, không phải lỗi của job — trả về hàng đợi như job của khách đang dời.
-                    Some(Ok(Ok(Err(error)))) if error.code() == "tenant_moving" => {
-                        let (delay, _) = bounces.bump(job.id);
-                        return put_back_after(database, table, worker, &job, delay).await;
-                    }
                     // Bên chạy xin hoãn (hạn mức chưa cho): trả về hàng đợi tới lúc nó nêu, không tính lượt này.
                     Some(Ok(Ok(Err(error))))
                         if let Some(deferred) = super::defer::Deferred::of(&error) =>
@@ -216,8 +197,6 @@ pub(super) async fn run_job(
             }
         },
     };
-    // Tới đây job không bị trả về vì khách đang dời: bỏ bộ đếm (kể cả job của cả database, không qua nhánh khách).
-    bounces.forget(job.id);
     let now = Timestamp::now();
     let failed = outcome.is_err() && job.attempts >= job.max_attempts;
     let mut update = Query::update();
@@ -380,27 +359,24 @@ fn retry_after_failure(every: Duration) -> Duration {
     std::cmp::max(every / 4, Duration::from_millis(50))
 }
 
-/// A tenant being moved: wait this long before taking the tenant's jobs again (the first time; see [`Bounces`]).
-const MOVING_DELAY: SignedDuration = SignedDuration::from_secs(30);
-
-/// What the dead-letter queue records for a job of a tenant merged into another one.
-pub(crate) const MERGED: &str = "the tenant was merged into another tenant; this work never ran";
+/// A tenant being provisioned: wait this long before taking the tenant's jobs again (the first time; see [`Bounces`]).
+const WAITING_DELAY: SignedDuration = SignedDuration::from_secs(30);
 
 /// A plan-blocked job: wait this long (when the program does not set otherwise).
 const BLOCKED_DELAY: SignedDuration = SignedDuration::from_secs(3600);
 
-/// Jobs put back because their tenant is being moved: how many times each, so the wait grows (a tenant stuck in
-/// `moving` does not bring the job back every 30 seconds forever). In memory, per worker: a restart starts again from
+/// Jobs put back because their tenant is being provisioned: how many times each, so the wait grows (a tenant stuck in
+/// `provisioning` does not bring the job back every 30 seconds forever). In memory, per worker: a restart starts again from
 /// the shortest wait, which is only a few extra cheap claims.
 #[derive(Default)]
 pub(super) struct Bounces(Mutex<HashMap<Uuid, u32>>);
 
 /// More jobs than this are tracked: the map is cleared (the waits start again from the shortest).
 const BOUNCES_MAX: usize = 10_000;
-/// The longest wait for a tenant being moved.
-const MOVING_DELAY_MAX: SignedDuration = SignedDuration::from_mins(15);
+/// The longest wait for a tenant being provisioned.
+const WAITING_DELAY_MAX: SignedDuration = SignedDuration::from_mins(15);
 /// A job put back this many times logs a warning once.
-const MOVING_WARN_AT: u32 = 20;
+const WAITING_WARN_AT: u32 = 20;
 
 impl Bounces {
     /// Counts one more put-back of job `id`: the wait before it runs again and how many times it was put back.
@@ -410,7 +386,7 @@ impl Bounces {
             map.clear();
         }
         let times = map.entry(id).and_modify(|times| *times = times.saturating_add(1)).or_insert(1);
-        (moving_delay(*times), *times)
+        (waiting_delay(*times), *times)
     }
 
     /// The job ran (or ended): its count is no longer needed.
@@ -419,11 +395,11 @@ impl Bounces {
     }
 }
 
-/// Wait before the `times`-th return of a job of a tenant being moved: 30 s, doubling, up to 15 minutes.
-fn moving_delay(times: u32) -> SignedDuration {
+/// Wait before the `times`-th return of a job of a tenant being provisioned: 30 s, doubling, up to 15 minutes.
+fn waiting_delay(times: u32) -> SignedDuration {
     let doublings = Ord::min(times.saturating_sub(1), 10);
-    let delay = MOVING_DELAY.saturating_mul(1_i32 << doublings);
-    Ord::min(delay, MOVING_DELAY_MAX)
+    let delay = WAITING_DELAY.saturating_mul(1_i32 << doublings);
+    Ord::min(delay, WAITING_DELAY_MAX)
 }
 
 /// Returns the just-claimed job to the queue, to run again after `delay`, not counting this run.
@@ -512,7 +488,7 @@ async fn pass_over(
     Ok(())
 }
 
-/// A job of a tenant that has been moved to another placement: a leftover copy at the source, not run.
+/// A job row of a tenant whose data is on another placement: not run.
 async fn left_over(
     database: &Database,
     table: &str,

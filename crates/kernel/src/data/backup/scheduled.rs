@@ -67,7 +67,7 @@ pub enum BackupOutcome {
 pub struct ScheduledBackups {
     registry: DatabaseRegistry,
     /// Names of all modules and migrators, available once every module has started.
-    setup: crate::tenancy::moves::MoveSetup,
+    setup: crate::tenancy::setup::TenantSetup,
     config: BackupConfig,
     /// Before this moment the job puts itself off (first run after the process started).
     not_before: Instant,
@@ -82,7 +82,7 @@ impl std::fmt::Debug for ScheduledBackups {
 impl ScheduledBackups {
     pub(crate) fn new(
         registry: DatabaseRegistry,
-        setup: crate::tenancy::moves::MoveSetup,
+        setup: crate::tenancy::setup::TenantSetup,
         config: BackupConfig,
     ) -> Self {
         // Đo từ lúc kernel dựng (≈ lúc tiến trình khởi động): lần backup đầu không chen vào lúc máy chủ vừa lên.

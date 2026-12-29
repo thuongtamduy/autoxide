@@ -349,10 +349,10 @@ async fn danh_sach_khach_khong_tang_cau_sql_theo_so_khach_co_goi() {
     .unwrap();
 }
 
-/// Khách đã gộp vào khách khác (dòng khách thành bia mộ, trạng thái `merged`) không còn giữ gói như khách đã xoá: gói
+/// Khách đã bỏ (trạng thái `abandoned`) không còn giữ gói như khách đã xoá: gói
 /// của nó xoá được, và job bảo trì gỡ gán gói cùng sổ lượng dùng của nó (không còn bị lọc `near_limit`).
 #[tokio::test]
-async fn khach_da_gop_khong_con_giu_goi() {
+async fn khach_da_bo_khong_con_giu_goi() {
     TestDatabase::run(async |test| {
         let app = app(test, Arc::new(AtomicI64::new(0))).await;
         let handle = app.modules().entitlements();
@@ -376,8 +376,7 @@ async fn khach_da_gop_khong_con_giu_goi() {
             .unwrap();
         assert_eq!(refused.json()["code"], "plan_in_use");
 
-        // b2 là sandbox của acme (chưa gán gói riêng: chịu gói của acme). acme, b1 được gộp vào khách khác (bước
-        // chuyển của gộp khách ghi `merged`, để lại dòng gói).
+        // b2 là sandbox của acme (chưa gán gói riêng: chịu gói của acme). acme, b1 bị bỏ, còn dòng gói.
         let acme = app.tenant("acme").await.unwrap().id();
         let b2 = app.tenant("b2").await.unwrap().id();
         let sql = async |statement: &str| {
@@ -390,8 +389,8 @@ async fn khach_da_gop_khong_con_giu_goi() {
             write.commit().await.unwrap();
         };
         sql("UPDATE kernel_tenants SET kind = 'sandbox', sandbox_of = :origin WHERE slug = 'b2'").await;
-        sql("UPDATE kernel_tenants SET status = 'merged' WHERE slug IN ('acme', 'b1')").await;
-        // acme đã gộp nhưng sandbox của nó còn sống: giữ gói (sandbox vẫn bị giới hạn), gói `one` vẫn đang dùng.
+        sql("UPDATE kernel_tenants SET status = 'abandoned' WHERE slug IN ('acme', 'b1')").await;
+        // acme đã bỏ nhưng sandbox của nó còn sống: giữ gói (sandbox vẫn bị giới hạn), gói `one` vẫn đang dùng.
         assert_eq!(handle.snapshot(b2).await.unwrap().limit("shop.products"), Some(3));
         let refused = app
             .request(autoxide_testkit::http::Method::DELETE, "/api/v1/kernel/plans/one")
@@ -400,7 +399,7 @@ async fn khach_da_gop_khong_con_giu_goi() {
             .await
             .unwrap();
         assert_eq!(refused.json()["code"], "plan_in_use");
-        // Khách đã gộp không nhận gói mới.
+        // Khách đã bỏ không nhận gói mới.
         let assign = app
             .request(autoxide_testkit::http::Method::PUT, "/api/v1/kernel/tenants/b1/plan")
             .token(PLATFORM)
@@ -545,9 +544,9 @@ async fn sandbox_theo_goi_goc_ngay_va_vong_sandbox_khong_treo() {
     .unwrap();
 }
 
-/// Khách đã xoá, đã gộp hay dựng dở bị bỏ (`abandoned`, chỉ còn chờ xoá hẳn) không nhận gói — kể cả khi bản đọc còn
+/// Khách đã xoá hay đã bỏ (`abandoned`, chỉ còn chờ xoá hẳn) không nhận gói — kể cả khi bản đọc còn
 /// trễ và vẫn thấy khách đang sống: lần gán kiểm lại trạng thái trong transaction ghi. Khách bỏ dở đang giữ gói thì gói
-/// vẫn xoá được (dòng gán gói của nó được gỡ, như khách đã gộp).
+/// vẫn xoá được (dòng gán gói của nó được gỡ).
 #[tokio::test]
 async fn khach_da_di_hay_bo_do_khong_nhan_goi_ke_ca_khi_ban_doc_tre() {
     TestDatabase::run(async |test| {
@@ -559,7 +558,7 @@ async fn khach_da_di_hay_bo_do_khong_nhan_goi_ke_ca_khi_ban_doc_tre() {
         test.freeze_reads(app.database()).await.unwrap();
         let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         for (slug, status) in
-            [("acme", "abandoned"), ("b1", "abandoned"), ("b2", "deleted"), ("b3", "merged")]
+            [("acme", "abandoned"), ("b1", "abandoned"), ("b2", "deleted")]
         {
             write
                 .sql("UPDATE kernel_tenants SET status = :status WHERE slug = :slug")

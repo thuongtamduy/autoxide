@@ -42,7 +42,6 @@ mod listeners;
 mod mail_extras;
 mod manual_email;
 mod me;
-mod merge_content;
 mod messages;
 mod migration;
 mod permissions;
@@ -124,7 +123,9 @@ impl Module for NotificationsModule {
         // Tin bảo mật và giao dịch là nền của mọi module khác, không bán theo gói.
         .always_enabled()
         .navigation(navigation)
-        .relocation(relocation())
+        // Cột bí mật: đổi khoá gốc của máy chủ thì kernel mã hoá lại.
+        .sealed("notifications_push_subscriptions", "auth_secret", "notifications.push_auth", "id")
+        .sealed("notifications_device_tokens", "token", "notifications.device_token", "id")
         .migrations(migration::all)
         .records(entity::all())
         .retention(self.retention())
@@ -160,9 +161,6 @@ impl Module for NotificationsModule {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.contribute::<dyn autoxide_kernel::unstable::tenancy::RelocationCheck>(Arc::new(
-            merge_content::MergeContent,
-        ))?;
         let kinds = Arc::new(Kinds::default());
         for kind in registry::BUILT_IN {
             kinds.declare(kind)?;
@@ -397,7 +395,6 @@ impl Module for NotificationsModule {
     ) -> Result<(), Error> {
         context.personal_data(Arc::new(privacy::NotificationsPersonalData))?;
         context.on_user_deleted(Arc::new(privacy::UserDeletedListener))?;
-        context.relocation_check(Arc::new(merge_content::MergeContent));
         // Dọn theo hạn vẫn chạy khi module tắt, theo lịch `notifications.purge`, chỉ ở database có bảng của module.
         if !self.configured {
             tracing::warn!(
@@ -435,39 +432,4 @@ impl NotificationsModule {
             .setting(config::INBOX_RETENTION_DAYS.name),
         ]
     }
-}
-
-// Tách / gộp khách.
-fn relocation() -> autoxide_kernel::tenancy::Relocation {
-    use autoxide_kernel::tenancy::{OnSplit, Relocation};
-    use autoxide_kernel::unstable::tenancy::{OnMerge, TablePolicy};
-    // Mẫu và nhận diện thương hiệu quyết nội dung thư gửi mọi người của khách: tách thì khách mới có bản sao; gộp thì
-    // không sang, kể cả khi khách nhận chưa có — nội dung thông báo của khách nhận không đi theo mẫu do khách khác soạn.
-    // Kế hoạch nêu tên chúng (`merge_content.rs`).
-    let content = || TablePolicy::TenantWide { on_split: OnSplit::Copy, on_merge: OnMerge::Skip };
-    Relocation::new()
-        .table("notifications_template_drafts", content())
-        .table("notifications_template_versions", content())
-        .table("notifications_template_live", content())
-        .table("notifications_branding", content())
-        .stay(&["notifications_messages", "notifications_inbox", "notifications_delivery_settings"])
-        // Thứ một người đã tắt đi cùng tài khoản của họ: tách mà bỏ lại thì khách mới lại gửi thư họ đã từ chối.
-        .by_record("notifications_preferences", "user_id")
-        // Lần gửi chờ (giờ yên lặng, mail tổng hợp, thử lại) đi cùng tin của nó; gộp thì tin chưa gửi bị bỏ lại
-        // (`merge_content.rs`) nên job cũng không sang. Gửi theo nhóm dở dang nhắm tới người của khách nguồn: không sang.
-        .follow_jobs(Deliver::KIND, "message_id", "notifications_messages")
-        .follow_jobs(crate::service::SendDigest::KIND, "message_id", "notifications_messages")
-        .ephemeral_jobs(&[
-            group::GroupSend::KIND,
-            group_units::UnitsSend::KIND,
-            platform::PlatformNoticeJob::KIND,
-            platform::TenantNoticeJob::KIND,
-        ])
-        // Trình duyệt và máy nhận thông báo đẩy: tách thì ở lại khách nguồn. Gộp thì không sang — tài khoản hai khách
-        // cùng có sẽ nhận thêm một nơi giao thông báo của khách nhận. Phiên đăng nhập cũng không sang: người dùng đăng
-        // nhập lại và ứng dụng đăng ký lại máy.
-        .ephemeral(&["notifications_push_subscriptions", "notifications_device_tokens"])
-        .ephemeral(&["notifications_throttle"])
-        .sealed("notifications_push_subscriptions", "auth_secret", "notifications.push_auth", "id")
-        .sealed("notifications_device_tokens", "token", "notifications.device_token", "id")
 }

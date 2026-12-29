@@ -462,8 +462,7 @@ impl MailService {
             }
             // Khoá chống trùng của bên gửi thành `unique_key` của job: chạy lại không gửi hai lần — cho từng người nhận.
             let mut options = EnqueueOptions::default().max_attempts(SEND_ATTEMPTS);
-            // Thư riêng tư: job ẩn khỏi nhân sự của khách (danh sách dead-letter, hàng đợi trong lượt tách / gộp) — đếm
-            // được job là lộ có thư tới địa chỉ người ta vừa dò qua API công khai.
+            // Thư riêng tư: job ẩn khỏi nhân sự của khách (danh sách dead-letter) — đếm được job là lộ có thư tới địa chỉ người ta vừa dò qua API công khai.
             if mail.private_recipient {
                 options = options.hidden();
             }

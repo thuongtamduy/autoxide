@@ -39,7 +39,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use zeroize::Zeroizing;
 
-use super::{DatabaseRegistry, TenantContext, TenantId, TenantStatus};
+use super::{DatabaseRegistry, TenantContext, TenantId};
 use crate::access::{Permission, Principal, Risk};
 use crate::db::{Queries as _, TenantKey};
 use crate::error::{Error, FieldError};

@@ -7,10 +7,9 @@
 //! tenants' databases.
 //!
 //! - **One job per tenant and turn**: the unique key `schedule:<name>:<turn>` in the tenant's own rows. Running a page
-//!   again (a crash, two workers, a retry) adds nothing, and a tenant moved to another database takes the row along.
+//!   again (a crash, two workers, a retry) adds nothing.
 //! - **Nobody is missed**: the pages walk the register of the control database once, whatever database the tenants are
-//!   on, so a tenant that moves meanwhile is seen exactly once, with the placement it has then. A tenant that cannot take
-//!   the job now (moving, in maintenance, being provisioned, its database down) makes the page put itself off and look
+//!   on. A tenant that cannot take the job now (being provisioned, its database down) makes the page put itself off and look
 //!   again, until the turn ends.
 //! - **The latest turn only**: a page that runs after the next turn started does nothing, and neither does a tenant's job
 //!   that runs for the first time then ([`is_over`]).
@@ -204,13 +203,11 @@ impl EachTenant {
         for tenant in tenants {
             match tenant.status {
                 Some(TenantStatus::Active) => {}
-                Some(
-                    TenantStatus::Maintenance | TenantStatus::Moving | TenantStatus::Provisioning,
-                ) => {
+                Some(TenantStatus::Provisioning) => {
                     waiting += 1;
                     continue;
                 }
-                // Tạm khoá, đã xoá, đã gộp, bị bỏ dở (hay trạng thái lạ): bỏ qua lượt này.
+                // Tạm khoá, đã xoá, bị bỏ dở (hay trạng thái lạ): bỏ qua lượt này.
                 _ => continue,
             }
             match self.gate.blocks(module, schedule.kind, tenant.id).await {

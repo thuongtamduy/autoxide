@@ -1,5 +1,4 @@
-//! Tables of the key hierarchy (tenant level, on every database of data; they travel with the tenant when it
-//! moves, and stay with the source tenant on split / merge):
+//! Tables of the key hierarchy (tenant level, on every database of data):
 //!
 //! - `kernel_tenant_keys`: one row per tenant whose key exists — provider and check value, never the key.
 //! - `kernel_data_keys`: data keys, each wrapped with the tenant key or the installation key. At most one
@@ -11,9 +10,6 @@ use crate::migration::DataStep;
 
 pub(crate) const TENANT_KEYS: &str = "kernel_tenant_keys";
 pub(crate) const DATA_KEYS: &str = "kernel_data_keys";
-/// The two key tables: never copied, never deleted per tenant except when the tenant is erased.
-pub(crate) const KEY_TABLES: [&str; 2] = [TENANT_KEYS, DATA_KEYS];
-
 /// Refuses to revert while a tenant key or a data key is stored: dropping the tables would lose the data encrypted
 /// with them for good.
 //

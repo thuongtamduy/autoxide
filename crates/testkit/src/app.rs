@@ -35,8 +35,6 @@
 //! the TXT record is set on `app.dns()` ([`FakeDns`]). `.domain_on("a", "north.shop-a.test", org)` attaches the domain
 //! to one organization unit. Tenants' plans: `.plans(&FakePlans)`; event delivery: `app.deliver_events()`.
 
-use autoxide_kernel::time::Duration;
-use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
@@ -61,11 +59,9 @@ use crate::dns::FakeDns;
 
 mod builder;
 mod probes;
-mod relocation;
 mod request;
 mod users;
 
-pub use relocation::relocation_violations;
 pub use users::FakeUsers;
 
 pub use request::{TestRequest, TestResponse, TestStream};
@@ -231,44 +227,6 @@ impl TestApp {
     /// [`TestAppBuilder::tenant_dedicated`] (by slug).
     pub async fn tenant(&self, slug: &str) -> Result<TenantContext, TestAppError> {
         self.registry.tenant_by_slug(slug).await.map_err(|e| fail("tenant", e))
-    }
-
-    /// Treats every unfinished tenant move as having passed the wait for other servers to see the move
-    /// (cache TTL + the maximum duration of a request): the copy step runs immediately.
-    ///
-    /// Call after `TenantMoves::start`, before `run` / `step` / the worker. This way a test need not lower
-    /// `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS` to 1 second just to get a short wait — that value
-    /// makes ordinary test requests occasionally get cut off (408) when the CI machine is slow.
-    pub async fn skip_move_wait(&self) -> Result<(), TestAppError> {
-        use sea_orm::ConnectionTrait as _;
-        use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
-
-        // Lùi `moving_since` một giờ: xa hơn mọi thời gian chờ test đặt, nhưng không đổi gì khác
-        // của lượt dời (trạng thái, lease, bảng đã chép).
-        let earlier = Timestamp::now() - Duration::from_hours(1);
-        let update = Query::update()
-            .table(Alias::new("kernel_tenant_moves"))
-            .value(Alias::new("moving_since"), earlier)
-            .and_where(Expr::col(Alias::new("finished_at")).is_null())
-            .to_owned();
-        self.registry
-            .control()
-            .write()
-            .execute(&update)
-            .await
-            .map_err(|e| fail("skip_move_wait", e))?;
-        Ok(())
-    }
-
-    /// Like [`skip_move_wait`](Self::skip_move_wait), for tenant split / merge moves: the freeze step does not
-    /// wait for the cache TTL + the maximum request duration. Call after `build`; no need to lower
-    /// `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`.
-    pub fn skip_relocation_wait(&self) -> Result<(), TestAppError> {
-        let relocations = self
-            .api::<autoxide_kernel::unstable::tenancy::TenantRelocations>()
-            .ok_or_else(|| fail("skip_relocation_wait", "the kernel has no relocation service"))?;
-        relocations.skip_settle();
-        Ok(())
     }
 
     /// Gives placement `name` its own file storage (`None`: back to the shared storage), as `autoxide placement

@@ -126,10 +126,10 @@ async fn worker_chet_o_luot_thu_cuoi_thi_luot_xuat_that_bai() {
     .unwrap();
 }
 
-/// Khách đang dời: job xuất không chạy (hàng đợi trả về, không tính lượt thử), không ghi event xin xuất vào nguồn cũ
-/// (event ghi lúc đó sẽ mất sau khi dữ liệu đã chép), không tạo link tải; dời xong thì lượt chạy và ghi bù event.
+/// Khách đang được dựng: job xuất không chạy (hàng đợi trả về, không tính lượt thử), không ghi event xin xuất vào khách,
+/// không tạo link tải; dựng xong thì lượt chạy và ghi bù event.
 #[tokio::test]
-async fn khach_dang_doi_thi_luot_xuat_cho_va_khong_ghi_event_vao_nguon_cu() {
+async fn khach_dang_dung_thi_luot_xuat_cho_va_khong_ghi_event() {
     TestDatabase::run(async |test| {
         let app = app_with(test, Arc::new(MemoryStorage::new())).await;
         let acme = app.tenant("acme").await.unwrap();
@@ -140,14 +140,14 @@ async fn khach_dang_doi_thi_luot_xuat_cho_va_khong_ghi_event_vao_nguon_cu() {
         while worker.run_once().await.unwrap() > 0 {}
         assert_eq!(exports.get(acme.id(), ready.id).await.unwrap().status, "ready");
 
-        set_tenant_status(&app, acme.id(), "moving").await;
-        // Lần xin vẫn tạo lượt (bản ghi ở database điều khiển), nhưng event không ghi vào khách đang dời.
+        set_tenant_status(&app, acme.id(), "provisioning").await;
+        // Lần xin vẫn tạo lượt (bản ghi ở database điều khiển), nhưng event không ghi vào khách đang được dựng.
         let export = exports.request(Actor::system(), acme.id(), "manual").await.unwrap();
         assert_eq!(actors(&acme, "kernel.tenant_export_requested").await.len(), 1);
         let link = exports.link(Actor::system(), acme.id(), ready.id).await.unwrap_err();
-        assert_eq!(link.code(), "tenant_moving");
+        assert_eq!(link.code(), "tenant_maintenance");
 
-        // Job tới hạn nhưng khách đang dời: trả về hàng đợi, không tính lượt thử, lượt vẫn `pending`.
+        // Job tới hạn nhưng khách đang được dựng: trả về hàng đợi, không tính lượt thử, lượt vẫn `pending`.
         let due_now = Query::update()
             .table(Alias::new("kernel_jobs"))
             .value(Alias::new("run_at"), Timestamp::now())
@@ -166,7 +166,7 @@ async fn khach_dang_doi_thi_luot_xuat_cho_va_khong_ghi_event_vao_nguon_cu() {
         assert_eq!(exports.get(acme.id(), export.id).await.unwrap().status, "pending");
         assert_eq!(actors(&acme, "kernel.tenant_export_requested").await.len(), 1);
 
-        // Dời xong: lượt chạy, event được ghi bù đúng một lần.
+        // Dựng xong: lượt chạy, event được ghi bù đúng một lần.
         set_tenant_status(&app, acme.id(), "active").await;
         app.database().write().execute(&due_now).await.unwrap();
         while worker.run_once().await.unwrap() > 0 {}

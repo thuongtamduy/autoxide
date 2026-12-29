@@ -13,7 +13,7 @@
 //!
 //! - Secrets a module needs to read back (TOTP secrets, webhook signing secrets, ...) are encrypted at rest
 //!   with a [`Sealer`] ([`SecretKey::sealer`]), in a column the module declares sealed
-//!   ([`Relocation::sealed`](crate::tenancy::Relocation::sealed)). Key rotation: put the new key in
+//!   ([`Manifest::sealed`](crate::module::Manifest::sealed)). Key rotation: put the new key in
 //!   `AUTOXIDE_SECRET_KEY`, the old key in `AUTOXIDE_SECRET_KEY_PREVIOUS`, run `autoxide secrets reseal` (it encrypts
 //!   every declared column again and reports whether a stored value still needs the old key), then drop the old key.
 //! - A keyed hash kept for later lookups (a blind index) is made with [`SecretKey::derive_for`] and looked up with every
@@ -48,6 +48,7 @@ use crate::database::Database;
 use crate::error::Error;
 
 pub use super::seal::{Plaintext, Sealer, is_sealed};
+pub use reseal::SealedColumn;
 
 /// Minimum length of `AUTOXIDE_SECRET_KEY`.
 const MIN_LENGTH: usize = 32;

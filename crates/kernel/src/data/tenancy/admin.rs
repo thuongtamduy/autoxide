@@ -4,9 +4,7 @@
 //! - Creating a tenant: writes `kernel_tenants` with status `provisioning` → calls the `TenantSeed` of
 //!   every module in registration order (seeds the `admin` role, lock rows, the head of the audit chain...)
 //!   → `active`. If it fails midway the tenant stays `provisioning`; `autoxide tenant provision <slug>`
-//!   reruns it (every step is safe to rerun). The new tenant of a split that is not finished is provisioned by the
-//!   split itself: provisioning it by hand is refused (`tenancy.relocation_in_progress`). `kernel.tenant_created`
-//!   is recorded at the platform tenant, in the transaction that activates the tenant.
+//!   reruns it (every step is safe to rerun). `kernel.tenant_created` is recorded at the platform tenant, in the transaction that activates the tenant.
 //! - Managing tenants is the job of the **platform tenant's staff** (the default tenant), not of the admin
 //!   of an ordinary tenant: the `admin` role of every tenant has every permission, so checking permission
 //!   alone is a hole; it also checks the caller's tenant ([`require_platform`]), and does not let platform
@@ -248,31 +246,11 @@ pub(crate) async fn path_of(
     Ok(row.map(|row| row.path).filter(|path| !path.is_empty() && path.len() % 32 == 0))
 }
 
-/// Locks the tenant tree until the end of `transaction`: every write that reads a tenant's path and then writes
-/// another row's path (a tenant created under a parent, a split that keeps its parent, a merge that moves a branch)
-/// takes it first, so they run one after another. Call it before reading any path. The lock is the row of the
-/// platform tenant, which always exists (Postgres `FOR UPDATE`; on SQLite the write transaction already holds the
-/// whole database).
-// Postgres chạy READ COMMITTED: không khoá thì tạo khách dưới X đọc đường dẫn cũ của X trong lúc một lần gộp đang dời
-// X, rồi ghi đường dẫn cũ — khách mới lạc khỏi cây mãi. Mỗi câu sau khi có khoá đọc bản đã commit mới nhất.
-pub(crate) async fn lock_tree<A: crate::db::Access>(
-    transaction: &crate::db::Tx<A>,
-) -> Result<(), Error> {
-    transaction
-        .find::<TenantRow>()
-        .for_update()
-        .filter(TenantRow::ID.eq(DEFAULT_TENANT.as_uuid()))
-        .one()
-        .await?;
-    Ok(())
-}
-
-/// Holds tenant `id` as the parent of a new one until the end of `transaction`: refused once the tenant is merged,
-/// deleted, set aside to be deleted or being erased, and before it is set up. Take it after the lock of the tenant tree.
+/// Holds tenant `id` as the parent of a new one until the end of `transaction`: refused once the tenant is deleted, set
+/// aside to be deleted or being erased, and before it is set up.
 //
-// Gộp dời các khách con sang khách nhận ngay trong transaction đổi trạng thái: khách con ghi sau đó dưới khách đã gộp
-// thì không ai dời nữa. Khoá dòng vì xoá hẳn đổi trạng thái mà không khoá cây. Khách của một lượt tách còn dựng dở thì bị bỏ
-// khi lượt hỏng, khách con dưới nó sẽ mồ côi.
+// Khoá dòng: xoá hẳn cũng khoá dòng này khi đếm khách con, nên không khách con nào ghi xen giữa. Khách còn dựng dở thì có
+// thể bị bỏ, khách con dưới nó sẽ mồ côi.
 async fn hold_parent<A: crate::db::Access>(
     transaction: &crate::db::Tx<A>,
     id: Uuid,
@@ -301,7 +279,7 @@ async fn hold_parent<A: crate::db::Access>(
 /// changes the placement only while it has no tenant (`Placements::set_storage`) locks the same row, counts, then
 /// writes, so the two run one after the other. Several tenants may be put on one placement at the same time (a
 /// shared lock). Refused like at the first check when the placement went away or fell behind meanwhile. `main` never
-/// changes. Take it before the lock of the tenant tree and those of tenants.
+/// changes. Take it before the locks of tenants.
 //
 // Đếm rồi ghi mà không khoá: lệnh đổi nơi lưu file thấy "chưa có khách", khách vào ngay sau đó, và file của khách nằm ở
 // nơi lưu cũ không ai đọc nữa.
@@ -395,7 +373,7 @@ pub struct TenantAdmin {
     /// Plans and limits (the entitlements provider): filters `subscription_status`, `near_limit`.
     entitlements: crate::entitlement::EntitlementsHandle,
     /// Tables of the modules (for deleting a tenant for good); `None` when not attached.
-    setup: Option<super::moves::MoveSetup>,
+    setup: Option<super::setup::TenantSetup>,
     /// Tenant keys: erasing a tenant destroys its key; `None` when not attached.
     data_keys: Option<crate::security::keys::DataKeys>,
     /// How often a running provisioning renews its lease ([`PROVISION_RENEW`]; shorter in tests).
@@ -446,12 +424,12 @@ impl TenantAdmin {
     }
 
     /// Tables of the modules, for deleting a tenant for good.
-    pub(crate) fn with_setup(mut self, setup: super::moves::MoveSetup) -> Self {
+    pub(crate) fn with_setup(mut self, setup: super::setup::TenantSetup) -> Self {
         self.setup = Some(setup);
         self
     }
 
-    pub(super) fn setup(&self) -> Result<&super::moves::MoveSetup, Error> {
+    pub(super) fn setup(&self) -> Result<&super::setup::TenantSetup, Error> {
         self.setup.as_ref().ok_or_else(|| Error::internal("tenant deletion is not set up"))
     }
 
@@ -579,16 +557,13 @@ impl TenantAdmin {
         // Hai yêu cầu cùng slug cùng lúc: khoá unique của bảng chặn bên sau.
         let tx = plane.begin_write().await?;
         hold_placement(&tx, placement).await?;
-        // Đường dẫn của cha đọc sau khoá cây, trong cùng transaction ghi: không lệch với lần dời cây (gộp khách) xen giữa.
         let parent_path = match input.parent_id {
             None => None,
             Some(parent) => {
-                lock_tree(&tx).await?;
                 hold_parent(&tx, parent).await?;
                 let path = path_of(&tx, parent)
                     .await?
                     .ok_or_else(|| errors::tenant_not_found(&parent.to_string()))?;
-                // Kiểm dưới khoá cây: một lần gộp xen giữa có thể đã dời cha xuống sâu hơn.
                 if path_depth(&path) >= MAX_TENANT_DEPTH {
                     return Err(errors::tenant_too_deep(MAX_TENANT_DEPTH));
                 }
@@ -629,18 +604,13 @@ impl TenantAdmin {
     ) -> Result<Tenant, Error> {
         // Bản vừa commit (không phải bản sao có thể trễ): trạng thái đọc ở đây quyết định có được ghi không.
         let row = self.latest(id).await?;
-        // Trạng thái cuối: dữ liệu đã xoá, đã sang khách nhận khi gộp, hay khách dựng dở đã bị bỏ để xoá hẳn — mở lại
-        // thì khách "sống" mà không có dữ liệu (hay hai khách cùng giữ một dữ liệu); đổi tên, chỉ đọc cũng không còn
-        // nghĩa.
+        // Trạng thái cuối: dữ liệu đã xoá, hay khách đã bị bỏ để xoá hẳn — mở lại thì khách "sống" mà không có dữ liệu;
+        // đổi tên, chỉ đọc cũng không còn nghĩa.
         let current = TenantStatus::parse(&row.status);
         if current.is_some_and(TenantStatus::is_final) {
             return Err(errors::tenant_status_final(&row.status));
         }
         crate::version::require(row.updated_at, expected)?;
-        // Dữ liệu của khách đang được chép: đổi gì (kể cả mở lại) cũng ghi vào database cũ.
-        if row.status == TenantStatus::Moving.as_str() {
-            return Err(errors::tenant_moving());
-        }
         let mut problems = Vec::new();
         let name = changes.name.map(|name| name.trim().to_owned());
         if name.as_ref().is_some_and(|name| name.is_empty() || name.chars().count() > 200) {
@@ -656,8 +626,7 @@ impl TenantAdmin {
             )),
         }
         // Chỉ khách `active` / `suspended` đổi trạng thái tay được. Khách `provisioning` thành `active` chỉ qua
-        // `provision` (dữ liệu đầu, khoá) — kể cả đi vòng qua `suspended`; bỏ dở thì xoá hẳn thẳng. Khách
-        // `maintenance` do lượt tách / gộp giữ, đổi tay làm lượt đó hỏng.
+        // `provision` (dữ liệu đầu, khoá) — kể cả đi vòng qua `suspended`; bỏ dở thì xoá hẳn thẳng.
         if let Some(Some(wanted)) = status
             && !matches!(current, Some(TenantStatus::Active | TenantStatus::Suspended))
         {
@@ -704,9 +673,8 @@ impl TenantAdmin {
             update = update.set(TenantRow::READ_ONLY, read_only);
         }
         // Đúng bản đã đọc (ghi trong điều kiện `UPDATE`): hai người sửa cùng lúc không đè nhau (`before` của event là
-        // đúng bản bị ghi đè), và khách vừa bị gộp / xoá / bỏ dở giữa lúc đọc và lúc ghi không bị mở lại. So các trường
-        // lệnh này đổi được cùng trạng thái (đổi placement, khách cha đi kèm trạng thái `moving` / `maintenance`), không
-        // so `updated_at` (lệnh sửa tên không đua với lệnh khác chỉ đổi `updated_at`). Có `If-Match` thì so cả
+        // đúng bản bị ghi đè), và khách vừa bị xoá / bỏ dở giữa lúc đọc và lúc ghi không bị mở lại. So các trường
+        // lệnh này đổi được cùng trạng thái, không so `updated_at` (lệnh sửa tên không đua với lệnh khác chỉ đổi `updated_at`). Có `If-Match` thì so cả
         // `updated_at` (người gọi đòi đúng phiên bản đó).
         let mut update = update
             .filter(TenantRow::ID.eq(id))
@@ -720,7 +688,7 @@ impl TenantAdmin {
         let updated = update.exec().await?;
         if updated == 0 {
             tx.rollback().await?;
-            // Thua cuộc đua: khách vừa thành trạng thái cuối (gộp, xoá hẳn, bỏ dở) thì nói rõ, không chỉ "đã đổi".
+            // Thua cuộc đua: khách vừa thành trạng thái cuối (xoá hẳn, bỏ dở) thì nói rõ, không chỉ "đã đổi".
             let now = self.latest(id).await?;
             if TenantStatus::parse(&now.status).is_some_and(TenantStatus::is_final) {
                 return Err(errors::tenant_status_final(&now.status));

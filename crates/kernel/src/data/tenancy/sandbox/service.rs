@@ -508,10 +508,9 @@ impl TenantSandboxes {
 
     async fn remove(&self, row: SandboxRow, actor: Actor, reason: &str) -> Result<(), Error> {
         let id = row.id;
-        // Khách đã gộp hay chưa dựng xong xoá hẳn được ngay (không đổi trạng thái tay được); khách khác tạm khoá trước.
+        // Khách chưa dựng xong xoá hẳn được ngay (không đổi trạng thái tay được); khách khác tạm khoá trước.
         let erasable_now = [
             TenantStatus::Suspended,
-            TenantStatus::Merged,
             TenantStatus::Provisioning,
             TenantStatus::Abandoned,
         ]
@@ -540,7 +539,7 @@ impl TenantSandboxes {
     }
 
     /// The `kernel.expire_sandboxes` schedule: deletes expired sandboxes, and sandboxes whose source tenant
-    /// was deleted / merged. Returns the number of sandboxes deleted (operator commands and tests can call it
+    /// is gone (deleted, or set aside to be deleted). Returns the number of sandboxes deleted (operator commands and tests can call it
     /// directly).
     pub async fn expire_due(&self) -> Result<u64, Error> {
         let now = Timestamp::now();
@@ -563,8 +562,7 @@ impl TenantSandboxes {
                     .one()
                     .await?
                     .is_none_or(|source| {
-                        source.status == TenantStatus::Deleted.as_str()
-                            || source.status == TenantStatus::Merged.as_str()
+                        TenantStatus::parse(&source.status).is_some_and(TenantStatus::is_final)
                     }),
             };
             if !(expired || orphan) {
@@ -686,9 +684,9 @@ impl Wiring {
     }
 }
 
-/// A sandbox in status `status` was set aside (suspended to be erased, erased, merged): its setup job stops.
+/// A sandbox in status `status` was set aside (suspended to be erased, or erased): its setup job stops.
 fn set_aside(status: &str) -> bool {
-    [TenantStatus::Suspended, TenantStatus::Deleted, TenantStatus::Merged, TenantStatus::Abandoned]
+    [TenantStatus::Suspended, TenantStatus::Deleted, TenantStatus::Abandoned]
         .iter()
         .any(|aside| status == aside.as_str())
 }

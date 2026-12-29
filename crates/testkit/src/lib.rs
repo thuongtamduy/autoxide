@@ -85,7 +85,6 @@ mod upgrade;
 mod verification;
 
 pub use app::FakeUsers;
-pub use app::relocation_violations;
 pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, TestStream, tool};
 pub use clock::TestClock;
 pub use instants::edge_instants;

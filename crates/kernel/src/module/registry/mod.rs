@@ -97,9 +97,9 @@ pub struct Modules {
     dns: crate::tenancy::domains::DnsSlot,
     /// The organization tree a module publishes, filled in after every module has started.
     orgs: crate::tenancy::domains::OrgSlot,
-    /// What moving a tenant needs (modules, control-plane tables, migrations); filled in after every module
+    /// What the lifecycle of a tenant needs (modules, control-plane tables, migrations); filled in after every module
     /// has started.
-    moves: crate::tenancy::moves::MoveSetup,
+    setup: crate::tenancy::setup::TenantSetup,
     /// Modules that have job / event tables, for the backlog metrics over REST; filled in after
     /// startup.
     backlog: crate::job::backlog::BacklogModules,
@@ -114,7 +114,7 @@ pub struct Modules {
     /// Modules present in the binary but not enabled by `AUTOXIDE_MODULES` (`Modules::select`).
     pub(super) inactive: Vec<super::InactiveModule>,
     /// The turned-off modules themselves (dormant mode): their declarations (tables, migrations,
-    /// split / merge policy) and [`Module::dormant`](super::Module::dormant).
+    /// sealed columns) and [`Module::dormant`](super::Module::dormant).
     pub(super) dormant: Vec<Loaded>,
     /// The account-deletion handlers turned-off modules registered in `dormant`, filled at `start`.
     dormant_subscriptions: Vec<(&'static str, crate::event::Subscription)>,
@@ -155,7 +155,7 @@ impl Modules {
         let seeds = crate::tenancy::admin::Seeds::default();
         let dns = crate::tenancy::domains::DnsSlot::default();
         let orgs = crate::tenancy::domains::OrgSlot::default();
-        let moves = crate::tenancy::moves::MoveSetup::default();
+        let setup = crate::tenancy::setup::TenantSetup::default();
         let backlog = crate::job::backlog::BacklogModules::default();
         let mut all: Vec<Loaded> = vec![
             Loaded::new(Box::new(crate::builtin::KernelModule::new(
@@ -168,7 +168,7 @@ impl Modules {
                     seeds: seeds.clone(),
                     dns: dns.clone(),
                     orgs: orgs.clone(),
-                    moves: moves.clone(),
+                    setup: setup.clone(),
                 },
                 backlog.clone(),
             ))),
@@ -359,7 +359,7 @@ impl Modules {
                 contents,
                 dns,
                 orgs,
-                moves,
+                setup,
                 backlog,
                 tenancy: None,
                 sandbox: Default::default(),
@@ -501,13 +501,11 @@ impl Modules {
         self.tenancy.clone()
     }
 
-    /// Every sealed column the modules declare ([`Relocation::sealed`](crate::tenancy::Relocation::sealed), the
-    /// kernel's included): what `autoxide secrets reseal` encrypts again. Call after [`start`](Self::start).
-    pub fn sealed_columns(
-        &self,
-    ) -> Result<Vec<crate::tenancy::relocate::SealedColumn>, ModuleError> {
-        let policies = self.moves.policies().map_err(|error| ModuleError(error.message()))?;
-        Ok(policies.sealed_columns().to_vec())
+    /// Every sealed column the modules declare ([`Manifest::sealed`](super::Manifest::sealed), the kernel's and the
+    /// turned-off modules' included): what `autoxide secrets reseal` encrypts again. Call after
+    /// [`start`](Self::start).
+    pub fn sealed_columns(&self) -> Result<Vec<crate::secret::SealedColumn>, ModuleError> {
+        self.setup.sealed().map(<[_]>::to_vec).map_err(|error| ModuleError(error.message()))
     }
 
     /// The database registry, available after [`start`](Self::start).

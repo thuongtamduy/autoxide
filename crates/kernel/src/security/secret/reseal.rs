@@ -1,8 +1,8 @@
 //! Encrypting stored secrets again with the current master key after a rotation (`autoxide secrets reseal`), then
 //! telling which old master key (`AUTOXIDE_SECRET_KEY_PREVIOUS`) stored values still need.
 //!
-//! The kernel knows every sealed column without asking modules to write code: the columns each module declares for
-//! tenant split / merge ([`Relocation::sealed`](crate::tenancy::Relocation::sealed), the kernel's own tenant settings
+//! The kernel knows every sealed column without asking modules to write code: the columns each module declares
+//! ([`Manifest::sealed`](crate::module::Manifest::sealed), the kernel's own tenant settings
 //! included) and the placement connection URLs of the control database. Every database of the registry is
 //! visited (the control database and every placement); rows are taken in batches of [`BATCH`] among those whose value
 //! does not start with the current key's marker, and each row is written only if its value has not changed since it
@@ -19,8 +19,22 @@ use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query, Value};
 use super::{SecretKey, derive_from, retire};
 use crate::database::Database;
 use crate::error::Error;
-use crate::tenancy::relocate::SealedColumn;
 use crate::tenancy::{DatabaseRegistry, NO_TENANT, TenantId};
+
+/// A column that holds a secret encrypted per tenant and per row (`Sealer`): what `autoxide secrets reseal` encrypts
+/// again after a rotation of the master key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SealedColumn {
+    pub table: &'static str,
+    pub column: &'static str,
+    /// The purpose used when encrypting (e.g. `webhooks.endpoint_secret`).
+    pub purpose: &'static str,
+    /// The row-identifying column used when encrypting (usually `id`).
+    pub row_column: &'static str,
+    /// A boolean column: only rows where it is true hold a sealed value (`None`: every row).
+    pub when: Option<&'static str>,
+}
 
 /// Rows read per query.
 const BATCH: u64 = 200;
@@ -64,7 +78,7 @@ struct Place {
     control_only: bool,
 }
 
-/// The kernel's sealed columns that no relocation policy declares: placement URLs (control database, no tenant).
+/// The kernel's sealed columns that no manifest declares: placement URLs (control database, no tenant).
 fn kernel_places() -> [Place; 3] {
     let place = |column, purpose| Place {
         table: "kernel_placements",
@@ -85,11 +99,10 @@ fn kernel_places() -> [Place; 3] {
 
 impl SecretKey {
     /// Encrypts again with the current master key every value of `columns` (the sealed columns every module
-    /// declares, [`Relocation::sealed`](crate::tenancy::Relocation::sealed)) and of the kernel's placement URLs,
+    /// declares, [`Manifest::sealed`](crate::module::Manifest::sealed)) and of the kernel's placement URLs,
     /// in every database of `registry`, that an old key sealed. Safe to run again, concurrently and while servers
-    /// serve. Fails on a value no configured key opens, naming its table and column, and with
-    /// `kernel.stored_root_key_busy` when a tenant move, split or merge runs before or during it (run it again once
-    /// that ends); values already done stay done. A server still running with only the old key may seal a value
+    /// serve. Fails on a value no configured key opens, naming its table and column;
+    /// values already done stay done. A server still running with only the old key may seal a value
     /// with it again after this pass: [`Self::previous_key_uses`] finds it. Only once the pass succeeds, marks every
     /// old master key retired: a process started with one as its current key refuses to use it
     /// (`kernel.secret_key_retired`, also what this call fails with when its own current key is retired; lift the
@@ -118,9 +131,6 @@ impl SecretKey {
             })
             .collect();
         places.extend(kernel_places());
-        // Lượt chuyển khách chép dòng giữa các database: chạy cùng lúc thì bản đã chép có thể còn khoá cũ, hay bước
-        // kiểm của lượt chuyển thấy nguồn đổi — từ chối, chạy lại sau.
-        let mark = retire::refuse_while_moving(registry.control()).await?;
         let mut report = ResealReport::default();
         let databases = retire::every_database(registry).await?;
         for (index, (name, database)) in databases.iter().enumerate() {
@@ -134,7 +144,6 @@ impl SecretKey {
                 }
             }
         }
-        retire::refuse_if_moved_since(registry.control(), mark).await?;
         self.retire_if_done(&databases, &places, &current, &mut report).await?;
         if report.total() > 0 {
             tracing::info!(
@@ -145,7 +154,7 @@ impl SecretKey {
         Ok(report)
     }
 
-    /// After a whole pass (no error, no tenant move during it): marks every old master key retired, only when no
+    /// After a whole pass without an error: marks every old master key retired, only when no
     /// declared value of `databases` still carries another key than `current` (a server still running with an old key
     /// may have sealed one behind the pass, or a row changed under the pass); otherwise names those places in
     /// [`ResealReport::left`] and marks nothing.
@@ -178,8 +187,7 @@ impl SecretKey {
     /// keys wrapped with the installation key derived from it), in every database of `registry` and in the key store
     /// `key_store`. An empty list for a key: no encrypted value needs it. Keyed hashes (blind indexes), unsubscribe
     /// tokens, provider webhook URLs and signed links carry no key id and are not counted: removing the key still
-    /// makes those made with it stop matching. Reads every text column: an operator step. Fails with
-    /// `kernel.stored_root_key_busy` while a tenant move, split or merge copies rows between databases.
+    /// makes those made with it stop matching. Reads every text column: an operator step.
     #[autoxide_macros::unstable_pub]
     pub async fn previous_key_uses(
         &self,
@@ -190,7 +198,6 @@ impl SecretKey {
         if self.previous.is_empty() {
             return Ok(all);
         }
-        let mark = retire::refuse_while_moving(registry.control()).await?;
         let current = self.master().await?.to_vec();
         for old in self.previous.iter() {
             // Khoá cũ trùng khoá hiện tại (chép nhầm vào cả hai biến): không giá trị nào cần riêng nó.
@@ -200,7 +207,6 @@ impl SecretKey {
             }
             all.push(retire::uses_of(registry, key_store, old).await?);
         }
-        retire::refuse_if_moved_since(registry.control(), mark).await?;
         Ok(all)
     }
 }

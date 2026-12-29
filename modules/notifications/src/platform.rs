@@ -30,11 +30,11 @@ use crate::service::NotificationsService;
 const BATCH: u32 = 50;
 
 /// Số lần thử của job riêng một khách lỗi tạm: vài ngày (backoff của job queue tới một giờ mỗi lần, như thư của `mail`), vì
-/// database hỏng hay chuyển khách có thể lâu hơn nhiều một lỗi mạng.
+/// database hỏng có thể lâu hơn nhiều một lỗi mạng.
 const TENANT_ATTEMPTS: i32 = 120;
 
 /// Trạng thái khách nhận được thông báo, ngay hay sau khi phục vụ lại.
-const REACHABLE: [&str; 3] = ["active", "maintenance", "moving"];
+const REACHABLE: [&str; 1] = ["active"];
 
 /// Một thông báo của nền tảng cần gửi.
 #[derive(Debug, Clone)]
@@ -180,7 +180,7 @@ impl NotificationsService {
             job.cursor.clone(),
             Some("asc".to_owned()),
         ))?;
-        // Không lọc `active` trong câu: khách đang bảo trì hay chuyển database phải có job riêng, không thì mất tin.
+        // Không lọc `active` trong câu: khách mà database đang nâng cấp phải có job riêng, không thì mất tin.
         let page = tenants.list(&TenantFilter::new(), &request).await?;
         let mut later = Vec::new();
         for tenant in page.data.iter().filter(|row| REACHABLE.contains(&row.status.as_str())) {

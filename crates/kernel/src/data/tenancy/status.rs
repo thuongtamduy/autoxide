@@ -65,18 +65,11 @@ pub enum TenantStatus {
     Active,
     /// Suspended: every route of the tenant returns `tenant_suspended`.
     Suspended,
-    /// Maintenance: every route of the tenant returns `tenant_maintenance`.
-    Maintenance,
-    /// Being moved to another database: treated like maintenance.
-    Moving,
     /// Deleted for good (data deleted, only a row left in the tenant registry): requests get
     /// `tenant_not_found`.
     Deleted,
-    /// Merged into another tenant: the data has moved to the receiving tenant; requests get
-    /// `tenant_not_found`.
-    Merged,
-    /// Provisioning never finished and the tenant was set aside to be deleted for good: requests get
-    /// `tenant_suspended`; it can only be deleted (never reopened, never provisioned again).
+    /// Set aside to be deleted for good (its provisioning never finished, or an earlier version moved its data to another
+    /// tenant): requests get `tenant_suspended`; it can only be deleted (never reopened, never provisioned again).
     Abandoned,
 }
 
@@ -86,10 +79,7 @@ impl TenantStatus {
             TenantStatus::Provisioning => "provisioning",
             TenantStatus::Active => "active",
             TenantStatus::Suspended => "suspended",
-            TenantStatus::Maintenance => "maintenance",
-            TenantStatus::Moving => "moving",
             TenantStatus::Deleted => "deleted",
-            TenantStatus::Merged => "merged",
             TenantStatus::Abandoned => "abandoned",
         }
     }
@@ -100,18 +90,16 @@ impl TenantStatus {
             "provisioning" => Some(TenantStatus::Provisioning),
             "active" => Some(TenantStatus::Active),
             "suspended" => Some(TenantStatus::Suspended),
-            "maintenance" => Some(TenantStatus::Maintenance),
-            "moving" => Some(TenantStatus::Moving),
             "deleted" => Some(TenantStatus::Deleted),
-            "merged" => Some(TenantStatus::Merged),
             "abandoned" => Some(TenantStatus::Abandoned),
             _ => None,
         }
     }
-    /// A status the tenant never leaves except to be deleted for good: `deleted`, `merged` and `abandoned`. Such a
+
+    /// A status the tenant never leaves except to be deleted for good: `deleted` and `abandoned`. Such a
     /// tenant is never reopened, changed by hand, provisioned again or put on a plan.
     pub fn is_final(self) -> bool {
-        matches!(self, TenantStatus::Deleted | TenantStatus::Merged | TenantStatus::Abandoned)
+        matches!(self, TenantStatus::Deleted | TenantStatus::Abandoned)
     }
 }
 
@@ -143,7 +131,7 @@ impl PlacementKind {
     }
 }
 
-/// Checks whether `tenant` can be served: suspended → `tenant_suspended`; maintenance / being moved / being
+/// Checks whether `tenant` can be served: suspended → `tenant_suspended`; being
 /// provisioned, or a placement not fully migrated → `tenant_maintenance`.
 pub fn ensure_serving(tenant: &TenantContext) -> Result<(), Error> {
     let suspended = matches!(tenant.status(), TenantStatus::Suspended | TenantStatus::Abandoned);
@@ -153,11 +141,7 @@ pub fn ensure_serving(tenant: &TenantContext) -> Result<(), Error> {
     match tenant.status() {
         TenantStatus::Active => Ok(()),
         TenantStatus::Suspended | TenantStatus::Abandoned => Err(errors::tenant_suspended()),
-        TenantStatus::Maintenance | TenantStatus::Moving | TenantStatus::Provisioning => {
-            Err(errors::tenant_maintenance(30))
-        }
-        TenantStatus::Deleted | TenantStatus::Merged => {
-            Err(errors::tenant_not_found(&tenant.id().to_string()))
-        }
+        TenantStatus::Provisioning => Err(errors::tenant_maintenance(30)),
+        TenantStatus::Deleted => Err(errors::tenant_not_found(&tenant.id().to_string())),
     }
 }

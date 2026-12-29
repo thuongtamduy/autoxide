@@ -2,14 +2,10 @@
 //! when platform staff decide. Cannot be undone.
 //!
 //! - Only a tenant that is **suspended** (`suspended`) can be erased: the earlier suspension makes every
-//!   server stop serving the tenant (tenant cache TTL) and is the moment for a final data export. A tenant merged
-//!   into another (`merged`, its leftovers and keys) and a tenant never provisioned (`provisioning`, e.g. a sandbox
-//!   whose copy failed) can be erased as they are: neither serves requests. A never-provisioned tenant is first set
-//!   aside as `abandoned` (never reopened nor provisioned again; an erasure that stops midway leaves it so). A platform
-//!   tenant is never erased, nor a tenant with an unfinished move or split / merge (`tenant_erase_moving`).
-//! - The copies of the tenant's data at other placements (a move with `keep_source`, an aborted move) are deleted
-//!   first: every placement a move of the tenant used. One that cannot be reached stops the erasure before
-//!   anything is deleted (`tenant_erase_copy_unreachable`).
+//!   server stop serving the tenant (tenant cache TTL) and is the moment for a final data export. A tenant never
+//!   provisioned (`provisioning`, e.g. a sandbox whose copy failed) can be erased as it is: it serves no request. It is
+//!   first set aside as `abandoned` (never reopened nor provisioned again; an erasure that stops midway leaves it so).
+//!   The platform tenant is never erased.
 //! - Deletes every row with `tenant_id = X` in every tenant-level table in the tenant's database (the outbox
 //!   and the job queue included: nothing keeps running for the tenant), EXCEPT the tables a module declares to
 //!   retain on tenant erasure (`Manifest::retained_tables`; accounting documents must be kept at least 10 years,
@@ -25,15 +21,14 @@
 //!   be reused. Requests to an erased tenant receive `tenant_not_found`.
 //! - The event `kernel.tenant_deleted` is recorded at the platform tenant (the erased tenant's outbox is gone).
 //!
-//! Holds the tenant's lease until it is over: nothing provisions, moves or erases the tenant meanwhile, and a split takes
-//! over the id of a never-provisioned one only once nobody holds it. An erasure that lost the lease deletes nothing more.
+//! Holds the tenant's lease until it is over: nothing else provisions or erases the tenant meanwhile. An erasure that
+//! lost the lease deletes nothing more.
 //!
 //! Re-runnable: if it fails midway (files, network), the tenant stays `suspended` and calling erase again
 //! continues.
 
-mod copies;
 mod held;
-pub(crate) use copies::{UnfinishedRun, Waiting, lock_placement_of, status_of, unfinished_run};
+mod pending;
 use held::Erasing;
 
 use crate::time::Timestamp;
@@ -45,7 +40,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use super::admin::{TenantAdmin, TenantRow, plane, require_platform};
-use super::moves::{Holder, Paced, TenantTableRows, renewing};
+use super::hold::{Holder, Paced, renewing};
+use super::setup::TenantTableRows;
 use super::{DEFAULT_TENANT, PlacementId, TenantId, TenantStatus, errors};
 use crate::access::{Permission, Principal, Risk};
 use crate::db::Queries as _;
@@ -54,10 +50,8 @@ use crate::event::{Actor, Event, EventInfo};
 use crate::response::{Data, Problem};
 use crate::storage::Storage;
 
-pub use copies::TenantErasedCopy;
-
 /// What the control database keeps of a tenant beside its row: gone with the tenant.
-pub(super) const CONTROL_TABLES: [&str; 6] = [
+const CONTROL_TABLES: [&str; 6] = [
     "kernel_tenant_domains",
     "kernel_tenant_exports",
     "kernel_tenant_plans",
@@ -93,9 +87,6 @@ pub struct TenantErasure {
     pub files: u64,
     /// Tables kept, as modules require (accounting records must be kept for years).
     pub retained_tables: Vec<String>,
-    /// Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in
-    /// `rows` and `files`.
-    pub copies: Vec<TenantErasedCopy>,
 }
 
 /// Payload of `kernel.tenant_deleted`.
@@ -135,14 +126,14 @@ pub(crate) fn tenant_not_suspended() -> Error {
     Error::new(
         ErrorKind::Conflict,
         "tenant_not_suspended",
-        "Only a suspended tenant (or one merged into another, or one never provisioned) can be \
+        "Only a suspended tenant (or one never provisioned) can be \
          deleted: suspend it first (`PATCH` the tenant with `status: suspended`), export its data if \
          needed, then delete it.",
     )
 }
 
 /// How long one deletion outside the databases (a file, a key) may take: well under the lease of the tenant, so that it
-/// does not reach a later tenant with the same id.
+/// is over before another party holds the tenant.
 const ONE_DELETION: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// `deletion`, given up after [`ONE_DELETION`].
@@ -152,38 +143,13 @@ async fn within(deletion: impl Future<Output = Result<(), Error>>) -> Result<(),
     })
 }
 
-/// Deletes every file under `prefix` in `store` except the keys in `keep`; returns the file count. `held`: whom the
-/// deletion is for when another party may take that over, asked again along the way.
-pub(super) async fn delete_files(
-    store: &dyn Storage,
-    prefix: &str,
-    keep: &std::collections::HashSet<String>,
-    held: Option<&dyn Holder>,
-) -> Result<u64, Error> {
-    let mut deleted = 0;
-    let mut check = Paced::default();
-    for key in store.keys_with_prefix(prefix).await? {
-        if !keep.contains(&key) {
-            if let Some(held) = held {
-                check.ask(held).await?;
-            }
-            within(store.delete(&key)).await?;
-            deleted += 1;
-        }
-    }
-    Ok(deleted)
-}
-
 /// Deletes every file of tenant `tenant` (under `tenants/<id>/`) in the shared storage and the own storage of
-/// placement `placement`, except the keys in `keep`; returns the file count. Used when a tenant is erased (nothing
-/// kept), when it was merged into another (files whose copy the receiving tenant lacks are kept) and when a split is
-/// undone. `held`: as for [`delete_files`].
-pub(super) async fn delete_tenant_files(
+/// placement `placement`; returns the file count. `held`: the erasure it is for, asked again along the way.
+async fn delete_tenant_files(
     registry: &super::DatabaseRegistry,
     tenant: Uuid,
     placement: Uuid,
-    keep: &std::collections::HashSet<String>,
-    held: Option<&dyn Holder>,
+    held: &dyn Holder,
 ) -> Result<u64, Error> {
     let prefix = format!("tenants/{tenant}/");
     let mut stores: Vec<Arc<dyn Storage>> = Vec::new();
@@ -194,8 +160,13 @@ pub(super) async fn delete_tenant_files(
         stores.push(own);
     }
     let mut files = 0;
+    let mut check = Paced::default();
     for store in &stores {
-        files += delete_files(&**store, &prefix, keep, held).await?;
+        for key in store.keys_with_prefix(&prefix).await? {
+            check.ask(held).await?;
+            within(store.delete(&key)).await?;
+            files += 1;
+        }
     }
     Ok(files)
 }
@@ -221,23 +192,12 @@ impl TenantAdmin {
         if row.status == TenantStatus::Deleted.as_str() {
             return Err(errors::tenant_not_found(id_or_slug));
         }
-        // Khách không phục vụ request: tạm khoá, đã gộp (phần còn lại và khoá của nó), chưa dựng xong (sandbox sao hỏng).
+        // Khách không phục vụ request: tạm khoá, chưa dựng xong (sandbox sao hỏng), đã bỏ để xoá.
         // Trạng thái đọc lúc đầu phải còn nguyên tới lúc ghi bia mộ.
-        let erasable = [
-            TenantStatus::Suspended,
-            TenantStatus::Merged,
-            TenantStatus::Provisioning,
-            TenantStatus::Abandoned,
-        ];
+        let erasable =
+            [TenantStatus::Suspended, TenantStatus::Provisioning, TenantStatus::Abandoned];
         if !erasable.iter().any(|status| row.status == status.as_str()) {
             return Err(tenant_not_suspended());
-        }
-        // Lượt dời / tách / gộp còn dở: dữ liệu có thể nằm ở hai placement và lượt đó còn ghi tiếp — xoá lúc này để
-        // sót dữ liệu (hay lượt đó chép lại sau khi xoá). Khách `suspended` không bắt đầu lượt mới được, và lượt mới lập, chưa đóng băng khách nào,
-        // cũng không đi tiếp được: nó tự dừng khi thấy khách đã xoá.
-        let control = self.registry().control().write();
-        if let Some(run) = unfinished_run(control, row.id, Waiting::Ignored).await? {
-            return Err(copies::tenant_erase_moving(run.id()));
         }
         // Lượt dựng / gieo lại giữ lease của khách (`tenancy::lease`, hạn tính bằng đồng hồ database điều khiển): xoá
         // hẳn chờ tới khi không ai giữ — kể cả khách `suspended` (bị tạm khoá giữa lúc gieo lại: lượt đó dừng ở lần làm
@@ -255,14 +215,13 @@ impl TenantAdmin {
         if let Some(source) = sandbox
             && let Some(job) = self.sandbox_copy_unfinished(row.id, source).await?
         {
-            return Err(copies::tenant_erase_provisioning(&format!("job {job}")));
+            return Err(pending::tenant_erase_provisioning(&format!("job {job}")));
         }
-        // Từ đây chính lần xoá giữ lease: không lượt dựng, dời, `purge-copy` hay lần xoá khác nào chạy cùng, và lượt tách sau
-        // chưa lấy lại được ID của khách dở dang này (`relocate::never_opened`).
+        // Từ đây chính lần xoá giữ lease: không lượt dựng, gieo lại hay lần xoá khác nào chạy cùng.
         let holder = Uuid::now_v7();
         let control = self.registry().control().write();
         if !super::lease::take(control, row.id, holder, &[&row.status]).await? {
-            return Err(copies::tenant_erase_provisioning("provisioning"));
+            return Err(pending::tenant_erase_provisioning("provisioning"));
         }
         let held = Erasing { admin: self, tenant: &row, holder };
         let renew = || held.keep();
@@ -275,8 +234,8 @@ impl TenantAdmin {
     }
 
     /// The rest of [`erase`](Self::erase), under the lease `held`. Every deletion asks `held` first, those of rows in the
-    /// transaction that deletes them: a party that stalled past its hold deletes nothing of a tenant that has the same id
-    /// or serves again by then.
+    /// transaction that deletes them: a party that stalled past its hold deletes nothing of a tenant that serves again by
+    /// then.
     async fn erase_held(
         &self,
         actor: Actor,
@@ -291,19 +250,11 @@ impl TenantAdmin {
         let (modules, control_plane) = setup.tenant_tables()?;
         let retained = setup.retained()?;
         let retained_keys = setup.retained_keys()?;
-        // Database của khách: mở theo placement VỪA ĐỌC ở sổ khách, không theo bản trong cache (máy chủ này có thể còn
-        // giữ placement cũ của khách vừa dời — xoá ở đó thì sót toàn bộ dữ liệu ở placement mới).
+        // Hook thấy trạng thái vừa đọc của khách, không phải bản trong cache.
         self.registry().invalidate(tenant_id);
         let context = self.registry().tenant(tenant_id).await?;
-        // Hook nhận context theo placement đang dùng: bản đọc của sổ khách còn trễ (placement vừa đổi) thì thử lại sau.
-        if context.placement().as_uuid() != row.placement_id {
-            return Err(errors::tenant_moving());
-        }
         let database =
             self.registry().placement_database(PlacementId::from_uuid(row.placement_id)).await?;
-        // Bản sao ở placement khác (lượt dời `keep_source`, lượt dời huỷ chưa dọn được đích): mở hết TRƯỚC khi xoá gì,
-        // placement nào không với tới thì dừng, khách vẫn `suspended`.
-        let copies = self.copies(row.id, row.placement_id, &database).await?;
         // Hook của module: xoá thứ module giữ NGOÀI database và nơi lưu của khách (bản ghi âm ở nhà
         // cung cấp thoại) khi dòng của khách còn nguyên. Lỗi thì dừng trước khi xoá gì: khách vẫn `suspended`, gọi
         // xoá lần nữa chạy lại mọi hook.
@@ -322,18 +273,13 @@ impl TenantAdmin {
         if !setup.erase_hooks()?.is_empty() {
             held.still_held().await?;
         }
-        let mut erased_copies = Vec::with_capacity(copies.len());
-        for copy in &copies {
-            erased_copies.push(self.erase_copy(copy, tenant_id, held).await?);
-        }
         // Khoá dữ liệu của bảng giữ lại: bọc lại bằng khoá bản cài ngay trước khi xoá dòng (cần khoá của khách, mà dòng
-        // của nó sắp bị xoá rồi khoá bị huỷ; sau bước bản sao: lượt dừng ở đó rồi khách được mở lại thì khoá vẫn do khoá
-        // của khách bọc). Lỗi thì dừng, khách vẫn `suspended`; chạy lại bỏ qua khoá đã bọc lại.
+        // của nó sắp bị xoá rồi khoá bị huỷ). Lỗi thì dừng, khách vẫn `suspended`; chạy lại bỏ qua khoá đã bọc lại.
         if let Some(keys) = self.data_keys() {
             keys.retain(&database, tenant_id, &retained_keys).await?;
         }
         let tables =
-            crate::transfer::TenantTables::read(&database, &database, &modules, &control_plane)
+            crate::transfer::TenantTables::read(&database, &modules, &control_plane)
                 .await
                 .map_err(|error| Error::internal(error.to_string()))?;
         let keep = |table: &str| retained.contains(&table);
@@ -388,19 +334,13 @@ impl TenantAdmin {
         held.check(&tx).await?;
         tx.execute(&exports).await?;
         tx.commit().await?;
-        let files = delete_tenant_files(
-            self.registry(),
-            row.id,
-            row.placement_id,
-            &Default::default(),
-            Some(held),
-        )
-        .await?;
+        let files =
+            delete_tenant_files(self.registry(), row.id, row.placement_id, held).await?;
         // Huỷ khoá của khách: dữ liệu mã hoá bằng nó trong mọi bản backup cũ không mở được nữa. Sau khi
         // xoá dòng: lỗi ở đây thì khách vẫn `suspended`, gọi xoá lần nữa làm tiếp.
         if let Some(keys) = self.data_keys() {
             // Chỉ huỷ đúng phiên bản khoá đọc trước khi hỏi `held`: lệnh huỷ chạy muộn (máy đứng, kho khoá bận) không xoá
-            // khoá của khách mới mang cùng ID.
+            // khoá khách vừa được cấp lại.
             within(keys.destroy_tenant(tenant_id, || held.still_held())).await?;
         }
         // Mặt điều khiển: tên miền (trả cho người khác dùng), lượt xuất, gói và lượng dùng; khách thành bia mộ — một
@@ -487,7 +427,6 @@ impl TenantAdmin {
             rows,
             files,
             retained_tables,
-            copies: erased_copies,
         })
     }
 
@@ -593,11 +532,11 @@ pub(super) fn tools(admin: Arc<TenantAdmin>) -> Vec<crate::mcp::Tool> {
 /// Delete a tenant and its data for good.
 ///
 /// Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The
-/// tenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`; a tenant merged
-/// into another or never provisioned can be deleted as it is); export its data
+/// tenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`; a tenant never
+/// provisioned can be deleted as it is); export its data
 /// before if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant in its database
-/// and every file of it is deleted, except the tables modules must keep (accounting records); the
-/// copies earlier moves left at other placements are deleted too; its domains are released. The tenant stays listed with status `deleted`, and every request to it
+/// and every file of it is deleted, except the tables modules must keep (accounting records); its
+/// domains are released. The tenant stays listed with status `deleted`, and every request to it
 /// answers `404 tenant_not_found`.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
@@ -614,9 +553,9 @@ pub(super) fn tools(admin: Arc<TenantAdmin>) -> Vec<crate::mcp::Tool> {
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.delete` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such tenant, or already deleted; code `tenant_not_found`.", body = Problem),
-        (status = 409, description = "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning, a reseeding or another deletion still holds the tenant — one that stopped gives it up 10 minutes after it last made progress; delete again later), or it was just moved (`tenant_moving`), or other tenants are still below it (`tenant_has_children`), or a module refused because what it must keep does not verify (e.g. `audit.chain_broken`: the tenant's audit log does not match its signed head or outside checkpoint; nothing was deleted, see the error's message).", body = Problem),
+        (status = 409, description = "The tenant is not suspended (`tenant_not_suspended`), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning, a reseeding or another deletion still holds the tenant — one that stopped gives it up 10 minutes after it last made progress; delete again later), or other tenants are still below it (`tenant_has_children`), or a module refused because what it must keep does not verify (e.g. `audit.chain_broken`: the tenant's audit log does not match its signed head or outside checkpoint; nothing was deleted, see the error's message).", body = Problem),
         (status = 422, description = "`confirm` is not the tenant's slug, `reason` is missing or too long, or the tenant is the platform; every problem in `errors`.", body = Problem),
-        (status = 503, description = "A placement that keeps a copy of the tenant's data (left by a move) cannot be reached (`tenant_erase_copy_unreachable`), or a module could not delete what it keeps outside the tenant's database first (e.g. `audit.anchor_unavailable`: the audit checkpoint store cannot be written to seal the log); nothing was deleted, the tenant stays suspended: fix the cause and call again.", body = Problem),
+        (status = 503, description = "A module could not delete what it keeps outside the tenant's database first (e.g. `audit.anchor_unavailable`: the audit checkpoint store cannot be written to seal the log); nothing was deleted, the tenant stays suspended: fix the cause and call again.", body = Problem),
     )
 )]
 async fn erase_tenant(

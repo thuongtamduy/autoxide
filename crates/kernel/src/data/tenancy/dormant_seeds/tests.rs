@@ -202,14 +202,14 @@ async fn khach_chua_san_sang_giu_dong_va_loi_gieo_chay_lai_job() {
         let registry = registry(test).await;
         let seed = Arc::new(Counting::default());
         let seeds = seeds(&seed);
-        // Đang tạo, tạm khoá (sắp bị xoá?), bảo trì (đang tách / gộp), đang dời: không ghi gì vào khách đó.
+        // Đang tạo, tạm khoá (sắp bị xoá?): không ghi gì vào khách đó.
         let mut waiting = Vec::new();
-        for status in ["provisioning", "suspended", "maintenance", "moving"] {
+        for status in ["provisioning", "suspended"] {
             waiting.push(provisioned_while_off(&registry, status, status).await);
         }
         let outcome = run(&registry, &seeds, &jobs()).await.unwrap();
         assert!(outcome.queued.is_empty());
-        assert_eq!(outcome.waiting, 4);
+        assert_eq!(outcome.waiting, 2);
         for tenant in &waiting {
             assert_eq!((seed.calls(*tenant), queued_jobs(&registry, *tenant).await), (0, 0));
         }

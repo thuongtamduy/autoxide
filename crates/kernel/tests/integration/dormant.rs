@@ -12,15 +12,13 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, Event, EventHandler, EventInfo, Outbox};
-use autoxide_kernel::i18n::Language;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Alter, Plan, Table};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{DormantContext, Module, StartContext};
 use autoxide_kernel::privacy::{PersonalData, Subject, SubjectData, USER_DELETED, deleted_user};
-use autoxide_kernel::tenancy::{Relocation, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::module::Modules;
-use autoxide_kernel::unstable::tenancy::TenantMoves;
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::sea_query::{Alias, Expr, Query};
 use serde::Serialize;
@@ -134,7 +132,6 @@ impl Module for Legacy {
     fn manifest(&self) -> Manifest {
         Manifest::new("legacy", "")
             .migrations(|| vec![Box::new(CreateLegacyNotes)])
-            .relocation(Relocation::new().stay(&["legacy_notes"]))
     }
 
     fn dormant(&self, context: &mut DormantContext<'_>) -> Result<(), Error> {
@@ -449,46 +446,6 @@ async fn xoa_han_khach_xoa_ca_bang_cua_module_nghi() {
     .unwrap();
 }
 
-/// Lượt dời chép cả bảng của module đang tắt: migration của nó được áp ở đích trước khi chép (đích chưa
-/// từng có bảng đó), dữ liệu không bị để lại ở nguồn.
-#[tokio::test]
-async fn doi_khach_mang_theo_bang_cua_module_nghi() {
-    TestDatabase::run(async |test| {
-        let (app, _) = app(test).await;
-        install_legacy(&app).await;
-        let a = app.tenant("a").await.unwrap();
-        let main = a.database().clone();
-        let (ann, bob) = (Uuid::now_v7(), Uuid::now_v7());
-        add_note(&a, ann).await;
-        add_note(&a, bob).await;
-        let b = app.tenant("b").await.unwrap();
-        add_note(&b, ann).await;
-
-        let moves = app.api::<TenantMoves>().unwrap();
-        let plan = moves.plan("a", "spare", false, Language::En).await.unwrap();
-        assert!(plan.ready, "{plan:?}");
-        let legacy = plan.tables.iter().find(|table| table.table == "legacy_notes");
-        assert_eq!(legacy.map(|table| table.rows), Some(2), "{plan:?}");
-        // Kế hoạch (dry run) không đổi schema: đích chưa có bảng của module tắt thì vẫn chưa có.
-        let target = placement(&app, "spare").await;
-        let tables = autoxide_testkit::schema_snapshot(&target).await.unwrap();
-        assert!(!tables.table_names().contains(&"legacy_notes"), "a dry run creates no table");
-
-        let started = moves.start(Actor::system(), "a", "spare", false, false).await.unwrap();
-        app.skip_move_wait().await.unwrap();
-        let done = moves.run(started.id, "test").await.unwrap();
-        assert_eq!(done.state, "done", "{done:?}");
-        app.registry().invalidate(a.id());
-        let a = app.tenant("a").await.unwrap();
-        let spare = a.database().clone();
-        assert_eq!(count(&spare, a.id(), None).await, 2);
-        assert_eq!(count(&main, a.id(), None).await, 0);
-        assert_eq!(count(&main, b.id(), None).await, 1);
-    })
-    .await
-    .unwrap();
-}
-
 /// Database của placement `name`.
 pub(super) async fn placement(app: &TestApp, name: &str) -> autoxide_kernel::database::Database {
     let select = Query::select()
@@ -500,37 +457,6 @@ pub(super) async fn placement(app: &TestApp, name: &str) -> autoxide_kernel::dat
     let id: Uuid = row.try_get("", "id").unwrap();
     let id = autoxide_kernel::unstable::tenancy::PlacementId::from_uuid(id);
     app.registry().placement_database(id).await.unwrap()
-}
-
-/// Chiều ngược: nguồn chưa từng có bảng của module tắt, đích thì có (placement cũ). Kế hoạch (dry run) không
-/// đổi schema và không lỗi; lượt chạy thật tạo bảng ở nguồn rồi dời bình thường.
-#[tokio::test]
-async fn doi_khach_toi_noi_da_co_bang_cua_module_nghi() {
-    TestDatabase::run(async |test| {
-        let (app, _) = app(test).await;
-        let spare = placement(&app, "spare").await;
-        let legacy = Modules::new(vec![Box::new(Legacy)]).unwrap().migrator().unwrap();
-        legacy.up(&spare).await.unwrap();
-        let has_table = |database: autoxide_kernel::database::Database| async move {
-            autoxide_testkit::schema_snapshot(&database)
-                .await
-                .unwrap()
-                .table_names()
-                .contains(&"legacy_notes")
-        };
-        assert!(!has_table(app.database().clone()).await);
-
-        let moves = app.api::<TenantMoves>().unwrap();
-        let plan = moves.plan("a", "spare", false, Language::En).await.unwrap();
-        assert!(plan.ready, "{plan:?}");
-        assert!(!has_table(app.database().clone()).await, "a dry run changes no schema");
-        let started = moves.start(Actor::system(), "a", "spare", false, false).await.unwrap();
-        app.skip_move_wait().await.unwrap();
-        let done = moves.run(started.id, "test").await.unwrap();
-        assert_eq!(done.state, "done", "{done:?}");
-    })
-    .await
-    .unwrap();
 }
 
 /// `legacy` bản mới: thêm cột `title`.
@@ -558,7 +484,6 @@ impl Module for LegacyV2 {
     fn manifest(&self) -> Manifest {
         Manifest::new("legacy", "")
             .migrations(|| vec![Box::new(CreateLegacyNotes), Box::new(AddTitle)])
-            .relocation(Relocation::new().stay(&["legacy_notes"]))
     }
 }
 

@@ -157,8 +157,7 @@ impl Placements {
     /// Sets (`Some`) or removes (`None`, the tenant's files go back to the shared storage) the own file
     /// storage of placement `name`. Stored encrypted (purpose `PLACEMENT_STORAGE`); never returns the secret
     /// key. A placement that has tenants is refused (`tenant_placement_storage_in_use`: their files are in
-    /// the old storage), and so is one that an unfinished move goes to or from (`tenant_placement_storage_moving`), unless
-    /// `force`, for when the new storage already holds exactly those files (e.g. an
+    /// the old storage) unless `force`, for when the new storage already holds exactly those files (e.g. an
     /// access key change). Does not try to connect: a configuration error appears on the first file read /
     /// write (`autoxide doctor`).
     pub async fn set_storage(
@@ -205,17 +204,9 @@ impl Placements {
         if !force {
             let tenants =
                 tx.find::<TenantRow>().filter(TenantRow::PLACEMENT_ID.eq(row.id)).count().await?;
-            // Bản sao còn giữ (`keep_source`, lượt huỷ / tách hỏng chưa dọn được): đổi nơi lưu thì file của nó không ai dọn.
-            let copies = super::moves::copies_at(&tx.transaction, row.id).await?
-                + super::relocate::left_at(&tx.transaction, row.id).await?.len();
-            let tenants = u64::try_from(tenants).unwrap_or_default() + copies as u64;
+            let tenants = u64::try_from(tenants).unwrap_or_default();
             if tenants > 0 {
                 return Err(errors::tenant_placement_storage_in_use(name, tenants));
-            }
-            // Lượt dời chưa xong chép file tới (hay xoá file ở) nơi lưu mà placement có lúc này. Khách mới của lượt tách đã
-            // được đếm ở trên: dòng của nó có từ lúc lập lượt.
-            if let Some(run) = super::moves::unfinished_at(&tx.transaction, row.id).await? {
-                return Err(errors::tenant_placement_storage_moving(name, run));
             }
         }
         tx.update::<PlacementRow>()
@@ -434,7 +425,7 @@ impl Placements {
 
     /// Takes the lock of the placement migrations ([`MigrationLock::acquire_placements`]), waiting up to `wait`
     /// for another process. Every path that migrates placements holds it:
-    /// the command line, the API run, tenant moves. A registry
+    /// the command line, the API run. A registry
     /// without the database configuration (single mode, in-memory SQLite) has nothing to share it with.
     pub async fn lock(&self, wait: std::time::Duration) -> Result<MigrationLock, Error> {
         match self.registry.control_config() {

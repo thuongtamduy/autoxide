@@ -1,5 +1,5 @@
 //! Lịch chạy theo từng khách (`Schedule::for_each_tenant`): mỗi khách đang hoạt động đúng một job mỗi lượt, trên database
-//! của chính khách, dù mấy worker cùng chạy, chạy lại giữa chừng, khách đang dời, hay máy chủ nghỉ qua giờ hẹn. Giờ
+//! của chính khách, dù mấy worker cùng chạy, chạy lại giữa chừng, khách đang được dựng, hay máy chủ nghỉ qua giờ hẹn. Giờ
 //! trong ngày và giờ mùa hè kiểm ở `job/schedule.rs`. Chạy trên cả SQLite và Postgres, bằng đồng hồ giả.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
@@ -11,7 +11,6 @@ use std::time::Duration;
 
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler, JobRegistration, Schedule};
 use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
 use autoxide_kernel::module::{DormantContext, Manifest, Module, StartContext};
@@ -20,7 +19,7 @@ use autoxide_kernel::time::{Duration as Span, Timestamp};
 use autoxide_kernel::unstable::entitlement::{
     Entitlements, Limit, TenantAccess, TenantEntitlements,
 };
-use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, NO_TENANT, TenantMoves};
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, NO_TENANT};
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
@@ -316,7 +315,7 @@ async fn nhieu_khach_xep_theo_trang_va_chay_lai_khong_trung() {
 }
 
 #[tokio::test]
-async fn khach_dang_chuyen_nhan_khi_xong_khach_khoa_thi_bo_qua() {
+async fn khach_dang_dung_nhan_khi_xong_khach_khoa_thi_bo_qua() {
     TestDatabase::run(async |test| {
         let ran = Ran::default();
         let app = app(test, &ran, midnight()).await;
@@ -330,7 +329,7 @@ async fn khach_dang_chuyen_nhan_khi_xong_khach_khoa_thi_bo_qua() {
         let row = app.database().write().query_one(&row).await.unwrap().unwrap();
         let spare_id: Uuid = row.try_get("", "id").unwrap();
 
-        change(&app, a, "status", "moving".into()).await;
+        change(&app, a, "status", "provisioning".into()).await;
         change(&app, b, "status", "suspended".into()).await;
         // Placement của `far` đang chờ migration.
         let schema = |state: &'static str| {
@@ -345,7 +344,7 @@ async fn khach_dang_chuyen_nhan_khi_xong_khach_khoa_thi_bo_qua() {
         work(&app).await;
         assert_eq!(ran.take(), once(&[DEFAULT_TENANT]));
 
-        // `a` dời xong sang placement khác, `far` nâng xong: nhận job của chính lượt đó ở lần hỏi lại, một lần.
+        // `a` dựng xong (sổ khách nay ghi placement khác), `far` nâng xong: nhận job của chính lượt đó ở lần hỏi lại, một lần.
         change(&app, a, "placement_id", spare_id.into()).await;
         change(&app, a, "status", "active".into()).await;
         app.database().write().execute(&schema("ready")).await.unwrap();
@@ -358,8 +357,8 @@ async fn khach_dang_chuyen_nhan_khi_xong_khach_khoa_thi_bo_qua() {
         work(&app).await;
         assert!(ran.take().is_empty());
 
-        // Dời suốt cả ngày: lượt đó bỏ, lượt sau một job, không phải hai.
-        change(&app, a, "status", "moving".into()).await;
+        // Dựng suốt cả ngày: lượt đó bỏ, lượt sau một job, không phải hai.
+        change(&app, a, "status", "provisioning".into()).await;
         test.clock().set(at(NEXT_MIDNIGHT) + Span::from_hours(24));
         work(&app).await;
         assert_eq!(ran.take(), once(&[DEFAULT_TENANT, far]));
@@ -368,38 +367,6 @@ async fn khach_dang_chuyen_nhan_khi_xong_khach_khoa_thi_bo_qua() {
         change(&app, b, "status", "active".into()).await;
         work(&app).await;
         assert_eq!(ran.take(), once(&[DEFAULT_TENANT, a, b, far]));
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
-async fn doi_khach_giua_luot_khong_chay_lai() {
-    TestDatabase::run(async |test| {
-        let ran = Ran::default();
-        let app = app(test, &ran, midnight()).await;
-        let a = id(&app, "a").await;
-        test.clock().set(at(NEXT_MIDNIGHT));
-        work(&app).await;
-        assert_eq!(ran.take().get(&a), Some(&1));
-
-        // Lượt dời thật: dòng job đã xong (giữ khoá của lượt) đi theo khách.
-        let moves = app.api::<TenantMoves>().unwrap();
-        let started = moves.start(Actor::system(), "a", "spare", false, false).await.unwrap();
-        app.skip_move_wait().await.unwrap();
-        let done = moves.run(started.id, "test").await.unwrap();
-        assert_eq!(done.state, "done", "{done:?}");
-        app.registry().invalidate(a);
-
-        // Xếp lại cả lượt từ đầu (như trang của lượt chạy muộn sau khi khách đã dời): không ai có job thứ hai.
-        let delete = Query::delete()
-            .from_table(Alias::new(JOBS))
-            .and_where(Expr::col(Alias::new("tenant_id")).eq(NO_TENANT.as_uuid()))
-            .to_owned();
-        app.database().write().execute(&delete).await.unwrap();
-        work(&app).await;
-        assert!(ran.take().is_empty());
-        assert_eq!(queued(app.database()).await.1, 1, "the turn was walked again");
     })
     .await
     .unwrap();

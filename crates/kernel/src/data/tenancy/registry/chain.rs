@@ -14,7 +14,7 @@ pub struct ChildTenant {
     pub depth: u32,
     pub slug: String,
     pub name: String,
-    /// `provisioning`, `active`, `suspended`, `maintenance` hay `moving`.
+    /// `provisioning`, `active`, `suspended`, `abandoned` or `deleted`.
     pub status: String,
 }
 
@@ -63,7 +63,6 @@ impl DatabaseRegistry {
         use crate::db::Queries as _;
         use crate::tenancy::admin::{TenantRow, below, path_of, plane};
         let plane = plane(self.control());
-        // `read_latest`: bước chuẩn bị gộp dùng kết quả để chặn vòng trước một lần ghi — không đọc bản sao trễ.
         let read = plane.read_latest();
         let Some(path) = path_of(&read, id.as_uuid()).await? else { return Ok(Vec::new()) };
         let rows =

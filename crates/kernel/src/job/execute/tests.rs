@@ -1,4 +1,4 @@
-// Test của việc chạy một job: chờ khi khách đang dời, và giữ job khi gia hạn lỗi (chạy trên cả SQLite và Postgres).
+// Test của việc chạy một job: chờ khi khách đang dựng, và giữ job khi gia hạn lỗi (chạy trên cả SQLite và Postgres).
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,9 +13,9 @@ use crate::migration::{Migrator, ModuleMigrations};
 
 #[test]
 fn cho_tang_dan_roi_dung_o_muc_tran() {
-    let waits: Vec<i64> = (1..=8).map(|times| moving_delay(times).as_secs()).collect();
+    let waits: Vec<i64> = (1..=8).map(|times| waiting_delay(times).as_secs()).collect();
     assert_eq!(waits, [30, 60, 120, 240, 480, 900, 900, 900]);
-    assert_eq!(moving_delay(u32::MAX).as_secs(), 900);
+    assert_eq!(waiting_delay(u32::MAX).as_secs(), 900);
 }
 
 #[test]
@@ -143,9 +143,9 @@ async fn gia_han_duoc_thi_giu_qua_han_ban_dau() {
     .unwrap();
 }
 
-// Một transaction ghi dài trên cùng database, lâu hơn hạn giữ (bước chép của chính job đó): trên SQLite nó giữ khoá ghi duy
-// nhất nên không gia hạn được, nhưng cũng không worker nào nhận được job. Job chạy tiếp, và transaction gia hạn phần giữ
-// trước khi commit nên không ai chen vào lúc khoá ghi được nhả.
+// Một transaction ghi dài trên cùng database, lâu hơn hạn giữ (của chính job đó hay việc khác): trên SQLite nó giữ khoá ghi
+// duy nhất nên không gia hạn được, nhưng cũng không worker nào nhận được job. Job chạy tiếp, và phần giữ được gia hạn ngay khi
+// khoá ghi nhả.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn transaction_ghi_dai_hon_han_giu_khong_lam_mat_job() {
     TestDatabase::run(async |test| {
@@ -156,14 +156,31 @@ async fn transaction_ghi_dai_hon_han_giu_khong_lam_mat_job() {
         let work = async {
             let transaction = database.begin_write().await.unwrap();
             // Giữ khoá ghi thật (SQLite chỉ khoá từ lần ghi đầu).
-            crate::job::extend_claim(&transaction, Uuid::nil()).await.unwrap();
+            let nothing = Query::update()
+                .table(Alias::new(TABLE))
+                .value(Alias::new("claimed_by"), "nobody")
+                .and_where(Expr::col(Alias::new("id")).eq(Uuid::nil()))
+                .to_owned();
+            transaction.execute(&nothing).await.unwrap();
             tokio::time::sleep(lease * 2).await;
-            crate::job::extend_claim(&transaction, id).await.unwrap();
             transaction.commit().await.unwrap();
-            claim(&database, "worker-b", Duration::from_secs(300)).await.1
+            // Chờ tới lần gia hạn sau khi khoá ghi nhả (có trần: hỏng thì đỏ thay vì treo).
+            let renewed = Query::select()
+                .column(Alias::new("id"))
+                .from(Alias::new(TABLE))
+                .and_where(Expr::col(Alias::new("claimed_by")).eq("worker-a"))
+                .and_where(Expr::col(Alias::new("claimed_until")).gt(Timestamp::now()))
+                .to_owned();
+            tokio::time::timeout(Duration::from_secs(60), async {
+                while database.write().query_one(&renewed).await.unwrap().is_none() {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await
+            .unwrap();
         };
         tokio::select! {
-            taken = work => assert_eq!(taken, 0, "worker B took the job of a running copy"),
+            () = work => {}
             lost = keep_claim(&database, TABLE, "worker-a", id, lease, claimed_at) => {
                 panic!("the job was stopped: {lost}")
             }

@@ -157,7 +157,6 @@ pub(crate) use check::problems as record_problems;
 pub(crate) use check::register_control_plane;
 pub use grouped::Having;
 pub(crate) use guard::{register_live_tenant_tables, register_tenant_tables};
-pub(crate) use handle::AllTenantsSnapshot;
 #[doc(hidden)]
 pub use handle::Connection;
 #[cfg(feature = "host")]
@@ -173,7 +172,6 @@ pub use query::{Find, HasId, Queries, Sub};
 pub use record::{
     Agg, Col, Cond, Expr, Global, Record, Selection, Tenant, count, count_distinct, max, min, sum,
 };
-pub(crate) use record::{texts_in, uuids_in};
 pub(crate) use sql::SqlQueries;
 pub(crate) use text::rare_matches;
 pub use trash::SoftDelete;

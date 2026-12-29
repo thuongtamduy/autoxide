@@ -38,7 +38,7 @@ use super::{Actor, Delivered, Subscription, table_name};
 use crate::database::Database;
 use crate::error::Error;
 use crate::job::backoff::retry_delay;
-use crate::tenancy::{DatabaseRegistry, PlacementId, TenantId, TenantStatus};
+use crate::tenancy::{DatabaseRegistry, PlacementId, TenantId};
 
 /// The maximum number of delivery attempts of an event to ONE subscribing module; beyond it that module's
 /// delivery goes to the dead-letter queue (`failed_at` of its `kernel_event_deliveries` row), except account
@@ -252,9 +252,7 @@ impl Dispatcher {
 
     /// Delivers pending events in the event table of `module` on `database` (placement `placement`).
     ///
-    /// Tenant being moved (`moving`): the event is rescheduled for later without counting as an attempt,
-    /// since it travels with the data to the destination. Tenant already on another placement: this row is
-    /// a leftover copy at the source and is not delivered. `off`: the turned-off modules to catch up on this database.
+    /// A row of a tenant whose data is on another placement is not delivered. `off`: the turned-off modules to catch up on this database.
     async fn run_table(
         &self,
         placement: PlacementId,
@@ -294,14 +292,9 @@ impl Dispatcher {
                     continue;
                 }
             };
-            if event.tenant.status() == TenantStatus::Moving {
-                postpone(database, &table, event.id).await?;
-                continue;
-            }
             if event.tenant.placement() != placement {
                 let error = Error::internal(format!(
-                    "the tenant's data moved to placement {}; this event is a left-over copy at \
-                     the old placement and is not delivered",
+                    "the tenant's data is on placement {}, not here; this copy of the event is not delivered",
                     event.tenant.placement()
                 ));
                 mark_unreadable(database, &table, id, &error).await?;
@@ -366,13 +359,9 @@ impl Dispatcher {
                     continue;
                 }
             };
-            if event.tenant.status() == TenantStatus::Moving {
-                deliveries::postpone(database, retry.id, SignedDuration::from_secs(30)).await?;
-                continue;
-            }
             if event.tenant.placement() != placement {
                 let error =
-                    "the tenant's data moved to another placement; this retry is a left-over copy";
+                    "the tenant's data is on another placement; this copy of the retry is not delivered";
                 deliveries::mark_dead(database, retry.id, error).await?;
                 continue;
             }
@@ -641,18 +630,6 @@ async fn claim(
         .value(Alias::new("claimed_until"), now + SignedDuration::from_secs(CLAIM_SECONDS))
         .cond_where(Condition::all().add(Expr::col(Alias::new("id")).eq(id)).add(pending(now)));
     Ok(database.write().execute(&update).await?.rows_affected() == 1)
-}
-
-/// The tenant of event `id` is being moved: retry later, without counting an attempt.
-async fn postpone(database: &Database, table: &Alias, id: Uuid) -> Result<(), Error> {
-    let now = Timestamp::now();
-    let mut update = Query::update();
-    update
-        .table(table.clone())
-        .value(Alias::new("next_attempt_at"), now + SignedDuration::from_secs(30))
-        .cond_where(Condition::all().add(Expr::col(Alias::new("id")).eq(id)).add(pending(now)));
-    database.write().execute(&update).await?;
-    Ok(())
 }
 
 /// The tenant of event `id` cannot be read now: retry after [`retry_delay`] of `attempts` (the new count, stored), with

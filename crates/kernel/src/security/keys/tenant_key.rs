@@ -1,13 +1,13 @@
 //! The tenant key as each database records it (`kernel_tenant_keys`): created and recorded, checked against the key
-//! provider, handed to the new tenant of a split.
+//! provider.
 
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, OnConflict, Query};
 
 use super::errors;
 use super::provider::KeyCheck;
-use super::schema::{DATA_KEYS, TENANT_KEYS};
-use super::store::{DataKeys, KeyKind, TenantKeyState, lock};
+use super::schema::TENANT_KEYS;
+use super::store::{DataKeys, TenantKeyState, lock};
 use crate::database::Database;
 use crate::error::Error;
 use crate::tenancy::TenantId;
@@ -69,51 +69,6 @@ impl DataKeys {
             Ok(Some(found)) if found.matches(&check) => TenantKeyState::Ready,
             _ => TenantKeyState::Missing,
         })
-    }
-
-    /// Puts the key of the new tenant of a split in order on `database`, before anything is written there for it: a split
-    /// that was cancelled leaves the row of the key it created, and the branch takes the same id again.
-    ///
-    /// The key gets a new version, so that an erasure of an earlier tenant with this id, however late it runs, does not
-    /// destroy it. When the provider no longer has the recorded key (that erasure was over), nothing opens the data keys it
-    /// wrapped: they go, and the tenant, which never served, gets a new key. Nothing to do when no key is recorded.
-    pub(crate) async fn take_over_tenant(
-        &self,
-        database: &Database,
-        tenant: TenantId,
-    ) -> Result<(), Error> {
-        let Some((_, recorded, destroyed)) = read_tenant_key(database, tenant).await? else {
-            return Ok(());
-        };
-        // Đã bỏ cấu hình kho khoá: không ai mở được khoá nào của khách, để nguyên.
-        if self.store().is_none() {
-            return Ok(());
-        }
-        let found = self.provider().await?.create_tenant_key(tenant).await?;
-        if !destroyed && found.matches(&recorded) {
-            return Ok(());
-        }
-        let row = Query::delete()
-            .from_table(Alias::new(TENANT_KEYS))
-            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
-            .and_where(Expr::col(Alias::new("check_value")).eq(recorded.as_str()))
-            .to_owned();
-        let data_keys = Query::delete()
-            .from_table(Alias::new(DATA_KEYS))
-            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
-            .and_where(Expr::col(Alias::new("wrapped_with")).is_null())
-            .and_where(Expr::col(Alias::new("kind")).is_in(KeyKind::OF_TENANT.map(KeyKind::as_str)))
-            .to_owned();
-        let transaction = database.begin_write().await?;
-        // Dòng khoá trước: tạo khoá dữ liệu cũng giữ dòng đó trước (`hold_tenant_key`), nên mọi khoá dữ liệu thấy ở câu sau
-        // đều do khoá đã mất bọc. Bên khác vừa thay dòng này thì không còn gì phải làm.
-        if transaction.execute(&row).await?.rows_affected() > 0 {
-            transaction.execute(&data_keys).await?;
-            transaction.commit().await?;
-            tracing::warn!(tenant_id = %tenant, "the key an earlier split left for this tenant is gone; it gets a new one");
-        }
-        self.forget(tenant);
-        self.init_tenant(database, tenant).await.map(|_| ())
     }
 
     /// Drops what this process keeps in memory about the keys of `tenant`.
