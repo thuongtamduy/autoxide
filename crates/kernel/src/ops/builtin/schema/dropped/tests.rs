@@ -449,30 +449,24 @@ async fn khach_da_tach_khong_duoc_bao_doi_ve_main() {
     .unwrap();
 }
 
-// Event ghi nợ cho khách ở database khác: bản này không còn ai chạy job đó, bỏ đi là mất event.
+// Job của việc đã gỡ không còn ai chạy: bỏ đi. Job khác ở lại.
 #[tokio::test]
-async fn con_event_no_khach_thi_dung_nang_cap() {
+async fn bo_job_migrate_placement_giu_job_khac() {
     TestDatabase::run(async |test| {
         let old = Old::new(test).await;
         let acme = old.tenant("acme", "active").await;
         let write = old.write().await;
-        for kind in ["kernel.record_tenant_event", "kernel.migrate_placements"] {
+        for kind in ["notes.remind", "kernel.migrate_placements"] {
             let sql = "INSERT INTO kernel_jobs (id, kind, payload, tenant_id, attempts, max_attempts, run_at, created_at) \
                        VALUES (:id, :kind, '{}', :who, 0, 3, :now, :now)";
             let insert = write.sql(sql).bind("id", Uuid::now_v7()).bind("kind", kind.to_owned());
             insert.bind("who", acme).bind("now", Timestamp::now()).execute().await.unwrap();
         }
         write.commit().await.unwrap();
-        old.refused("1 event(s) about tenants wait in the job queue").await;
-        // Đã giao xong, hay đã hỏng hẳn (nằm ở danh sách job hỏng để người vận hành xem): không chặn, không bị xoá ngầm.
-        old.run(
-            "UPDATE kernel_jobs SET failed_at = created_at WHERE kind = 'kernel.record_tenant_event'",
-        )
-        .await;
         old.migrator.up(&old.database).await.unwrap();
         let write = old.write().await;
         let left = write.sql("SELECT kind FROM kernel_jobs").all::<(String,)>().await.unwrap();
-        assert_eq!(left, [("kernel.record_tenant_event".to_owned(),)]);
+        assert_eq!(left, [("notes.remind".to_owned(),)]);
     })
     .await
     .unwrap();

@@ -308,8 +308,6 @@ These do not stop the upgrade, but change:
   child tenant's events to the address someone of the parent tenant chose. In each former child tenant, go through
   `GET /api/v1/webhooks` and delete those it does not want; the audit log says who created each. Links handed out before (shared files,
   a finished data export) work until they expire or are revoked.
-- **Dead-letter jobs `kernel.record_tenant_event`** (`autoxide jobs failed` on 0.9.1) are events about a tenant that never reached it; nothing
-  runs them afterwards. Retry them on 0.9.1 when the audit log of those tenants must have them.
 - **Events recorded through a delegation and not delivered before the upgrade** appear in the audit log as `support` access.
 
 #### A copy on a placement whose database is gone

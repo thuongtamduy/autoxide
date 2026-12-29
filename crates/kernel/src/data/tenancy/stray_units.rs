@@ -133,15 +133,19 @@ impl TenantAdmin {
         named.dedup();
         for table in named {
             let transaction = database.begin_write().await?;
-            // Khoá dòng khách rồi mới đọc lại trạng thái: khách bị xoá hẳn thì hoặc đã thấy ở đây, hoặc phải chờ transaction này
-            // xong (SQLite chỉ có một transaction ghi mỗi lúc nên không cần khoá dòng).
+            // Khoá dòng khách và đòi không ai giữ lượt (`lease`) của nó: lần xoá hẳn khách giữ lượt trước khi xoá gì, nên hoặc nó đã
+            // giữ và ta dừng ngay (không chờ nhau), hoặc nó phải chờ transaction này xong. Trạng thái không đủ: trong lúc xoá khách
+            // vẫn là `suspended`.
             let lock = Query::select()
                 .column(Alias::new("id"))
                 .from(Alias::new("kernel_tenants"))
                 .and_where(Expr::col(Alias::new("id")).eq(tenant.as_uuid()))
+                .and_where(super::lease::free(transaction.get_database_backend())?)
                 .lock_exclusive()
                 .to_owned();
-            transaction.query_one(&lock).await?;
+            if transaction.query_one(&lock).await?.is_none() {
+                return Err(errors::tenant_maintenance(30));
+            }
             let context = self.active(tenant).await?;
             // Đích phải ghi được (không nằm trong nhánh đang khoá), kiểm trong cùng transaction với lệnh ghi.
             OrgTree::ensure_writable(&crate::db::Raw::of(&transaction), tenant, to).await?;

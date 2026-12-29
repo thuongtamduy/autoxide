@@ -418,6 +418,20 @@ async fn stray_units_are_attached_with_one_event_and_only_to_a_ready_tenant() {
         assert!(events().await.is_empty());
 
         sql(&app, "UPDATE kernel_tenants SET status = 'active' WHERE slug = 'a'").await;
+        // Khách đang bị xoá hẳn: trạng thái chưa đổi, chỉ có lượt đang giữ.
+        sql(
+            &app,
+            "UPDATE kernel_tenants SET lease_holder = id, lease_until = 9999999999999 WHERE slug = 'a'",
+        )
+        .await;
+        let error = admin.attach_stray_units(a.id(), south, &tables).await.unwrap_err();
+        assert_eq!(error.code(), "tenant_maintenance");
+        assert!(events().await.is_empty());
+        sql(
+            &app,
+            "UPDATE kernel_tenants SET lease_holder = NULL, lease_until = NULL WHERE slug = 'a'",
+        )
+        .await;
         let attached = admin.attach_stray_units(a.id(), south, &tables).await.unwrap();
         assert_eq!(attached.len(), 1);
         assert!(admin.stray_units(a.id()).await.unwrap().is_empty());

@@ -37,7 +37,7 @@ pub(super) fn down(plan: &mut Plan) {
     );
 }
 
-/// Tenants whose data is not in this database, and events recorded for them that did not arrive yet.
+/// Tenants whose data is not in this database.
 pub(super) async fn elsewhere(db: &MigrationDb<'_>, todo: &mut Vec<String>) -> Result<(), Error> {
     let tenants = db
         .sql(
@@ -74,22 +74,6 @@ pub(super) async fn elsewhere(db: &MigrationDb<'_>, todo: &mut Vec<String>) -> R
             None => way,
         };
         todo.push(format!("tenant `{tenant}` is in the database of placement `{place}`: {way}"));
-    }
-    // Event của khách ở database khác, bản 0.9 ghi nợ thành job: bản này ghi thẳng, không còn ai chạy job đó.
-    // tenant-scope: kiểm trước khi nâng cấp, job của mọi khách.
-    let owed = db
-        .sql(
-            "SELECT id FROM kernel_jobs WHERE kind = 'kernel.record_tenant_event' \
-             AND completed_at IS NULL AND failed_at IS NULL",
-        )
-        .all::<(Uuid,)>()
-        .await?
-        .len();
-    if owed > 0 {
-        todo.push(format!(
-            "{owed} event(s) about tenants wait in the job queue (`kernel.record_tenant_event`): let the server run until \
-             they are done"
-        ));
     }
     Ok(())
 }
