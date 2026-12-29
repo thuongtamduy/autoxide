@@ -161,6 +161,7 @@ pub fn require_platform(principal: &Principal) -> Result<(), Error> {
     }
 }
 
+mod keys;
 mod list;
 mod placement_list;
 mod provision;

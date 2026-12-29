@@ -166,6 +166,8 @@ pub struct TenantRelocations {
     pub(super) translations: Translations,
     pub(super) key: SecretKey,
     pub(super) seeds: Seeds,
+    /// Keys of the tenants (a split puts the key of its new tenant in order).
+    pub(super) data_keys: Arc<crate::security::keys::DataKeys>,
     /// Settings of the tenants (cache cleared once a run ends: the run moved their setting rows).
     pub(super) settings: Option<Arc<crate::tenancy::settings::SettingsService>>,
     /// Usage ledgers of the plans, recounted for the tenants of a run once it has moved their records.
@@ -619,6 +621,7 @@ impl Wiring {
             translations: context.translations().clone(),
             key,
             seeds,
+            data_keys: context.require::<crate::security::keys::DataKeys>()?,
             settings,
             entitlements: context.kernel()?,
         });

@@ -11,6 +11,7 @@ use std::process::ExitCode;
 
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::security::{DataKeys, TenantKeyState};
+use autoxide_kernel::unstable::tenancy::TenantAdmin;
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
 use crate::runtime::{self, Migrations};
@@ -72,9 +73,12 @@ async fn act(modules: &Modules, action: Action) -> Result<String, String> {
     let mut lines = Vec::new();
     match action {
         Action::Init => {
+            // Qua `TenantAdmin`: không tạo khoá cho khách đang bị xoá hẳn.
+            let admin =
+                modules.api::<TenantAdmin>().ok_or("the kernel did not start its tenants")?;
             for tenant in &tenants {
-                let check = keys
-                    .init_tenant(&database_of(&registry, tenant).await?, tenant.id())
+                let check = admin
+                    .init_key(tenant.id())
                     .await
                     .map_err(|error| format!("tenant {}: {}", tenant.slug(), error.message()))?;
                 lines.push(format!("{}: key ready ({})", tenant.slug(), check.as_str()));

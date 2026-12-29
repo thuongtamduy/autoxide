@@ -2160,6 +2160,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   huỷ khoá phải nêu phiên bản, kho so rồi xoá trong một bước (29/12/2026, do AI chọn). Vì: ID khách được dùng lại khi tách
   lại nhánh, lệnh huỷ chạy muộn (máy treo, kho bận) không được xoá khoá của khách sau; so dấu vân tay không đủ vì khách sau
   nhận đúng khoá cũ. Chờ khoá của kho (`.lock`) tối đa 10 giây rồi báo lỗi.
+  Lượt tách nhận lại khoá ở đích trước khi chép: khoá đã ghi nhận ở đó đổi phiên bản, hay bị thay khi kho không còn nó
+  (khách mới chưa từng phục vụ, không mất dữ liệu). `keys init` giữ lease của khách trong lúc tạo, nên bị từ chối
+  (409 `tenant_provisioning_busy`) khi khách đang bị xoá hẳn. Tạo khoá dữ liệu luôn hỏi lại kho, vì khách có thể đã nhận
+  khoá mới ở máy chủ khác. Huỷ khoá dọn cả file tạm mà tiến trình chết để lại.
+  Giới hạn: máy chủ khác còn dùng khoá dữ liệu đã đọc tới `ACTIVE_TTL` (60 giây) sau khi khách bị xoá.
 - **Khoá nghỉ** bọc với AAD gồm việc nghỉ + `retired_sequence`; chỉ mở bằng đúng AAD các cột của dòng nêu (sửa tay
   `retired_at` / `retired_sequence` thì khoá không mở, mã `kernel.data_key_unreadable`). Kiểm chuỗi audit (doctor, job,
   API) coi khoá chuỗi / khoá ký checkpoint không mở được là chuỗi `broken` kèm lý do, không phải lỗi; job không ký được

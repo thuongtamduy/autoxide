@@ -272,6 +272,8 @@ impl TenantRelocations {
         }
         if prepared.kind == RelocationKind::Split {
             self.create_target(&prepared, &options, &self.lease(row, runner)).await?;
+            // Trước khi ghi gì ở đích: từ đây không lần xoá nào của khách cũ mang cùng ID huỷ được khoá của khách mới.
+            self.data_keys.take_over_tenant(context.target(), context.target_tenant()).await?;
         }
         // File trước dòng: chép file hỏng thì đích chưa có gì đổi; chạy lại chép lại.
         let files = self

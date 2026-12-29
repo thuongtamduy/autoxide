@@ -7,6 +7,7 @@ use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::config::{Config, ConfigSource};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::security::{DataKeys, KeyKind, TenantKeyState};
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
@@ -423,4 +424,37 @@ async fn khoa_gan_voi_mot_khach() {
     })
     .await
     .unwrap();
+}
+
+/// Khách bị xoá rồi nhận khoá mới ở một máy chủ: máy chủ khác, còn nhớ khoá cũ, tạo khoá dữ liệu mở được ở mọi nơi và mở
+/// được khoá dữ liệu bọc bằng khoá mới.
+#[tokio::test]
+async fn may_chu_con_nho_khoa_cu_cua_khach_dung_khoa_moi() {
+    // Hai lượt: tạo khoá dữ liệu làm máy chủ kia đọc lại kho, nên việc mở phải thử riêng.
+    for creates in [false, true] {
+        TestDatabase::run(async |test| {
+            let store = Scratch::new();
+            let pairs = [("AUTOXIDE_SECRET_KEY", SECRET), ("AUTOXIDE_KEY_STORE", store.path())];
+            let (database, here) = start(test, &pairs).await;
+            let (_, other) = start(test, &pairs).await;
+            let tenant = TenantId::from_uuid(uuid::Uuid::now_v7());
+            let old = here.init_tenant(&database, tenant).await.unwrap();
+            other.active(&database, tenant, "notes.first", KeyKind::Data).await.unwrap();
+
+            // Điều lần xoá hẳn khách làm với khoá.
+            let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+            write.sql("DELETE FROM kernel_tenant_keys").execute().await.unwrap();
+            write.sql("DELETE FROM kernel_data_keys").execute().await.unwrap();
+            write.commit().await.unwrap();
+            here.destroy_tenant(tenant, || async { Ok(()) }).await.unwrap();
+            assert!(!here.init_tenant(&database, tenant).await.unwrap().matches(&old));
+
+            let (by, reader) = if creates { (&other, &here) } else { (&here, &other) };
+            let made = by.active(&database, tenant, "notes.second", KeyKind::Data).await.unwrap();
+            let read = reader.active(&database, tenant, "notes.second", KeyKind::Data).await;
+            assert_eq!(read.unwrap().bytes(), made.bytes(), "{creates}");
+        })
+        .await
+        .unwrap();
+    }
 }

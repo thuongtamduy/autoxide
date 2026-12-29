@@ -218,8 +218,19 @@ impl KeyProvider for LocalKeyProvider {
         let opened = match with {
             WrapKey::Installation => self.kek.open(aad, wrapped),
             WrapKey::Tenant(tenant) => {
-                let tenant_key = self.tenant_key(tenant).await?;
-                Self::tenant_aead(&tenant_key)?.open(aad, wrapped)
+                let used = self.tenant_key(tenant).await?;
+                let mut opened = Self::tenant_aead(&used)?.open(aad, wrapped);
+                // Khoá còn nhớ có thể đã cũ: khách bị xoá rồi nhận khoá mới ở máy chủ khác. Kho giữ khoá khác thì thử lại bằng
+                // khoá đó.
+                if !matches!(opened, Ok(Some(_))) {
+                    self.tenant_key_check(tenant).await?;
+                    let now = self.tenant_key(tenant).await?;
+                    if now.as_slice() != used.as_slice() {
+                        opened = Self::tenant_aead(&now)?.open(aad, wrapped);
+                    }
+                }
+                // Bọc bằng khoá khác của khách, không phải khoá của bản cài.
+                opened.and_then(|key| key.ok_or(()).map(Some))
             }
         };
         match opened {
@@ -258,6 +269,8 @@ impl KeyProvider for LocalKeyProvider {
                 if version_of(&content) != version {
                     return Ok(false);
                 }
+                // File tạm trước, file khoá sau: dừng giữa chừng thì lần xoá sau còn thấy khoá và làm lại cả hai.
+                remove_temporaries(&store, &file_name(tenant))?;
                 std::fs::remove_file(&path)?;
                 sync_dir(&store)?;
                 Ok(true)
@@ -377,12 +390,42 @@ fn ensure_dir(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// End of the name of a temporary file.
+const TEMPORARY: &str = ".tmp";
+
+/// Start of the names of the temporary files of `name`.
+fn temporary_prefix(name: &str) -> String {
+    format!(".{name}.")
+}
+
+/// Removes the temporary files of `name` in `dir`: a process killed while it wrote one leaves it, with the key in it.
+fn remove_temporaries(dir: &Path, name: &str) -> std::io::Result<()> {
+    let prefix = temporary_prefix(name);
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let found = entry.file_name();
+        if found.to_str().is_some_and(|name| name.starts_with(&prefix) && name.ends_with(TEMPORARY))
+        {
+            remove_if_any(&entry.path())?;
+        }
+    }
+    Ok(())
+}
+
+/// Removes the file at `path` unless it is gone already.
+fn remove_if_any(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
 /// Writes `content` to a new temporary file in `dir` and flushes it to disk.
 fn write_temporary(dir: &Path, name: &str, content: &str) -> std::io::Result<PathBuf> {
     let mut suffix = [0u8; 8];
     getrandom::fill(&mut suffix).map_err(std::io::Error::other)?;
     let suffix: String = suffix.iter().map(|byte| format!("{byte:02x}")).collect();
-    let temporary = dir.join(format!(".{name}.{suffix}.tmp"));
+    let temporary = dir.join(format!("{}{suffix}{TEMPORARY}", temporary_prefix(name)));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -396,18 +439,26 @@ fn write_temporary(dir: &Path, name: &str, content: &str) -> std::io::Result<Pat
     Ok(temporary)
 }
 
-/// Creates `dir/name` with `content` unless it exists; `true` when this call created it.
+/// Creates `dir/name` with `content`; `true` when this call created it, `false` when it exists or changed meanwhile.
 fn create_new(dir: &Path, name: &str, content: &str) -> std::io::Result<bool> {
     ensure_dir(dir)?;
     let temporary = write_temporary(dir, name, content)?;
     // `hard_link` không bao giờ ghi đè: tên đích đã có thì lỗi `AlreadyExists`.
     let linked = std::fs::hard_link(&temporary, dir.join(name));
-    let removed = std::fs::remove_file(&temporary);
+    let removed = remove_if_any(&temporary);
     sync_dir(dir)?;
     removed?;
     match linked {
         Ok(()) => Ok(true),
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        // `NotFound`: một lần huỷ khoá của khách này vừa dọn file tạm. Cả hai: bên gọi đọc lại từ đầu.
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::AlreadyExists | std::io::ErrorKind::NotFound
+            ) =>
+        {
+            Ok(false)
+        }
         Err(error) => Err(error),
     }
 }
@@ -601,6 +652,27 @@ mod tests {
         assert!(!renewed.matches(&check));
         assert!(!provider.destroy_tenant_key(tenant, &next).await.unwrap());
         assert!(provider.tenant_key_check(tenant).await.unwrap().unwrap().matches(&renewed));
+    }
+
+    // Tiến trình bị giết giữa lúc ghi để lại file tạm mang khoá: huỷ khoá thì file đó cũng đi, của khách khác thì không.
+    #[tokio::test]
+    async fn huy_khoa_don_ca_file_tam() {
+        let (_dir, path) = store();
+        let provider = LocalKeyProvider::new(Some(path.clone()), &[1; 32], &[]).unwrap();
+        let (a, b) = (tenant(), tenant());
+        for tenant in [a, b] {
+            provider.create_tenant_key(tenant).await.unwrap();
+            let content = std::fs::read_to_string(path.join(file_name(tenant))).unwrap();
+            write_temporary(&path, &file_name(tenant), &content).unwrap();
+        }
+        let version = provider.tenant_key_version(a).await.unwrap().unwrap();
+        assert!(provider.destroy_tenant_key(a, &version).await.unwrap());
+        let left = |tenant: TenantId| {
+            let id = tenant.as_uuid().to_string();
+            let names = std::fs::read_dir(&path).unwrap().map(|entry| entry.unwrap().file_name());
+            names.filter(|name| name.to_str().unwrap().contains(&id)).count()
+        };
+        assert_eq!((left(a), left(b)), (0, 2));
     }
 
     // Nhiều bên cùng tạo khoá của một khách: mọi bên nhận đúng một khoá.

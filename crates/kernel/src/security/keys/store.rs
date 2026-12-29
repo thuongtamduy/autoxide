@@ -18,9 +18,9 @@ use zeroize::Zeroizing;
 use super::aead::framed;
 use super::errors;
 use super::local::{KEK_PURPOSE, LocalKeyProvider};
-use super::provider::{KeyCheck, KeyProvider, WrapKey};
+use super::provider::{KeyProvider, WrapKey};
 use super::retain::hold_tenant_key;
-use super::schema::{DATA_KEYS, TENANT_KEYS};
+use super::schema::DATA_KEYS;
 use super::sealing::Sealing;
 use crate::database::Database;
 use crate::error::Error;
@@ -62,6 +62,9 @@ impl KeyKind {
             .into_iter()
             .find(|kind| kind.as_str() == name)
     }
+
+    /// The kinds the tenant key wraps.
+    pub(super) const OF_TENANT: [KeyKind; 3] = [KeyKind::Data, KeyKind::Lock, KeyKind::Index];
 
     pub(crate) fn wrapped_with(self, tenant: TenantId) -> WrapKey {
         match self {
@@ -384,62 +387,6 @@ impl DataKeys {
         Ok(retired)
     }
 
-    /// Creates the key of `tenant` in the provider (if missing) and records its check value on `database`;
-    /// never replaces a recorded key. Run by `autoxide keys init`.
-    pub async fn init_tenant(
-        &self,
-        database: &Database,
-        tenant: TenantId,
-    ) -> Result<KeyCheck, Error> {
-        let provider = self.provider().await?;
-        if let Some((_, check, destroyed)) = read_tenant_key(database, tenant).await? {
-            if destroyed {
-                return Err(errors::tenant_key_missing(tenant));
-            }
-            return match provider.tenant_key_check(tenant).await? {
-                Some(found) if found.matches(&check) => Ok(check),
-                _ => Err(errors::tenant_key_missing(tenant)),
-            };
-        }
-        // Khoá bền trên đĩa (hay đã có trong KMS) trước khi database ghi nhận dấu vân tay.
-        let check = provider.create_tenant_key(tenant).await?;
-        let insert = Query::insert()
-            .into_table(Alias::new(TENANT_KEYS))
-            .columns(["tenant_id", "provider", "check_value", "created_at"].map(Alias::new))
-            .values([
-                tenant.as_uuid().into(),
-                provider.name().into(),
-                check.as_str().into(),
-                Timestamp::now().into(),
-            ])
-            .map_err(|error| Error::internal(error.to_string()))?
-            .on_conflict(OnConflict::column(Alias::new("tenant_id")).do_nothing().to_owned())
-            .to_owned();
-        database.write().execute(&insert).await?;
-        match read_tenant_key(database, tenant).await? {
-            Some((_, recorded, false)) if recorded.matches(&check) => Ok(check),
-            _ => Err(errors::tenant_key_missing(tenant)),
-        }
-    }
-
-    /// State of the key of `tenant` (for `autoxide keys status` and `autoxide doctor`).
-    pub async fn tenant_key_state(
-        &self,
-        database: &Database,
-        tenant: TenantId,
-    ) -> Result<TenantKeyState, Error> {
-        let Some((_, check, destroyed)) = read_tenant_key(database, tenant).await? else {
-            return Ok(TenantKeyState::None);
-        };
-        if destroyed {
-            return Ok(TenantKeyState::Destroyed);
-        }
-        Ok(match self.provider().await?.tenant_key_check(tenant).await {
-            Ok(Some(found)) if found.matches(&check) => TenantKeyState::Ready,
-            _ => TenantKeyState::Missing,
-        })
-    }
-
     /// Counts of the data keys of `tenant`, by purpose and kind.
     pub async fn counts(
         &self,
@@ -546,9 +493,14 @@ impl DataKeys {
         retire_current: Option<Option<i64>>,
     ) -> Result<DataKey, Error> {
         let with = kind.wrapped_with(tenant);
-        if let WrapKey::Tenant(_) = with {
-            self.verify_tenant_key(database, tenant).await?;
-        }
+        // Hỏi lại kho, không tin điều tiến trình này còn nhớ: khách có thể đã bị xoá rồi nhận khoá mới ở máy chủ khác, và khoá
+        // dữ liệu bọc bằng khoá cũ thì không ai mở được. Lúc ghi, dòng khoá của khách phải còn đúng khoá đã hỏi.
+        let hold = match with {
+            WrapKey::Tenant(_) => {
+                Some(hold_tenant_key(tenant, &self.confirm_tenant_key(database, tenant).await?))
+            }
+            WrapKey::Installation => None,
+        };
         // Bọc lại khoá sắp nghỉ trước transaction (gọi nhà cung cấp khoá ngoài transaction ghi).
         let retiring = match retire_current {
             Some(last_sequence) => {
@@ -588,7 +540,6 @@ impl DataKeys {
                     .to_owned(),
             )
             .to_owned();
-        let hold = matches!(with, WrapKey::Tenant(_)).then(|| hold_tenant_key(tenant));
         database
             .write_with_retry(|| {
                 let insert = insert.clone();
@@ -656,27 +607,6 @@ impl DataKeys {
         opened.insert(slot, key.clone());
         Ok(DataKey { id, key, retired, retired_sequence })
     }
-
-    /// The tenant key recorded on `database` must be the one the provider holds; checked once per process.
-    pub(super) async fn verify_tenant_key(
-        &self,
-        database: &Database,
-        tenant: TenantId,
-    ) -> Result<(), Error> {
-        if lock(&self.0.verified).contains(&tenant) {
-            return Ok(());
-        }
-        match self.tenant_key_state(database, tenant).await? {
-            TenantKeyState::Ready => {
-                lock(&self.0.verified).insert(tenant);
-                Ok(())
-            }
-            TenantKeyState::None => Err(errors::tenant_key_not_initialized(tenant)),
-            TenantKeyState::Missing | TenantKeyState::Destroyed => {
-                Err(errors::tenant_key_missing(tenant))
-            }
-        }
-    }
 }
 
 /// Purpose names: `<module>.<name>`, lowercase letters, digits, `_` and `.`, at most 120 characters.
@@ -727,24 +657,6 @@ pub(super) fn select(
         query.and_where(Expr::col(Alias::new("retired_at")).is_null());
     }
     query.to_owned()
-}
-
-/// (provider, check value, destroyed) of the key of `tenant` recorded on `database`.
-async fn read_tenant_key(
-    database: &Database,
-    tenant: TenantId,
-) -> Result<Option<(String, KeyCheck, bool)>, Error> {
-    let query = Query::select()
-        .columns(["provider", "check_value", "destroyed_at"].map(Alias::new))
-        .from(Alias::new(TENANT_KEYS))
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
-        .to_owned();
-    let Some(row) = database.write().query_one(&query).await? else { return Ok(None) };
-    Ok(Some((
-        row.try_get("", "provider")?,
-        KeyCheck::new(row.try_get::<String>("", "check_value")?),
-        row.try_get::<Option<Timestamp>>("", "destroyed_at")?.is_some(),
-    )))
 }
 
 pub(super) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {

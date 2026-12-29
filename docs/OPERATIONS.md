@@ -126,6 +126,7 @@ autoxide keys init     # creates missing tenant keys; never replaces one. Run ag
 autoxide keys status   # per tenant: ready / missing / destroyed
 ```
 
+- `keys init` stops with `tenant_provisioning_busy` at a tenant that is being erased: run it again once that is over.
 - A key the database knows but the store lacks is an error (`db.tenant_key_missing`); a new key is never made in its
   place.
 - Back up the key store apart from the database (other place, other credentials). A restore needs a key store backup

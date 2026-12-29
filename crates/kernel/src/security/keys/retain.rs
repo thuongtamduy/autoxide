@@ -12,7 +12,7 @@ use sea_orm::sea_query::{
 };
 use uuid::Uuid;
 
-use super::provider::WrapKey;
+use super::provider::{KeyCheck, WrapKey};
 use super::schema::DATA_KEYS;
 use super::sealing::{INSTALLATION, Sealing};
 use super::store::{DataKeys, DataKeysOn, KeyKind, lock};
@@ -124,9 +124,7 @@ impl DataKeys {
                 return Err(super::errors::data_key_changed());
             }
         }
-        lock(&self.0.verified).remove(&tenant);
-        lock(&self.0.opened).clear();
-        lock(&self.0.active).retain(|(owner, _, _), _| *owner != tenant);
+        self.forget(tenant);
         Ok(())
     }
 }
@@ -143,10 +141,7 @@ pub(crate) fn unretained_count(
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
         .and_where(Expr::col(Alias::new("purpose")).is_in(retained.iter().copied()))
         .and_where(Expr::col(Alias::new("wrapped_with")).is_null())
-        .and_where(
-            Expr::col(Alias::new("kind"))
-                .is_in([KeyKind::Data, KeyKind::Lock, KeyKind::Index].map(KeyKind::as_str)),
-        )
+        .and_where(Expr::col(Alias::new("kind")).is_in(KeyKind::OF_TENANT.map(KeyKind::as_str)))
         .to_owned()
 }
 
@@ -165,16 +160,17 @@ pub(crate) fn mark_tenant_key_destroyed(tenant: TenantId) -> UpdateStatement {
         .to_owned()
 }
 
-/// Holds the key row of `tenant` (an update that changes nothing) while it is not destroyed: the first statement of the
+/// Holds the key row of `tenant` (an update that changes nothing) while it records the key `check`, not destroyed: the first statement of the
 /// transaction that creates a data key wrapped with the tenant key, which fails when it changes no row. Same row, same
 /// order as [`mark_tenant_key_destroyed`] in the erasure (Postgres READ COMMITTED: the update waits for the row lock,
 /// then checks its condition on the newest row), so no such key is created after the erasure counted the keys to keep,
 /// and the two cannot deadlock.
-pub(crate) fn hold_tenant_key(tenant: TenantId) -> UpdateStatement {
+pub(super) fn hold_tenant_key(tenant: TenantId, check: &KeyCheck) -> UpdateStatement {
     Query::update()
         .table(Alias::new(super::schema::TENANT_KEYS))
         .value(Alias::new("tenant_id"), Expr::col(Alias::new("tenant_id")))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
+        .and_where(Expr::col(Alias::new("check_value")).eq(check.as_str()))
         .and_where(Expr::col(Alias::new("destroyed_at")).is_null())
         .to_owned()
 }

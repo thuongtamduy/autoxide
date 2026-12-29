@@ -65,16 +65,20 @@ impl Hold {
 /// the lease back in a task of its own, so the tenant can be provisioned again or erased at once.
 //
 // Rust không có `Drop` bất đồng bộ: lúc bị drop chỉ còn cách sinh một task riêng chạy câu lệnh trả lease.
-struct ReleaseOnDrop {
+pub(super) struct ReleaseOnDrop {
     control: Option<crate::database::Database>,
     tenant: Uuid,
     holder: Uuid,
 }
 
 impl ReleaseOnDrop {
+    pub(super) fn new(control: &crate::database::Database, tenant: Uuid, holder: Uuid) -> Self {
+        ReleaseOnDrop { control: Some(control.clone()), tenant, holder }
+    }
+
     // Chỉ bỏ `control` khi đã trả xong: bị huỷ ngay lúc đang trả thì `Drop` vẫn trả (trả hai lần vô hại — câu lệnh lọc
     // theo người giữ).
-    async fn release(mut self) {
+    pub(super) async fn release(mut self) {
         if let Some(control) = self.control.clone() {
             give_back(&control, self.tenant, self.holder).await;
         }
@@ -126,11 +130,7 @@ impl TenantAdmin {
         let hold = Hold::new(Instant::now());
         // Lượt bị huỷ giữa chừng (request quá hạn, job hết giờ: future bị drop) thì `guard` trả lease khi bị drop;
         // tạo trước khi lấy lease: bị huỷ ngay sau lần lấy thì vẫn trả (chưa lấy được thì lần trả không đổi gì).
-        let guard = ReleaseOnDrop {
-            control: Some(self.control().clone()),
-            tenant: id,
-            holder: hold.holder,
-        };
+        let guard = ReleaseOnDrop::new(self.control(), id, hold.holder);
         if let Err(refused) = self.take_lease(id, &hold).await {
             // Trả ngay tại đây (không để `Drop` sinh task): lần lấy có thể đã ghi trước khi lỗi.
             guard.release().await;

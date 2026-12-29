@@ -6,7 +6,7 @@ use super::stalled::{postgres, stall, unless_blocked};
 use super::*;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
-use autoxide_kernel::unstable::security::{DataKeys, TenantKeyState};
+use autoxide_kernel::unstable::security::{DataKeys, KeyKind, TenantKeyState};
 use autoxide_kernel::unstable::storage::Storage;
 use autoxide_kernel::unstable::tenancy::{BeforeTenantErased, TenantAdmin, TenantChanges};
 use autoxide_testkit::MemoryStorage;
@@ -277,12 +277,97 @@ async fn an_erasure_that_found_the_key_store_locked_destroys_no_key_later() {
             Ok(done) => drop(done.unwrap()),
             Err(_) => drop(init.await.unwrap()),
         }
-        // Chờ mọi việc còn xếp hàng ở khoá của kho qua hết.
-        let queued = std::fs::File::open(store.0.join(".lock")).unwrap();
-        tokio::task::spawn_blocking(move || queued.lock().unwrap()).await.unwrap();
+        // Lệnh huỷ còn chờ thì thử lại khoá của kho mỗi 20 ms: để nó kịp chạy. (Máy chậm hơn thì bài chỉ bớt nhạy, không đỏ.)
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         assert_eq!(status(&app, "a-north").await, "active");
         let key = keys.tenant_key_state(&spare, north).await.unwrap();
         assert_eq!(key, TenantKeyState::Ready);
+    })
+    .await
+    .unwrap();
+}
+
+/// Lượt tách bị huỷ để lại dòng khoá của khách mới ở đích. Nhánh tách lại vào đúng chỗ đó: lệnh huỷ khoá của một lần xoá
+/// trước chạy muộn thì không chạm khoá của khách mới; nó đã chạy rồi thì khách mới có khoá khác dùng được.
+#[tokio::test]
+async fn a_later_split_takes_over_the_key_an_earlier_one_left() {
+    for destroyed in [false, true] {
+        TestDatabase::run(async |test| {
+            let store = KeyStore(std::env::temp_dir().join(format!("keys-{}", Uuid::now_v7())));
+            let builder = TestApp::builder(test)
+                .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123")
+                .setting("AUTOXIDE_KEY_STORE", store.0.to_str().unwrap());
+            let app = app_built(builder, Shop::default()).await;
+            let seeded = seed(&app).await;
+            settle(&app).await;
+            let service = app.api::<TenantRelocations>().unwrap();
+            let input = split(seeded.north, "a-north");
+            let run = service.start(Actor::system(), &input, None, false).await.unwrap().id;
+            while service.step(run, "test").await.unwrap().state != "copied" {}
+            let new = tenant(&app, "a-north").await;
+            let (spare, north) = (new.database().clone(), new.id());
+            let keys = app.api::<DataKeys>().unwrap();
+            keys.init_tenant(&spare, north).await.unwrap();
+            keys.active(&spare, north, "shop.old", KeyKind::Data).await.unwrap();
+            service.cancel(Actor::system(), run).await.unwrap();
+            settle(&app).await;
+
+            let provider = keys.provider().await.unwrap();
+            let version = provider.tenant_key_version(north).await.unwrap().unwrap();
+            if destroyed {
+                assert!(provider.destroy_tenant_key(north, &version).await.unwrap());
+            }
+            let run = service.start(Actor::system(), &input, None, false).await.unwrap().id;
+            assert_eq!(service.run(run, "test").await.unwrap().state, "done");
+            assert!(!provider.destroy_tenant_key(north, &version).await.unwrap());
+            let key = keys.tenant_key_state(&spare, north).await.unwrap();
+            assert_eq!(key, TenantKeyState::Ready, "{destroyed}");
+            for purpose in ["shop.old", "shop.new"] {
+                keys.active(&spare, north, purpose, KeyKind::Data).await.unwrap();
+            }
+        })
+        .await
+        .unwrap();
+    }
+}
+
+/// `keys init` không tạo khoá cho khách đang bị xoá hẳn: khoá ghi vào giữa lúc xoá sẽ bị huỷ mà dòng của nó còn lại.
+#[tokio::test]
+async fn no_key_is_created_for_a_tenant_being_erased() {
+    TestDatabase::run(async |test| {
+        let store = KeyStore(std::env::temp_dir().join(format!("keys-{}", Uuid::now_v7())));
+        let pause = Arc::new(Pause::default());
+        let builder = TestApp::builder(test)
+            .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123")
+            .setting("AUTOXIDE_KEY_STORE", store.0.to_str().unwrap())
+            .module(Slow(pause.clone()));
+        let app = app_built(builder, Shop::default()).await;
+        seed(&app).await;
+        settle(&app).await;
+        let a = tenant(&app, "a").await;
+        let (home, id) = (a.database().clone(), a.id());
+        // Khách có từ trước khi cấu hình kho khoá: chưa có khoá.
+        sql(&app, "DELETE FROM kernel_tenant_keys").await;
+        set(&app, "a", "suspended").await;
+        let admin = app.api::<TenantAdmin>().unwrap();
+        let meanwhile = async {
+            pause.entered.notified().await;
+            let refused = admin.init_key(id).await.unwrap_err();
+            pause.go.notify_one();
+            refused
+        };
+        let (erased, refused) =
+            tokio::join!(admin.erase(Actor::system(), "a", "Closed."), meanwhile);
+        erased.unwrap();
+        assert_eq!(refused.code(), "tenant_provisioning_busy");
+        assert_eq!(count(&home, "kernel_tenant_keys", id).await, 0);
+        // Khách khác thì tạo được, và trả lại khách ngay.
+        let b = tenant(&app, "b").await;
+        for _ in 0..2 {
+            admin.init_key(b.id()).await.unwrap();
+        }
+        set(&app, "b", "suspended").await;
+        set(&app, "b", "active").await;
     })
     .await
     .unwrap();
