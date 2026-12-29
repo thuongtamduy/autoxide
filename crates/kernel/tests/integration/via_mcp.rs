@@ -1,6 +1,6 @@
 //! `Principal::via_mcp`: lệnh tới qua `/mcp` mang dấu, kể cả tool của core và job nhập do tool `kernel.create_import`
-//! tạo; REST thì không. Event ghi bởi lệnh đó (và bởi job của nó) mang dấu tới người nhận (`Actor::via_mcp`). Client không tự khai, không tự bỏ được dấu; job xếp trước khi có dấu vẫn chạy.
-//! Chạy trên cả SQLite và Postgres.
+//! tạo; REST thì không. Event ghi bởi lệnh đó (và bởi job của nó) mang dấu tới người nhận (`Actor::via_mcp`). Client
+//! không tự khai, không tự bỏ được dấu; job xếp trước khi có dấu vẫn chạy. Chạy trên cả SQLite và Postgres.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 

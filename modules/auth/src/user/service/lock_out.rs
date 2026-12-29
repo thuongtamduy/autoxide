@@ -48,11 +48,12 @@ impl UserService {
         .await
     }
 
-    /// Khoá hết cửa vào của tài khoản `id` trong `transaction` vì người lạ có thể đã giữ nó: chủ báo "không phải tôi" sau một
-    /// lần đổi email (`email_report.rs`), hay chủ hộp thư nhận tài khoản chưa xác minh (`pending_registration.rs`). Kẻ chiếm
-    /// đã biết mật khẩu và có thể đã gắn MFA hay passkey của nó. Bỏ mật khẩu (chủ tài khoản đặt lại qua mail), thu hồi mọi
-    /// phiên, refresh token, API key, passkey, mọi token xác minh email / đặt lại mật khẩu / link đăng nhập / xác nhận lại,
-    /// liên kết nhà cung cấp ngoài, và tắt TOTP kèm recovery code.
+    /// Khoá hết cửa vào của tài khoản `id` trong `transaction` vì người lạ có thể đã giữ nó: chủ báo "không phải tôi"
+    /// sau một lần đổi email (`email_report.rs`), hay chủ hộp thư nhận tài khoản chưa xác minh
+    /// (`pending_registration.rs`). Kẻ chiếm đã biết mật khẩu và có thể đã gắn MFA hay passkey của nó. Bỏ mật khẩu
+    /// (chủ tài khoản đặt lại qua mail), thu hồi mọi phiên, refresh token, API key, passkey, mọi token xác minh email
+    /// / đặt lại mật khẩu / link đăng nhập / xác nhận lại, liên kết nhà cung cấp ngoài, và tắt TOTP kèm recovery
+    /// code.
     ///
     /// `keep_second_factor` (báo "không phải tôi" sau đổi email) thì KHÔNG
     /// gỡ TOTP, và KHÔNG gỡ passkey khi passkey là yếu tố thứ hai duy nhất của role đòi MFA
@@ -121,9 +122,10 @@ impl UserService {
     }
 }
 
-/// Thu hồi các uỷ quyền BỀN tài khoản `id` đã tạo — thứ có sức mạnh đo bằng quyền hiện tại (hay
-/// sau này) của tài khoản: vai "người cấu hình" của nhà cung cấp đăng nhập ngoài (tự liên kết) và client OAuth đã duyệt. Gọi ở mọi đường khoá hết cửa vào (`lock_out_in`, nhận lại tài khoản chưa xác minh)
-/// và khi khoá tài khoản — không thì mở khoá lại làm chúng sống lại.
+/// Thu hồi các uỷ quyền BỀN tài khoản `id` đã tạo — thứ có sức mạnh đo bằng quyền hiện tại (hay sau này) của tài khoản:
+/// vai "người cấu hình" của nhà cung cấp đăng nhập ngoài (tự liên kết) và client OAuth đã duyệt. Gọi ở mọi đường khoá hết
+/// cửa vào (`lock_out_in`, nhận lại tài khoản chưa xác minh) và khi khoá tài khoản — không thì mở khoá lại làm chúng
+/// sống lại.
 ///
 /// Ghi thêm event `auth.access_revoked` (hợp đồng `autoxide_kernel::unstable::accounts::ACCESS_REVOKED`, lý do `reason`):
 /// module khác dừng thứ tài khoản dựng để làm thay nó (luật tự động của `automations`) mà không đọc bảng của

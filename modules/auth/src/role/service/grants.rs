@@ -403,8 +403,8 @@ pub(crate) fn refuse_grants(problems: Vec<FieldError>) -> Result<(), Error> {
     Err(error)
 }
 
-/// Chỗ kiểm chung cho mọi đường đổi role của một người: `authority` phải cấp được từng cặp (nút, role) trong `give` và gỡ được
-/// từng cặp trong `take` ("chỉ cấp, giữ hay gỡ cái mình có"); không thì 403 `auth.role_beyond_you`.
+/// Chỗ kiểm chung cho mọi đường đổi role của một người: `authority` phải cấp được từng cặp (nút, role) trong `give`
+/// và gỡ được từng cặp trong `take` ("chỉ cấp, giữ hay gỡ cái mình có"); không thì 403 `auth.role_beyond_you`.
 pub(crate) async fn require_grantable<
     H: Handle<Access = InTenant> + autoxide_kernel::db::Executor,
 >(
@@ -436,8 +436,9 @@ pub(crate) async fn require_grantable<
 /// `authority` cấp (`giving`) hay gỡ được role `role_id` ở nút `org_id` không. Gỡ thì nút / role
 /// không còn trong khách được coi là gỡ được (không còn quyền gì để gỡ).
 ///
-/// Gỡ một role (khỏi một người, hay xoá hẳn role) còn bỏ các permission CẤM của nó — cấm thắng mọi role khác, nên
-/// bỏ cấm là mở thêm quyền: người gỡ phải có mọi permission role cấm (cùng luật với [`rules_beyond`] khi sửa role). Một luật dùng chung cho `PUT /users/{id}/roles`, membership và xoá role.
+/// Gỡ một role (khỏi một người, hay xoá hẳn role) còn bỏ các permission CẤM của nó — cấm thắng mọi role khác, nên bỏ
+/// cấm là mở thêm quyền: người gỡ phải có mọi permission role cấm (cùng luật với [`rules_beyond`] khi sửa role). Một
+/// luật dùng chung cho `PUT /users/{id}/roles`, membership và xoá role.
 pub(crate) async fn grantable<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
     connection: &H,
     tenant: &TenantContext,

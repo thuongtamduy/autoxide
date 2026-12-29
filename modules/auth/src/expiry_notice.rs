@@ -1,6 +1,7 @@
-//! Job định kỳ ghi event khi key của tài khoản dịch vụ sắp hết hạn: không ai đăng nhập bằng nó nên không ai thấy nó sắp
-//! hết, tới lúc chương trình dùng nó dừng. Mỗi key một event (`auth.api_key_expiring`), ở chính khách của nó; module khác nghe để báo người có quyền.
-//! Key của người thật không nằm ở đây: chủ của nó thấy hạn trong danh sách key của mình.
+//! Job định kỳ ghi event khi key của tài khoản dịch vụ sắp hết hạn: không ai đăng nhập bằng nó nên không ai thấy nó
+//! sắp hết, tới lúc chương trình dùng nó dừng. Mỗi key một event (`auth.api_key_expiring`), ở chính khách của nó;
+//! module khác nghe để báo người có quyền. Key của người thật không nằm ở đây: chủ của nó thấy hạn trong danh sách
+//! key của mình.
 
 use std::collections::HashMap;
 

@@ -27,10 +27,11 @@ impl autoxide_kernel::migration::Migration for Migration {
         "m0020_drop_scim"
     }
 
-    // Tên permission không còn trong danh mục thì không cho quyền gì, nhưng để lại thì sửa role hay rào quyền có nó bị từ chối
-    // ("không có permission này") và chỉ người toàn quyền mới trao được role đó. Bỏ tên không bao giờ mở thêm quyền: role hay API
-    // key hết permission thì không làm được gì, rào rỗng là không cho gì (không phải "không rào"). Lần cấp cho client OAuth và lần
-    // vào hỗ trợ giữ nguyên danh sách: đó là hồ sơ của điều đã được duyệt, và tên lạ ở đó bị bỏ qua lúc dùng.
+    // Tên permission không còn trong danh mục thì không cho quyền gì, nhưng để lại thì sửa role hay rào quyền có nó
+    // bị từ chối ("không có permission này") và chỉ người toàn quyền mới trao được role đó. Bỏ tên không bao giờ mở
+    // thêm quyền: role hay API key hết permission thì không làm được gì, rào rỗng là không cho gì (không phải "không
+    // rào"). Lần cấp cho client OAuth và lần vào hỗ trợ giữ nguyên danh sách: đó là hồ sơ của điều đã được duyệt, và
+    // tên lạ ở đó bị bỏ qua lúc dùng.
     fn up(&self, plan: &mut Plan) {
         for name in REMOVED {
             plan.sql(format!("DELETE FROM auth_role_permission WHERE permission = '{name}'"));
@@ -38,13 +39,13 @@ impl autoxide_kernel::migration::Migration for Migration {
         }
         plan.data(CleanGuardrails);
         for table in TABLES {
-            // migration-safety: bỏ hẳn tính năng, không có dạng mới để chuyển sang; ghi chú nâng cấp dặn dừng bản cũ trước.
+            // migration-safety: bỏ hẳn tính năng, không có dạng mới; ghi chú nâng cấp dặn dừng bản cũ trước.
             plan.drop_table(table);
         }
     }
 
-    // Đủ cột và index như trước khi bỏ (`m0001_create_auth`, `m0013_scim_token_limits`, `m0018_expiry_notices`): bản cũ chạy lại
-    // được. Dữ liệu trong bảng và permission đã gỡ khỏi role không trở lại.
+    // Đủ cột và index như trước khi bỏ (`m0001_create_auth`, `m0013_scim_token_limits`, `m0018_expiry_notices`): bản
+    // cũ chạy lại được. Dữ liệu trong bảng và permission đã gỡ khỏi role không trở lại.
     fn down(&self, plan: &mut Plan) {
         tokens(plan);
         users(plan);

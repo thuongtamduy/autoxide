@@ -1,6 +1,6 @@
-//! Nâng từ bản 0.9.1 (theo `crates/app/migration-releases.json`) qua `m0020_drop_scim` trên dữ liệu có SCIM: tài khoản và
-//! role SCIM đã cấp còn nguyên, sáu bảng mất, permission của SCIM rời role, API key và rào quyền mà không mở thêm quyền nào;
-//! lùi về 0.9.1 rồi nâng lại cho cùng kết quả. Cả SQLite và Postgres.
+//! Nâng từ bản 0.9.1 (theo `crates/app/migration-releases.json`) qua `m0020_drop_scim` trên dữ liệu có SCIM: tài
+//! khoản và role SCIM đã cấp còn nguyên, sáu bảng mất, permission của SCIM rời role, API key và rào quyền mà không mở
+//! thêm quyền nào; lùi về 0.9.1 rồi nâng lại cho cùng kết quả. Cả SQLite và Postgres.
 
 use autoxide_kernel::database::Database;
 use autoxide_kernel::time::Timestamp;

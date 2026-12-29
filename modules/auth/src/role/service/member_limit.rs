@@ -3,13 +3,13 @@
 use super::*;
 
 impl RoleService {
-    /// Bọc một lần đổi role của `user_id` bằng hạn mức số nhân sự: người chưa giữ role nào mà có thể
-    /// sắp có (`will_hold`) → giữ chỗ TRƯỚC (ngoài transaction của module). `change` trả kết quả kèm
-    /// "có đổi gì không". Có đổi: đối chiếu với trạng thái THẬT sau khi đổi (người đó còn giữ role
-    /// nào không, đọc qua kết nối ghi — xem `has_membership`), không với ý định: một lần đổi role đồng thời của cùng người làm "muốn giữ" và "đang giữ" khác nhau
-    /// — giữ role thì xác nhận chỗ, không giữ thì trả chỗ ([`settle_member`](Self::settle_member)). Không đổi gì: không đụng tới chỗ — mã giữ
-    /// chỗ (`auth.member:<id>`) dùng chung cho mọi lần đổi role của người đó, một lần chạy đồng thời
-    /// khác có thể đang dựa vào nó; chỗ giữ mà không ai xác nhận tự hết hạn.
+    /// Bọc một lần đổi role của `user_id` bằng hạn mức số nhân sự: người chưa giữ role nào mà có thể sắp có
+    /// (`will_hold`) → giữ chỗ TRƯỚC (ngoài transaction của module). `change` trả kết quả kèm "có đổi gì không". Có
+    /// đổi: đối chiếu với trạng thái THẬT sau khi đổi (người đó còn giữ role nào không, đọc qua kết nối ghi — xem
+    /// `has_membership`), không với ý định: một lần đổi role đồng thời của cùng người làm "muốn giữ" và "đang giữ"
+    /// khác nhau — giữ role thì xác nhận chỗ, không giữ thì trả chỗ ([`settle_member`](Self::settle_member)). Không
+    /// đổi gì: không đụng tới chỗ — mã giữ chỗ (`auth.member:<id>`) dùng chung cho mọi lần đổi role của người đó, một
+    /// lần chạy đồng thời khác có thể đang dựa vào nó; chỗ giữ mà không ai xác nhận tự hết hạn.
     pub(super) async fn with_member_limit<T, F>(
         &self,
         tenant: &TenantContext,

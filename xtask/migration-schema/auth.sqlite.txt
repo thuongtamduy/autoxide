@@ -1148,3 +1148,11 @@
     column merged_tenant_id uuid_text NOT NULL
     column received_at timestamp_with_timezone_text NOT NULL
     UNIQUE index (auto) (tenant_id, merged_tenant_id)
+
+## m0020_drop_scim
+- table auth_scim_grants
+- table auth_scim_group_mappings
+- table auth_scim_group_members
+- table auth_scim_groups
+- table auth_scim_tokens
+- table auth_scim_users

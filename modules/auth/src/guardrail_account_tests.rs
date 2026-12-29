@@ -45,7 +45,8 @@ async fn rao_khong_chan_quan_tri_tac_dong_len_quan_tri_khac() {
         control.commit().await.unwrap();
         let mid = admin_of(&services, &app, &parent, "parent").await;
         let young = admin_of(&services, &app, &child, "child").await;
-        // Hai tài khoản chưa có mật khẩu: một thành quản trị viên, một giữ role có `auth.delegations.manage` (rào sẽ bỏ nó).
+        // Hai tài khoản chưa có mật khẩu: một thành quản trị viên, một giữ role có `auth.delegations.manage` (rào sẽ
+        // bỏ nó).
         let account = async |email: &str| {
             let input = NewUser { email: email.into(), name: email.into(), password: None };
             services.users.create(&child, Actor::system(), input).await.unwrap().id

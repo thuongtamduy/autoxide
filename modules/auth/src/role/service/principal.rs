@@ -175,12 +175,12 @@ impl RoleService {
         .await
     }
 
-    /// Quyền LÂU DÀI của người dùng `user_id`: bỏ role đủ điều kiện (kể cả đang kích hoạt — quyền tạm); permission cấm vẫn áp;
-    /// membership có điều kiện IP / giờ vẫn tính (lâu dài, chỉ giới hạn nơi / lúc dùng; ngoài request coi như thoả). Đọc trên
-    /// `connection` — transaction ghi đang khoá dòng người dùng đó. Cho việc người gọi tự đổi quyền của CHÍNH mình (tự gán role, sửa role mình giữ, uỷ
-    /// quyền role mình giữ): quyền nạp lúc xác thực request có thể đã cũ (một lần gỡ role, kết thúc kích hoạt vừa commit
-    /// giữa lúc xác thực và lúc ghi) và còn gồm quyền tạm; dựa vào nó là biến quyền tạm / quyền vừa bị gỡ thành thường
-    /// trực. Không có người dùng: không quyền gì.
+    /// Quyền LÂU DÀI của người dùng `user_id`: bỏ role đủ điều kiện (kể cả đang kích hoạt — quyền tạm); permission
+    /// cấm vẫn áp; membership có điều kiện IP / giờ vẫn tính (lâu dài, chỉ giới hạn nơi / lúc dùng; ngoài request coi
+    /// như thoả). Đọc trên `connection` — transaction ghi đang khoá dòng người dùng đó. Cho việc người gọi tự đổi
+    /// quyền của CHÍNH mình (tự gán role, sửa role mình giữ, uỷ quyền role mình giữ): quyền nạp lúc xác thực request
+    /// có thể đã cũ (một lần gỡ role, kết thúc kích hoạt vừa commit giữa lúc xác thực và lúc ghi) và còn gồm quyền
+    /// tạm; dựa vào nó là biến quyền tạm / quyền vừa bị gỡ thành thường trực. Không có người dùng: không quyền gì.
     pub(crate) async fn lasting_principal_on<H: Handle<Access = InTenant>>(
         &self,
         connection: &H,
