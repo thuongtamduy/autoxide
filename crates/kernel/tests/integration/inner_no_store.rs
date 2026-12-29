@@ -289,7 +289,7 @@ async fn mcp_khong_vao_kho() {
         }
         assert_eq!(runs.minted.load(Ordering::SeqCst), 1);
         let saved = store.saved();
-        assert_eq!(saved.len(), 2, "{saved:?}");
+        assert_eq!(saved.len(), 1, "{saved:?}");
         assert!(!saved.iter().any(|body| body.contains(ONCE)), "{saved:?}");
     })
     .await

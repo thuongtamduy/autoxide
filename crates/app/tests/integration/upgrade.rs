@@ -571,8 +571,7 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         assert_eq!(key.status, 201, "api key: {}", key.body);
         let api_key = key.body["data"]["key"].as_str().unwrap().to_owned();
         let mut sample = write_sample(&api, &access).await;
-        let role = sample.role.rsplit('/').next().unwrap();
-        let scim = scim::Provisioned::write(&api, &access, old_version, role).await;
+        let scim = scim::Provisioned::write(&api, &access, old_version).await;
         sample.paths.extend(scim.iter().flat_map(scim::Provisioned::paths));
         let paths = &sample.paths;
         let mut before = Vec::new();
