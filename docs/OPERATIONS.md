@@ -289,6 +289,9 @@ defaulted columns and new tables; write both shapes) then, in a later release, *
 Run `autoxide migrate up --all` (main, then every tenant database) before starting new servers, then replace old ones
 as in [Updating without dropping requests](#updating-without-dropping-requests).
 
+A 0.x release may drop what the previous one still reads. Its upgrade notes then say so: stop every old server and
+worker before upgrading. 0.10.0 is one: no 0.9 server may run on an upgraded database.
+
 ### Migration locks
 
 One process migrates at a time, with two locks: main database (`migrate up`, `AUTOXIDE_MIGRATE_ON_START`) and tenant

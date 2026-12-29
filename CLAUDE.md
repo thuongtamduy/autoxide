@@ -93,7 +93,9 @@ hữu trí tuệ.
 
 Quy trình (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `main`, phát hành): skill `ship`.
 
-- `./gate.sh --quick` xanh trước mỗi commit (hay CI xanh khi `GATE_LOCAL=off`); `./gate.sh` đầy đủ xanh trước phát hành.
+- `./gate.sh --quick` xanh trước mỗi commit (hay CI xanh khi `GATE_LOCAL=off`).
+- Trước phát hành: CI của PR lô vào `main` (PostgreSQL + test nâng cấp) và gate trên máy với SQLite (`./gate.sh --only lint`,
+  `--only sqlite`) cùng xanh.
 - Lệnh gõ tay luôn kèm `--all-targets`: `cargo clippy -p <crate> --all-targets -- -D warnings`; không chạy `cargo check`
   trước nó. Luật `feature-set` đỏ thì thêm feature vào `crates/features/Cargo.toml`.
 - Gate đỏ thì sửa code — không nới gate, không tắt lint, không bỏ qua test. Ngoại lệ thật cần thì ghi `docs/DECISIONS.md`.

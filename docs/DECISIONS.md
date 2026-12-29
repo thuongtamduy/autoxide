@@ -4755,6 +4755,8 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **Chỉ chạy khi repo công khai** (`if: !github.event.repository.private`), vì runner repo riêng tư tính phí.
 
 ### Phát hành
+- **Cổng phát hành** (chủ dự án, 29/12/2026): CI của PR vào `main` xanh (PostgreSQL 19 + test nâng cấp), cộng gate trên máy
+  chỉ với SQLite. Vì: một lượt PostgreSQL trên máy mất vài giờ và hay hết bộ nhớ, CI đã chạy đúng phần đó.
 - **Tự phát hành:** `auto-release.yml` thấy CI push `main` xanh, `version` mới và mục `## [X.Y.Z]` trong CHANGELOG thì tạo
   tag, trang ghi chú rồi gọi `docs-site.yml` (chủ dự án). Tag đã có trên chính commit đó mà thiếu trang thì tạo nốt trang; tag
   đẩy tay (vá dòng cũ) cũng được tạo trang. Đỏ chứ không xanh im lặng khi: tag thiếu trang nằm ở commit khác, tag đẩy tay

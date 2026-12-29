@@ -51,9 +51,9 @@ Bảng cho người ngoài: [`SECURITY.md`](../.github/SECURITY.md#supported-ver
 nhất. Từ `1.x`: minor trước nhận vá bảo mật 3 tháng; minor cuối của major trước 6 tháng.
 
 Vá dòng cũ: nhánh `release/X.Y` từ tag mới nhất của dòng, cherry-pick bản sửa đã vào `main`, `version` = `X.Y.Z+1`,
-gộp mảnh changelog vào `## [X.Y.Z+1]`, gate đầy đủ (không workflow nào kiểm hộ commit của tag đẩy tay), đẩy tag
-`vX.Y.Z+1` tay. `Auto release` tạo trang ghi chú cho tag đó, không gắn `latest` cho bản thấp hơn bản cao nhất. Hết hạn
-thì xoá dòng khỏi `SECURITY.md`.
+gộp mảnh changelog vào `## [X.Y.Z+1]`, gate trên máy như bước 5 và CI chạy tay (`inputs[databases]=all`) xanh ở đúng SHA
+(không workflow nào tự kiểm commit của tag đẩy tay), đẩy tag `vX.Y.Z+1` tay. `Auto release` tạo trang ghi chú cho tag đó,
+không gắn `latest` cho bản thấp hơn bản cao nhất. Hết hạn thì xoá dòng khỏi `SECURITY.md`.
 
 ## Website tài liệu
 
@@ -82,8 +82,9 @@ ghi chú từ `CHANGELOG.md` và gọi `Docs site`, trong vài giây.
    `## [Unreleased]` trống ở trên, sửa hai dòng liên kết cuối file (workflow kiểm mục và tag khớp `version`). Chép mục
    `### Breaking (Rust)` từ tóm tắt job semver của PR (hay `cargo xtask semver --markdown`) vào mục mới; trống thì
    thôi. Từ `1.x`, phá vỡ ở bản không tăng major thì không phát hành.
-5. Commit `release: vX.Y.Z`, `./gate.sh` (SQLite + Postgres), `cargo xtask upgrade-test` (dựng binary bản trước từ tag của
-   nó rồi bản trước ghi, bản này đọc, cả hai database; đỏ thì không phát hành). PR không đổi `version` thì CI bỏ `semver`.
+5. Commit `release: vX.Y.Z`, rồi trên máy `./gate.sh --only lint` và `./gate.sh --only sqlite`. PostgreSQL và test nâng cấp
+   (binary bản trước dựng từ tag của nó ghi, bản này đọc, cả hai database) do CI của PR vào `main` chạy: xem job `gate` và
+   `upgrade` xanh ở đúng SHA đầu PR; đỏ, hay `upgrade` bị bỏ qua, thì không phát hành. PR không đổi `version` thì CI bỏ `semver`.
    Dockerfile đổi từ bản trước thì chạy tay CI đầy đủ (có dựng thử image, bình thường chỉ ở lượt đêm), chờ xanh trên đúng
    SHA đầu PR: `gh api -X POST repos/<owner>/<repo>/actions/workflows/ci.yml/dispatches -f ref=<nhánh>
    -f 'inputs[databases]=all'`.
@@ -153,7 +154,7 @@ Mở `rc.1` và lên bản chính thức do chủ dự án quyết; agent kiểm
 **Tiêu chí lên bản chính thức** (đủ cả):
 
 1. rc mới nhất ra ≥ 14 ngày, không lỗi nghiêm trọng mở (có thì ra `rc.N+1`, đếm lại).
-2. `./gate.sh` và CI trên `main` của commit xanh (cả job `upgrade`); `cargo xtask upgrade-test --from <tag 0.x cuối>` xanh
+2. Gate SQLite trên máy và CI trên `main` của commit xanh (cả job `upgrade`); `cargo xtask upgrade-test --from <tag 0.x cuối>` xanh
    trên cả hai database.
 3. `cargo xtask coverage-api --run` không còn endpoint / tool chưa phủ, trên cả hai database.
 4. Báo cáo rà soát bảo mật đã đăng, không còn phát hiện mức cao trở lên.

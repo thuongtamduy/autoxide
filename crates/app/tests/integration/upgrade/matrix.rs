@@ -2,7 +2,7 @@
 //! chạy khi binary cũ là bản phát hành ngay trước (`TEST_UPGRADE_PREVIOUS=true`, `cargo xtask upgrade-test` đặt):
 //!
 //! - bản cũ đang chạy trong lúc `autoxide upgrade` nâng database (migration mở rộng), rồi bản cũ và bản mới cùng phục
-//!   vụ một lúc, mỗi bên đọc được thứ bên kia ghi;
+//!   vụ một lúc, mỗi bên đọc được thứ bên kia ghi. Bản cũ trước `ROLLING_FROM` thì phải dừng trước khi nâng;
 //! - nhiều khách, một khách có database riêng (placement): `upgrade` nâng cả placement, `rollback --to` lùi cả nó, bản
 //!   cũ chạy lại được.
 //!
@@ -12,6 +12,11 @@ use super::*;
 
 /// Khoá gốc chỉ cho test (chế độ `multi` bắt buộc có).
 const SECRET_KEY: &str = "dGVzdC1vbmx5LXNlY3JldC1rZXktZm9yLXVwZ3JhZGUtdGVzdHMtMDEyMzQ1Njc4OQ";
+
+/// Bản cũ nhất chạy được cạnh bản này trên database đã nâng. Ghi chú nâng cấp của 0.10.0 đòi dừng mọi máy chủ và worker
+/// 0.9 trước: migration bỏ bảng mà 0.9 đang đọc, và 0.9 chỉ thấy điều đó khi cache của nó hết hạn, nên thử chạy
+/// chung thì lúc được lúc không.
+const ROLLING_FROM: (u64, u64, u64) = (0, 10, 0);
 
 /// Binary của bản trước; `None` (test in "skipped" rồi qua) khi chưa đặt binary hay nó không phải bản ngay trước.
 fn previous_binary() -> Option<PathBuf> {
@@ -76,8 +81,29 @@ fn role_names(answer: &Answer) -> Vec<String> {
         .collect()
 }
 
+/// `api` (bản tên `release`) sau khi nâng: mỗi đường dẫn trong `paths` còn trả đủ thứ bản cũ đã trả ở `before`.
+async fn assert_reads_back(
+    api: &Api,
+    access: &str,
+    paths: &[String],
+    before: &[Value],
+    release: &str,
+) {
+    let mut problems = Vec::new();
+    for (path, old) in paths.iter().zip(before) {
+        let answer = api.get(path, access).await;
+        if answer.status == 200 {
+            contained(old, &answer.body, path, &mut problems);
+        } else {
+            problems.push(format!("{path}: answered {}: {}", answer.status, answer.body));
+        }
+    }
+    assert!(problems.is_empty(), "{release} after the upgrade:\n{}", problems.join("\n"));
+}
+
 /// Bản cũ vẫn chạy trong lúc bản mới nâng database (kèm sao lưu), rồi hai bản cùng phục vụ: mỗi bên đọc lại dữ liệu
-/// cũ, và đọc được thứ bên kia ghi sau khi nâng.
+/// cũ, và đọc được thứ bên kia ghi sau khi nâng. Bản cũ trước `ROLLING_FROM`: dừng êm trước khi nâng như ghi chú nâng
+/// cấp đòi, rồi bản mới một mình đọc đủ dữ liệu cũ, giữ phiên cũ và ghi được.
 #[tokio::test]
 async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
     let Some(binary) = previous_binary() else { return };
@@ -100,6 +126,7 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
             Some(PASSWORD),
         );
         assert!(user.status.success(), "old `user create`: {}", text(&user));
+        let rolling = old_version >= ROLLING_FROM;
         let old_server = OldServer::start(&binary, directory.path(), &old_environment);
         old_api.wait_ready(|| old_server.logs()).await;
         let (access, refresh) = old_api.login().await;
@@ -115,12 +142,18 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
             before.push(answer.body);
         }
 
-        // Nâng trong lúc bản cũ đang phục vụ (như bước đầu của một lần cập nhật cuốn chiếu).
+        // Nâng trong lúc bản cũ đang phục vụ (như bước đầu của một lần cập nhật cuốn chiếu), khi hai bản chạy chung được.
+        let old_server = if rolling {
+            Some(old_server)
+        } else {
+            old_server.stop().await;
+            None
+        };
         upgrade(directory.path(), &new_environment, &["--backup-dir", "data/upgrade-backup"]);
 
         // Bản cũ chưa có quy định "role `admin` đòi MFA" (`auth/m0011`) nhưng đã tôn trọng `requires_mfa` của role: ngay
         // sau khi nâng, bản cũ cũng từ chối quản trị viên chưa bật MFA (chặt hơn, đúng ý).
-        if !old_requires_mfa {
+        if rolling && !old_requires_mfa {
             assert_mfa_enrollment_required(&old_api, &access).await;
         }
 
@@ -153,44 +186,23 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         }
 
         // Bản cũ vẫn đọc và ghi được trên database đã nâng (migration mở rộng không phá bản đang chạy).
-        let mut problems = Vec::new();
-        for (path, old) in paths.iter().zip(&before) {
-            let answer = old_api.get(path, &old_access).await;
-            if answer.status == 200 {
-                contained(old, &answer.body, path, &mut problems);
-            } else {
-                problems.push(format!(
-                    "{path}: the old release answered {}: {}",
-                    answer.status, answer.body
-                ));
-            }
+        if rolling {
+            assert_reads_back(&old_api, &old_access, &paths, &before, "old release").await;
+            let from_old = old_api
+                .post(
+                    "/api/v1/auth/roles",
+                    Some(&old_access),
+                    json!({"name": "from-old", "permissions": ["auth.users.read"]}),
+                )
+                .await;
+            assert_eq!(from_old.status, 201, "old release writes: {}", from_old.body);
         }
-        assert!(problems.is_empty(), "old release after the upgrade:\n{}", problems.join("\n"));
-        let from_old = old_api
-            .post(
-                "/api/v1/auth/roles",
-                Some(&old_access),
-                json!({"name": "from-old", "permissions": ["auth.users.read"]}),
-            )
-            .await;
-        assert_eq!(from_old.status, 201, "old release writes after the upgrade: {}", from_old.body);
 
-        let mut problems = Vec::new();
-        for (path, old) in paths.iter().zip(&before) {
-            let answer = new_api.get(path, &access).await;
-            if answer.status == 200 {
-                contained(old, &answer.body, path, &mut problems);
-            } else {
-                problems.push(format!(
-                    "{path}: the new release answered {}: {}",
-                    answer.status, answer.body
-                ));
-            }
-        }
-        assert!(problems.is_empty(), "new release beside the old one:\n{}", problems.join("\n"));
+        assert_reads_back(&new_api, &access, &paths, &before, "new release").await;
         let listed = new_api.get("/api/v1/auth/roles", &access).await;
         assert_eq!(listed.status, 200, "{}", listed.body);
-        assert!(role_names(&listed).iter().any(|name| name == "from-old"), "{}", listed.body);
+        let from_old = role_names(&listed).iter().any(|name| name == "from-old");
+        assert_eq!(from_old, rolling, "{}", listed.body);
         let from_new = new_api
             .post(
                 "/api/v1/auth/roles",
@@ -199,15 +211,22 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
             )
             .await;
         assert_eq!(from_new.status, 201, "{}", from_new.body);
-        let id = from_new.body["data"]["id"].as_str().unwrap();
-        let seen = old_api.get(&format!("/api/v1/auth/roles/{id}"), &old_access).await;
-        assert_eq!(seen.status, 200, "the old release reads what the new one wrote: {}", seen.body);
-        // Cập nhật cuốn chiếu: request của người dùng đã sang bản mới có thể rơi lại vào bản cũ; phiên vẫn đi tiếp. Cặp
-        // token đổi ở bản mới (không đăng nhập: TOTP có thể đã bật ở bản cũ), để chắc là token bản mới cấp, kể cả khi
-        // `tokens_after_upgrade` trả lại cặp cũ.
-        let (new_access, new_refresh) =
-            tokens::refreshed(&new_api, &new_refresh, "on the new release").await;
-        assert_old_release_keeps_session(&old_api, old_version, &new_access, &new_refresh).await;
+        if rolling {
+            let id = from_new.body["data"]["id"].as_str().unwrap();
+            let seen = old_api.get(&format!("/api/v1/auth/roles/{id}"), &old_access).await;
+            assert_eq!(
+                seen.status, 200,
+                "the old release reads what the new one wrote: {}",
+                seen.body
+            );
+            // Cập nhật cuốn chiếu: request của người dùng đã sang bản mới có thể rơi lại vào bản cũ; phiên vẫn đi tiếp. Cặp
+            // token đổi ở bản mới (không đăng nhập: TOTP có thể đã bật ở bản cũ), để chắc là token bản mới cấp, kể cả khi
+            // `tokens_after_upgrade` trả lại cặp cũ.
+            let (new_access, new_refresh) =
+                tokens::refreshed(&new_api, &new_refresh, "on the new release").await;
+            assert_old_release_keeps_session(&old_api, old_version, &new_access, &new_refresh)
+                .await;
+        }
         drop(server);
         drop(old_server);
     })

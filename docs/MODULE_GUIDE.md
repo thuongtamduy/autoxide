@@ -1299,7 +1299,7 @@ Foundation modules only (the list in `crates/app/src/modules.rs` is closed). Reg
 3. `crates/app/src/modules.rs`, in `all()`: `Box::new(autoxide_<name>::module())`, after the modules it requires.
 
 Dependencies are `<library>.workspace = true`, with `license.workspace = true` and `[lints] workspace = true`. Done
-means `./gate.sh --quick` green before each commit and the full `./gate.sh` (both databases) before a release
+means `./gate.sh --quick` green before each commit; CI runs both databases before a release
 ([`AGENTS.md`](../AGENTS.md)).
 
 ## A module in its own repository

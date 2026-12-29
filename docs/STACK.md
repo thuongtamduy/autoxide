@@ -131,7 +131,7 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | Secret | `gitleaks` (`.gitleaks.toml`, trong gate) |
 | Workflow CI | `zizmor` 1.32.0 (`.github/zizmor.yml`) + `actionlint` 1.7.12, job CI `workflows`, không trong gate |
 | Cache binary bản cũ | `actions/cache` 5.0.5 (`restore` / `save`), chỉ cho job `upgrade-binary` / `upgrade` của `ci.yml`: khoá theo tên tag, `rust-cache` không đặt khoá tuỳ ý được như vậy |
-| Gate | `./gate.sh` (chạy test trên cả hai database, gồm ghi đồng thời; `--quick` chỉ crate bị sửa, SQLite; skill `ship`) |
+| Gate | `./gate.sh` (chạy test trên cả hai database, gồm ghi đồng thời; `--quick` chỉ crate bị sửa, SQLite; trên máy chỉ phần SQLite, PostgreSQL do CI; skill `ship`) |
 
 ## Chưa làm, đã cân nhắc
 

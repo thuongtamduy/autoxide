@@ -7,8 +7,9 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
 
 ## Gate
 
-- `./gate.sh --quick` trước mỗi commit; `./gate.sh` (đầy đủ, SQLite + Postgres) bắt buộc xanh trước khi phát hành. Các
-  bước và biến môi trường ghi ở đầu `gate.sh`.
+- `./gate.sh --quick` trước mỗi commit. Các bước và biến môi trường ghi ở đầu `gate.sh`.
+- **Cổng phát hành** (hai phần, đều xanh): CI của PR lô vào `main` (PostgreSQL 19 + test nâng cấp), và trên máy
+  `./gate.sh --only lint` rồi `./gate.sh --only sqlite`. Không chạy `./gate.sh` không cờ trên máy: nó chạy cả PostgreSQL.
 - Công tắc `GATE_LOCAL` = `on` (mặc định) | `off`, chủ dự án chọn (cấu hình môi trường cloud, hay nói "tắt gate" / "bật
   gate" trong phiên — phiên điều phối chuyển lời cho phiên con). Agent không tự tắt.
   - `on`: gate nhanh chạy cả test của crate bị sửa và crate phụ thuộc, trên SQLite.

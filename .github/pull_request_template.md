@@ -16,7 +16,7 @@ Otherwise delete this section and say why in one line. -->
 
 ## Checklist
 
-- [ ] `./gate.sh --quick` is green (CI runs PostgreSQL; the full `./gate.sh` is for releases)
+- [ ] `./gate.sh --quick` is green (CI runs PostgreSQL)
 - [ ] New code has tests that run on both databases (locally on SQLite; CI runs PostgreSQL)
 - [ ] `README.md` and `README.vi.md` changed together (or neither)
 - [ ] User-visible change has a `changelog.d/<name>.<section>.md` fragment (`CHANGELOG.md` untouched)
