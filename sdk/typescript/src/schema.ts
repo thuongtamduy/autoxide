@@ -692,22 +692,15 @@ export type CanAnswer = {
   org_id?: string | null;
   permission: string;
   /**
-   * Why not: `unknown_permission`, `module_not_enabled` (the tenant's plan does not include the
-   * module), `feature_not_in_plan`, `quota_exceeded` or `missing_permission` (none of your
-   * roles grants it at this unit).
+   * Why not: `unknown_permission`, `missing_permission` (none of your roles grants it at this unit) or
+   * `quota_exceeded`.
    */
   reason?: string | null;
-  /** With `feature_not_in_plan`: the feature the plan must include. */
-  required_feature?: string | null;
-  /** With `module_not_enabled`: the module the plan must include. */
-  required_module?: string | null;
   used?: number | null;
 };
 
 /** One question: may I use `permission` at `org_id`? */
 export type CanCheck = {
-  /** A plan feature the action needs (as a navigation item's `required_feature`), e.g. `shop.pos`. */
-  feature?: string | null;
   /** A counted limit the action uses one more of, e.g. `kernel.sandboxes`. */
   limit?: string | null;
   /** The organization unit; omitted: the whole tenant. */
@@ -1382,7 +1375,7 @@ export type CreatedEndpointResponse = EndpointResponse & {
 /** A mapping rule just created, with what happened to each member of the group. */
 export type CreatedScimGroupMappingResponse = ScimGroupMappingResponse & {
   /**
-   * Members who could not be given the role (e.g. the plan's staff limit is reached), with the
+   * Members who could not be given the role (e.g. the tenant's staff limit is reached), with the
    * error code. The rule stays; they get the role on the next sync that succeeds for them.
    */
   failed: ScimSyncFailure[];
@@ -2016,7 +2009,7 @@ export type Data_CreatedScimGroupMappingResponse = {
   /** A mapping rule just created, with what happened to each member of the group. */
   data: ScimGroupMappingResponse & {
     /**
-     * Members who could not be given the role (e.g. the plan's staff limit is reached), with the
+     * Members who could not be given the role (e.g. the tenant's staff limit is reached), with the
      * error code. The rule stays; they get the role on the next sync that succeeds for them.
      */
     failed: ScimSyncFailure[];
@@ -2101,6 +2094,22 @@ export type Data_DeadDeliveryView = {
     module: string;
     /** The module that did not get it. */
     subscriber: string;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_DefaultLimits = {
+  /** The levels of every tenant that has none of its own for the key. */
+  data: {
+    /**
+     * Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a
+     * server default, like `kernel.sandboxes`, keeps that default).
+     */
+    limits: {
+      [key: string]: number | null;
+    };
+    /** Version of these levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: none set. */
+    version?: string | null;
   };
 };
 
@@ -2330,8 +2339,8 @@ export type Data_EndpointResponse = {
      * is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
      * receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
      * (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
-     * the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
-     * the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
+     * for example a key with the old `axk_` format — also for an endpoint of
+     * the whole tenant). `null` when a person turned it off, or
      * while it is on. Turning it on again makes you the person who answers for it.
      */
     paused_reason?: string | null;
@@ -2913,11 +2922,6 @@ export type Data_MigrationRun = {
 export type Data_ModuleInfo = {
   /** A module installed in this server, and everything it declares. */
   data: {
-    /**
-     * `true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant
-     * whose plan does not include the module gets `403 module_not_enabled` from its endpoints.
-     */
-    always_enabled: boolean;
     content?: ModuleContent | null;
     /** Endpoints of the module that are deprecated. */
     deprecations: ModuleDeprecation[];
@@ -2925,15 +2929,13 @@ export type Data_ModuleInfo = {
     description: string;
     /** Events the module emits. */
     events: ModuleEvent[];
-    /** Features of the module that a plan turns on or off (`<module>.<name>`). */
-    features: ModuleFeature[];
     /** `true` for the modules the server always installs (`kernel`, `antispam`). */
     internal: boolean;
     /** Kinds of background job the module runs. */
     jobs: string[];
     /** Languages, besides English, the module's error messages are translated to. */
     languages: string[];
-    /** Limits of the module that a plan sets (`<module>.<name>`). */
+    /** Limits of the module that the operator can set per tenant (`<module>.<name>`). */
     limits: ModuleLimit[];
     /** Database migrations of the module, in the order they apply. */
     migrations: ModuleMigration[];
@@ -2948,7 +2950,7 @@ export type Data_ModuleInfo = {
     position: number;
     /** MCP prompts (templates for common jobs) the module offers at `/mcp`. */
     prompts: ModulePrompt[];
-    /** Modules this module uses; a plan that turns this module on must turn them on too. */
+    /** Modules this module uses. */
     requires: string[];
     /** MCP resources (read-only documents) the module offers at `/mcp`. */
     resources: ModuleResource[];
@@ -3421,36 +3423,6 @@ export type Data_PhoneResponse = {
      * the number. `null`: there is no record yet (`If-None-Match: *`).
      */
     version?: string | null;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_Plan = {
-  /** A plan: the modules, features and limit levels a tenant on it may use. */
-  data: {
-    /** Stable code, unique (`basic`, `pro`). */
-    code: string;
-    created_at: string;
-    /** Features switched on; `["*"]`: every feature. */
-    features: string[];
-    id: string;
-    /** The plan of every tenant that has no plan assigned. At most one plan is the default. */
-    is_default: boolean;
-    /**
-     * Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.
-     * A limit the plan does not list does not limit the tenant (a limit with a server default, like
-     * `kernel.sandboxes`, keeps that default).
-     */
-    limits: {
-      [key: string]: number | null;
-    };
-    /**
-     * Modules a tenant on the plan may use; `["*"]`: every module. Foundation modules (`auth`, `files`…) are
-     * always on whatever the plan says.
-     */
-    modules: string[];
-    name: string;
-    updated_at: string;
   };
 };
 
@@ -4318,6 +4290,25 @@ export type Data_TenantExportLink = {
 };
 
 /** Envelope of a single result. */
+export type Data_TenantLimits = {
+  /** A tenant's limits and how much of each it uses. */
+  data: {
+    /** Every limit declared by the installed modules, with the level that applies to the tenant and its use. */
+    limits: LimitStatus[];
+    /** The tenant's own levels, replacing the default ones key by key. */
+    own: {
+      [key: string]: number | null;
+    };
+    tenant_id: string;
+    /**
+     * Version of the tenant's own levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: the
+     * tenant has none of its own.
+     */
+    version?: string | null;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_TenantMove = {
   /** A move of a tenant to another placement. */
   data: {
@@ -4386,35 +4377,6 @@ export type Data_TenantMovePlan = {
     tenant_id: string;
     /** Placement the data would move to. */
     to: string;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_TenantPlanStatus = {
-  /** A tenant's plan, what it may use and how much of each limit it uses. */
-  data: {
-    /** Features switched on (`["*"]`: every feature). */
-    features: string[];
-    /** Every limit declared by the installed modules, with the tenant's level and use. */
-    limits: LimitStatus[];
-    /** Modules the tenant may use (`["*"]`: every module); foundation modules are always on. */
-    modules: string[];
-    /** This tenant's own levels replacing the plan's (only with `assigned`). */
-    overrides: {
-      [key: string]: number | null;
-    };
-    plan?: PlanSummary | null;
-    /**
-     * `assigned` (the plan given to this tenant), `default` (no plan assigned: the default plan applies), `none`
-     * (no plan and no default plan: nothing is limited) or `platform` (the platform tenant is never limited).
-     */
-    source: string;
-    tenant_id: string;
-    /**
-     * Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in
-     * `If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
-     */
-    version?: string | null;
   };
 };
 
@@ -4729,15 +4691,10 @@ export type Data_Vec_CanAnswer = {
     org_id?: string | null;
     permission: string;
     /**
-     * Why not: `unknown_permission`, `module_not_enabled` (the tenant's plan does not include the
-     * module), `feature_not_in_plan`, `quota_exceeded` or `missing_permission` (none of your
-     * roles grants it at this unit).
+     * Why not: `unknown_permission`, `missing_permission` (none of your roles grants it at this unit) or
+     * `quota_exceeded`.
      */
     reason?: string | null;
-    /** With `feature_not_in_plan`: the feature the plan must include. */
-    required_feature?: string | null;
-    /** With `module_not_enabled`: the module the plan must include. */
-    required_module?: string | null;
     used?: number | null;
   }[];
 };
@@ -4974,6 +4931,19 @@ export type DeadJobView = {
   max_attempts: number;
   /** The module whose queue holds the job. */
   module: string;
+};
+
+/** The levels of every tenant that has none of its own for the key. */
+export type DefaultLimits = {
+  /**
+   * Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a
+   * server default, like `kernel.sandboxes`, keeps that default).
+   */
+  limits: {
+    [key: string]: number | null;
+  };
+  /** Version of these levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: none set. */
+  version?: string | null;
 };
 
 /** A new delegation to a child tenant. */
@@ -5292,8 +5262,8 @@ export type EndpointResponse = {
    * is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
    * receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
    * (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
-   * the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
-   * the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
+   * for example a key with the old `axk_` format — also for an endpoint of
+   * the whole tenant). `null` when a person turned it off, or
    * while it is on. Turning it on again makes you the person who answers for it.
    */
   paused_reason?: string | null;
@@ -6006,14 +5976,25 @@ export type LimitStatus = {
   key: string;
   /** `count` (records that exist), `amount` (amount in use, in `unit`) or `metered` (used this month, UTC). */
   kind: string;
-  /** Most allowed; `null`: not limited (unlimited, or the plan does not set it). */
+  /** Most allowed; `null`: not limited. */
   max?: number | null;
   /** Module that declared it. */
   module: string;
   /** Unit of an `amount` limit (e.g. `bytes`); `null` otherwise. */
   unit?: string | null;
-  /** In use (this month for a `metered` limit); `null` when not counted (a tenant with no plan is not counted). */
+  /** In use (this month for a `metered` limit); `null` when not counted (a tenant with no level is not counted). */
   used?: number | null;
+};
+
+/** The levels to set. */
+export type LimitsInput = {
+  /**
+   * Level of each limit by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited. Replaces the
+   * whole map: a key left out has no level afterwards, `{}` removes every level.
+   */
+  limits: {
+    [key: string]: number | null;
+  };
 };
 
 /** Start linking a provider to your account; proves it is you first. */
@@ -6481,19 +6462,8 @@ export type ModuleEvent = {
   stream_recipient?: boolean;
 };
 
-/** A feature a plan can turn on or off. */
-export type ModuleFeature = {
-  description: string;
-  key: string;
-};
-
 /** A module installed in this server, and everything it declares. */
 export type ModuleInfo = {
-  /**
-   * `true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant
-   * whose plan does not include the module gets `403 module_not_enabled` from its endpoints.
-   */
-  always_enabled: boolean;
   content?: ModuleContent | null;
   /** Endpoints of the module that are deprecated. */
   deprecations: ModuleDeprecation[];
@@ -6501,15 +6471,13 @@ export type ModuleInfo = {
   description: string;
   /** Events the module emits. */
   events: ModuleEvent[];
-  /** Features of the module that a plan turns on or off (`<module>.<name>`). */
-  features: ModuleFeature[];
   /** `true` for the modules the server always installs (`kernel`, `antispam`). */
   internal: boolean;
   /** Kinds of background job the module runs. */
   jobs: string[];
   /** Languages, besides English, the module's error messages are translated to. */
   languages: string[];
-  /** Limits of the module that a plan sets (`<module>.<name>`). */
+  /** Limits of the module that the operator can set per tenant (`<module>.<name>`). */
   limits: ModuleLimit[];
   /** Database migrations of the module, in the order they apply. */
   migrations: ModuleMigration[];
@@ -6524,7 +6492,7 @@ export type ModuleInfo = {
   position: number;
   /** MCP prompts (templates for common jobs) the module offers at `/mcp`. */
   prompts: ModulePrompt[];
-  /** Modules this module uses; a plan that turns this module on must turn them on too. */
+  /** Modules this module uses. */
   requires: string[];
   /** MCP resources (read-only documents) the module offers at `/mcp`. */
   resources: ModuleResource[];
@@ -6541,7 +6509,7 @@ export type ModuleInfo = {
   tools: ModuleTool[];
 };
 
-/** A limit a plan can set. */
+/** A limit the operator can set per tenant. */
 export type ModuleLimit = {
   description: string;
   key: string;
@@ -6551,7 +6519,7 @@ export type ModuleLimit = {
    */
   kind: string;
   /**
-   * When set, a plan can also cap each part separately with the key `<key>.<part>`; this says
+   * When set, a level can also cap each part separately with the key `<key>.<part>`; this says
    * what a part is (e.g. `unit type`: `organizations.units.store` caps units of type `store`).
    */
   parts?: string | null;
@@ -6740,38 +6708,14 @@ export type NavItemView = {
   id: string;
   label: string;
   mobile?: MobileView | null;
-  required_feature?: string | null;
   /** Label of the sub-group in the row of tabs, when there is one. */
   section?: string | null;
-  /**
-   * `available`, or `locked` when the tenant's plan lacks `required_feature` (show it with a
-   * lock and a way to upgrade, do not hide it).
-   */
-  state: string;
 };
 
 /** The navigation the caller may use, grouped. */
 export type NavigationView = {
   /** Groups in display order; a group without any visible item is left out. */
   groups: NavGroupView[];
-};
-
-/** A new plan. */
-export type NewPlan = {
-  /** Stable code: 1 to 64 lower-case letters, digits, `_` and `-`; unique. */
-  code: string;
-  /** Features the plan switches on; `["*"]` (the default): every feature. */
-  features?: string[] | null;
-  /** Make it the plan of every tenant with none assigned (the previous default stops being one). */
-  is_default?: boolean;
-  /** Level of each limit by key; `null`: unlimited. Unlisted limits do not limit the tenant. */
-  limits?: {
-    [key: string]: number | null;
-  };
-  /** Modules the plan includes; `["*"]` (the default): every module. */
-  modules?: string[] | null;
-  /** Name shown to people, 1 to 200 characters. */
-  name: string;
 };
 
 /** A new sandbox. */
@@ -8262,8 +8206,8 @@ export type Page_EndpointResponse = {
      * is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
      * receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
      * (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
-     * the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
-     * the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
+     * for example a key with the old `axk_` format — also for an endpoint of
+     * the whole tenant). `null` when a person turned it off, or
      * while it is on. Turning it on again makes you the person who answers for it.
      */
     paused_reason?: string | null;
@@ -8874,11 +8818,6 @@ export type Page_MigrationRun = {
 export type Page_ModuleInfo = {
   /** The items of this page, in the requested order. */
   data: {
-    /**
-     * `true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant
-     * whose plan does not include the module gets `403 module_not_enabled` from its endpoints.
-     */
-    always_enabled: boolean;
     content?: ModuleContent | null;
     /** Endpoints of the module that are deprecated. */
     deprecations: ModuleDeprecation[];
@@ -8886,15 +8825,13 @@ export type Page_ModuleInfo = {
     description: string;
     /** Events the module emits. */
     events: ModuleEvent[];
-    /** Features of the module that a plan turns on or off (`<module>.<name>`). */
-    features: ModuleFeature[];
     /** `true` for the modules the server always installs (`kernel`, `antispam`). */
     internal: boolean;
     /** Kinds of background job the module runs. */
     jobs: string[];
     /** Languages, besides English, the module's error messages are translated to. */
     languages: string[];
-    /** Limits of the module that a plan sets (`<module>.<name>`). */
+    /** Limits of the module that the operator can set per tenant (`<module>.<name>`). */
     limits: ModuleLimit[];
     /** Database migrations of the module, in the order they apply. */
     migrations: ModuleMigration[];
@@ -8909,7 +8846,7 @@ export type Page_ModuleInfo = {
     position: number;
     /** MCP prompts (templates for common jobs) the module offers at `/mcp`. */
     prompts: ModulePrompt[];
-    /** Modules this module uses; a plan that turns this module on must turn them on too. */
+    /** Modules this module uses. */
     requires: string[];
     /** MCP resources (read-only documents) the module offers at `/mcp`. */
     resources: ModuleResource[];
@@ -9252,37 +9189,6 @@ export type Page_Placement = {
     /** `ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`. */
     schema_state: string;
     storage?: PlacementStorage | null;
-  }[];
-  pagination: Pagination;
-};
-
-/** One page of a list. */
-export type Page_Plan = {
-  /** The items of this page, in the requested order. */
-  data: {
-    /** Stable code, unique (`basic`, `pro`). */
-    code: string;
-    created_at: string;
-    /** Features switched on; `["*"]`: every feature. */
-    features: string[];
-    id: string;
-    /** The plan of every tenant that has no plan assigned. At most one plan is the default. */
-    is_default: boolean;
-    /**
-     * Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.
-     * A limit the plan does not list does not limit the tenant (a limit with a server default, like
-     * `kernel.sandboxes`, keeps that default).
-     */
-    limits: {
-      [key: string]: number | null;
-    };
-    /**
-     * Modules a tenant on the plan may use; `["*"]`: every module. Foundation modules (`auth`, `files`…) are
-     * always on whatever the plan says.
-     */
-    modules: string[];
-    name: string;
-    updated_at: string;
   }[];
   pagination: Pagination;
 };
@@ -10495,56 +10401,6 @@ export type PlacementStorage = {
   prefix?: string | null;
   /** Region of the bucket (`s3`). */
   region?: string | null;
-};
-
-/** A plan: the modules, features and limit levels a tenant on it may use. */
-export type Plan = {
-  /** Stable code, unique (`basic`, `pro`). */
-  code: string;
-  created_at: string;
-  /** Features switched on; `["*"]`: every feature. */
-  features: string[];
-  id: string;
-  /** The plan of every tenant that has no plan assigned. At most one plan is the default. */
-  is_default: boolean;
-  /**
-   * Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.
-   * A limit the plan does not list does not limit the tenant (a limit with a server default, like
-   * `kernel.sandboxes`, keeps that default).
-   */
-  limits: {
-    [key: string]: number | null;
-  };
-  /**
-   * Modules a tenant on the plan may use; `["*"]`: every module. Foundation modules (`auth`, `files`…) are
-   * always on whatever the plan says.
-   */
-  modules: string[];
-  name: string;
-  updated_at: string;
-};
-
-/** Changes to a plan; a field left out stays as it is. */
-export type PlanChanges = {
-  /** Replaces the list of features (`["*"]`: every feature). */
-  features?: string[] | null;
-  /** `true`: make it the default plan; `false`: there is no default plan afterwards if it was the one. */
-  is_default?: boolean | null;
-  /** Replaces every limit level (send the whole map). */
-  limits?: {
-    [key: string]: number | null;
-  } | null;
-  /** Replaces the list of modules (`["*"]`: every module). */
-  modules?: string[] | null;
-  /** New name shown to people, 1 to 200 characters. */
-  name?: string | null;
-};
-
-/** A plan, in short. */
-export type PlanSummary = {
-  code: string;
-  id: string;
-  name: string;
 };
 
 /** A queued platform notice. */
@@ -12458,21 +12314,14 @@ export type TenantErasure = {
 };
 
 /**
- * Related records of a tenant, asked for with `expand`. All three fields are always present
+ * Related records of a tenant, asked for with `expand`. Both fields are always present
  * (`null` when not asked for or when there is nothing).
  */
 export type TenantExpanded = {
   placement: Placement | null;
   /**
-   * The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,
-   * `default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own
-   * describes its subscription its own way. `null` when not asked for.
-   */
-  subscription: Record<string, unknown> | null;
-  /**
-   * The tenant's use of every limit (`expand=usage`): with the built-in plans, the list of limits
-   * with `key`, `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/plan` gives it. `null` when not
-   * asked for.
+   * The tenant's use of every limit (`expand=usage`): the list of limits with `key`,
+   * `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/limits` gives it. `null` when not asked for.
    */
   usage: Record<string, unknown>[] | null;
 };
@@ -12514,6 +12363,22 @@ export type TenantExportLink = {
 export type TenantFeatureFlagInput = {
   /** `true`: on for every user of your tenant; `false`: off for every user of your tenant. */
   enabled: boolean;
+};
+
+/** A tenant's limits and how much of each it uses. */
+export type TenantLimits = {
+  /** Every limit declared by the installed modules, with the level that applies to the tenant and its use. */
+  limits: LimitStatus[];
+  /** The tenant's own levels, replacing the default ones key by key. */
+  own: {
+    [key: string]: number | null;
+  };
+  tenant_id: string;
+  /**
+   * Version of the tenant's own levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: the
+   * tenant has none of its own.
+   */
+  version?: string | null;
 };
 
 /** A move of a tenant to another placement. */
@@ -12603,42 +12468,6 @@ export type TenantMoveRequest = {
   keep_source?: boolean;
   /** Name of the placement (database) to move the data to. */
   to: string;
-};
-
-/** The plan to put a tenant on. */
-export type TenantPlanInput = {
-  /** This tenant's own levels, replacing the plan's for the keys listed; `null`: unlimited. */
-  limits?: {
-    [key: string]: number | null;
-  };
-  /** Id or code of the plan. */
-  plan: string;
-};
-
-/** A tenant's plan, what it may use and how much of each limit it uses. */
-export type TenantPlanStatus = {
-  /** Features switched on (`["*"]`: every feature). */
-  features: string[];
-  /** Every limit declared by the installed modules, with the tenant's level and use. */
-  limits: LimitStatus[];
-  /** Modules the tenant may use (`["*"]`: every module); foundation modules are always on. */
-  modules: string[];
-  /** This tenant's own levels replacing the plan's (only with `assigned`). */
-  overrides: {
-    [key: string]: number | null;
-  };
-  plan?: PlanSummary | null;
-  /**
-   * `assigned` (the plan given to this tenant), `default` (no plan assigned: the default plan applies), `none`
-   * (no plan and no default plan: nothing is limited) or `platform` (the platform tenant is never limited).
-   */
-  source: string;
-  tenant_id: string;
-  /**
-   * Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in
-   * `If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
-   */
-  version?: string | null;
 };
 
 /** A split or merge of tenants. */
@@ -13800,6 +13629,7 @@ export interface paths {
       responses: {
         204: void;
         401: Problem;
+        403: Problem;
         404: Problem;
         429: Problem;
         default: Problem;
@@ -14877,6 +14707,7 @@ export interface paths {
       responses: {
         201: OAuthClientRegistered;
         400: OAuthErrorResponse;
+        403: Problem;
         404: OAuthErrorResponse;
         429: OAuthErrorResponse;
         default: Problem;
@@ -14935,6 +14766,7 @@ export interface paths {
       responses: {
         200: void;
         400: OAuthErrorResponse;
+        403: Problem;
         429: Problem;
         default: Problem;
       };
@@ -14948,6 +14780,7 @@ export interface paths {
       responses: {
         200: OAuthTokenResponse;
         400: OAuthErrorResponse;
+        403: Problem;
         404: OAuthErrorResponse;
         429: Problem;
         default: Problem;
@@ -16345,6 +16178,7 @@ export interface paths {
       responses: {
         204: void;
         401: Problem;
+        403: Problem;
         429: Problem;
         default: Problem;
       };
@@ -17373,6 +17207,37 @@ export interface paths {
       };
     };
   };
+  "/api/v1/kernel/limits": {
+    /** Get the default limits. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      responses: {
+        200: Data_DefaultLimits;
+        401: Problem;
+        403: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Set the default limits. */
+    put: {
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      requestBody: LimitsInput;
+      responses: {
+        200: Data_DefaultLimits;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        409: Problem;
+        412: Problem;
+        422: Problem;
+        428: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/kernel/modules": {
     /** List the installed modules. */
     get: {
@@ -17494,94 +17359,6 @@ export interface paths {
         403: Problem;
         404: Problem;
         429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/plan": {
-    /** Get my tenant's plan and usage. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; };
-      responses: {
-        200: Data_TenantPlanStatus;
-        401: Problem;
-        403: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/plans": {
-    /** List the plans. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
-      responses: {
-        200: Page_Plan;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Create a plan. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: NewPlan;
-      responses: {
-        201: Data_Plan;
-        401: Problem;
-        403: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/plans/{plan}": {
-    /** Get a plan. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { plan: string }; };
-      responses: {
-        200: Data_Plan;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Change a plan. */
-    patch: {
-      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { plan: string }; };
-      requestBody: PlanChanges;
-      responses: {
-        200: Data_Plan;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        412: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Delete a plan. */
-    delete: {
-      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { plan: string }; };
-      responses: {
-        202: Record<string, unknown>;
-        204: void;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        412: Problem;
-        422: Problem;
-        428: Problem;
-        429: Problem;
-        503: Problem;
         default: Problem;
       };
     };
@@ -17903,7 +17680,7 @@ export interface paths {
   "/api/v1/kernel/tenants": {
     /** List the tenants of the platform. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean; status?: string; parent_id?: string; read_only?: boolean; placement_kind?: string; schema_state?: string; subscription_status?: string; near_limit?: boolean; expand?: string }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean; status?: string; parent_id?: string; read_only?: boolean; placement_kind?: string; schema_state?: string; near_limit?: boolean; expand?: string }; };
       responses: {
         200: Page_Tenant;
         401: Problem;
@@ -18072,6 +17849,39 @@ export interface paths {
       };
     };
   };
+  "/api/v1/kernel/tenants/{id}/limits": {
+    /** Get a tenant's limits and usage. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_TenantLimits;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Set a tenant's own limits. */
+    put: {
+      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: LimitsInput;
+      responses: {
+        200: Data_TenantLimits;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        412: Problem;
+        422: Problem;
+        428: Problem;
+        429: Problem;
+        503: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/kernel/tenants/{id}/move": {
     /** Move a tenant to another placement. */
     post: {
@@ -18102,54 +17912,6 @@ export interface paths {
         403: Problem;
         404: Problem;
         429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/tenants/{id}/plan": {
-    /** Get a tenant's plan and usage. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
-      responses: {
-        200: Data_TenantPlanStatus;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Put a tenant on a plan. */
-    put: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      requestBody: TenantPlanInput;
-      responses: {
-        200: Data_TenantPlanStatus;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        412: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-    /** Take a tenant off its plan. */
-    delete: {
-      parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
-      responses: {
-        202: Record<string, unknown>;
-        204: void;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        412: Problem;
-        422: Problem;
-        428: Problem;
-        429: Problem;
-        503: Problem;
         default: Problem;
       };
     };
@@ -18230,6 +17992,19 @@ export interface paths {
         428: Problem;
         429: Problem;
         503: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/usage": {
+    /** Get my tenant's limits and usage. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      responses: {
+        200: Data_TenantLimits;
+        401: Problem;
+        403: Problem;
+        429: Problem;
         default: Problem;
       };
     };
@@ -18557,6 +18332,7 @@ export interface paths {
       responses: {
         200: Data_NotificationDeliverySettings;
         401: Problem;
+        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -18582,6 +18358,7 @@ export interface paths {
       responses: {
         201: Data_NotificationDeviceToken;
         401: Problem;
+        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -18595,6 +18372,7 @@ export interface paths {
       responses: {
         204: void;
         401: Problem;
+        403: Problem;
         404: Problem;
         429: Problem;
         default: Problem;
@@ -18621,6 +18399,7 @@ export interface paths {
       responses: {
         200: Data_NotificationReadAll;
         401: Problem;
+        403: Problem;
         429: Problem;
         default: Problem;
       };
@@ -18646,6 +18425,7 @@ export interface paths {
       responses: {
         200: Data_NotificationInboxItem;
         401: Problem;
+        403: Problem;
         404: Problem;
         422: Problem;
         429: Problem;
@@ -18660,6 +18440,7 @@ export interface paths {
       responses: {
         200: Data_NotificationInboxItem;
         401: Problem;
+        403: Problem;
         404: Problem;
         429: Problem;
         default: Problem;
@@ -18700,6 +18481,7 @@ export interface paths {
       responses: {
         201: Data_NotificationPushSubscription;
         401: Problem;
+        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -18713,6 +18495,7 @@ export interface paths {
       responses: {
         204: void;
         401: Problem;
+        403: Problem;
         404: Problem;
         429: Problem;
         default: Problem;
@@ -19657,7 +19440,6 @@ export interface paths {
       responses: {
         200: Page_ConsentStateResponse;
         401: Problem;
-        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -19671,7 +19453,6 @@ export interface paths {
       responses: {
         200: Page_ConsentRecordResponse;
         401: Problem;
-        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -19704,7 +19485,6 @@ export interface paths {
       responses: {
         200: Page_RequestResponse;
         401: Problem;
-        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -19733,7 +19513,6 @@ export interface paths {
       responses: {
         200: Data_RequestResponse;
         401: Problem;
-        403: Problem;
         404: Problem;
         429: Problem;
         default: Problem;
@@ -19746,7 +19525,6 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; path: { key: string }; };
       responses: {
         200: Data_PublicNoticeResponse;
-        403: Problem;
         404: Problem;
         429: Problem;
         default: Problem;
@@ -19760,7 +19538,6 @@ export interface paths {
       responses: {
         200: Page_PurposeResponse;
         401: Problem;
-        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -19790,7 +19567,6 @@ export interface paths {
       responses: {
         200: Data_PurposeResponse;
         401: Problem;
-        403: Problem;
         404: Problem;
         429: Problem;
         default: Problem;
@@ -19820,7 +19596,6 @@ export interface paths {
       responses: {
         200: Page_NoticeResponse;
         401: Problem;
-        403: Problem;
         404: Problem;
         422: Problem;
         429: Problem;
@@ -19854,7 +19629,6 @@ export interface paths {
       responses: {
         200: Data_NoticeResponse;
         401: Problem;
-        403: Problem;
         404: Problem;
         429: Problem;
         default: Problem;
@@ -19869,7 +19643,6 @@ export interface paths {
       responses: {
         200: Data_ContactConfirmed;
         400: Problem;
-        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -20041,7 +19814,6 @@ export interface paths {
       responses: {
         200: Page_RuleVersion;
         401: Problem;
-        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -20056,7 +19828,6 @@ export interface paths {
       responses: {
         201: Data_SubjectRequestReceipt;
         400: Problem;
-        403: Problem;
         404: Problem;
         409: Problem;
         422: Problem;
@@ -20072,7 +19843,6 @@ export interface paths {
       requestBody: RequestLinkBody;
       responses: {
         202: void;
-        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -20087,7 +19857,6 @@ export interface paths {
       responses: {
         200: Page_SubjectRequestStatus;
         400: Problem;
-        403: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -20326,7 +20095,6 @@ export interface paths {
       responses: {
         200: Data_WithdrawalResponse;
         400: Problem;
-        403: Problem;
         404: Problem;
         422: Problem;
         429: Problem;

@@ -1242,19 +1242,10 @@ type CanAnswer {
 	org_id: ID
 	permission: String
 	"""
-	Why not: `unknown_permission`, `module_not_enabled` (the tenant's plan does not include the
-	module), `feature_not_in_plan`, `quota_exceeded` or `missing_permission` (none of your
-	roles grants it at this unit).
+	Why not: `unknown_permission`, `missing_permission` (none of your roles grants it at this unit) or
+	`quota_exceeded`.
 	"""
 	reason: String
-	"""
-	With `feature_not_in_plan`: the feature the plan must include.
-	"""
-	required_feature: String
-	"""
-	With `module_not_enabled`: the module the plan must include.
-	"""
-	required_module: String
 	used: Int64
 }
 
@@ -1262,10 +1253,6 @@ type CanAnswer {
 One question: may I use `permission` at `org_id`?
 """
 input CanCheckInput {
-	"""
-	A plan feature the action needs (as a navigation item's `required_feature`), e.g. `shop.pos`.
-	"""
-	feature: String
 	"""
 	A counted limit the action uses one more of, e.g. `kernel.sandboxes`.
 	"""
@@ -2408,6 +2395,21 @@ type DeadJobViewEdge {
 }
 
 """
+The levels of every tenant that has none of its own for the key.
+"""
+type DefaultLimits {
+	"""
+	Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a
+	server default, like `kernel.sandboxes`, keeps that default).
+	"""
+	limits: JSON
+	"""
+	Version of these levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: none set.
+	"""
+	version: String
+}
+
+"""
 A new delegation to a child tenant.
 """
 input DelegationRequestInput {
@@ -2870,8 +2872,8 @@ type EndpointResponse {
 	is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
 	receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
 	(the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
-	the tenant's plan no longer allows API keys, or the key has the old `axk_` format — also for an endpoint of
-	the whole tenant; once the plan allows API keys again, turn the endpoint on). `null` when a person turned it off, or
+	for example a key with the old `axk_` format — also for an endpoint of
+	the whole tenant). `null` when a person turned it off, or
 	while it is on. Turning it on again makes you the person who answers for it.
 	"""
 	paused_reason: String
@@ -4161,7 +4163,7 @@ type LimitStatus {
 	"""
 	kind: String
 	"""
-	Most allowed; `null`: not limited (unlimited, or the plan does not set it).
+	Most allowed; `null`: not limited.
 	"""
 	max: Int64
 	"""
@@ -4173,9 +4175,20 @@ type LimitStatus {
 	"""
 	unit: String
 	"""
-	In use (this month for a `metered` limit); `null` when not counted (a tenant with no plan is not counted).
+	In use (this month for a `metered` limit); `null` when not counted (a tenant with no level is not counted).
 	"""
 	used: Int64
+}
+
+"""
+The levels to set.
+"""
+input LimitsInputInput {
+	"""
+	Level of each limit by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited. Replaces the
+	whole map: a key left out has no level afterwards, `{}` removes every level.
+	"""
+	limits: JSON!
 }
 
 """
@@ -4927,22 +4940,9 @@ type ModuleEvent {
 }
 
 """
-A feature a plan can turn on or off.
-"""
-type ModuleFeature {
-	description: String
-	key: String
-}
-
-"""
 A module installed in this server, and everything it declares.
 """
 type ModuleInfo {
-	"""
-	`true` when no plan can turn the module off (sign-in, files, audit…). Otherwise a tenant
-	whose plan does not include the module gets `403 module_not_enabled` from its endpoints.
-	"""
-	always_enabled: Boolean
 	content: ModuleContent
 	"""
 	Endpoints of the module that are deprecated.
@@ -4957,10 +4957,6 @@ type ModuleInfo {
 	"""
 	events: [ModuleEvent]
 	"""
-	Features of the module that a plan turns on or off (`<module>.<name>`).
-	"""
-	features: [ModuleFeature]
-	"""
 	`true` for the modules the server always installs (`kernel`, `antispam`).
 	"""
 	internal: Boolean
@@ -4973,7 +4969,7 @@ type ModuleInfo {
 	"""
 	languages: [String]
 	"""
-	Limits of the module that a plan sets (`<module>.<name>`).
+	Limits of the module that the operator can set per tenant (`<module>.<name>`).
 	"""
 	limits: [ModuleLimit]
 	"""
@@ -4998,7 +4994,7 @@ type ModuleInfo {
 	"""
 	prompts: [ModulePrompt]
 	"""
-	Modules this module uses; a plan that turns this module on must turn them on too.
+	Modules this module uses.
 	"""
 	requires: [String]
 	"""
@@ -5049,7 +5045,7 @@ type ModuleInfoEdge {
 }
 
 """
-A limit a plan can set.
+A limit the operator can set per tenant.
 """
 type ModuleLimit {
 	description: String
@@ -5060,7 +5056,7 @@ type ModuleLimit {
 	"""
 	kind: String
 	"""
-	When set, a plan can also cap each part separately with the key `<key>.<part>`; this says
+	When set, a level can also cap each part separately with the key `<key>.<part>`; this says
 	what a part is (e.g. `unit type`: `organizations.units.store` caps units of type `store`).
 	"""
 	parts: String
@@ -5671,7 +5667,7 @@ type Mutation {
 	"""
 	Create a SCIM token for the tenant's identity provider.
 	
-	Requires `auth.scim.manage`, the plan feature `auth.scim` and a recent sign-in (a session, not an API key; `POST /api/v1/auth/me/reauth` after a while). The identity provider (Entra ID,
+	Requires `auth.scim.manage` and a recent sign-in (a session, not an API key; `POST /api/v1/auth/me/reauth` after a while). The identity provider (Entra ID,
 	Okta, Google Workspace) calls the SCIM endpoint (`scim_base_path`) with it to create, change
 	and disable staff accounts and groups. The secret is in the response only. Rotate by creating a
 	new token, switching the provider to it, then revoking the old one; a tenant has at most 5.
@@ -7845,22 +7841,6 @@ type Mutation {
 		idempotency_key: String!,		input: CreateExportInput!
 	): Export
 	"""
-	Create a plan.
-	
-	Requires `kernel.plans.manage` and an account of the platform tenant. Modules and features default to
-	`["*"]` (everything); a limit the plan does not list does not limit its tenants. With `is_default`, the plan
-	applies to every tenant without one assigned (the previous default stops being one). Other servers see the
-	change within `AUTOXIDE_TENANCY_CACHE_SECONDS`.
-	
-	REST: `POST /api/v1/kernel/plans`. Permission: `kernel.plans.manage`.
-	"""
-	kernel_create_plan(
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,		input: NewPlanInput!
-	): Plan
-	"""
 	Share a record.
 	
 	Gives a person, everyone holding a role, or everyone whose membership is at an organization unit a relation
@@ -7973,34 +7953,6 @@ type Mutation {
 		Id of the export.
 		"""
 		id: ID!,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,
-		"""
-		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
-		"""
-		approval: ID
-	): Boolean
-	"""
-	Delete a plan.
-	
-	Requires `kernel.plans.manage` and an account of the platform tenant. Refused while a tenant is on the plan.
-	Deleting the default plan leaves the tenants without a plan unlimited.
-	
-	An AI agent's call waits for a person's approval (202, see `x-approval`).
-	
-	REST: `DELETE /api/v1/kernel/plans/{plan}`. Permission: `kernel.plans.manage`.
-	"""
-	kernel_delete_plan(
-		"""
-		Id or code of the plan.
-		"""
-		plan: String!,
-		"""
-		The `ETag` you read. When given, the plan is deleted only if nobody changed it since; otherwise `412`.
-		"""
-		if_match: String,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -8275,34 +8227,6 @@ type Mutation {
 		idempotency_key: String
 	): JSON
 	"""
-	Take a tenant off its plan.
-	
-	Requires `kernel.plans.manage` and an account of the platform tenant. The tenant gets the default plan, or no
-	limits when there is none. A tenant without a plan assigned: nothing changes.
-	
-	An AI agent's call waits for a person's approval (202, see `x-approval`).
-	
-	REST: `DELETE /api/v1/kernel/tenants/{id}/plan`. Permission: `kernel.plans.manage`.
-	"""
-	kernel_remove_tenant_plan(
-		"""
-		Id or slug of the tenant.
-		"""
-		id: String!,
-		"""
-		The `version` of `GET /api/v1/kernel/tenants/{id}/plan`. When given, the tenant is taken off its plan only if its assignment is still the one you read; otherwise `412`.
-		"""
-		if_match: String,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,
-		"""
-		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
-		"""
-		approval: ID
-	): Boolean
-	"""
 	Ask for a split or merge of your tenant.
 	
 	Requires `kernel.relocations.request`. Nothing changes: the request goes to the work inbox of
@@ -8401,6 +8325,31 @@ type Mutation {
 		idempotency_key: String!
 	): JobRunView
 	"""
+	Set the default limits.
+	
+	Requires `kernel.limits.manage` and an account of the platform tenant. Replaces every default level (`{}`: none).
+	Takes effect at once on this server, on the others within `AUTOXIDE_TENANCY_CACHE_SECONDS`; what the tenants already
+	use is counted in the background.
+	
+	An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `PUT /api/v1/kernel/limits`. Permission: `kernel.limits.manage`.
+	"""
+	kernel_set_default_limits(
+		"""
+		The `version` you read. When given, the levels are changed only if nobody changed them since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: LimitsInputInput!
+	): DefaultLimits
+	"""
 	Set a feature flag's platform-wide rollout.
 	
 	Requires `kernel.flags.rollout` and an account of the platform tenant. `enabled` replaces the declared default
@@ -8463,25 +8412,35 @@ type Mutation {
 		idempotency_key: String,		input: TenantFeatureFlagInputInput!
 	): JSON
 	"""
-	Put a tenant on a plan.
+	Set a tenant's own limits.
 	
-	Requires `kernel.plans.manage` and an account of the platform tenant. Replaces the tenant's plan and its own
-	levels (`limits`, replacing the plan's for the keys listed), then counts what the tenant already uses. Takes
-	effect at once on this server, on the others within `AUTOXIDE_TENANCY_CACHE_SECONDS`. The platform tenant
-	cannot be put on a plan, nor a tenant that is deleted, merged into another or set aside to be deleted.
+	Requires `kernel.limits.manage` and an account of the platform tenant. Replaces the tenant's own levels, which replace
+	the default ones for the keys listed (`null`: unlimited; `{}`: only the default levels apply), then counts what the
+	tenant already uses. Takes effect at once on this server, on the others within `AUTOXIDE_TENANCY_CACHE_SECONDS`. The
+	platform tenant is never limited.
 	
-	REST: `PUT /api/v1/kernel/tenants/{id}/plan`. Permission: `kernel.plans.manage`.
+	An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `PUT /api/v1/kernel/tenants/{id}/limits`. Permission: `kernel.limits.manage`.
 	"""
-	kernel_set_tenant_plan(
+	kernel_set_tenant_limits(
 		"""
 		Id or slug of the tenant.
 		"""
 		id: String!,
 		"""
+		The `version` you read. When given, the levels are changed only if nobody changed them since; otherwise `412`.
+		"""
+		if_match: String,
+		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
-		idempotency_key: String,		input: TenantPlanInputInput!
-	): TenantPlanStatus
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: LimitsInputInput!
+	): TenantLimits
 	"""
 	Set one of this tenant's settings.
 	
@@ -8562,29 +8521,6 @@ type Mutation {
 		"""
 		idempotency_key: String!
 	): ConnectionTest
-	"""
-	Change a plan.
-	
-	Requires `kernel.plans.manage` and an account of the platform tenant. A field left out stays; `limits`
-	replaces every level. The change applies to every tenant on the plan: at once on this server, on the
-	others within `AUTOXIDE_TENANCY_CACHE_SECONDS`.
-	
-	REST: `PATCH /api/v1/kernel/plans/{plan}`. Permission: `kernel.plans.manage`.
-	"""
-	kernel_update_plan(
-		"""
-		Id or code of the plan.
-		"""
-		plan: String!,
-		"""
-		The `ETag` you read. When given, the change is made only if nobody changed the record since; otherwise `412`.
-		"""
-		if_match: String,
-		"""
-		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
-		"""
-		idempotency_key: String,		input: PlanChangesInput!
-	): Plan
 	"""
 	Rename, suspend or resume a tenant.
 	
@@ -8755,12 +8691,11 @@ type Mutation {
 	"""
 	Ask what you may do, and why not.
 	
-	Any signed-in user. For each `{permission, org_id, feature?, limit?}` (up to 50), says whether
-	you may use it there and, when not, the reason — the same checks a real request makes, in the
-	same order: the module must be in the tenant's plan, then the `feature` (when sent), then one of
-	your roles must grant the permission at that unit, then one more of the counted `limit` must fit
-	(when sent and it is a limit of the same module; usage is shown only to callers who hold the
-	permission). Use it to show why a button is disabled instead of hiding it.
+	Any signed-in user. For each `{permission, org_id, limit?}` (up to 50), says whether you may use
+	it there and, when not, the reason — the same checks a real request makes, in the same order:
+	one of your roles must grant the permission at that unit, then one more of the counted `limit`
+	must fit (when sent and it is a limit of the same module; usage is shown only to callers who
+	hold the permission). Use it to show why a button is disabled instead of hiding it.
 	
 	REST: `POST /api/v1/me/can`.
 	"""
@@ -10350,7 +10285,7 @@ type Mutation {
 	"""
 	Create a webhook endpoint.
 	
-	The plan may cap the endpoints a tenant keeps (limit `webhooks.endpoints`, paused and turned-off ones count):
+	Platform staff may limit the endpoints a tenant keeps (`webhooks.endpoints`, paused and turned-off ones count):
 	past it the answer is `403 webhooks.endpoint_limit_exceeded`. Every tenant also stops at the server's cap
 	(`AUTOXIDE_WEBHOOKS_MAX_ENDPOINTS`, default 1000): `403 webhooks.endpoint_cap_reached`. Delete one to free a slot.
 	
@@ -10700,16 +10635,10 @@ type NavItemView {
 	id: String
 	label: String
 	mobile: MobileView
-	required_feature: String
 	"""
 	Label of the sub-group in the row of tabs, when there is one.
 	"""
 	section: String
-	"""
-	`available`, or `locked` when the tenant's plan lacks `required_feature` (show it with a
-	lock and a way to upgrade, do not hide it).
-	"""
-	state: String
 }
 
 """
@@ -10720,36 +10649,6 @@ type NavigationView {
 	Groups in display order; a group without any visible item is left out.
 	"""
 	groups: [NavGroupView]
-}
-
-"""
-A new plan.
-"""
-input NewPlanInput {
-	"""
-	Stable code: 1 to 64 lower-case letters, digits, `_` and `-`; unique.
-	"""
-	code: String!
-	"""
-	Features the plan switches on; `["*"]` (the default): every feature.
-	"""
-	features: [String]
-	"""
-	Make it the plan of every tenant with none assigned (the previous default stops being one).
-	"""
-	is_default: Boolean
-	"""
-	Level of each limit by key; `null`: unlimited. Unlisted limits do not limit the tenant.
-	"""
-	limits: JSON
-	"""
-	Modules the plan includes; `["*"]` (the default): every module.
-	"""
-	modules: [String]
-	"""
-	Name shown to people, 1 to 200 characters.
-	"""
-	name: String!
 }
 
 """
@@ -12333,98 +12232,6 @@ type PlacementStorage {
 	Region of the bucket (`s3`).
 	"""
 	region: String
-}
-
-"""
-A plan: the modules, features and limit levels a tenant on it may use.
-"""
-type Plan {
-	"""
-	Stable code, unique (`basic`, `pro`).
-	"""
-	code: String
-	created_at: String
-	"""
-	Features switched on; `["*"]`: every feature.
-	"""
-	features: [String]
-	id: ID
-	"""
-	The plan of every tenant that has no plan assigned. At most one plan is the default.
-	"""
-	is_default: Boolean
-	"""
-	Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.
-	A limit the plan does not list does not limit the tenant (a limit with a server default, like
-	`kernel.sandboxes`, keeps that default).
-	"""
-	limits: JSON
-	"""
-	Modules a tenant on the plan may use; `["*"]`: every module. Foundation modules (`auth`, `files`…) are
-	always on whatever the plan says.
-	"""
-	modules: [String]
-	name: String
-	updated_at: String
-}
-
-"""
-Changes to a plan; a field left out stays as it is.
-"""
-input PlanChangesInput {
-	"""
-	Replaces the list of features (`["*"]`: every feature).
-	"""
-	features: [String]
-	"""
-	`true`: make it the default plan; `false`: there is no default plan afterwards if it was the one.
-	"""
-	is_default: Boolean
-	"""
-	Replaces every limit level (send the whole map).
-	"""
-	limits: JSON
-	"""
-	Replaces the list of modules (`["*"]`: every module).
-	"""
-	modules: [String]
-	"""
-	New name shown to people, 1 to 200 characters.
-	"""
-	name: String
-}
-
-"""
-One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
-"""
-type PlanConnection {
-	edges: [PlanEdge!]!
-	nodes: [Plan]!
-	pageInfo: PageInfo!
-	"""
-	Items matching the filters over all pages: only on the first page with `count: true`.
-	"""
-	totalCount: Int64
-}
-
-"""
-One item of a page, with where to continue after it.
-"""
-type PlanEdge {
-	node: Plan
-	"""
-	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
-	"""
-	cursor: String
-}
-
-"""
-A plan, in short.
-"""
-type PlanSummary {
-	code: String
-	id: ID
-	name: String
 }
 
 """
@@ -14796,6 +14603,15 @@ type Query {
 	"""
 	kernel_get_current_tenant: CurrentTenant
 	"""
+	Get the default limits.
+	
+	Requires `kernel.limits.read` and an account of the platform tenant. They apply to every tenant that has no level of
+	its own for the key.
+	
+	REST: `GET /api/v1/kernel/limits`. Permission: `kernel.limits.read`.
+	"""
+	kernel_get_default_limits: DefaultLimits
+	"""
 	Get a bulk export.
 	
 	Your own export, or any export of your tenant with `kernel.exports.manage`: its status and progress.
@@ -14850,20 +14666,19 @@ type Query {
 		name: String!
 	): ModuleInfo
 	"""
-	Get my tenant's plan and usage.
+	Get my tenant's limits and usage.
 	
-	Requires `kernel.usage.read`. The plan of the tenant the request is for, what it includes and how much of
-	each limit is used (`used` is `null` when nothing limits the tenant).
+	Requires `kernel.usage.read`. Every limit of the tenant the request is for, with how much is used (`used` is `null`
+	when nothing limits the tenant).
 	
-	REST: `GET /api/v1/kernel/plan`. Permission: `kernel.usage.read`.
+	REST: `GET /api/v1/kernel/usage`. Permission: `kernel.usage.read`.
 	"""
-	kernel_get_my_plan: TenantPlanStatus
+	kernel_get_my_usage: TenantLimits
 	"""
 	Get the navigation of the admin interface.
 	
 	Any signed-in user. The groups and screens modules declare, for the caller in this tenant at
-	`org_id`: a screen shows when its module is on for the tenant and the caller has one of its
-	permissions there; it is `locked` (shown, not hidden) when the plan lacks a feature it needs.
+	`org_id`: a screen shows when the caller has one of its permissions there.
 	Labels follow `Accept-Language`. With `device=mobile` each item also says whether it belongs in
 	the bottom bar (`primary`, at most 5) or the "More" menu (`secondary`). Send the `ETag` back in `If-None-Match` to get `304` while
 	nothing changed for you.
@@ -14906,19 +14721,6 @@ type Query {
 		"""
 		id: ID!
 	): MigrationRun
-	"""
-	Get a plan.
-	
-	Requires `kernel.plans.read` and an account of the platform tenant.
-	
-	REST: `GET /api/v1/kernel/plans/{plan}`. Permission: `kernel.plans.read`.
-	"""
-	kernel_get_plan(
-		"""
-		Id or code of the plan.
-		"""
-		plan: String!
-	): Plan
 	"""
 	Get the activity of a record.
 	
@@ -15016,6 +14818,20 @@ type Query {
 		export_id: ID!
 	): TenantExport
 	"""
+	Get a tenant's limits and usage.
+	
+	Requires `kernel.limits.read` and an account of the platform tenant. The tenant's own levels, and every limit with the
+	level that applies and its current use.
+	
+	REST: `GET /api/v1/kernel/tenants/{id}/limits`. Permission: `kernel.limits.read`.
+	"""
+	kernel_get_tenant_limits(
+		"""
+		Id or slug of the tenant.
+		"""
+		id: String!
+	): TenantLimits
+	"""
 	Get a move of a tenant.
 	
 	Requires `kernel.tenants.read` and an account of the platform tenant. `state` goes `copying` →
@@ -15033,20 +14849,6 @@ type Query {
 		"""
 		move_id: ID!
 	): TenantMove
-	"""
-	Get a tenant's plan and usage.
-	
-	Requires `kernel.plans.read` and an account of the platform tenant. The plan that applies (assigned, the
-	default one, or none), the tenant's own levels, and every limit with its level and current use.
-	
-	REST: `GET /api/v1/kernel/tenants/{id}/plan`. Permission: `kernel.plans.read`.
-	"""
-	kernel_get_tenant_plan(
-		"""
-		Id or slug of the tenant.
-		"""
-		id: String!
-	): TenantPlanStatus
 	"""
 	List approval requests.
 	
@@ -15578,31 +15380,6 @@ type Query {
 		count: Boolean
 	): PlacementConnection
 	"""
-	List the plans.
-	
-	Requires `kernel.plans.read` and an account of the platform tenant. Oldest first unless `order=desc`.
-	
-	REST: `GET /api/v1/kernel/plans`. Permission: `kernel.plans.read`.
-	"""
-	kernel_list_plans(
-		"""
-		How many items to return (the REST `limit`).
-		"""
-		first: Int,
-		"""
-		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
-		"""
-		after: String,
-		"""
-		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).
-		"""
-		order: String,
-		"""
-		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
-		"""
-		count: Boolean
-	): PlanConnection
-	"""
 	List the types of record that links and embeds can point to.
 	
 	Any signed-in user; only the types of modules whose `<module>.read` you hold across the whole
@@ -15959,19 +15736,13 @@ type Query {
 		"""
 		schema_state: String,
 		"""
-		Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`,
-		`suspended`, `canceled` or `deleted`. Subscriptions come with a billing module of your own;
-		the built-in plans have none, so without such a module the page is empty.
-		"""
-		subscription_status: String,
-		"""
-		`true`: only tenants using 80% or more of a limit of their plan (`count`, `amount`, or this
+		`true`: only tenants using 80% or more of one of their limits (`count`, `amount`, or this
 		month's `metered`). `false` filters nothing.
 		"""
 		near_limit: Boolean,
 		"""
 		Related records to add to each tenant under `expanded`, comma-separated: `placement`,
-		`subscription`, `usage`. Fetched for the whole page at once.
+		`usage`. Fetched for the whole page at once.
 		"""
 		expand: String
 	): TenantConnection
@@ -20175,21 +19946,14 @@ type TenantErasure {
 }
 
 """
-Related records of a tenant, asked for with `expand`. All three fields are always present
+Related records of a tenant, asked for with `expand`. Both fields are always present
 (`null` when not asked for or when there is nothing).
 """
 type TenantExpanded {
 	placement: Placement
 	"""
-	The tenant's plan (`expand=subscription`): with the built-in plans, `source` (`assigned`,
-	`default`, `none`), `plan` (`id`, `code`, `name`) and `overrides`; a billing module of your own
-	describes its subscription its own way. `null` when not asked for.
-	"""
-	subscription: JSON
-	"""
-	The tenant's use of every limit (`expand=usage`): with the built-in plans, the list of limits
-	with `key`, `max` and `used`, as `GET /api/v1/kernel/tenants/{id}/plan` gives it. `null` when not
-	asked for.
+	The tenant's use of every limit (`expand=usage`): the list of limits with `key`,
+	`max` and `used`, as `GET /api/v1/kernel/tenants/{id}/limits` gives it. `null` when not asked for.
 	"""
 	usage: [JSON]
 }
@@ -20271,6 +20035,26 @@ input TenantFeatureFlagInputInput {
 	`true`: on for every user of your tenant; `false`: off for every user of your tenant.
 	"""
 	enabled: Boolean!
+}
+
+"""
+A tenant's limits and how much of each it uses.
+"""
+type TenantLimits {
+	"""
+	Every limit declared by the installed modules, with the level that applies to the tenant and its use.
+	"""
+	limits: [LimitStatus]
+	"""
+	The tenant's own levels, replacing the default ones key by key.
+	"""
+	own: JSON
+	tenant_id: ID
+	"""
+	Version of the tenant's own levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: the
+	tenant has none of its own.
+	"""
+	version: String
 }
 
 """
@@ -20394,54 +20178,6 @@ input TenantMoveRequestInput {
 	Name of the placement (database) to move the data to.
 	"""
 	to: String!
-}
-
-"""
-The plan to put a tenant on.
-"""
-input TenantPlanInputInput {
-	"""
-	This tenant's own levels, replacing the plan's for the keys listed; `null`: unlimited.
-	"""
-	limits: JSON
-	"""
-	Id or code of the plan.
-	"""
-	plan: String!
-}
-
-"""
-A tenant's plan, what it may use and how much of each limit it uses.
-"""
-type TenantPlanStatus {
-	"""
-	Features switched on (`["*"]`: every feature).
-	"""
-	features: [String]
-	"""
-	Every limit declared by the installed modules, with the tenant's level and use.
-	"""
-	limits: [LimitStatus]
-	"""
-	Modules the tenant may use (`["*"]`: every module); foundation modules are always on.
-	"""
-	modules: [String]
-	"""
-	This tenant's own levels replacing the plan's (only with `assigned`).
-	"""
-	overrides: JSON
-	plan: PlanSummary
-	"""
-	`assigned` (the plan given to this tenant), `default` (no plan assigned: the default plan applies), `none`
-	(no plan and no default plan: nothing is limited) or `platform` (the platform tenant is never limited).
-	"""
-	source: String
-	tenant_id: ID
-	"""
-	Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in
-	`If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
-	"""
-	version: String
 }
 
 """

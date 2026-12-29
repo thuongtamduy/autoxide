@@ -1,5 +1,5 @@
-//! Nâng cấp từ bản còn gói (0.9.x): từ chối khi gói đang áp cho khách giữ lại module hay tính năng (không đổi gì), đổi mức
-//! của gói sang hạn mức mà khách nào chịu mức nào vẫn đúng như cũ, và lùi lại không gỡ hạn mức nào. Cả SQLite và Postgres.
+// Nâng cấp từ bản còn gói (0.9.x): từ chối khi gói đang áp cho khách giữ lại module hay tính năng (không đổi gì), đổi mức
+// của gói sang hạn mức mà khách nào chịu mức nào vẫn đúng như cũ, và lùi lại không gỡ hạn mức nào. Cả SQLite và Postgres.
 
 use super::*;
 use crate::database::Database;
@@ -20,14 +20,14 @@ async fn connect(test: &TestDatabase) -> Database {
     Database::connect(&config.database).await.unwrap()
 }
 
-/// Database của bản 0.9.1, chưa có `m0014`.
+// Database của bản 0.9.1, chưa có `m0014`.
 async fn before(test: &TestDatabase) -> (Database, Migrator) {
     let (database, migrator) = (connect(test).await, migrator());
     migrator.up_where(&database, &|_: &str, name: &str| name != NAME).await.unwrap();
     (database, migrator)
 }
 
-/// Một câu ghi: chữ SQL và giá trị theo tên (`:at` luôn có sẵn).
+// Một câu ghi: chữ SQL và giá trị theo tên (`:at` luôn có sẵn).
 #[derive(Default)]
 struct Write {
     sql: String,
@@ -75,7 +75,7 @@ fn id(n: u128) -> Uuid {
     Uuid::from_u128(n)
 }
 
-/// Khách `n`, trạng thái `status`; `copies`: khách gốc của sandbox.
+// Khách `n`, trạng thái `status`; `copies`: khách gốc của sandbox.
 fn tenant(n: u128, status: &str, copies: Option<u128>) -> Write {
     Write {
         sql: "INSERT INTO kernel_tenants \
@@ -88,7 +88,7 @@ fn tenant(n: u128, status: &str, copies: Option<u128>) -> Write {
     }
 }
 
-/// Gói `n`: `lists` là danh sách module và tính năng.
+// Gói `n`: `lists` là danh sách module và tính năng.
 fn old_plan(n: u128, is_default: bool, lists: [&str; 2], limits: &str) -> Write {
     Write {
         sql: "INSERT INTO kernel_plans \
@@ -125,7 +125,7 @@ fn assign(tenant: u128, plan: u128, limits: &str) -> Write {
 
 const ALL: [&str; 2] = ["[\"*\"]", "[\"*\"]"];
 
-/// Mức sau nâng cấp: (khách, JSON mức), theo id.
+// Mức sau nâng cấp: (khách, JSON mức), theo id.
 async fn levels(database: &Database) -> Vec<(Uuid, serde_json::Value)> {
     let found: Vec<(Uuid, String)> =
         rows(database, "SELECT tenant_id, limits FROM kernel_tenant_limits ORDER BY tenant_id")
@@ -218,7 +218,7 @@ async fn khong_co_goi_thi_khong_co_muc() {
     .unwrap();
 }
 
-/// Gói đang áp cho một khách mà thiếu module hay tính năng: từ chối, không đổi gì, nêu đúng gói; đặt `["*"]` thì chạy.
+// Gói đang áp cho một khách mà thiếu module hay tính năng: từ chối, không đổi gì, nêu đúng gói; đặt `["*"]` thì chạy.
 #[tokio::test]
 async fn tu_choi_khi_goi_giu_lai_module_hay_tinh_nang() {
     TestDatabase::run(async |test| {
@@ -270,7 +270,7 @@ async fn tu_choi_khi_goi_giu_lai_module_hay_tinh_nang() {
     .unwrap();
 }
 
-/// Lượt của job bảo trì tên cũ còn trong hàng đợi được dọn, job khác còn nguyên.
+// Lượt của job bảo trì tên cũ còn trong hàng đợi được dọn, job khác còn nguyên.
 #[tokio::test]
 async fn don_job_bao_tri_ten_cu() {
     TestDatabase::run(async |test| {
