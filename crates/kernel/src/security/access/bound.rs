@@ -19,7 +19,8 @@ impl Principal {
     /// the narrower of the two (fences on unrelated branches leave no grant), and the record fence of `limit` is
     /// kept. Every other property of `self` (user, tenant, credential, banned permissions) stays. A permission that is not
     /// `scoped` in `catalog` takes effect across the whole tenant whatever its grants, so having it on both
-    /// sides keeps `self`'s grants; a name `catalog` does not know is treated as scoped.
+    /// sides keeps `self`'s grants; a name `catalog` does not know is treated as scoped. A permission passes
+    /// [`require_at_root`](Self::require_at_root) on the result only when it does on both sides.
     ///
     /// Reads the tenant's organization tree only when one side has a `subtree` grant at a unit other than the
     /// other side's.
@@ -63,21 +64,39 @@ impl Principal {
                 .iter()
                 .find(|permission| permission.name == name)
                 .is_none_or(|permission| permission.is_scoped());
+            // Giữ ở gốc là quyền riêng (`require_at_root`), không phải chỉ là "rộng nhất": một bên ở gốc, bên kia ở nhánh
+            // thì phần chung nằm ở nhánh, dù cả hai cùng độ sâu `tenant`.
+            let on_root = |side: &Principal, grants: &[Grant]| {
+                grants.iter().any(|grant| side.is_root(grant.org))
+            };
+            let self_on_root = on_root(&self, &current);
+            let both_on_root = self_on_root && on_root(limit, bounds);
             if !scoped {
-                kept.insert(name.clone(), current);
+                let grants = if self_on_root && !both_on_root { bounds.clone() } else { current };
+                kept.insert(name.clone(), grants);
                 continue;
             }
             let mut both = Vec::new();
             for a in &current {
                 for b in bounds {
                     let narrower = if tree.covers(*b, *a, same_user).await? {
-                        Some(*a)
+                        Some((*a, b.org))
                     } else if tree.covers(*a, *b, same_user).await? {
-                        Some(*b)
+                        Some((*b, a.org))
                     } else {
                         None
                     };
-                    if let Some(grant) = narrower
+                    let grant = match narrower {
+                        // Phần hẹp hơn nằm ở gốc mà chỉ một bên ở gốc: đặt nó về nút của bên kia. Riêng nút gốc (`unit`)
+                        // thì không viết được mà không thành "giữ ở gốc" — bỏ, phía chặt.
+                        Some((grant, other))
+                            if !both_on_root && self.is_root(grant.org) && other != grant.org =>
+                        {
+                            (grant.scope != Scope::Unit).then(|| Grant::new(other, grant.scope))
+                        }
+                        found => found.map(|(grant, _)| grant),
+                    };
+                    if let Some(grant) = grant
                         && !both.contains(&grant)
                     {
                         both.push(grant);

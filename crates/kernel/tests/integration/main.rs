@@ -17,6 +17,7 @@ mod approvals_labels;
 mod approvals_latest;
 mod approvals_people;
 mod approvals_race;
+mod approvals_root;
 mod approvals_scope;
 mod approvals_version;
 mod approvals_work;

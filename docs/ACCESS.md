@@ -189,7 +189,9 @@ not count; `reason` follows `Accept-Language`).
 person decides (no key or agent). The decider holds each of the command's permissions the agent holds, at least as
 widely (403 `kernel.approval_out_of_scope`): one grant covering each agent grant, or `unit` / `subtree` grants
 together covering its branch; `subtree` at the root covers the tenant; an agent's `own` grant (its owner's records at
-every unit) is covered only by the same person's `own` at that unit or reach over the whole tree. Module-raised
+every unit) is covered only by the same person's `own` at that unit or reach over the whole tree. A permission the
+agent holds at the root is decided by someone who holds it at the root, scoped or not: to let a branch decide, give the
+agent the permission at that branch or bind its key to it (`org_id`). Module-raised
 requests (role activation, support access) need a person of the same tenant, entered directly, with step-up, not the
 requester (403 `kernel.approval_self`), checked against the approver's permissions at decision time (that request's
 guardrail and membership conditions applied).
