@@ -191,6 +191,14 @@ async fn pending_of(
     })
 }
 
+/// An approval that was just used.
+pub(super) struct Used {
+    /// The agent as it asked ([`requester_snapshot`]); empty for an older request.
+    pub requester: String,
+    pub approval: CommandApproval,
+    pub approver: Approver,
+}
+
 /// Uses approval `id` for the command with hash `hash` of `user_id` through `credential`: once, within the
 /// deadline, and only while the person who approved it could still approve it ([`approver_still_decides`]; 409
 /// `kernel.approval_approver_revoked` otherwise, and the approval expires for good). The agent's reach kept when it asked
@@ -204,7 +212,7 @@ pub(super) async fn consume(
     hash: &str,
     authenticator: Option<&dyn crate::access::Authenticator>,
     catalog: Option<&crate::access::PermissionCatalog>,
-) -> Result<Option<(String, CommandApproval)>, Error> {
+) -> Result<Option<Used>, Error> {
     // Chỉ đúng credential đã xin (API key / grant OAuth): key agent khác của cùng người không dùng được bản đã duyệt.
     let usable = || {
         same_command(user_id, credential, hash)
@@ -228,7 +236,7 @@ pub(super) async fn consume(
         .decided_by
         .ok_or_else(|| Error::internal("an approved command names nobody who approved it"))?;
     // Hỏi TRƯỚC khi dùng: hỏi lỗi (database của module tài khoản) thì lượt duyệt còn nguyên, agent gửi lại được.
-    if !approver_still_decides(
+    let Some(approver) = approver_still_decides(
         authenticator,
         catalog,
         tenant,
@@ -237,7 +245,7 @@ pub(super) async fn consume(
         decider.as_deref(),
     )
     .await?
-    {
+    else {
         // Hết hiệu lực hẳn, không chờ người đó có lại quyền: agent được bảo xin lượt khác, hai lượt cho một ý định thì
         // lệnh chạy hai lần.
         let expire = SqlQuery::update()
@@ -255,7 +263,7 @@ pub(super) async fn consume(
              locked or gone, or they lost a permission it needs). Ask again: send the command without \
              `Autoxide-Approval`, and someone who may approve it now decides.",
         ));
-    }
+    };
     let update = SqlQuery::update()
         .table(Alias::new(TABLE))
         .value(Alias::new("status"), "used")
@@ -264,6 +272,11 @@ pub(super) async fn consume(
     if tenant.database().write().execute(&update).await?.rows_affected() != 1 {
         return Ok(None);
     }
-    let approval = CommandApproval { id, approved_by, requested_at: request.created_at };
-    Ok(Some((requester.unwrap_or_default(), approval)))
+    let approval = CommandApproval {
+        id,
+        approved_by,
+        requested_at: request.created_at,
+        from_outside: matches!(approver, Approver::Outside(_)),
+    };
+    Ok(Some(Used { requester: requester.unwrap_or_default(), approval, approver }))
 }

@@ -135,6 +135,8 @@ pub struct CommandApproval {
     pub approved_by: Uuid,
     /// When the agent asked: what changed since then, the person who approved may not have known.
     pub requested_at: Timestamp,
+    /// They came in from another tenant (delegation, support, platform staff), not as someone of this tenant.
+    pub from_outside: bool,
 }
 
 impl Principal {
@@ -389,6 +391,7 @@ mod tests {
             id: Uuid::from_u128(5),
             approved_by: Uuid::from_u128(6),
             requested_at: Timestamp::now(),
+            from_outside: false,
         };
         let approved = key.approved_by_person(approval);
         assert!(approved.require_fresh(&READ).is_ok(), "lệnh đã duyệt");

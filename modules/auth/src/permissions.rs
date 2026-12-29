@@ -1,6 +1,4 @@
-//! Permission của module `auth`. `weighing_caller()`: lệnh dưới permission đó so mọi quyền của người gọi với quyền nó trao hay
-//! với quyền của người bị tác động (`role::covers_all`, `grant_problems`, `require_grantable`), nên agent dùng nó thì người
-//! duyệt phải phủ mọi quyền của agent.
+//! Permission của module `auth`.
 
 use autoxide_kernel::access::{Permission, Risk, ScopedPermission};
 
@@ -13,8 +11,7 @@ pub(crate) const ROLES_MANAGE: Permission = Permission::new(
     "auth.roles.manage",
     "Create, change and delete roles, and assign roles to users. Whoever holds this can grant \
      any permission, including to themselves: give it to administrators only.",
-)
-.weighing_caller();
+);
 
 pub(crate) const USERS_READ: Permission =
     Permission::new("auth.users.read", "See user accounts and the roles assigned to them.")
@@ -24,8 +21,7 @@ pub(crate) const USERS_MANAGE: Permission = Permission::new(
     "auth.users.manage",
     "Create user accounts, rename them, disable or enable them, and set the first password \
      of an account created without one.",
-)
-.weighing_caller();
+);
 
 pub(crate) const SERVICE_ACCOUNTS_READ: Permission = Permission::new(
     "auth.service_accounts.read",
@@ -39,8 +35,7 @@ pub(crate) const SERVICE_ACCOUNTS_MANAGE: Permission = Permission::new(
     "Create, rename, disable and delete service accounts, and create API keys for them (only with permissions you \
      have yourself, after confirming it is you). Give them roles with `auth.roles.manage`.",
 )
-.with_risk(Risk::Destructive)
-.weighing_caller();
+.with_risk(Risk::Destructive);
 
 pub(crate) const PASSKEYS_READ: Permission = Permission::new(
     "auth.passkeys.read",
@@ -53,8 +48,7 @@ pub(crate) const PASSKEYS_MANAGE: Permission = Permission::new(
     "See and remove the passkeys of other users. Give it only to people who handle account \
      recovery.",
 )
-.with_risk(Risk::Destructive)
-.weighing_caller();
+.with_risk(Risk::Destructive);
 
 pub(crate) const IDENTITY_VERIFICATIONS_READ: Permission = Permission::new(
     "auth.identity_verifications.read",
@@ -68,24 +62,21 @@ pub(crate) const IDENTITY_VERIFICATIONS_MANAGE: Permission = Permission::new(
     "Remove identity verifications of other users (staff and end users): their account counts as not verified by \
      that method until they verify again.",
 )
-.with_risk(Risk::Destructive)
-.weighing_caller();
+.with_risk(Risk::Destructive);
 
 pub(crate) const IDENTITY_VERIFICATIONS_VERIFY: Permission = Permission::new(
     "auth.identity_verifications.verify",
     "Record that you compared the identity documents of another user (staff or end user) with the person. Give it only to \
      staff trained to check documents.",
 )
-.with_risk(Risk::SensitiveData)
-.weighing_caller();
+.with_risk(Risk::SensitiveData);
 
 pub(crate) const API_KEYS_MANAGE: Permission = Permission::new(
     "auth.api_keys.manage",
     "See the API keys of every user (never their secrets) and revoke any of them, e.g. when a \
      key leaks or its owner leaves. Give it only to administrators.",
 )
-.with_risk(Risk::Destructive)
-.weighing_caller();
+.with_risk(Risk::Destructive);
 
 pub(crate) const API_KEYS_APPROVE: Permission = Permission::new(
     "auth.api_keys.approve",
@@ -122,8 +113,7 @@ pub(crate) const INVITATIONS_MANAGE: ScopedPermission = ScopedPermission::new(
     "auth.invitations.manage",
     "Invite people by email to work at the organization units in your scope, with roles whose \
      permissions you have; see, resend and revoke those invitations.",
-)
-.weighing_caller();
+);
 
 pub(crate) const SUPPORT_ACCESS_READ: Permission = Permission::new(
     "auth.support_access.read",
@@ -141,8 +131,7 @@ pub(crate) const SUPPORT_GRANT: Permission = Permission::new(
     "Platform tenant only: grant platform staff time-limited access to a tenant's data for \
      support, with a reason; see and revoke those grants.",
 )
-.with_risk(Risk::Destructive)
-.weighing_caller();
+.with_risk(Risk::Destructive);
 
 pub(crate) const SUPPORT_REQUEST: Permission = Permission::new(
     "auth.support.request",
@@ -182,8 +171,7 @@ pub(crate) const DELEGATIONS_MANAGE: Permission = Permission::new(
     "Let holders of one of this tenant's roles work in a child tenant with that role, and \
      revoke it. Whoever holds this extends this tenant's roles to its children.",
 )
-.with_risk(Risk::Destructive)
-.weighing_caller();
+.with_risk(Risk::Destructive);
 
 pub(crate) const OIDC_READ: Permission = Permission::new(
     "auth.oidc.read",
@@ -195,8 +183,7 @@ pub(crate) const OIDC_MANAGE: Permission = Permission::new(
     "Add, change and remove sign-in providers of the tenant (Google, Microsoft, GitHub, OpenID \
      Connect). Whoever holds this decides who can sign in.",
 )
-.with_risk(Risk::Destructive)
-.weighing_caller();
+.with_risk(Risk::Destructive);
 
 pub(crate) const SCIM_READ: Permission = Permission::new(
     "auth.scim.read",
@@ -210,8 +197,7 @@ pub(crate) const SCIM_MANAGE: Permission = Permission::new(
      Workspace) uses to create, change and disable staff accounts, and map its groups to roles. \
      Whoever holds this lets an outside system manage who works here.",
 )
-.with_risk(Risk::Destructive)
-.weighing_caller();
+.with_risk(Risk::Destructive);
 
 pub(crate) const OAUTH_GRANTS_READ: Permission = Permission::new(
     "auth.oauth_grants.read",
@@ -224,8 +210,7 @@ pub(crate) const OAUTH_GRANTS_MANAGE: Permission = Permission::new(
     "See every approval people gave to MCP / OAuth clients (Claude, ChatGPT, IDEs) to act for them, and \
      revoke any of them, e.g. when a client misbehaves or a person leaves.",
 )
-.with_risk(Risk::Destructive)
-.weighing_caller();
+.with_risk(Risk::Destructive);
 
 /// Dữ liệu cá nhân của tài khoản người khác: thiếu quyền này thì email trả về đã che, và không tìm người
 /// dùng theo chữ được (chữ tìm khớp cả email). Email của chính mình luôn thấy.

@@ -1,6 +1,6 @@
 //! Lệnh agent đã duyệt chạy trong phạm vi agent có LÚC XIN: chủ key được nới quyền trong lúc chờ
 //! duyệt (một nhánh → cả khách) thì lần gửi lại với `Autoxide-Approval` vẫn chỉ với tới nhánh đã được duyệt; permission
-//! khác của lệnh giữ nguyên như hiện tại.
+//! khác còn đúng phần người duyệt cũng có.
 
 use autoxide_kernel::access::{ActorKind, Grant, Permission, Principal, Scope, ScopedPermission};
 use autoxide_kernel::http::{Routes, endpoint};
@@ -74,7 +74,8 @@ async fn gui_lai_lenh_da_duyet_chay_trong_pham_vi_luc_xin() {
             .with_actor_kind(ActorKind::Agent)
         };
         let app = TestApp::builder(test)
-            .user("owner", 2, &["reach.act"])
+            .user("owner", 2, &["reach.act", "reach.other"])
+            .user("few", 3, &["reach.act"])
             // Cùng người, cùng key: lúc xin chỉ ở một nhánh, lúc gửi lại đã được nới ra cả khách.
             .principal("asked", agent(Grant::new(branch, Scope::Subtree)))
             .principal("widened", agent(Grant::new(root, Scope::Tenant)))
@@ -112,8 +113,18 @@ async fn gui_lai_lenh_da_duyet_chay_trong_pham_vi_luc_xin() {
         assert_eq!(
             ran.text(),
             format!("act=Subtree@{branch};other=Tenant@{root}"),
-            "the command runs within the branch approved, other permissions as they are now"
+            "the command runs within the branch approved, other permissions as both hold them"
         );
+
+        // Người duyệt không có `reach.other`: lệnh chạy không có nó.
+        let asked = app.post("/api/v1/reach/act").token("asked").send().await.unwrap();
+        let id = asked.json()["data"]["id"].as_str().unwrap().to_owned();
+        let approve = format!("/api/v1/kernel/approvals/{id}/approve");
+        let approved = app.post(&approve).token("few").send().await.unwrap();
+        assert_eq!(approved.status_code(), StatusCode::OK, "{}", approved.text());
+        let ran = app.post("/api/v1/reach/act").token("asked").header("Autoxide-Approval", &id);
+        let ran = ran.send().await.unwrap();
+        assert_eq!(ran.text(), format!("act=Subtree@{branch};other="));
     })
     .await
     .unwrap();

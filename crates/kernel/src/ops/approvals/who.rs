@@ -30,47 +30,18 @@ pub(super) fn may_see(principal: &Principal, approval: &ApprovalView) -> bool {
     approval.requested_by == principal.user_id() || may_decide(principal, approval)
 }
 
-/// The agent's reach for the command's permissions (for all it holds when the command weighs its caller), kept with the
-/// request: who decides must reach at least as far ([`uncovered`]).
-pub(super) fn requester_snapshot(
-    principal: &Principal,
-    permissions: &[String],
-    catalog: Option<&crate::access::PermissionCatalog>,
-) -> Result<String, Error> {
-    let snapshot = if weighs_caller(catalog, permissions) {
-        principal.snapshot()
-    } else {
-        principal.clone().only(permissions.iter().map(String::as_str)).snapshot()
-    };
-    serde_json::to_string(&snapshot).map_err(Error::internal)
+/// Everything the agent may do as it asks, kept with the request: who decides must reach at least as far for the
+/// command's permissions ([`uncovered`]), and the approved command runs with no more than this.
+pub(super) fn requester_snapshot(principal: &Principal) -> Result<String, Error> {
+    serde_json::to_string(&principal.snapshot()).map_err(Error::internal)
 }
 
-/// Whether a command declaring `permissions` weighs everything its caller holds
-/// ([`Permission::weighing_caller`](crate::access::Permission::weighing_caller)).
-//
-// Chưa đặt catalog hay tên catalog không biết: coi là có (phía chặt).
-pub(super) fn weighs_caller(
-    catalog: Option<&crate::access::PermissionCatalog>,
-    permissions: &[String],
-) -> bool {
-    if permissions.is_empty() {
-        return false;
-    }
-    let Some(catalog) = catalog else { return true };
-    permissions.iter().any(|name| {
-        catalog
-            .iter()
-            .find(|known| known.name() == name.as_str())
-            .is_none_or(|known| known.weighs_caller())
-    })
-}
-
-/// The first permission `approver` does not hold as the agent did; `None` when they may decide. They hold every one of
-/// the command's permissions the agent held (every permission it held, for a command that weighs its caller,
-/// [`weighs_caller`]), everywhere the agent held it when it asked: a branch manager does not approve what an agent with
-/// tenant-wide reach may do across every branch, and holding one of two permissions the agent runs with is not enough.
-/// What the agent held at the tenant's root ([`Principal::require_at_root`]), `approver` holds at the root too. A request
-/// recorded before the reach was kept (`requester` empty), or a command that needs no permission: nothing more to check.
+/// The first of the command's permissions `approver` does not hold as the agent did; `None` when they may decide. They
+/// hold every one the agent held, everywhere the agent held it when it asked: a branch manager does not approve what an
+/// agent with tenant-wide reach may do across every branch, and holding one of two permissions the agent runs with is not
+/// enough. What the agent held at the tenant's root ([`Principal::require_at_root`]), `approver` holds at the root too. A
+/// request recorded before the reach was kept (`requester` empty), or a command that needs no permission: nothing more to
+/// check.
 //
 // Người duyệt "có permission ở một đơn vị nào đó" là chưa đủ: lệnh của agent chạy với phạm vi của agent. Mỗi grant của
 // agent phải được grant của người duyệt phủ — một grant phủ, hay nhiều grant hẹp cùng phủ cả nhánh (`covered`); `own`
@@ -119,20 +90,9 @@ pub(super) async fn uncovered(
     // Lệnh khai nhiều permission: agent chạy với MỌI permission nó giữ trong số đó, nên người duyệt phải phủ từng cái
     // (phủ một cái là chưa đủ — vd agent giữ `a` cả khách, `b` một nhánh; quản lý nhánh có `b` không được duyệt).
     // Permission agent không giữ thì bỏ qua: nó không mở thêm gì cho lệnh.
-    //
-    // Lệnh xét cả người gọi (trao quyền, đụng tài khoản người khác) giữ bản chụp ĐỦ quyền của agent: người duyệt phủ hết, vì
-    // handler so mọi quyền đó chứ không riêng permission khai. Yêu cầu do module tạo thì `reach` chỉ tính các permission
-    // của yêu cầu (`NewApproval::reach`).
-    let mut names: std::collections::BTreeSet<&str> =
-        approval.permissions.iter().map(String::as_str).collect();
-    if approval.kind.is_none() {
-        match agent.grant_map() {
-            Some(held) => names.extend(held.keys().map(String::as_str)),
-            // Agent có mọi quyền, người duyệt thì không (đã xét ở trên).
-            None => return Ok(first()),
-        }
-    }
-    for permission in names {
+    // Thứ handler xét THÊM ngoài permission khai (quyền của role được trao, quyền gửi ra ngoài…) thì lúc này chưa ai biết: lần
+    // chạy bị cắt theo quyền của người duyệt (`Approver`), nên handler tự từ chối thứ họ không có.
+    for permission in approval.permissions.iter().map(String::as_str) {
         let mut wanted = grants_of(&agent, permission);
         // Key agent gắn một nhánh (fence) chỉ với tới trong nhánh đó: cắt grant theo nhánh trước khi so, để quản lý
         // nhánh duyệt được lệnh của agent nhánh mình.
@@ -189,7 +149,20 @@ pub(super) fn may_decide(principal: &Principal, approval: &ApprovalView) -> bool
     approval.permissions.iter().any(|permission| principal.allows(permission))
 }
 
-/// Whether the person who approved the agent's command `approval` could still approve it, asked when the agent sends the
+/// Who approved an agent's command, with what they may do: the command runs with no more than that.
+//
+// Handler xét gì cũng xét trên phần chung của agent và người duyệt, nên không ai duyệt được việc chính họ bị từ chối, và module
+// không phải khai hay nhớ gì. Không chọn cách khai trước "lệnh này xét thêm quyền kia": quên khai là hở.
+pub(super) enum Approver {
+    /// The agent's own owner, for a command that needs no permission.
+    Owner,
+    /// Someone of the tenant, with their permissions now.
+    Member(Principal),
+    /// Someone who came in from another tenant, as they were when they decided.
+    Outside(Principal),
+}
+
+/// The person who approved the agent's command `approval`, when they could still approve it, asked when the agent sends the
 /// command: an active account, still holding what [`may_decide`] and [`uncovered`] ask. `decider` is who they were
 /// when they decided (`None`: approved before that was kept). Someone who came in from another tenant (delegation, support,
 /// platform staff) is not asked again.
@@ -204,30 +177,32 @@ pub(super) async fn approver_still_decides(
     approval: &ApprovalView,
     requester: Option<&str>,
     decider: Option<&str>,
-) -> Result<bool, Error> {
+) -> Result<Option<Approver>, Error> {
     // Lệnh không đòi permission nào: người duyệt là chính chủ của agent (`may_decide`), và credential của họ vừa xác thực
     // xong ở request này. Hỏi `principal_of` thì sai: người dùng cuối luôn là `None` ở đó.
     if approval.permissions.is_empty() {
-        return Ok(true);
+        return Ok(Some(Approver::Owner));
     }
     if let Some(decider) = decider {
         let decider: crate::access::PrincipalSnapshot =
             serde_json::from_str(decider).map_err(Error::internal)?;
-        if came_from_elsewhere(&decider.restore()) {
-            return Ok(true);
+        let decider = decider.restore();
+        if came_from_elsewhere(&decider) {
+            return Ok(Some(Approver::Outside(decider)));
         }
     }
     // Không có ai để hỏi thì không coi là còn quyền (phía chặt).
     let (Some(authenticator), Some(approver)) = (authenticator, approval.decided_by) else {
-        return Ok(false);
+        return Ok(None);
     };
     let Some(approver) = authenticator.principal_of(tenant, approver).await? else {
-        return Ok(false);
+        return Ok(None);
     };
     // Cây tổ chức cũng đọc bản vừa commit: đơn vị vừa chuyển nhánh thì trưởng nhánh cũ không còn phủ nó.
     let latest = tenant.reading_latest();
-    Ok(may_decide(&approver, approval)
-        && uncovered(catalog, &latest, &approver, approval, requester).await?.is_none())
+    let still = may_decide(&approver, approval)
+        && uncovered(catalog, &latest, &approver, approval, requester).await?.is_none();
+    Ok(still.then_some(Approver::Member(approver)))
 }
 
 /// Whether `principal` came into this tenant from another one: platform staff, delegation or support.

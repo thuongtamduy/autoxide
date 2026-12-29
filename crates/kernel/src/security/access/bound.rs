@@ -15,7 +15,9 @@ use crate::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 
 impl Principal {
     /// Keeps only what `limit` also allows: per permission, the part of the tree both reach (a grant of one
-    /// side inside a grant of the other keeps the narrower one; grants at unrelated units drop). The node fence is
+    /// side inside a grant of the other keeps the narrower one; grants at unrelated units drop). An `own` grant means the
+    /// records of ITS holder: it stays when the other side reaches everywhere it does, and `limit`'s stays only when both are
+    /// the same person. The node fence is
     /// the narrower of the two (fences on unrelated branches leave no grant), and the record fence of `limit` is
     /// kept. Every other property of `self` (user, tenant, credential, banned permissions) stays. A permission that is not
     /// `scoped` in `catalog` takes effect across the whole tenant whatever its grants, so having it on both
@@ -71,6 +73,10 @@ impl Principal {
             let mut both = Vec::new();
             for a in &current {
                 for b in bounds {
+                    // Thành "bản ghi của `self`", thứ `limit` không với tới.
+                    if b.scope == Scope::Own && !same_user {
+                        continue;
+                    }
                     let narrower = if tree.covers(*b, *a, same_user).await? {
                         Some(*a)
                     } else if tree.covers(*a, *b, same_user).await? {
@@ -82,6 +88,20 @@ impl Principal {
                         && !both.contains(&grant)
                     {
                         both.push(grant);
+                    }
+                }
+            }
+            // `own` nằm ở mọi đơn vị nên không grant hẹp nào phủ được một mình: xét hợp các grant bên kia (cả cây, hay cả nhánh
+            // của rào).
+            for (own, other) in [(&current, bounds), (bounds, &current)] {
+                for grant in own.iter().filter(|grant| grant.scope == Scope::Own) {
+                    if both.contains(grant) || (std::ptr::eq(own, bounds) && !same_user) {
+                        continue;
+                    }
+                    let within_fence = self.fence.map(|fence| Grant::new(fence, Scope::Subtree));
+                    let reach = within_fence.unwrap_or(*grant);
+                    if covered(tenant, other, reach, same_user).await? {
+                        both.push(*grant);
                     }
                 }
             }
@@ -190,8 +210,9 @@ impl<'a> Tree<'a> {
     ///
     /// `own` reaches the person's own records at EVERY unit (and, on a table without an owner, the records of its
     /// unit), so no single `unit` / `subtree` grant covers it here, and it covers only an `own` grant of the same
-    /// person at the same unit. (A `subtree` grant at the root covering `tenant` / `own` is left to [`covered`]: as an
-    /// intersection, keeping `tenant` for it would be wider by the records whose unit is not in the tree.)
+    /// person at the same unit. (Several grants, or a `subtree` at the root, covering `tenant` / `own` together are left to
+    /// [`covered`]: as an intersection, keeping `tenant` for them would be wider by the records whose unit is not in the
+    /// tree.)
     async fn covers(&mut self, outer: Grant, inner: Grant, same_user: bool) -> Result<bool, Error> {
         Ok(match (outer.scope, inner.scope) {
             (Scope::Tenant, _) => true,

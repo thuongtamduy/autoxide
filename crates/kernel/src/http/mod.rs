@@ -64,7 +64,7 @@ mod graphql;
 mod headers;
 pub(crate) mod health;
 mod home;
-mod idempotency;
+pub(crate) mod idempotency;
 mod inner_call;
 mod input;
 mod item_limit;

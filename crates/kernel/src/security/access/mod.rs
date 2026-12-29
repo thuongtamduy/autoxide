@@ -457,23 +457,31 @@ impl Principal {
         branches
     }
 
-    /// The same caller (tenant, credential, fences) holding `grants` instead.
-    pub(crate) fn holding(mut self, grants: impl IntoIterator<Item = (String, Grant)>) -> Self {
-        self.grants = Principal::with_grants(self.user_id, grants).grants;
-        self
-    }
-
     /// Whether this caller, narrowed from `other`, lost nothing of it: every grant, the fences, the roles of record shares.
-    pub(super) fn covers_grants_of(&self, other: &Principal) -> bool {
+    pub(crate) fn covers_grants_of(&self, other: &Principal) -> bool {
         let grants = match (&self.grants, &other.grants) {
             (Grants::All, _) => true,
             (Grants::Only(_), Grants::All) => false,
-            (Grants::Only(mine), Grants::Only(theirs)) => theirs.iter().all(|(name, list)| {
-                mine.get(name).is_some_and(|kept| list.iter().all(|grant| kept.contains(grant)))
-                    && (self.at_root(name) || !other.at_root(name))
-            }),
+            (Grants::Only(_), Grants::Only(theirs)) => {
+                theirs.keys().all(|name| self.keeps_permission_of(other, name))
+            }
         };
         grants && self.fence == other.fence && self.keeps_shares_of(other)
+    }
+
+    /// Whether this caller, narrowed from `other`, still holds `permission` as `other` does (or `other` does not hold it).
+    pub(crate) fn keeps_permission_of(&self, other: &Principal, permission: &str) -> bool {
+        let everywhere = [Grant::new(root_of(other.tenant), Scope::Tenant)];
+        let held: &[Grant] = match &other.grants {
+            Grants::All => &everywhere,
+            Grants::Only(theirs) => theirs.get(permission).map_or(&[], Vec::as_slice),
+        };
+        let Grants::Only(mine) = &self.grants else { return true };
+        held.is_empty()
+            || (mine
+                .get(permission)
+                .is_some_and(|kept| held.iter().all(|grant| kept.contains(grant)))
+                && (self.holds_at_root(permission) || !other.holds_at_root(permission)))
     }
 
     /// Whether the caller works at node `org`: any grant (any permission) at depth

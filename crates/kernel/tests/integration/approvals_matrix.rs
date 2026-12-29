@@ -56,9 +56,21 @@ async fn act(
             p.require_at_root(&KEEP)?;
             p.require_write_at_unlocked(&db, &OPEN, target).await
         }
+        // Đòi thêm `vault.open` mà endpoint không khai: người duyệt chỉ có `vault.keep` thì lúc duyệt chưa ai biết.
+        "kow" => {
+            p.require(&KEEP)?;
+            p.require_write_at_unlocked(&db, &OPEN, target).await
+        }
+        "koroot" => {
+            p.require(&KEEP)?;
+            p.require_at_root(&OPEN)
+        }
         other => panic!("{other}"),
     }
 }
+
+/// Việc đòi thứ endpoint không khai.
+const HIDDEN: [&str; 2] = ["kow", "koroot"];
 
 /// Do it.
 #[endpoint(post, path = "/k/{what}/{unit}/{owner}", permission = "vault.keep", approval = "agent",
@@ -165,7 +177,7 @@ fn keyed(p: Principal, fence: Option<OrgId>, kind: ActorKind) -> Principal {
 
 fn all_targets(family: &str) -> Vec<(&'static str, OrgId, &'static str)> {
     let kinds: &[&'static str] = match family {
-        "k" => &["kroot", "kany", "kw"],
+        "k" => &["kroot", "kany", "kw", "kow", "koroot"],
         "o" => &["oroot", "ow", "or"],
         _ => &["broot", "bw", "brw"],
     };
@@ -178,6 +190,19 @@ fn all_targets(family: &str) -> Vec<(&'static str, OrgId, &'static str)> {
         }
     }
     list
+}
+
+fn has_own(p: &Principal) -> bool {
+    p.grant_map().is_some_and(|map| map.values().flatten().any(|g| g.scope == Scope::Own))
+}
+
+fn apart(a: Option<OrgId>, b: Option<OrgId>) -> bool {
+    let above = |org: OrgId| match org.as_uuid().as_u128() {
+        711 | 712 => vec![org, unit(71), root()],
+        721 => vec![org, unit(72), root()],
+        _ => vec![org, root()],
+    };
+    a.zip(b).is_some_and(|(a, b)| !above(a).contains(&b) && !above(b).contains(&a))
 }
 
 async fn can(
@@ -300,7 +325,11 @@ async fn run(seed: u64, rounds: usize, change: bool) {
             }
             if ok {
                 for target in &targets {
-                    if can(&twin, &t, target).await && !can(&approver, &t, target).await {
+                    // Thứ endpoint không khai thì lần chạy mới xét (dưới).
+                    if !HIDDEN.contains(&target.0)
+                        && can(&twin, &t, target).await
+                        && !can(&approver, &t, target).await
+                    {
                         bad.push(format!("DUYỆT VƯỢT {target:?} {case}"));
                         break;
                     }
@@ -372,7 +401,14 @@ async fn run(seed: u64, rounds: usize, change: bool) {
                 if !(a && b && c) {
                     bad.push(format!("CHẠY VƯỢT xin={a} nay={b} người duyệt={c} {case}"));
                 }
-            } else if a && b && c && ran.json()["code"] != "kernel.approval_approver_revoked" {
+            } else if a
+                && b
+                && c
+                && ran.json()["code"] != "kernel.approval_approver_revoked"
+                // Phần chung của `own` với một nhánh (quyền đổi giữa chừng, hay thứ không khai) không viết được bằng grant, nên
+                // bỏ (phía chặt).
+                && !((change || HIDDEN.contains(&target.0)) && [&asked, &now, &after].into_iter().any(has_own))
+            {
                 bad.push(format!("CẢ BA LÀM ĐƯỢC MÀ KHÔNG CHẠY {case}"));
             }
             if moved {
@@ -437,10 +473,7 @@ async fn phan_chung_dung_bang_viec_ca_hai_lam_duoc() {
                 .unwrap();
             // `own` là bản ghi của chính người đó ở nút đó: phép so hai grant chỉ nhận `own` với `own` cùng nút hay với grant phủ
             // cả cây, nên phần chung với grant khác có thể hẹp hơn (phía chặt).
-            let own = [&now, &then].iter().any(|side| {
-                side.grant_map()
-                    .is_some_and(|map| map.values().flatten().any(|g| g.scope == Scope::Own))
-            });
+            let own = has_own(&now) || has_own(&then);
             for target in &targets {
                 let (a, b, c) = (
                     can(&now, &t, target).await,
@@ -459,7 +492,8 @@ async fn phan_chung_dung_bang_viec_ca_hai_lam_duoc() {
                     wide.push(line());
                     break;
                 }
-                if a && b && !c && !own {
+                // Hai rào ở hai nhánh rời nhau: không còn quyền nào, kể cả permission không theo nút (phía chặt).
+                if a && b && !c && !own && !apart(now.fence(), then.fence()) {
                     lost.push(line());
                     break;
                 }
@@ -467,6 +501,60 @@ async fn phan_chung_dung_bang_viec_ca_hai_lam_duoc() {
         }
         assert!(wide.is_empty(), "rộng hơn một bên:\n{}", wide.join("\n"));
         assert!(lost.is_empty(), "mất việc cả hai làm được:\n{}", lost.join("\n"));
+    })
+    .await
+    .unwrap();
+}
+
+/// Quyền KHÔNG đổi thì phần chung với chính nó (qua bản chụp ghi ra JSON, một hay nhiều lần) không mất và không thêm việc nào, kể
+/// cả `own`; key gắn rào còn đúng phần trong rào.
+#[tokio::test]
+async fn quyen_khong_doi_thi_khong_mat_gi() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).module(Vault).build().await.unwrap();
+        let t = app.default_tenant();
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        for (id, parent) in
+            [(71, root()), (711, unit(71)), (712, unit(71)), (72, root()), (721, unit(72))]
+        {
+            OrgTree::insert(&write, DEFAULT_TENANT, unit(id), parent, 8).await.unwrap();
+        }
+        write.commit().await.unwrap();
+        let catalog = PermissionCatalog::new(vec![("vault", vec![KEEP, OPEN])]).unwrap();
+        let mut rng = Rng(0x7777_1234_5678_9abc);
+        let targets: Vec<_> = ["k", "o", "b"].into_iter().flat_map(all_targets).collect();
+        let mut bad = Vec::new();
+        let again = |p: &Principal| -> Principal {
+            let json = serde_json::to_string(&p.snapshot()).unwrap();
+            serde_json::from_str::<autoxide_kernel::access::PrincipalSnapshot>(&json)
+                .unwrap()
+                .restore()
+        };
+        for round in 0..ROUNDS {
+            let now = random(&mut rng, 9);
+            let then = if rng.chance(40) {
+                keyed(now.clone(), Some(rng.of(&orgs())), ActorKind::Human)
+            } else {
+                now.clone()
+            };
+            let once = again(&then).bounded_by(&t, &now, &catalog).await.unwrap();
+            let twice = again(&once).bounded_by(&t, &now, &catalog).await.unwrap();
+            for target in &targets {
+                let want = can(&then, &t, target).await;
+                let got = (can(&once, &t, target).await, can(&twice, &t, target).await);
+                if got != (want, want) {
+                    bad.push(format!(
+                        "#{round} {target:?} {want} {got:?} {} -> {} -> {}",
+                        show(&then),
+                        show(&once),
+                        show(&twice)
+                    ));
+                    break;
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{} vi phạm:\n{}", bad.len(), bad.join("\n"));
     })
     .await
     .unwrap();
