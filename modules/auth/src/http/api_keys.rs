@@ -298,7 +298,8 @@ pub(crate) struct CreateApiKeyRequest {
     #[schema(example = json!(["auth.users.read"]))]
     permissions: Vec<String>,
     /// Bind the key to an organization unit you work in: it then acts only on data of that unit
-    /// and the units below it. Omit for the whole tenant.
+    /// and the units below it, and manages only accounts whose roles are all there (an account without a role belongs to
+    /// the whole tenant). Omit for the whole tenant.
     org_id: Option<Uuid>,
     /// When the key stops working (RFC 3339, in the future, at most
     /// `AUTOXIDE_AUTH_API_KEY_MAX_DAYS` days ahead — 365 by default). Omit for that longest

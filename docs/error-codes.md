@@ -517,7 +517,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.support_request_closed"></a>`auth.support_request_closed` | [409](#status-409) | The support access request is `{status}`; only a pending request can be cancelled. |
 | <a id="auth.support_request_not_found"></a>`auth.support_request_not_found` | [404](#status-404) | There is no support access request `{id}`. |
 | <a id="auth.support_request_required"></a>`auth.support_request_required` | [409](#status-409) | This tenant approves each support access itself: send a request (`POST /api/v1/auth/support-requests`) and wait for its approval. |
-| <a id="auth.target_has_more_permissions"></a>`auth.target_has_more_permissions` | [403](#status-403) | This user has permissions that you do not have, so you cannot change their account this way. Ask someone who has all of their permissions. |
+| <a id="auth.target_has_more_permissions"></a>`auth.target_has_more_permissions` | [403](#status-403) | This user has permissions that you do not have, or does not work only inside the unit your API key is bound to, so you cannot change their account this way. Ask someone who has all of their permissions and is not bound to a unit. |
 | <a id="auth.token_expired"></a>`auth.token_expired` | [401](#status-401) | Your session has expired. Sign in again. |
 | <a id="auth.user_disabled"></a>`auth.user_disabled` | [403](#status-403) | This account is disabled. Ask an administrator to enable it. |
 | <a id="auth.user_not_found"></a>`auth.user_not_found` | [404](#status-404) | User `{id}` does not exist. |

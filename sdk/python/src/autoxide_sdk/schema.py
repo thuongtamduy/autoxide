@@ -1396,7 +1396,8 @@ class CreateApiKeyRequest(TypedDict):
     name: str
 
     #: Bind the key to an organization unit you work in: it then acts only on data of that unit
-    #: and the units below it. Omit for the whole tenant.
+    #: and the units below it, and manages only accounts whose roles are all there (an account without a role belongs to
+    #: the whole tenant). Omit for the whole tenant.
     org_id: NotRequired[str | None]
 
     #: One of your passkeys, instead of the password: start with

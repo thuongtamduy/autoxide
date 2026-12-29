@@ -1876,7 +1876,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Gỡ / xoá role là bỏ lệnh cấm** nên cần mọi permission role cấm, ở độ sâu `tenant`, không rào nút (`lifts_ban`).
 - **Tạo role mới không kiểm vượt quyền, không đòi step-up:** role chưa trao cho ai; mọi đường trao (gán, lời mời, luật
   SCIM / OIDC) qua `grant_problems` và step-up.
-- **Không tác động lên người quyền cao hơn** (`require_covers`, `auth.target_has_more_permissions`).
+- **Không tác động lên người quyền cao hơn** (`require_covers`, `auth.target_has_more_permissions`). API key gắn đơn vị: mọi
+  membership của người đó phải nằm trong nhánh của key, cùng mã lỗi; người chưa ở đơn vị nào là của cả khách. Vì: permission
+  quản lý tài khoản không theo nút, và role không có permission nào thì không có gì để so.
 - **Role có permission độ sâu `tenant` gán ở nhánh: cảnh báo, không chặn** — `MembershipResponse.tenant_wide_permissions`
   liệt kê permission có hiệu lực cho cả khách. Vì: role trộn permission theo nút và không theo nút là cách dùng hợp lệ;
   chặn (422) phá luồng gán đang có.
