@@ -242,8 +242,9 @@ impl DataStep for RefuseUnclear {
                 "kernel.plans_withhold_modules",
                 "plans keep modules or features from tenants ({plans}), and this version turns every module and feature \
                  on for every tenant; nothing was changed. On the previous version, suspend the tenants that must not \
-                 get them, and their sandboxes (or revoke their API keys), then set `modules` and `features` of these \
-                 plans to [\"*\"] and upgrade again; see \"Limits per tenant instead of plans\" in the upgrade notes",
+                 get them, and their sandboxes (when only `auth.api_keys` is left out, you can revoke their API keys \
+                 instead; they can create new ones after the upgrade), then set `modules` and `features` of these plans \
+                 to [\"*\"] and upgrade again; see \"Limits per tenant instead of plans\" in the upgrade notes",
             )
             .with_param("plans", withholding.into_iter().collect::<Vec<_>>().join(", ")));
         }

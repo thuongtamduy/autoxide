@@ -7,7 +7,7 @@
   does not):
   1. for each tenant that must not get what its plan left out (a customer who has not paid, say), suspend it
      and its sandboxes (`autoxide tenant suspend <tenant>`), or, when only `auth.api_keys` was left out, revoke its API keys: those issued
-     earlier would work again;
+     earlier would work again (it can create new ones after the upgrade);
   2. set `modules` and `features` of the named plans to `["*"]` (`PATCH /api/v1/kernel/plans/{plan}`).
 
   **A plan has no level for a limit that the default plan has**, and "no level" does not mean "unlimited" there: the server's
@@ -21,7 +21,8 @@
   stop the upgrade: tenants created later get every module, whatever that plan left out.
 - **Stop every 0.9 server and worker before upgrading; no rolling update to this release.** The migration drops the plan tables,
   and a 0.9 server still running answers `500` to tenants within `AUTOXIDE_TENANCY_CACHE_SECONDS` (default 10).
-- Levels of `kernel.sandboxes` are dropped: that limit is gone.
+- Levels of `kernel.sandboxes` are dropped: every tenant may have one sandbox, also one whose level was 0. A tenant with more
+  keeps them, and creates a new one only when none is left.
 - An outside billing module (one that publishes `dyn Entitlements`) is not seen by that check: the modules and features it
   withheld, and the tenants it held read-only, are open after the upgrade. Suspend those tenants, or set them read-only
   (`autoxide tenant read-only <tenant>`), before upgrading. Plans left in the
