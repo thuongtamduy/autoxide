@@ -19,7 +19,7 @@ use crate::http::raw_body::RawBody;
 use crate::http::{ClientInfo, Headers, Routes};
 use crate::http::{CountedRequest, Exemption};
 use crate::response::Problem;
-use crate::tenancy::{TenantContext, ensure_serving};
+use crate::tenancy::{TenantContext, TenantId, ensure_serving};
 use crate::throttle::{Outcome, Throttle, address_key};
 
 /// Outcomes of `kernel_inbound_webhooks_total`, beside `received`, `repeated` and `answered`.
@@ -146,15 +146,12 @@ async fn receive_webhook_get(
     handle(state, admitted, headers, method, uri, body).await
 }
 
-/// The tenant of a genuine address, once the webhook's own limit counted the request.
+/// The tenant that gave out a genuine address, once the webhook's own limit counted the request.
 //
 // Extractor đứng TRƯỚC thân (`RawBody`): đọc thân chờ mạng của nhà cung cấp, và trong lúc đó request không được chiếm chỗ của trần
 // chung. Request bị từ chối ở đây thì thân không được đọc.
-struct Admitted {
-    tenant: TenantContext,
-    /// Why the tenant may not receive right now.
-    blocked: Option<Error>,
-}
+// Chỉ giữ ID: khách có thể bị tạm khoá, đặt chỉ đọc hay xoá trong lúc chờ thân, nên `take` mở lại (thường từ bản nhớ).
+struct Admitted(TenantId);
 
 impl FromRequestParts<Arc<Hook>> for Admitted {
     type Rejection = Response;
@@ -225,30 +222,36 @@ impl Hook {
     ) -> Result<Admitted, Error> {
         // Trần của chính webhook áp dụng cho địa chỉ thật, không phải trần chung theo địa chỉ gọi. Một nhà cung cấp gửi cho mọi
         // khách từ vài địa chỉ: tính chung thì khách này làm nghẽn thông báo của khách kia. Request mà trần của webhook không nhận
-        // đếm (địa chỉ bịa, vượt trần, database của khách đang nâng cấp) thì trần chung đếm lại khi `exemption` bị bỏ: không thì gửi
+        // đếm (địa chỉ bịa, vượt trần, khách đang được dựng) thì trần chung đếm lại khi `exemption` bị bỏ: không thì gửi
         // được không giới hạn.
         // Bỏ đếm trước mọi bước có thể chờ database (đọc khoá gốc cũ lần đầu, mở khách): cả một đợt thông báo thật cùng chờ thì
         // đầy trần chung.
         let mut exemption = counted.map(|counted| counted.uncount());
         // Token đã qua kiểm HMAC ở đây: từ đây khách cấp địa chỉ là thật.
         let issuer = self.webhooks.issuer_of(self.webhook.path, token).await?;
-        let tenant = self.webhooks.open(issuer).await?;
-        // Khách không được nhận lúc này vẫn được hỏi `check` (không ghi gì): thông báo thật thì trả đúng lý do. Riêng khách có
-        // database đang nâng cấp thì chưa đọc được gì: nhà cung cấp gửi lại.
-        let blocked = match ensure_serving(&tenant) {
-            Err(error) if error.kind().status() >= 500 => return Err(error),
-            state => state.err(),
-        };
+        let (tenant, _) = self.open(issuer).await?;
         self.count(&tenant, client).await?;
         exemption.iter_mut().for_each(Exemption::settle);
-        Ok(Admitted { tenant, blocked })
+        Ok(Admitted(issuer))
+    }
+
+    /// Opens tenant `id`, with why it may not receive right now.
+    async fn open(&self, id: TenantId) -> Result<(TenantContext, Option<Error>), Error> {
+        let tenant = self.webhooks.open(id).await?;
+        // Khách không được nhận lúc này vẫn được hỏi `check` (không ghi gì): thông báo thật thì trả đúng lý do. Riêng khách
+        // đang được dựng thì chưa đọc được gì: nhà cung cấp gửi lại.
+        match ensure_serving(&tenant) {
+            Err(error) if error.kind().status() >= 500 => Err(error),
+            state => Ok((tenant, state.err())),
+        }
     }
 
     async fn take(
         &self,
-        Admitted { tenant, blocked }: Admitted,
+        Admitted(issuer): Admitted,
         request: &InboundRequest,
     ) -> Result<(&'static str, InboundAnswer), Error> {
+        let (tenant, blocked) = self.open(issuer).await?;
         let checked = match self.receiver.check(&tenant, request).await {
             // Khách chưa đặt tài khoản ở nhà cung cấp: không có secret nào để request này khớp.
             Err(error) if error.code() == "provider.not_configured" => InboundCheck::Refused,

@@ -98,8 +98,8 @@ impl TenantAdmin {
     /// in the same transaction.
     ///
     /// Refused, checked again inside each table's transaction: unless the tenant is active or suspended (503
-    /// `tenant_maintenance` while it is being prepared); while a reseeding or the deletion of its data runs (409
-    /// `tenant_provisioning_busy`); and when `to` is in a branch closed to changes (403 `org_frozen`).
+    /// `tenant_maintenance` while it is being prepared); while a reseeding, the creation of its key or the deletion of
+    /// its data runs (409 `tenant_provisioning_busy`); and when `to` is in a branch closed to changes (403 `org_frozen`).
     pub async fn attach_stray_units(
         &self,
         tenant: TenantId,

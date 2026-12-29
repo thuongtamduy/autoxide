@@ -148,7 +148,7 @@ async fn tran_rieng_tung_route_tra_413_dung_problem() {
                 request = if announced {
                     request.header("content-length", &body.len().to_string()).bytes(body)
                 } else {
-                    request.chunks(body.chunks(100).map(<[u8]>::to_vec))
+                    request.chunks(body.chunks(100).map(<[u8]>::to_vec).collect::<Vec<_>>())
                 };
                 let answer = request.send().await.unwrap();
                 assert_too_large(&answer, SMALL, &case);

@@ -85,10 +85,12 @@ impl TestRequest<'_> {
 
     /// A body sent in `chunks`, with no `Content-Length`: an upload whose size the client does not announce (set
     /// `Content-Type` yourself with [`TestRequest::header`]). Each chunk arrives only after the server waited for it, as
-    /// from a network.
-    pub fn chunks(mut self, chunks: impl IntoIterator<Item = Vec<u8>>) -> Self {
+    /// from a network, and is taken from `chunks` only then.
+    pub fn chunks(
+        mut self,
+        chunks: impl IntoIterator<Item = Vec<u8>, IntoIter: Send + 'static>,
+    ) -> Self {
         use futures_util::StreamExt as _;
-        let chunks: Vec<Vec<u8>> = chunks.into_iter().collect();
         // Nhường lượt trước mỗi mảnh: thân có sẵn ngay thì test không thấy được điều xảy ra trong lúc máy chủ chờ thân.
         let arriving = futures_util::stream::iter(chunks).then(|chunk| async move {
             tokio::task::yield_now().await;

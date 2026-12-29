@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::db::TenantTx;
@@ -260,6 +261,59 @@ async fn khach_bi_chan_thi_thong_bao_khong_roi_sang_khach_khac() {
         assert_eq!(sale("new").await, received());
         assert_eq!(orders(&a).await, ["first", "new"]);
         assert!(orders(&b).await.is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách bị tạm khoá, đặt chỉ đọc hay xoá trong lúc máy chủ chờ thân của thông báo: không gì được ghi, như khi khách đã ở trạng thái đó
+/// từ trước.
+#[tokio::test]
+async fn khach_bi_chan_trong_luc_cho_than_thi_khong_ghi_gi() {
+    TestDatabase::run(async |test| {
+        let mart = Mart::default();
+        let app = builder(test, &mart).build().await.unwrap();
+        let a = app.tenant("a").await.unwrap();
+        mart.sign_for(&a, "s");
+        let path = path_of(&app, &a, &SALES).await;
+        let states = [
+            ("read-only", problem(403, "tenant_read_only")),
+            ("suspended", problem(403, "tenant_suspended")),
+            ("provisioning", problem(503, "tenant_maintenance")),
+            ("deleted", problem(404, "inbound.webhook_unknown")),
+        ];
+        for (state, expected) in states {
+            let body = json!({"id": state}).to_string();
+            let request = app.post(&path).without_idempotency_key();
+            let request = request.header("x-signature", &signature("s", &body));
+            let (asked, changed) = (Arc::new(AtomicBool::new(false)), Arc::default());
+            let (asks, ready): (_, Arc<AtomicBool>) = (Arc::clone(&asked), Arc::clone(&changed));
+            // Máy chủ hỏi mảnh đầu nghĩa là đã nhận địa chỉ và đang chờ thân: mảnh rỗng tới khi khách đổi trạng thái xong.
+            let mut rest = Some(body.into_bytes());
+            let request = request.chunks(std::iter::from_fn(move || {
+                asks.store(true, Ordering::SeqCst);
+                if ready.load(Ordering::SeqCst) { rest.take() } else { Some(Vec::new()) }
+            }));
+            let change = async {
+                while !asked.load(Ordering::SeqCst) {
+                    tokio::task::yield_now().await;
+                }
+                if state == "read-only" {
+                    app.set_read_only("a", true).await.unwrap();
+                } else {
+                    status(&app, &a, state).await;
+                }
+                changed.store(true, Ordering::SeqCst);
+            };
+            let (answer, ()) = futures_util::future::join(request.send(), change).await;
+            assert_eq!(code_or_text(&answer.unwrap()), expected, "{state}");
+            assert!(orders(&a).await.is_empty(), "{state}");
+            if state == "read-only" {
+                app.set_read_only("a", false).await.unwrap();
+            }
+            status(&app, &a, "active").await;
+        }
+        assert_eq!(send(&app, &path, "s", json!({"id": "read-only"})).await, received());
     })
     .await
     .unwrap();
