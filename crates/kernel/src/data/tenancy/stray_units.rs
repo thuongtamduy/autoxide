@@ -97,9 +97,9 @@ impl TenantAdmin {
     /// done, and running again picks up from there. Each table's change records the event `kernel.stray_units_attached`
     /// in the same transaction.
     ///
-    /// Refused, checked again inside each table's transaction: unless the tenant is active or suspended; while it is being
-    /// provisioned or its data deleted (409 `tenant_provisioning_busy`); and when `to` is in a branch closed to changes
-    /// (403 `org_frozen`).
+    /// Refused, checked again inside each table's transaction: unless the tenant is active or suspended (503
+    /// `tenant_maintenance` while it is being prepared); while a reseeding or the deletion of its data runs (409
+    /// `tenant_provisioning_busy`); and when `to` is in a branch closed to changes (403 `org_frozen`).
     pub async fn attach_stray_units(
         &self,
         tenant: TenantId,

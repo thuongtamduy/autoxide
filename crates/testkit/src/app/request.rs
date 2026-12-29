@@ -84,11 +84,17 @@ impl TestRequest<'_> {
     }
 
     /// A body sent in `chunks`, with no `Content-Length`: an upload whose size the client does not announce (set
-    /// `Content-Type` yourself with [`TestRequest::header`]).
+    /// `Content-Type` yourself with [`TestRequest::header`]). Each chunk arrives only after the server waited for it, as
+    /// from a network.
     pub fn chunks(mut self, chunks: impl IntoIterator<Item = Vec<u8>>) -> Self {
-        let chunks: Vec<Result<axum::body::Bytes, std::convert::Infallible>> =
-            chunks.into_iter().map(|chunk| Ok(axum::body::Bytes::from(chunk))).collect();
-        self.body = Some(Body::from_stream(futures_util::stream::iter(chunks)));
+        use futures_util::StreamExt as _;
+        let chunks: Vec<Vec<u8>> = chunks.into_iter().collect();
+        // Nhường lượt trước mỗi mảnh: thân có sẵn ngay thì test không thấy được điều xảy ra trong lúc máy chủ chờ thân.
+        let arriving = futures_util::stream::iter(chunks).then(|chunk| async move {
+            tokio::task::yield_now().await;
+            Ok::<_, std::convert::Infallible>(axum::body::Bytes::from(chunk))
+        });
+        self.body = Some(Body::from_stream(arriving));
         self
     }
 

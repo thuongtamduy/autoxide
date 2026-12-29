@@ -427,14 +427,14 @@ async fn stray_units_are_attached_with_one_event_and_only_to_a_ready_tenant() {
         let error = admin.attach_stray_units(a.id(), south, &tables).await.unwrap_err();
         assert_eq!(error.code(), "tenant_provisioning_busy");
         assert!(events().await.is_empty());
-        sql(
-            &app,
-            "UPDATE kernel_tenants SET lease_holder = NULL, lease_until = NULL WHERE slug = 'a'",
-        )
-        .await;
+        // Lượt treo quá hạn: gắn được, và bên giữ nó tỉnh lại cũng không làm tiếp.
+        sql(&app, "UPDATE kernel_tenants SET lease_until = 1 WHERE slug = 'a'").await;
         let attached = admin.attach_stray_units(a.id(), south, &tables).await.unwrap();
         assert_eq!(attached.len(), 1);
         assert!(admin.stray_units(a.id()).await.unwrap().is_empty());
+        let read = autoxide_testkit::all_tenants(app.database()).read_latest();
+        let held = "SELECT COUNT(*) FROM kernel_tenants WHERE slug = 'a' AND lease_holder IS NOT NULL";
+        assert_eq!(read.sql(held).all::<(i64,)>().await.unwrap(), [(0,)]);
         let recorded = events().await;
         assert_eq!(recorded.len(), 1, "{recorded:?}");
         let payload: Value = serde_json::from_str(&recorded[0].0).unwrap();

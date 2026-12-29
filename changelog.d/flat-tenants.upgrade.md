@@ -34,8 +34,9 @@
   endpoint of the whole tenant that people of the parent tenant, support or platform staff created, or were the last to change its address or events or to turn it on,
   also in a tenant a child tenant was merged into. **Tell those tenants**: the upgrade sends them no notice. Someone of the tenant looks at the address
   (`GET /api/v1/webhooks?status=disabled`), turns on those it wants (`PATCH` with `"disabled": false`) and sends what was missed, within
-  `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` (`POST /api/v1/webhooks/{id}/recover` and `…/replay-skipped`). An endpoint whose events someone of the tenant
-  changed last stays on: check its address too.
+  `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` (`POST /api/v1/webhooks/{id}/recover` and `…/replay-skipped`). **Two kinds are not marked**, so check
+  their address too: one whose events someone of the tenant changed, or that they turned on again, after the outsider set it up stays on, and one that was off
+  before the upgrade keeps the reason it had.
   Links such a person handed out before (shared files, a finished data export) work until they expire or are revoked.
 - An AI agent's command that someone from outside the tenant approved (a former parent
   tenant, platform support), and the agent did not run yet, has to be approved again by someone of the tenant.

@@ -286,11 +286,11 @@ async fn moi_khach_mot_bo_dem() {
     .unwrap();
 }
 
-/// Một đợt thông báo thật gửi cùng lúc trong khi máy chủ phải chờ database: không cái nào bị trần chung chặn. Đợt đầu tới lúc máy chủ
-/// vừa khởi động (chưa đọc khoá gốc cũ, chỉ có khi đặt `AUTOXIDE_SECRET_KEY`), các đợt sau tới lúc bản nhớ của khách hết hạn, dù nhà
-/// cung cấp gọi qua tên miền nào.
+/// Một đợt thông báo thật gửi cùng lúc trong khi máy chủ phải chờ: không cái nào bị trần chung chặn. Đợt đầu tới lúc máy chủ vừa khởi
+/// động (chưa đọc khoá gốc cũ, chỉ có khi đặt `AUTOXIDE_SECRET_KEY`), các đợt sau tới lúc bản nhớ của khách hết hạn, dù nhà cung cấp
+/// gọi qua tên miền nào, hay khi thân tới sau header.
 #[tokio::test]
-async fn dot_thong_bao_that_cho_database_khong_bi_tran_chung_chan() {
+async fn dot_thong_bao_that_phai_cho_khong_bi_tran_chung_chan() {
     TestDatabase::run(async |test| {
         let mart = Mart::default();
         let builder = steady(builder(test, &mart)).domain("a", "shop.test");
@@ -299,12 +299,13 @@ async fn dot_thong_bao_that_cho_database_khong_bi_tran_chung_chan() {
         let a = app.tenant("a").await.unwrap();
         mart.sign_for(&a, "s");
         let sales = path_of(&app, &a, &SALES).await;
-        for (index, host) in
-            ["just started", "", "api.platform.test", "shop.test"].iter().enumerate()
-        {
-            let started = index == 0;
-            let hosts: &[(&str, &str)] =
-                if started || host.is_empty() { &[] } else { &[("host", host)] };
+        let waits = ["just started", "tenant", "other host", "tenant's host", "body"];
+        for (index, wait) in waits.into_iter().enumerate() {
+            let hosts: &[(&str, &str)] = match wait {
+                "other host" => &[("host", "api.platform.test")],
+                "tenant's host" => &[("host", "shop.test")],
+                _ => &[],
+            };
             // Mỗi đợt một địa chỉ gọi, để đợt này không dùng hết trần của webhook ở đợt kia.
             let ip = format!("203.0.113.{index}");
             // Mỗi request tự xoá bản nhớ ngay trước khi chạy: request nào cũng phải chờ database. `join_all` chạy lượt đầu của mọi
@@ -312,17 +313,26 @@ async fn dot_thong_bao_that_cho_database_khong_bi_tran_chung_chan() {
             let sent = (0..200).map(|number| {
                 let (app, a, sales, ip) = (&app, &a, &sales, &ip);
                 async move {
-                    if !started {
+                    if !matches!(wait, "just started" | "body") {
                         app.registry().invalidate(a.id());
                         app.registry().invalidate_domain("shop.test");
                     }
                     let body = json!({"id": format!("{index}-{number}")});
-                    code_or_text(&send_from(app, ip, sales, "s", body, hosts).await)
+                    let answer = if wait == "body" {
+                        let body = body.to_string();
+                        let request = app.post(sales).without_idempotency_key();
+                        let request = request.header("x-client-ip", ip);
+                        let request = request.header("x-signature", &signature("s", &body));
+                        request.chunks([body.into_bytes()]).send().await.unwrap()
+                    } else {
+                        send_from(app, ip, sales, "s", body, hosts).await
+                    };
+                    code_or_text(&answer)
                 }
             });
             let answers = futures_util::future::join_all(sent).await;
             let refused = answers.iter().filter(|answer| **answer != received()).count();
-            assert_eq!(refused, 0, "`{host}`: {:?}", answers.last());
+            assert_eq!(refused, 0, "{wait}: {:?}", answers.last());
         }
     })
     .await
