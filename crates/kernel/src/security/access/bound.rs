@@ -6,7 +6,7 @@
 //! `orders.write` at one branch when the rule was saved and is later given it for the whole tenant would hand the
 //! rule the wider reach. [`Principal::bounded_by`] keeps, per permission, only the part both callers reach.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use super::{Grant, Grants, PermissionCatalog, Principal, Scope};
@@ -19,8 +19,8 @@ impl Principal {
     /// the narrower of the two (fences on unrelated branches leave no grant), and the record fence of `limit` is
     /// kept. Every other property of `self` (user, tenant, credential, banned permissions) stays. A permission that is not
     /// `scoped` in `catalog` takes effect across the whole tenant whatever its grants, so having it on both
-    /// sides keeps `self`'s grants; a name `catalog` does not know is treated as scoped. A permission passes
-    /// [`require_at_root`](Self::require_at_root) on the result only when it does on both sides.
+    /// sides keeps `self`'s grants; a name `catalog` does not know is treated as scoped. The result passes
+    /// [`require_at_root`](Self::require_at_root) for a permission only when both sides do.
     ///
     /// Reads the tenant's organization tree only when one side has a `subtree` grant at a unit other than the
     /// other side's.
@@ -64,39 +64,21 @@ impl Principal {
                 .iter()
                 .find(|permission| permission.name == name)
                 .is_none_or(|permission| permission.is_scoped());
-            // Giữ ở gốc là quyền riêng (`require_at_root`), không phải chỉ là "rộng nhất": một bên ở gốc, bên kia ở nhánh
-            // thì phần chung nằm ở nhánh, dù cả hai cùng độ sâu `tenant`.
-            let on_root = |side: &Principal, grants: &[Grant]| {
-                grants.iter().any(|grant| side.is_root(grant.org))
-            };
-            let self_on_root = on_root(&self, &current);
-            let both_on_root = self_on_root && on_root(limit, bounds);
             if !scoped {
-                let grants = if self_on_root && !both_on_root { bounds.clone() } else { current };
-                kept.insert(name.clone(), grants);
+                kept.insert(name.clone(), current);
                 continue;
             }
             let mut both = Vec::new();
             for a in &current {
                 for b in bounds {
                     let narrower = if tree.covers(*b, *a, same_user).await? {
-                        Some((*a, b.org))
+                        Some(*a)
                     } else if tree.covers(*a, *b, same_user).await? {
-                        Some((*b, a.org))
+                        Some(*b)
                     } else {
                         None
                     };
-                    let grant = match narrower {
-                        // Phần hẹp hơn nằm ở gốc mà chỉ một bên ở gốc: đặt nó về nút của bên kia. Riêng nút gốc (`unit`)
-                        // thì không viết được mà không thành "giữ ở gốc" — bỏ, phía chặt.
-                        Some((grant, other))
-                            if !both_on_root && self.is_root(grant.org) && other != grant.org =>
-                        {
-                            (grant.scope != Scope::Unit).then(|| Grant::new(other, grant.scope))
-                        }
-                        found => found.map(|(grant, _)| grant),
-                    };
-                    if let Some(grant) = grant
+                    if let Some(grant) = narrower
                         && !both.contains(&grant)
                     {
                         both.push(grant);
@@ -107,7 +89,15 @@ impl Principal {
                 kept.insert(name.clone(), both);
             }
         }
+        // Giữ ở gốc là quyền riêng (`require_at_root`), không phải chỉ là "rộng nhất": grant còn lại vẫn là phần chung đúng về
+        // bản ghi, chỉ không tính là giữ ở gốc khi một bên không ở gốc.
+        let off_root: BTreeSet<String> = kept
+            .keys()
+            .filter(|name| !(self.at_root(name) && limit.at_root(name)))
+            .cloned()
+            .collect();
         self.grants = Grants::Only(Arc::new(kept));
+        self.off_root = Arc::new(off_root);
         Ok(self)
     }
 }

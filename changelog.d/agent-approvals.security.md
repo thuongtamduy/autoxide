@@ -12,7 +12,17 @@
   permission is not scoped to units; otherwise 403 `kernel.approval_out_of_scope`. An approved command keeps the root out
   of reach when the agent did not hold the permission there as it asked.
 - `Principal::bounded_by` (feature `unstable`), and with it `PrincipalSnapshot::recheck`: the result holds a permission
-  at the root (`require_at_root`) only when both sides do.
+  at the root (`require_at_root`) only when both sides do. An export or import set up by someone who has since moved
+  from the root to a branch reports the narrower access.
+- An AI agent's command that gives access to others or acts on another person's account (roles, memberships, users,
+  invitations, SCIM, sign-in providers, delegations, support grants, service accounts, API keys, passkeys, identity
+  verifications) is decided by someone who holds everything the agent holds, at least as widely; otherwise 403
+  `kernel.approval_out_of_scope`, which names the missing permission. The approved command runs with no permission the
+  agent did not have when it asked, and stays inside the unit its API key was bound to then.
+- The rules of module `auth` about one's own account (lasting roles from a temporary one, memberships with conditions,
+  support access for oneself) also count the person who approved the agent's command.
+- `Permission::weighing_caller` and `ScopedPermission::weighing_caller` (feature `unstable`): declares a permission whose
+  commands compare everything the caller holds, so the approval step asks the approver for all of it.
 - A request of platform staff to enter a tenant (`auth.support_access`): someone who holds
   `auth.support_access.approve` only at a branch gets 403 `kernel.approval_out_of_scope` and the request stays pending;
   it is no longer closed as rejected (`approver_out_of_scope`).

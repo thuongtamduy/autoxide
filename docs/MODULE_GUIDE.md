@@ -505,7 +505,7 @@ write records its event in the same transaction: `Outbox::record(&transaction, &
 `Permission::new("<module>.<action>", "…")` in `src/permissions.rs`, returned from `Manifest::permissions`. Check
 permissions, never role names; administrators build roles from them. Risk (`read`, `write`, `destructive`,
 `sensitive_data`, `money`) follows from the name (`….read` is `read`, others `write`); change it with
-`.with_risk(Risk::Destructive)`.
+`.with_risk(Risk::Destructive)`. Commands that hand out access: see `weighing_caller` in [`ACCESS.md`](ACCESS.md).
 
 ## REST API
 

@@ -1315,7 +1315,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   theo nút (điều phối, 29/12/2026). Vì: lệnh có đòi gốc hay không chỉ code của handler biết, lúc duyệt chưa chạy nó, nên
   chọn phía chặt; muốn người ở nhánh duyệt được thì cấp quyền cho agent (hay gắn key) ở đúng nhánh đó.
   Phần chung của hai lần xét quyền (`Principal::bounded_by`) cũng ở gốc chỉ khi cả hai bên ở gốc: quyền có thêm sau lúc xin
-  không đưa lệnh đã duyệt lên gốc.
+  không đưa lệnh đã duyệt lên gốc. Grant giữ nguyên là phần chung đúng về bản ghi, "không tính là ở gốc" ghi riêng
+  (`Principal::off_root`): dời grant về nút khác thì có lúc rộng ra (`own`), có lúc mất nhánh (`subtree`).
+- **Lệnh xét cả người gọi thì người duyệt phủ MỌI quyền của agent:** permission khai `weighing_caller()` (trao quyền cho
+  người khác, đụng tài khoản người khác: hầu hết permission quản trị của `auth`) thì bản chụp lúc xin giữ đủ quyền của
+  agent, người duyệt phủ hết và lần chạy bị cắt theo hết. Vì: handler của chúng so mọi quyền của người gọi ("chỉ cấp thứ
+  mình có"), so riêng permission khai thì người duyệt duyệt được việc chính họ bị từ chối. Không chọn cách chạy lại phép
+  kiểm của handler với quyền người duyệt: mỗi handler phải tự nhớ, quên là hở. Khai ở permission vì gate đọc được trước khi
+  handler chạy. Luật "không tự làm cho chính mình" của `auth` (quyền lâu dài, membership có điều kiện, tự cho mình vào
+  khách) tính cả người duyệt (`role::behind`).
   Yêu cầu và phạm vi của agent đọc cùng một câu, lúc quyết thì qua kết nối ghi: thiếu phạm vi nghĩa là "yêu cầu cũ, không so",
   nên đọc riêng trên bản sao trễ sẽ nới quyền người duyệt. Cây tổ chức lúc quyết, lúc dùng lượt duyệt và lúc
   cắt quyền của agent theo phạm vi lúc xin cũng đọc bản vừa commit.

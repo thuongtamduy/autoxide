@@ -75,13 +75,16 @@ async fn decide(
     let catalog = state.permissions.as_ref();
     // Cây tổ chức cũng đọc bản vừa commit (đơn vị vừa chuyển nhánh).
     let latest = tenant.reading_latest();
-    if !covers_requester(catalog, &latest, principal, &approval, requester.as_deref()).await? {
+    if let Some(permission) =
+        uncovered(catalog, &latest, principal, &approval, requester.as_deref()).await?
+    {
         return Err(Error::forbidden(
             "kernel.approval_out_of_scope",
-            "The agent asked with {permissions}: you lack one of them, or hold it over a narrower part of the \
-             organization than the agent; someone who holds every one at least as widely decides.",
+            "This was asked with `{permission}`, which you lack or hold over a narrower part of the organization (what is \
+             held at the tenant's root, you must hold at the root too). Someone who holds everything it was asked \
+             with, at least as widely, decides.",
         )
-        .with_param("permissions", approval.permissions.join(", ")));
+        .with_param("permission", permission));
     }
     // Yêu cầu do module tạo trao quyền hay cho lệnh rủi ro chạy: người duyệt xác nhận lại danh tính (step-up).
     if approval.kind.is_some()

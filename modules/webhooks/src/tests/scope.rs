@@ -27,6 +27,8 @@ use crate::service::{EndpointChanges, NewEndpoint};
 
 // Xét lại endpoint đã đổi / lần gửi mở lại bằng tay trước khi gửi.
 mod rechecked;
+// Chủ đổi nút / độ sâu giữ quyền sau khi đặt endpoint.
+mod owner_moved;
 // Bản chụp chủ của người vào từ khách khác: kiểm lại bằng cơ chế chung của kernel.
 mod foreign_owner;
 // Thân lần gửi che theo quyền dữ liệu cá nhân ở nút của event; đường vòng đưa event cá nhân về máy mình.

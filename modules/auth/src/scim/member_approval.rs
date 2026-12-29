@@ -47,7 +47,7 @@ impl ScimService {
             return Err(super::mappings::group_not_found(group_id));
         }
         // Tự duyệt mình vào nhóm cấp role mà đang có membership có điều kiện: như tự cấp role.
-        if principal.user_id() == user_id
+        if crate::role::acts_for(principal, user_id)
             && crate::role::conditions::holds_conditions(&transaction, user_id).await?
         {
             transaction.rollback().await?;

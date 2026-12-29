@@ -454,19 +454,26 @@ impl Principal {
 
     /// Whether [`require_at_root`](Self::require_at_root) lets the caller pass for `permission`.
     pub(crate) fn holds_at_root(&self, permission: &str) -> bool {
+        self.at_root(permission) && self.fence().is_none()
+    }
+
+    /// Like [`holds_at_root`](Self::holds_at_root), whatever the fence.
+    pub(super) fn at_root(&self, permission: &str) -> bool {
         // Grant của permission không `scoped` ở nút nhánh vẫn có độ sâu `tenant`, nên
         // phải xem nút của grant gốc (`grant_map`), không xem `grants()` (đã mở rộng ra cả khách).
-        let at_root = match &self.grants {
+        match &self.grants {
             Grants::All => true,
-            Grants::Only(map) => map
-                .get(permission)
-                .is_some_and(|grants| grants.iter().any(|grant| self.is_root(grant.org))),
-        };
-        at_root && self.fence().is_none()
+            Grants::Only(map) => {
+                !self.off_root.contains(permission)
+                    && map
+                        .get(permission)
+                        .is_some_and(|grants| grants.iter().any(|grant| self.is_root(grant.org)))
+            }
+        }
     }
 
     /// Whether a grant at `org` is one at the tenant's root node.
-    pub(super) fn is_root(&self, org: OrgId) -> bool {
+    fn is_root(&self, org: OrgId) -> bool {
         // Nhân sự nền tảng vào khách bằng `kernel.tenants.operate` giữ grant ở nút gốc của khách nền
         // tảng (`operating`); uỷ quyền và hỗ trợ dựng grant ở nút của khách đích — không trùng gốc nhà.
         // Grant ở gốc khách mặc định của `Principal::new` đã được `in_tenant` dời sang gốc của khách đang vào, nên chỉ

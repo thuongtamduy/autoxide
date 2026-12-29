@@ -1,6 +1,6 @@
 //! Snapshot of the caller for a job or decision that runs later (`PrincipalSnapshot`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -60,6 +60,9 @@ pub struct PrincipalSnapshot {
     /// The call came through the MCP endpoint ([`Principal::via_mcp`]). A snapshot without it (older) counts as not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     via_mcp: bool,
+    /// Permissions whose grants at the root do not count as held there ([`Principal::holds_at_root`]).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    off_root: BTreeSet<String>,
 }
 
 impl PrincipalSnapshot {
@@ -122,6 +125,7 @@ impl PrincipalSnapshot {
             // Lần duyệt chỉ cho đúng một request của agent chạy: job dựng lại không mang theo.
             approved: None,
             via_mcp: self.via_mcp,
+            off_root: Arc::new(self.off_root.clone()),
         }
     }
 
@@ -195,6 +199,7 @@ impl Principal {
             session: self.session,
             confirmed: !self.unconfirmed && self.fresh_now(),
             via_mcp: self.via_mcp,
+            off_root: (*self.off_root).clone(),
         }
     }
 }

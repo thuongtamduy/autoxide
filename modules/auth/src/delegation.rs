@@ -193,7 +193,7 @@ impl DelegationService {
         // uỷ quyền mở cho người giữ role đó (kể cả mình) quyền ở khách con, còn mãi sau lần kích hoạt có hạn.
         if crate::role::conditions::restricted_holder(
             &transaction,
-            principal.user_id(),
+            &crate::role::behind(principal),
             input.role_id,
         )
         .await?
@@ -203,19 +203,22 @@ impl DelegationService {
         }
         // Uỷ quyền role chính mình giữ mở quyền đó cho cả mình ở khách con: phải nằm trong quyền LÂU DÀI của mình đọc lại
         // trong transaction — không dựa vào quyền tạm hay quyền vừa bị gỡ của bản nạp lúc xác thực.
-        let holds = transaction
-            .find::<crate::role::entity::UserRoleRow>()
-            .filter(crate::role::entity::UserRoleRow::USER_ID.eq(principal.user_id()))
-            .filter(crate::role::entity::UserRoleRow::ROLE_ID.eq(input.role_id))
-            .exists()
-            .await?;
-        if holds {
+        for person in crate::role::behind(principal) {
+            let holds = transaction
+                .find::<crate::role::entity::UserRoleRow>()
+                .filter(crate::role::entity::UserRoleRow::USER_ID.eq(person))
+                .filter(crate::role::entity::UserRoleRow::ROLE_ID.eq(input.role_id))
+                .exists()
+                .await?;
+            if !holds {
+                continue;
+            }
             let all_staff = self.mfa_policy.all_staff(parent).await?;
             let lasting = crate::role::lasting_principal_on(
                 &transaction,
                 parent,
                 &self.catalog,
-                principal.user_id(),
+                person,
                 all_staff,
             )
             .await?;

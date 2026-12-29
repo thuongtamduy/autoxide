@@ -499,6 +499,7 @@ async fn checked(
         seen: version.seen.as_ref(),
         body: &bytes,
         permissions: &permissions,
+        requester: requester_snapshot(&principal, &permissions, catalog)?,
         hash: &hash,
     };
     let id = command::ask(&tenant, &principal, asked).await?;
@@ -510,8 +511,9 @@ async fn checked(
 }
 
 /// `principal` (the agent resending an approved command) narrowed, for the command's `permissions`, to the reach it
-/// had when it asked (`requester`, see [`requester_snapshot`]); its other permissions stay as they are. A request
-/// recorded before the reach was kept (`requester` empty): unchanged.
+/// had when it asked (`requester`, see [`requester_snapshot`]), its fences included; its other permissions stay as they
+/// are, unless the command weighs everything its caller holds ([`weighs_caller`]): then every permission is narrowed. A
+/// request recorded before the reach was kept (`requester` empty): unchanged.
 async fn within_requested(
     tenant: &TenantContext,
     principal: Principal,
@@ -525,7 +527,7 @@ async fn within_requested(
     let snapshot: crate::access::PrincipalSnapshot =
         serde_json::from_str(requester).map_err(Error::internal)?;
     let asked = snapshot.restore();
-    let Some(asked) = asked.grant_map() else { return Ok(principal) };
+    let whole = weighs_caller(catalog, permissions);
     // Chưa đặt catalog: catalog rỗng — `bounded_by` coi tên lạ là theo phạm vi, tức mọi permission đều bị cắt theo bản
     // chụp (đúng doc `Extras::permissions`). Người có mọi quyền không liệt kê hết được tên nên chỉ còn các permission
     // của lệnh (cắt theo bản chụp): thà hẹp còn hơn rộng.
@@ -539,10 +541,14 @@ async fn within_requested(
             &empty
         }
     };
-    let command = |name: &str| permissions.iter().any(|permission| permission == name);
+    // Lúc xin có mọi quyền: chỉ rào của key lúc đó là giới hạn.
+    let Some(held) = asked.grant_map() else {
+        return principal.bounded_by(&tenant.reading_latest(), &asked, catalog).await;
+    };
+    let command = |name: &str| whole || permissions.iter().any(|permission| permission == name);
     // Giới hạn: permission của lệnh theo bản chụp lúc xin (thiếu trong bản chụp = lúc xin không có = bỏ); mọi permission
     // khác theo hiện tại (giữ nguyên).
-    let mut limit: Vec<(String, crate::access::Grant)> = asked
+    let mut limit: Vec<(String, crate::access::Grant)> = held
         .iter()
         .filter(|(name, _)| command(name))
         .flat_map(|(name, grants)| grants.iter().map(move |grant| (name.clone(), *grant)))
@@ -566,7 +572,7 @@ async fn within_requested(
             );
         }
     }
-    let limit = Principal::with_grants(principal.user_id(), limit).in_tenant(principal.tenant_id());
+    let limit = asked.clone().holding(limit);
     // Lệnh sắp chạy trong phần chung này: cây tổ chức đọc bản vừa commit (đơn vị vừa chuyển nhánh).
     principal.bounded_by(&tenant.reading_latest(), &limit, catalog).await
 }

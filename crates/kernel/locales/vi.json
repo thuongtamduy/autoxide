@@ -220,7 +220,7 @@
   "kernel.approval_version_required": "Người duyệt lệnh này cho đúng phiên bản bản ghi họ đã xem: hãy đọc bản ghi rồi gửi `ETag` của nó (`version`, nếu câu trả lời có trường này) trong `If-Match` (không phải `*`). Chưa có bản ghi, ở endpoint nhận `If-None-Match`: gửi `If-None-Match: *`.",
   "kernel.setting_check_timeout": "Kiểm giá trị mới mất quá nhiều thời gian nên chưa đổi gì. Hãy thử lại sau giây lát.",
   "kernel.approval_not_found": "Không có yêu cầu duyệt `{id}` nào cho bạn.",
-  "kernel.approval_out_of_scope": "Agent xin chạy lệnh với {permissions}: bạn thiếu một permission trong đó, hoặc giữ nó trên phần tổ chức hẹp hơn agent; người giữ đủ mọi permission ở phạm vi ít nhất bằng vậy mới duyệt được.",
+  "kernel.approval_out_of_scope": "Yêu cầu này được gửi với `{permission}`: bạn không có permission đó, hoặc giữ nó trên phần tổ chức hẹp hơn (thứ giữ ở nút gốc thì bạn cũng phải giữ ở nút gốc). Người giữ đủ mọi quyền lúc gửi, ở phạm vi ít nhất bằng vậy, mới quyết được.",
   "kernel.data_key_changed": "Một khoá dữ liệu đã đổi trong lúc đang cho nghỉ hay bọc lại (máy chủ khác hoặc `{program} keys rotate-kek`); hãy thử lại.",
   "kernel.data_key_unreadable": "Không mở được một khoá dữ liệu đã lưu: dòng của nó bị sửa, chép từ khách khác hay bọc bằng khoá khác. Khôi phục dòng đó từ bản sao lưu.",
   "kernel.key_store_not_configured": "Khoá của khách cần một kho khoá: đặt AUTOXIDE_KEY_STORE là một thư mục nằm ngoài database và ngoài bản sao lưu của database, rồi chạy `{program} keys init`.",

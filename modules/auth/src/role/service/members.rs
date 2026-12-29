@@ -190,7 +190,7 @@ impl RoleService {
                 .collect();
             let give: Vec<(Uuid, Uuid)> =
                 role_ids.difference(&held).map(|role| (root, *role)).collect();
-            if authority.user_id() == user_id
+            if acts_for(authority, user_id)
                 && !give.is_empty()
                 && holds_conditions(&transaction, user_id).await?
             {
@@ -455,14 +455,14 @@ impl RoleService {
             return Err(error);
         }
         // Không ai tự nới điều kiện của chính mình.
-        if actor.user_id() == user_id
+        if acts_for(actor, user_id)
             && self_loosens(&held, &wanted, &conditions_of, root_of(tenant.id()).as_uuid())
         {
             transaction.rollback().await?;
             return Err(own_conditions());
         }
         // Không ai tự biến role đủ điều kiện của mình thành role thường (bỏ qua kích hoạt, duyệt).
-        if actor.user_id() == user_id
+        if acts_for(actor, user_id)
             && self_activates(&held, &wanted, &eligible_of, root_of(tenant.id()).as_uuid())
         {
             transaction.rollback().await?;
