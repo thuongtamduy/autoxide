@@ -643,10 +643,9 @@ async fn nhan_su_nen_tang_xem_nhu_bang_lan_cap_ho_tro() {
     .unwrap();
 }
 
-/// Người duyệt yêu cầu vào hỗ trợ xét theo quyền LÚC BẤM DUYỆT (kernel giữ lại): `lead` có
-/// `auth.support_access.approve` ở một nhánh (không điều kiện — đủ để kernel cho bấm) và ở nút gốc chỉ qua membership có
-/// điều kiện IP. Request không biết địa chỉ → điều kiện không thoả lúc bấm → từ chối `approver_out_of_scope`. Trước đây
-/// dựng lại quyền ngoài request (điều kiện coi như thoả) nên được duyệt.
+/// Người duyệt yêu cầu vào hỗ trợ xét theo quyền LÚC BẤM DUYỆT: `lead` có `auth.support_access.approve` ở một nhánh (không
+/// điều kiện) và ở nút gốc chỉ qua membership có điều kiện IP. Request không biết địa chỉ → điều kiện không thoả lúc bấm →
+/// kernel từ chối ngay, yêu cầu vẫn chờ người giữ ở gốc.
 #[tokio::test]
 async fn duyet_vao_ho_tro_theo_quyen_luc_bam_duyet() {
     use autoxide_kernel::tenancy::{OrgId, OrgTree};
@@ -702,12 +701,25 @@ async fn duyet_vao_ho_tro_theo_quyen_luc_bam_duyet() {
             .send()
             .await
             .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::FORBIDDEN, "{}", answer.json());
+        assert_eq!(answer.json()["code"], "kernel.approval_out_of_scope");
+        settle(&setup.app).await;
+        let status = async || {
+            let path = format!("/support-requests/{id}");
+            let (_, request) = call(&setup, "GET", &path, &setup.platform_admin, None, None).await;
+            request["data"]["status"].as_str().unwrap().to_owned()
+        };
+        assert_eq!(status().await, "pending");
+        let answer = setup
+            .app
+            .post(&format!("/api/v1/kernel/approvals/{id}/approve"))
+            .token(&setup.shop_admin)
+            .send()
+            .await
+            .unwrap();
         assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
         settle(&setup.app).await;
-        let path = format!("/support-requests/{id}");
-        let (_, request) = call(&setup, "GET", &path, &setup.platform_admin, None, None).await;
-        assert_eq!(request["data"]["status"], "rejected", "{request}");
-        assert_eq!(request["data"]["reject_reason"], "approver_out_of_scope");
+        assert_eq!(status().await, "approved");
     })
     .await
     .unwrap();

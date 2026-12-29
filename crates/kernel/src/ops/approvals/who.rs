@@ -42,7 +42,8 @@ pub(super) fn requester_snapshot(
 
 /// Whether `approver` holds every one of the command's permissions the agent held, everywhere the agent held it
 /// when it asked: a branch manager does not approve what an agent with tenant-wide reach may do across every
-/// branch, and holding one of two permissions the agent runs with is not enough. A request recorded before the
+/// branch, and holding one of two permissions the agent runs with is not enough. What the agent held at the tenant's
+/// root ([`Principal::require_at_root`]), `approver` holds at the root too. A request recorded before the
 /// reach was kept (`requester` empty), or a command that needs no permission: nothing more to check.
 //
 // Người duyệt "có permission ở một đơn vị nào đó" là chưa đủ: lệnh của agent chạy với phạm vi của agent. Mỗi grant của
@@ -77,8 +78,8 @@ pub(super) async fn covers_requester(
             None => Vec::new(),
         }
     };
-    // Permission không theo nút (`scoped = false`) có hiệu lực cả khách dù grant ở đâu: có nó là đủ. Tên catalog không
-    // biết coi là theo nút (phía chặt).
+    // Permission không theo nút (`scoped = false`) có hiệu lực cả khách dù grant ở đâu: ngoài việc đòi gốc (xét riêng
+    // dưới đây) thì có nó là đủ. Tên catalog không biết coi là theo nút (phía chặt).
     let scoped = |permission: &str| {
         catalog.is_none_or(|catalog| {
             catalog
@@ -102,6 +103,12 @@ pub(super) async fn covers_requester(
             continue;
         }
         if !approver.allows(permission) {
+            return Ok(false);
+        }
+        // Lệnh có đòi permission ở nút gốc không thì chỉ code của handler biết (`require_at_root`), lúc duyệt chưa chạy nó.
+        // Agent giữ ở gốc thì lệnh có thể là việc đó, nên người duyệt cũng phải giữ ở gốc — cả với permission không
+        // theo nút: grant ở nhánh có hiệu lực cả khách, trừ đúng những việc đòi gốc.
+        if agent.holds_at_root(permission) && !approver.holds_at_root(permission) {
             return Ok(false);
         }
         if !scoped(permission) {

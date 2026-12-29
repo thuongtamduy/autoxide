@@ -1303,6 +1303,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Người duyệt phải với tới ít nhất bằng agent lúc xin:** giữ MỌI permission của lệnh mà agent giữ, mỗi cái phủ mọi
   grant của agent (`access::covered`, `ops/approvals/who.rs`); thiếu → 403 `kernel.approval_out_of_scope`.
   Vì: agent chạy với mọi permission và cả phạm vi của nó; "có permission ở đâu đó" là chưa đủ.
+  Agent giữ permission ở nút gốc (`require_at_root` cho qua) thì người duyệt cũng phải giữ ở gốc, kể cả permission không
+  theo nút (điều phối, 29/12/2026). Vì: lệnh có đòi gốc hay không chỉ code của handler biết, lúc duyệt chưa chạy nó, nên
+  chọn phía chặt; muốn người ở nhánh duyệt được thì cấp quyền cho agent (hay gắn key) ở đúng nhánh đó.
+  Phần chung của hai lần xét quyền (`Principal::bounded_by`) cũng ở gốc chỉ khi cả hai bên ở gốc: quyền có thêm sau lúc xin
+  không đưa lệnh đã duyệt lên gốc.
   Yêu cầu và phạm vi của agent đọc cùng một câu, lúc quyết thì qua kết nối ghi: thiếu phạm vi nghĩa là "yêu cầu cũ, không so",
   nên đọc riêng trên bản sao trễ sẽ nới quyền người duyệt. Cây tổ chức lúc quyết, lúc dùng lượt duyệt và lúc
   cắt quyền của agent theo phạm vi lúc xin cũng đọc bản vừa commit.
