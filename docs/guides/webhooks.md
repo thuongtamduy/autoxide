@@ -47,6 +47,8 @@ Read when: pushing events to another system's `https://` endpoint, building the 
   address, or whose host resolves only to such addresses (checked at every connection, since DNS can change after
   creation), fails at once without retries, with that reason in `last_error`; it counts as a final failure for the
   pause rule above. Once the URL or its DNS is fixed, resend with `redeliver` or `recover` (below).
+- **Paused by the upgrade from 0.9** (`paused_reason: creator_outside_tenant`): see
+  [Upgrading from 0.9](../RUNBOOK.md#upgrading-from-09).
 - **Early warning:** 10 failed attempts in a row, or a final failure when the endpoint was working, record
   `webhooks.endpoint_failing` (once until a delivery succeeds); `notifications` tells the people who hold
   `webhooks.manage` at the endpoint's unit, and again when the endpoint is paused.

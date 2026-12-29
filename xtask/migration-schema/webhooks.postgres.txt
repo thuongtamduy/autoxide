@@ -332,3 +332,5 @@
     index webhooks_delivery_status_idx (tenant_id, status, id)
     index webhooks_delivery_tenant_list_idx (tenant_id, id)
     FOREIGN KEY (endpoint_id) REFERENCES webhooks_endpoint(id) ON DELETE CASCADE
+
+## m0005_pause_outside_endpoints (no schema change)

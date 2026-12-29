@@ -30,6 +30,8 @@ mod mfa;
 mod modules;
 // Tài khoản, nhóm, token SCIM bản cũ còn có.
 mod scim;
+// Webhook người của khách cha dựng ở khách con bằng bản 0.9.
+mod child_webhooks;
 // Khách ở database riêng, lượt dời / gộp khách của bản 0.9 còn dở hay đã xong.
 mod moved_tenants;
 // Token bản cũ cấp còn dùng được sau khi nâng (ngay, hay sau một lần refresh, tuỳ bản cũ).

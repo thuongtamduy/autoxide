@@ -2113,7 +2113,9 @@ export type Data_EndpointResponse = {
      * for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
      * `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
      * is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
-     * receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
+     * receiver answered 410 Gone: turn it on once the address takes deliveries again), `creator_outside_tenant`
+     * (the upgrade from 0.9 stopped it: someone from outside the tenant, such as a person of its former parent tenant or
+     * support, set it up; check the address before turning it on) or `credential_revoked`
      * (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
      * for example a key with the old `axk_` format — also for an endpoint of
      * the whole tenant). `null` when a person turned it off, or
@@ -4746,7 +4748,9 @@ export type EndpointResponse = {
    * for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
    * `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
    * is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
-   * receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
+   * receiver answered 410 Gone: turn it on once the address takes deliveries again), `creator_outside_tenant`
+   * (the upgrade from 0.9 stopped it: someone from outside the tenant, such as a person of its former parent tenant or
+   * support, set it up; check the address before turning it on) or `credential_revoked`
    * (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
    * for example a key with the old `axk_` format — also for an endpoint of
    * the whole tenant). `null` when a person turned it off, or
@@ -7500,7 +7504,9 @@ export type Page_EndpointResponse = {
      * for this unit's endpoint no longer has an account), `permission_lost` (they can no longer receive its events),
      * `insecure_url` (the address is `http://` and the server no longer allows it, `AUTOXIDE_WEBHOOKS_ALLOW_HTTP`
      * is off: send an `https://` `url` while turning it on, then `recover` and `replay-skipped`), `endpoint_gone` (the
-     * receiver answered 410 Gone: turn it on once the address takes deliveries again) or `credential_revoked`
+     * receiver answered 410 Gone: turn it on once the address takes deliveries again), `creator_outside_tenant`
+     * (the upgrade from 0.9 stopped it: someone from outside the tenant, such as a person of its former parent tenant or
+     * support, set it up; check the address before turning it on) or `credential_revoked`
      * (the API key or app approval used to create, point or turn it on last was revoked or can no longer be used:
      * for example a key with the old `axk_` format — also for an endpoint of
      * the whole tenant). `null` when a person turned it off, or

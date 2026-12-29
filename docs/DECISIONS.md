@@ -2509,6 +2509,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   - **`kernel_tenants.data_shared_until`** giữ giờ của lượt tách / gộp cuối (29/12/2026, do AI chọn), vì ba chỗ còn cần: xoá dữ liệu cá
     nhân (hai khách cùng giữ dòng về một người), đồng bộ offline (dòng đưa sang giữ ID cũ nên con trỏ có từ trước phải nhận
     410 mà tải lại), và bước kiểm audit (khách đã gộp không còn chuỗi là đúng; khách `abandoned` khác mất chuỗi thì báo).
+  - **`kernel_tenants.child_until`** đánh dấu khách từng nằm dưới khách khác (và khách nhận gộp từ chúng) lúc nâng cấp (29/12/2026, do AI
+    chọn): kernel nâng trước mọi module nên cây khách đã mất khi migration của module chạy; module đọc qua
+    `MigrationDb::former_child_tenants`. `webhooks` dùng nó để tạm dừng (không xoá) endpoint cả khách không có `owner_id`, tức do người
+    ngoài khách dựng: không thì event của khách chảy tiếp tới địa chỉ do người đã mất quyền chọn. Hỗ trợ và nhân sự nền tảng để lại cùng
+    dấu, nên endpoint họ dựng ở các khách đó cũng dừng: bật lại dễ hơn lấy lại dữ liệu đã gửi. Cột giữ lại vì module đang tắt nâng cấp muộn hơn.
   - Lùi migration dựng lại các bảng trống; giờ `data_shared_until` mất, khách `abandoned` ở nguyên.
 - **Xoá hẳn**: chỉ khách không phục vụ (`suspended`, `provisioning`, `abandoned`); xoá mọi dòng cấp khách + file trừ
   `retained_tables`; giữ bia mộ `deleted`, slug không dùng lại. Lease của khách còn bên giữ → 409. Lần xoá giữ chính lease đó

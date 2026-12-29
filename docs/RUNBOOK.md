@@ -304,10 +304,17 @@ These do not stop the upgrade, but change:
 - **Delegations end.** People of the former parent tenant can no longer enter the former child tenant
   (`GET /api/v1/auth/delegations` on 0.9 lists who could). Whoever still needs to gets an account in that tenant
   ([invitation](OPERATIONS.md#accounts-of-a-tenant)).
-- **Webhooks set up through a delegation go on.** One for the whole tenant has no owner to check, so it keeps sending the former
-  child tenant's events to the address someone of the parent tenant chose. In each former child tenant, go through
-  `GET /api/v1/webhooks` and delete those it does not want; the audit log says who created each. Links handed out before (shared files,
-  a finished data export) work until they expire or are revoked.
+- **Webhooks someone from outside set up in a former child tenant are paused** (`paused_reason` `creator_outside_tenant`; the
+  upgrade logs a warning per tenant): endpoints of the whole tenant that people of the parent tenant, support or platform staff
+  created, or were the last to change the address or events of or to turn on, also in a tenant a child tenant was merged into.
+  - **Tell each tenant in the log**: the upgrade sends it no notice and writes nothing in its audit log.
+  - Someone of the tenant (not support or platform staff: only a person of the tenant becomes answerable for the endpoint) goes
+    through `GET /api/v1/webhooks?status=disabled` and checks the address; the audit log says who created the endpoint. They delete it, or turn it on
+    (`PATCH` with `"disabled": false`) and, within `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`, send what was missed:
+    `POST /api/v1/webhooks/{id}/recover` (deliveries that were waiting) and `…/replay-skipped` (events since).
+  - An endpoint made by someone from outside whose events a person of the tenant changed last stays on: check the
+    addresses of those that are on too. `rollback` leaves the paused ones paused.
+- **Links handed out before** by such people (shared files, a finished data export) work until they expire or are revoked.
 - **Events recorded through a delegation and not delivered before the upgrade** appear in the audit log as `support` access.
 
 #### A copy on a placement whose database is gone

@@ -907,6 +907,7 @@
     column read_only boolean NOT NULL DEFAULT false
     column lease_holder uuid NULL
     column lease_until bigint NULL
+    column child_until timestamp with time zone NULL
     column data_shared_until timestamp with time zone NULL
     UNIQUE index (auto) (id)
     UNIQUE index kernel_tenants_slug_unique (slug)

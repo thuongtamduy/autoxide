@@ -293,6 +293,8 @@ async fn dia_chi_that_khong_phai_duong_vuot_tran() {
         let a = app.tenant("a").await.unwrap();
         mart.sign_for(&a, "s");
         let (sales, polite) = (path_of(&app, &a, &SALES).await, path_of(&app, &a, &POLITE).await);
+        // Bản nhớ của khách vừa hết hạn: cả đợt cùng chờ database mở khách, và lúc chờ vẫn không bị tính vào trần chung.
+        app.registry().invalidate(a.id());
         let sent = (0..200).map(|index| send(&app, &sales, "s", json!({"id": index.to_string()})));
         for answer in futures_util::future::join_all(sent).await {
             assert_eq!(answer, received());
