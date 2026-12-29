@@ -196,9 +196,9 @@ async fn khoa_khach_khi_placement_hong_van_ghi_ai_khoa_va_ly_do() {
     .unwrap();
 }
 
-/// Khách đang được dựng: job chờ (không tính lần chạy). Khách đã xoá hẳn: event bỏ.
+/// Khách đã xoá hẳn trước khi event nợ được ghi: event bỏ, job xong.
 #[tokio::test]
-async fn event_no_cho_khach_dang_dung_va_bo_khi_khach_khong_con() {
+async fn event_no_bo_khi_khach_khong_con() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
         let far = app.tenant("far").await.unwrap();
@@ -210,12 +210,6 @@ async fn event_no_cho_khach_dang_dung_va_bo_khi_khach_khong_con() {
         let set = |status: &str| {
             format!("UPDATE kernel_tenants SET status = '{status}' WHERE slug = 'far'")
         };
-        execute(app.database(), &set("provisioning")).await;
-        run_jobs(&app).await;
-        assert_eq!(events(&home, id).await.len(), 0);
-        let waiting = owed(&app).await;
-        assert!(waiting[0].0.is_none(), "{waiting:?}");
-        execute(app.database(), &set("active")).await;
         run_jobs(&app).await;
         assert_eq!(events(&home, id).await.len(), 1);
 

@@ -25,8 +25,7 @@ pub(crate) const ROLE_ACTIVATIONS: CrossTenant = CrossTenant::new(
 pub(crate) const GUARDRAILS: CrossTenant = CrossTenant::new(
     "auth.guardrails",
     "Guardrails live on the control database under the tenant they limit: applying the guardrails of a tenant's \
-     ancestors, checking the ones a parent set for its children and carrying them to a split tenant read rows of \
-     several tenants.",
+     ancestors and checking the ones a parent set for its children read rows of several tenants.",
 );
 
 /// Credential mang khách của nó: request chưa nêu khách (tên miền chính, không header) thì mở khách ghi trong credential.

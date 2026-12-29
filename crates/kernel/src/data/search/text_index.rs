@@ -186,7 +186,7 @@ impl TextIndex for Fts5 {
         plan.sql(format!(
             "INSERT INTO \"{fts}\"(rowid, \"{column}\") SELECT rowid, \"{column}\" FROM \"{table}\""
         ));
-        // Trigger giữ chỉ mục khớp bảng nguồn với mọi đường ghi (index, xoá khách, tách / gộp, khôi phục):
+        // Trigger giữ chỉ mục khớp bảng nguồn với mọi đường ghi (index, xoá khách, khôi phục):
         // không đường nào phải nhớ cập nhật bảng FTS.
         plan.sql(format!(
             "CREATE TRIGGER \"{fts}_insert\" AFTER INSERT ON \"{table}\" BEGIN \

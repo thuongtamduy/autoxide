@@ -2154,7 +2154,7 @@
             "x-autoxide-untrusted": true
           },
           "status": {
-            "description": "`provisioning`, `active`, `suspended`, `maintenance` or `moving`.",
+            "description": "`provisioning`, `active` or `suspended`.",
             "example": "active",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -9549,7 +9549,7 @@
                 "type": "string"
               },
               "inherited": {
-                "description": "The notice in use was published by a tenant that was merged into this one: publish your own notice version\nbefore asking for consent.",
+                "description": "The notice in use was published by another tenant, and names it as the controller: publish your own notice version\nbefore asking for consent.",
                 "type": "boolean"
               },
               "key": {
@@ -9745,107 +9745,6 @@
             },
             "required": [
               "email"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "Data_RelocationPlan": {
-        "description": "Envelope of a single result.",
-        "properties": {
-          "data": {
-            "description": "What a split or merge would do (dry run). Nothing is changed.",
-            "properties": {
-              "blocking": {
-                "items": {
-                  "$ref": "#/components/schemas/RelocationBlocker"
-                },
-                "type": "array"
-              },
-              "conflicts": {
-                "items": {
-                  "$ref": "#/components/schemas/RelocationConflict"
-                },
-                "type": "array"
-              },
-              "kind": {
-                "$ref": "#/components/schemas/RelocationKind"
-              },
-              "org_id": {
-                "description": "Split: the root unit of the branch. Merge: the unit of the receiving tenant the merged\ntenant goes under.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "placement": {
-                "description": "Placement (database) of the target; left out of a tenant's own view.",
-                "example": "acme-north-db",
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "x-autoxide-untrusted": true
-              },
-              "ready": {
-                "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
-                "type": "boolean"
-              },
-              "rows": {
-                "description": "Rows that move or are copied.",
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "source": {
-                "example": "acme",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "source_tenant_id": {
-                "description": "Tenant whose rows go.",
-                "format": "uuid",
-                "type": "string"
-              },
-              "tables": {
-                "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
-                "items": {
-                  "$ref": "#/components/schemas/RelocationTable"
-                },
-                "type": "array"
-              },
-              "target": {
-                "example": "acme-north",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "target_tenant_id": {
-                "description": "Tenant that receives them (split: the new tenant, its id is the id of the branch unit).",
-                "format": "uuid",
-                "type": "string"
-              },
-              "warnings": {
-                "items": {
-                  "$ref": "#/components/schemas/RelocationWarning"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "kind",
-              "source_tenant_id",
-              "source",
-              "target_tenant_id",
-              "target",
-              "org_id",
-              "ready",
-              "blocking",
-              "conflicts",
-              "warnings",
-              "tables",
-              "rows"
             ],
             "type": "object"
           }
@@ -11226,7 +11125,7 @@
                 "x-autoxide-untrusted": true
               },
               "status": {
-                "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant\nis waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
+                "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `abandoned` (provisioning never finished and the tenant\nis waiting to be deleted: it can only be deleted) or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
                 "example": "active",
                 "type": "string",
                 "x-autoxide-untrusted": true
@@ -11350,13 +11249,6 @@
           "data": {
             "description": "What deleting a tenant removed.",
             "properties": {
-              "copies": {
-                "description": "Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in\n`rows` and `files`.",
-                "items": {
-                  "$ref": "#/components/schemas/TenantErasedCopy"
-                },
-                "type": "array"
-              },
               "files": {
                 "description": "Files deleted.",
                 "format": "int64",
@@ -11399,8 +11291,7 @@
               "tables",
               "rows",
               "files",
-              "retained_tables",
-              "copies"
+              "retained_tables"
             ],
             "type": "object"
           }
@@ -11526,199 +11417,6 @@
         ],
         "type": "object"
       },
-      "Data_TenantMove": {
-        "description": "Envelope of a single result.",
-        "properties": {
-          "data": {
-            "description": "A move of a tenant to another placement.",
-            "properties": {
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "error": {
-                "description": "Why the last run stopped, when it did; running the move again resumes it.",
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "x-autoxide-untrusted": true
-              },
-              "finished_at": {
-                "format": "date-time",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "from": {
-                "example": "main",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "gave_up": {
-                "description": "`true`: the background job gave up after its last retry (see `error`). The move stays in\n`state` (the tenant may still answer `503`) until it is started again (which resumes it)\nor aborted.",
-                "type": "boolean"
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "keep_source": {
-                "description": "The tenant's data is kept at `from` after the move; becomes `false` once that copy is\ndeleted (`purge`, or a later move away from `from`).",
-                "type": "boolean"
-              },
-              "rows": {
-                "description": "Sum of `tables[].rows`.",
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "state": {
-                "description": "`copying` (the tenant answers `503`), `copied`, `switched` (the tenant works from `to`;\nthe old placement is being cleaned), `done` or `aborted`.",
-                "example": "done",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "tables": {
-                "description": "Rows copied per table (after `copied`).",
-                "items": {
-                  "$ref": "#/components/schemas/TenantTableRows"
-                },
-                "type": "array"
-              },
-              "tenant_id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "to": {
-                "example": "acme-db",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "updated_at": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "tenant_id",
-              "from",
-              "to",
-              "keep_source",
-              "state",
-              "tables",
-              "rows",
-              "gave_up",
-              "created_at",
-              "updated_at"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "Data_TenantMovePlan": {
-        "description": "Envelope of a single result.",
-        "properties": {
-          "data": {
-            "description": "What a move would do (dry run). Nothing is changed.",
-            "properties": {
-              "blocking": {
-                "description": "What must be fixed first; empty when the move can run.",
-                "items": {
-                  "$ref": "#/components/schemas/TenantMoveBlocker"
-                },
-                "type": "array"
-              },
-              "files": {
-                "description": "Files of the tenant that would be copied to the file storage of `to`. `0` in two cases:\nboth placements keep files in the same storage (nothing to copy), or the tenant has no\nfiles.",
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "from": {
-                "description": "Placement that keeps the tenant's data now.",
-                "example": "main",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "keep_source": {
-                "type": "boolean"
-              },
-              "ready": {
-                "description": "`true` when nothing blocks the move (`blocking` is empty).",
-                "type": "boolean"
-              },
-              "resumes": {
-                "description": "An interrupted move to `to` that a real run resumes.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "rows": {
-                "description": "Sum of `tables[].rows`.",
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "settle_seconds": {
-                "description": "Seconds the tenant answers `503 tenant_maintenance` before copying starts (other servers\nsee the move and requests in progress finish); copying takes longer for many rows.",
-                "format": "int64",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "tables": {
-                "description": "Rows of the tenant that would be copied, per table, in copy order.",
-                "items": {
-                  "$ref": "#/components/schemas/TenantTableRows"
-                },
-                "type": "array"
-              },
-              "tenant": {
-                "description": "Slug of the tenant.",
-                "example": "acme",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "tenant_id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "to": {
-                "description": "Placement the data would move to.",
-                "example": "acme-db",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              }
-            },
-            "required": [
-              "tenant_id",
-              "tenant",
-              "from",
-              "to",
-              "keep_source",
-              "ready",
-              "blocking",
-              "tables",
-              "rows",
-              "files",
-              "settle_seconds"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
       "Data_TenantPlanStatus": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -11800,115 +11498,6 @@
               "modules",
               "features",
               "limits"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "type": "object"
-      },
-      "Data_TenantRelocation": {
-        "description": "Envelope of a single result.",
-        "properties": {
-          "data": {
-            "description": "A split or merge of tenants.",
-            "properties": {
-              "created_at": {
-                "format": "date-time",
-                "type": "string"
-              },
-              "error": {
-                "description": "Why the last run stopped; running it again resumes it.",
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "x-autoxide-untrusted": true
-              },
-              "finished_at": {
-                "format": "date-time",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "kind": {
-                "$ref": "#/components/schemas/RelocationKind"
-              },
-              "org_id": {
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "placement": {
-                "description": "Placement of the target. A tenant's own view has only the one it asked for, until the run starts.",
-                "type": [
-                  "string",
-                  "null"
-                ],
-                "x-autoxide-untrusted": true
-              },
-              "plan": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/RelocationPlan",
-                    "description": "The plan made when it started (or when it was requested)."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "reason": {
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "source_tenant_id": {
-                "format": "uuid",
-                "type": "string"
-              },
-              "state": {
-                "description": "`requested` (asked by the tenant, waiting for the platform staff), `planned`, `frozen`\n(the tenants answer 503), `copied`, `verified`, `switched`, `cleaned`, `done` or `failed`.",
-                "example": "done",
-                "type": "string",
-                "x-autoxide-untrusted": true
-              },
-              "tables": {
-                "description": "Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was\nresumed after a stop.",
-                "items": {
-                  "$ref": "#/components/schemas/TenantTableRows"
-                },
-                "type": "array"
-              },
-              "target_tenant_id": {
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "updated_at": {
-                "format": "date-time",
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "kind",
-              "state",
-              "source_tenant_id",
-              "reason",
-              "tables",
-              "created_at",
-              "updated_at"
             ],
             "type": "object"
           }
@@ -18315,7 +17904,7 @@
             "x-autoxide-untrusted": true
           },
           "reconsent": {
-            "description": "`true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so\nconsents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier\nconsents keep counting, unless the key changed after the previous version (then the stored `reconsent` is\n`true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a\nmerged tenant, or changes `legal_basis`.",
+            "description": "`true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so\nconsents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier\nconsents keep counting, unless the key changed after the previous version (then the stored `reconsent` is\n`true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use was published by\nanother tenant (`inherited`), or changes `legal_basis`.",
             "type": [
               "boolean",
               "null"
@@ -21598,7 +21187,7 @@
                   "x-autoxide-untrusted": true
                 },
                 "status": {
-                  "description": "`provisioning`, `active`, `suspended`, `maintenance` or `moving`.",
+                  "description": "`provisioning`, `active` or `suspended`.",
                   "example": "active",
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -25925,7 +25514,7 @@
                   "type": "string"
                 },
                 "inherited": {
-                  "description": "The notice in use was published by a tenant that was merged into this one: publish your own notice version\nbefore asking for consent.",
+                  "description": "The notice in use was published by another tenant, and names it as the controller: publish your own notice version\nbefore asking for consent.",
                   "type": "boolean"
                 },
                 "key": {
@@ -27741,7 +27330,7 @@
                   "x-autoxide-untrusted": true
                 },
                 "status": {
-                  "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant\nis waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
+                  "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `abandoned` (provisioning never finished and the tenant\nis waiting to be deleted: it can only be deleted) or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
                   "example": "active",
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -30034,7 +29623,7 @@
             "type": "string"
           },
           "inherited": {
-            "description": "The notice in use was published by a tenant that was merged into this one: publish your own notice version\nbefore asking for consent.",
+            "description": "The notice in use was published by another tenant, and names it as the controller: publish your own notice version\nbefore asking for consent.",
             "type": "boolean"
           },
           "key": {
@@ -30458,409 +30047,6 @@
         "required": [
           "name",
           "permissions"
-        ],
-        "type": "object"
-      },
-      "RelocationAsk": {
-        "additionalProperties": false,
-        "description": "What a tenant asks the platform staff to do.",
-        "properties": {
-          "into": {
-            "description": "Merge: id or slug of the tenant to join.",
-            "type": [
-              "string",
-              "null"
-            ],
-            "x-autoxide-untrusted": true
-          },
-          "kind": {
-            "$ref": "#/components/schemas/RelocationKind",
-            "description": "`split`: a branch of your tenant becomes a tenant of its own. `merge`: your tenant joins\n`into`."
-          },
-          "name": {
-            "description": "Split: wished name of the new tenant.",
-            "type": [
-              "string",
-              "null"
-            ],
-            "x-autoxide-untrusted": true
-          },
-          "org_id": {
-            "description": "Split: the root unit of the branch.",
-            "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "placement": {
-            "description": "Split: wished placement (database), if the platform offers a choice.",
-            "type": [
-              "string",
-              "null"
-            ],
-            "x-autoxide-untrusted": true
-          },
-          "reason": {
-            "description": "Why (contract, consent of the people whose data moves).",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "slug": {
-            "description": "Split: wished slug of the new tenant.",
-            "type": [
-              "string",
-              "null"
-            ],
-            "x-autoxide-untrusted": true
-          },
-          "under_org": {
-            "description": "Merge: the unit of `into` to go under.",
-            "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "kind",
-          "reason"
-        ],
-        "type": "object"
-      },
-      "RelocationBlocker": {
-        "description": "Something that blocks a split or merge.",
-        "properties": {
-          "code": {
-            "description": "Stable code, the same as the error a real run would answer.",
-            "example": "tenancy.relocation_same_database",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "message": {
-            "type": "string",
-            "x-autoxide-untrusted": true
-          }
-        },
-        "required": [
-          "code",
-          "message"
-        ],
-        "type": "object"
-      },
-      "RelocationConflict": {
-        "description": "Rows that cannot move as they are: a reference across the boundary or a unique value taken in\nthe target.",
-        "properties": {
-          "code": {
-            "description": "`reference` (a row that stays points to a row that goes, or the other way), `unique` (the\ntarget tenant, or for a value unique across tenants any row of the target database, already has the value),\n`one_per_tenant` (both tenants have their row of a table with one row per tenant, not declared as such),\n`taken` (another tenant of the target database holds the primary key) or a code of the module.",
-            "example": "unique",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "count": {
-            "description": "Rows in conflict.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "message": {
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "rows": {
-            "description": "Keys of the first rows in conflict (at most 20).",
-            "items": {
-              "type": "string",
-              "x-autoxide-untrusted": true
-            },
-            "type": "array"
-          },
-          "table": {
-            "example": "content_entries",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          }
-        },
-        "required": [
-          "table",
-          "code",
-          "message",
-          "count",
-          "rows"
-        ],
-        "type": "object"
-      },
-      "RelocationKind": {
-        "description": "Split or merge.",
-        "enum": [
-          "split",
-          "merge"
-        ],
-        "type": "string"
-      },
-      "RelocationPlan": {
-        "description": "What a split or merge would do (dry run). Nothing is changed.",
-        "properties": {
-          "blocking": {
-            "items": {
-              "$ref": "#/components/schemas/RelocationBlocker"
-            },
-            "type": "array"
-          },
-          "conflicts": {
-            "items": {
-              "$ref": "#/components/schemas/RelocationConflict"
-            },
-            "type": "array"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/RelocationKind"
-          },
-          "org_id": {
-            "description": "Split: the root unit of the branch. Merge: the unit of the receiving tenant the merged\ntenant goes under.",
-            "format": "uuid",
-            "type": "string"
-          },
-          "placement": {
-            "description": "Placement (database) of the target; left out of a tenant's own view.",
-            "example": "acme-north-db",
-            "type": [
-              "string",
-              "null"
-            ],
-            "x-autoxide-untrusted": true
-          },
-          "ready": {
-            "description": "`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and\nblocking reasons about tables its data export leaves out are replaced by one blocker\n`tenancy.relocation_withheld` (no count; `ready` stays as it was).",
-            "type": "boolean"
-          },
-          "rows": {
-            "description": "Rows that move or are copied.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "source": {
-            "example": "acme",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "source_tenant_id": {
-            "description": "Tenant whose rows go.",
-            "format": "uuid",
-            "type": "string"
-          },
-          "tables": {
-            "description": "Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves\nout, and `rows` then counts without them).",
-            "items": {
-              "$ref": "#/components/schemas/RelocationTable"
-            },
-            "type": "array"
-          },
-          "target": {
-            "example": "acme-north",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "target_tenant_id": {
-            "description": "Tenant that receives them (split: the new tenant, its id is the id of the branch unit).",
-            "format": "uuid",
-            "type": "string"
-          },
-          "warnings": {
-            "items": {
-              "$ref": "#/components/schemas/RelocationWarning"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "kind",
-          "source_tenant_id",
-          "source",
-          "target_tenant_id",
-          "target",
-          "org_id",
-          "ready",
-          "blocking",
-          "conflicts",
-          "warnings",
-          "tables",
-          "rows"
-        ],
-        "type": "object"
-      },
-      "RelocationRequest": {
-        "additionalProperties": false,
-        "description": "A split or merge of tenants to run (platform staff).",
-        "properties": {
-          "dry_run": {
-            "default": true,
-            "description": "Only report what would happen, changing nothing. Defaults to `true`: send `false` to run.",
-            "type": "boolean"
-          },
-          "into": {
-            "description": "Merge: id or slug of the tenant that receives the rows.",
-            "type": [
-              "string",
-              "null"
-            ],
-            "x-autoxide-untrusted": true
-          },
-          "keep_parent": {
-            "default": true,
-            "description": "Split: the new tenant is a child of the source tenant. Defaults to `true`.",
-            "type": "boolean"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/RelocationKind",
-            "description": "`split`: a branch of `tenant` becomes a tenant of its own. `merge`: `tenant` joins `into`."
-          },
-          "name": {
-            "description": "Split: name of the new tenant.",
-            "type": [
-              "string",
-              "null"
-            ],
-            "x-autoxide-untrusted": true
-          },
-          "org_id": {
-            "description": "Split: the root unit of the branch. The new tenant gets this id.",
-            "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "placement": {
-            "description": "Split: placement (database) of the new tenant; it must be another database than the\nsource tenant's.",
-            "type": [
-              "string",
-              "null"
-            ],
-            "x-autoxide-untrusted": true
-          },
-          "reason": {
-            "description": "Why the data moves between tenants (contract, consent); kept with the run and in the audit\nlog.",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "request_id": {
-            "description": "Carry out this request of a tenant (from `POST /tenant/relocation-requests`); the other\nfields still apply.",
-            "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "slug": {
-            "description": "Split: slug of the new tenant.",
-            "type": [
-              "string",
-              "null"
-            ],
-            "x-autoxide-untrusted": true
-          },
-          "tenant": {
-            "description": "Id or slug of the tenant whose rows go (split: the tenant with the branch; merge: the\ntenant that is merged).",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "under_org": {
-            "description": "Merge: the unit of `into` that the root of the merged tenant goes under.",
-            "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "kind",
-          "tenant",
-          "reason"
-        ],
-        "type": "object"
-      },
-      "RelocationTable": {
-        "description": "What happens to one table.",
-        "properties": {
-          "action": {
-            "description": "`move` (copied to the target, then deleted from the source), `copy` (the source keeps\nthem too), `stay`, `drain` (due queue rows that must run first), `drop` (merge: the receiving tenant has its\nown row of a table with one row per tenant, which stays; the merged tenant's rows are dropped), `combine` (merge:\nthe module folds the merged tenant's row into the receiving tenant's) or `custom`.",
-            "example": "move",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "existing": {
-            "description": "Merge: rows whose key the target already has, such as the copy made when the tenant was split. They are not\ncopied: the target's rows stay as they are. For a table with one row per tenant: 1 when the target has its own.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "kept": {
-            "description": "Split, action `move`: of `rows`, those the source keeps as well because something that stays uses them (a file two\nrecords share, a category of a unit above the branch): copied, not moved.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "policy": {
-            "description": "The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,\n`follow_leaving`, `shared_from_above`, `by_record`, `held_by`, `tenant_wide`, `one_per_tenant`, `must_be_empty`,\n`handled_by` or `custom`.",
-            "example": "follow_parent",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "rows": {
-            "description": "Rows concerned.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "scheduled": {
-            "description": "Action `drain`: jobs waiting for a later time that go with their record and run at the target.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "table": {
-            "example": "ledger_entries",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          }
-        },
-        "required": [
-          "table",
-          "policy",
-          "action",
-          "rows",
-          "existing",
-          "kept",
-          "scheduled"
-        ],
-        "type": "object"
-      },
-      "RelocationWarning": {
-        "description": "Something the operator should know; it does not block.",
-        "properties": {
-          "code": {
-            "example": "relocation_policy_inferred",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "message": {
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "table": {
-            "example": "shop_notes",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          }
-        },
-        "required": [
-          "table",
-          "code",
-          "message"
         ],
         "type": "object"
       },
@@ -32980,7 +32166,7 @@
         "description": "How to find what the other modules hold about a data subject.",
         "properties": {
           "skip_modules": {
-            "description": "`true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a\nsubject of a merged tenant). What they hold stays there. No effect for kind `contact`: its id is known, so the\nmodules are always asked.",
+            "description": "`true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (the\nsecret key it was hashed with was removed). What they hold stays there. No effect for kind `contact`: its id is known, so the\nmodules are always asked.",
             "example": false,
             "type": [
               "boolean",
@@ -33866,7 +33052,7 @@
             "x-autoxide-untrusted": true
           },
           "status": {
-            "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant\nis waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
+            "description": "`provisioning`, `active`, `suspended` (every request is refused with\n`403 tenant_suspended`), `abandoned` (provisioning never finished and the tenant\nis waiting to be deleted: it can only be deleted) or `deleted` (its data was deleted; every\nrequest answers `404 tenant_not_found`).",
             "example": "active",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -34055,45 +33241,9 @@
         ],
         "type": "object"
       },
-      "TenantErasedCopy": {
-        "description": "A copy of the tenant's data deleted at a placement other than its own (left by a move with `keep_source`, or\nby an aborted move).",
-        "properties": {
-          "files": {
-            "description": "Files deleted from the placement's own file storage.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "placement": {
-            "description": "Name of the placement that kept the copy.",
-            "example": "old-db",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "rows": {
-            "description": "Rows deleted there.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "placement",
-          "rows",
-          "files"
-        ],
-        "type": "object"
-      },
       "TenantErasure": {
         "description": "What deleting a tenant removed.",
         "properties": {
-          "copies": {
-            "description": "Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in\n`rows` and `files`.",
-            "items": {
-              "$ref": "#/components/schemas/TenantErasedCopy"
-            },
-            "type": "array"
-          },
           "files": {
             "description": "Files deleted.",
             "format": "int64",
@@ -34136,8 +33286,7 @@
           "tables",
           "rows",
           "files",
-          "retained_tables",
-          "copies"
+          "retained_tables"
         ],
         "type": "object"
       },
@@ -34292,226 +33441,6 @@
         ],
         "type": "object"
       },
-      "TenantMove": {
-        "description": "A move of a tenant to another placement.",
-        "properties": {
-          "created_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "error": {
-            "description": "Why the last run stopped, when it did; running the move again resumes it.",
-            "type": [
-              "string",
-              "null"
-            ],
-            "x-autoxide-untrusted": true
-          },
-          "finished_at": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "from": {
-            "example": "main",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "gave_up": {
-            "description": "`true`: the background job gave up after its last retry (see `error`). The move stays in\n`state` (the tenant may still answer `503`) until it is started again (which resumes it)\nor aborted.",
-            "type": "boolean"
-          },
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "keep_source": {
-            "description": "The tenant's data is kept at `from` after the move; becomes `false` once that copy is\ndeleted (`purge`, or a later move away from `from`).",
-            "type": "boolean"
-          },
-          "rows": {
-            "description": "Sum of `tables[].rows`.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "state": {
-            "description": "`copying` (the tenant answers `503`), `copied`, `switched` (the tenant works from `to`;\nthe old placement is being cleaned), `done` or `aborted`.",
-            "example": "done",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "tables": {
-            "description": "Rows copied per table (after `copied`).",
-            "items": {
-              "$ref": "#/components/schemas/TenantTableRows"
-            },
-            "type": "array"
-          },
-          "tenant_id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "to": {
-            "example": "acme-db",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "updated_at": {
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "tenant_id",
-          "from",
-          "to",
-          "keep_source",
-          "state",
-          "tables",
-          "rows",
-          "gave_up",
-          "created_at",
-          "updated_at"
-        ],
-        "type": "object"
-      },
-      "TenantMoveBlocker": {
-        "description": "Why the move cannot run now.",
-        "properties": {
-          "code": {
-            "description": "Stable code, the same as the error a real run would answer.",
-            "example": "tenant_move_schema_differs",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "message": {
-            "type": "string",
-            "x-autoxide-untrusted": true
-          }
-        },
-        "required": [
-          "code",
-          "message"
-        ],
-        "type": "object"
-      },
-      "TenantMovePlan": {
-        "description": "What a move would do (dry run). Nothing is changed.",
-        "properties": {
-          "blocking": {
-            "description": "What must be fixed first; empty when the move can run.",
-            "items": {
-              "$ref": "#/components/schemas/TenantMoveBlocker"
-            },
-            "type": "array"
-          },
-          "files": {
-            "description": "Files of the tenant that would be copied to the file storage of `to`. `0` in two cases:\nboth placements keep files in the same storage (nothing to copy), or the tenant has no\nfiles.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "from": {
-            "description": "Placement that keeps the tenant's data now.",
-            "example": "main",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "keep_source": {
-            "type": "boolean"
-          },
-          "ready": {
-            "description": "`true` when nothing blocks the move (`blocking` is empty).",
-            "type": "boolean"
-          },
-          "resumes": {
-            "description": "An interrupted move to `to` that a real run resumes.",
-            "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "rows": {
-            "description": "Sum of `tables[].rows`.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "settle_seconds": {
-            "description": "Seconds the tenant answers `503 tenant_maintenance` before copying starts (other servers\nsee the move and requests in progress finish); copying takes longer for many rows.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "tables": {
-            "description": "Rows of the tenant that would be copied, per table, in copy order.",
-            "items": {
-              "$ref": "#/components/schemas/TenantTableRows"
-            },
-            "type": "array"
-          },
-          "tenant": {
-            "description": "Slug of the tenant.",
-            "example": "acme",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "tenant_id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "to": {
-            "description": "Placement the data would move to.",
-            "example": "acme-db",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          }
-        },
-        "required": [
-          "tenant_id",
-          "tenant",
-          "from",
-          "to",
-          "keep_source",
-          "ready",
-          "blocking",
-          "tables",
-          "rows",
-          "files",
-          "settle_seconds"
-        ],
-        "type": "object"
-      },
-      "TenantMoveRequest": {
-        "additionalProperties": false,
-        "description": "Where to move the tenant's data.",
-        "properties": {
-          "dry_run": {
-            "default": true,
-            "description": "Only report what the move would do, changing nothing. Defaults to `true`: send `false` to\nmove.",
-            "type": "boolean"
-          },
-          "keep_source": {
-            "description": "Keep the tenant's data at the old placement as a backup copy (its queued jobs and events\nare removed there so nothing runs twice). Defaults to `false`: the old copy is deleted.",
-            "type": "boolean"
-          },
-          "to": {
-            "description": "Name of the placement (database) to move the data to.",
-            "example": "acme-db",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          }
-        },
-        "required": [
-          "to"
-        ],
-        "type": "object"
-      },
       "TenantPlanInput": {
         "additionalProperties": false,
         "description": "The plan to put a tenant on.",
@@ -34623,106 +33552,6 @@
           "modules",
           "features",
           "limits"
-        ],
-        "type": "object"
-      },
-      "TenantRelocation": {
-        "description": "A split or merge of tenants.",
-        "properties": {
-          "created_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "error": {
-            "description": "Why the last run stopped; running it again resumes it.",
-            "type": [
-              "string",
-              "null"
-            ],
-            "x-autoxide-untrusted": true
-          },
-          "finished_at": {
-            "format": "date-time",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/RelocationKind"
-          },
-          "org_id": {
-            "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "placement": {
-            "description": "Placement of the target. A tenant's own view has only the one it asked for, until the run starts.",
-            "type": [
-              "string",
-              "null"
-            ],
-            "x-autoxide-untrusted": true
-          },
-          "plan": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/RelocationPlan",
-                "description": "The plan made when it started (or when it was requested)."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "reason": {
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "source_tenant_id": {
-            "format": "uuid",
-            "type": "string"
-          },
-          "state": {
-            "description": "`requested` (asked by the tenant, waiting for the platform staff), `planned`, `frozen`\n(the tenants answer 503), `copied`, `verified`, `switched`, `cleaned`, `done` or `failed`.",
-            "example": "done",
-            "type": "string",
-            "x-autoxide-untrusted": true
-          },
-          "tables": {
-            "description": "Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was\nresumed after a stop.",
-            "items": {
-              "$ref": "#/components/schemas/TenantTableRows"
-            },
-            "type": "array"
-          },
-          "target_tenant_id": {
-            "format": "uuid",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "updated_at": {
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "kind",
-          "state",
-          "source_tenant_id",
-          "reason",
-          "tables",
-          "created_at",
-          "updated_at"
         ],
         "type": "object"
       },
@@ -35620,7 +34449,7 @@
             "x-autoxide-untrusted": true
           },
           "key": {
-            "description": "A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before\nmerging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same\nrequest). Modules that ask by the old key get `privacy.purpose_not_found` afterwards. Every consent stops\ncounting: publish a new notice version, then ask again.",
+            "description": "A new key, 1 to 100 lowercase letters, digits, `_` or `.`: only for a purpose turned off (or turned off in the same\nrequest). Modules that ask by the old key get `privacy.purpose_not_found` afterwards. Every consent stops\ncounting: publish a new notice version, then ask again.",
             "type": [
               "string",
               "null"
@@ -66394,7 +65223,7 @@
                 }
               }
             },
-            "description": "The tenant is under maintenance or being moved; code `tenant_maintenance`."
+            "description": "The tenant is still being prepared, or its database is being upgraded; code `tenant_maintenance`."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -70819,411 +69648,6 @@
         "x-permissions": []
       }
     },
-    "/api/v1/kernel/relocations": {
-      "post": {
-        "description": "Requires `kernel.tenants.relocate` and an account of the platform tenant. With `dry_run` (the\ndefault) nothing changes: the answer lists what blocks, the conflicts (rows pointing across the\nboundary, unique values the target already has) and the rows of every table. With\n`\"dry_run\": false` the tenants answer `503 tenant_maintenance` while a background job copies the\nrows (keeping their ids), checks them, switches the tenants and cleans the source; follow it at\nthe `Location` of the answer. Source and target must be two databases.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
-        "operationId": "kernel_relocate_tenant",
-        "parameters": [
-          {
-            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
-            "in": "header",
-            "name": "Accept-Language",
-            "required": false,
-            "schema": {
-              "examples": [
-                "vi"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "examples": [
-                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
-              ],
-              "maxLength": 255,
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RelocationRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Data_RelocationPlan"
-                }
-              }
-            },
-            "description": "Dry run: what would happen; nothing changed."
-          },
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Data_TenantRelocation"
-                }
-              }
-            },
-            "description": "The run started in the background; `Location` is its status.",
-            "headers": {
-              "Location": {
-                "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Missing permission `kernel.tenants.relocate` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`)."
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No such tenant, placement or request; code `tenant_not_found`, `tenant_placement_not_found` or `tenancy.relocation_not_found`."
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "It cannot run now; code `tenancy.relocation_conflict` (see the plan of the run), `tenancy.relocation_in_progress`, `tenancy.relocation_request_closed` (`request_id` names a request whose run has ended), `tenancy.relocation_not_active`, `tenancy.relocation_org_invalid`, `tenancy.relocation_same_database`, `tenancy.relocation_tenant_exists`, `tenancy.relocation_platform`, `tenancy.relocation_cycle`, `tenancy.relocation_schema_differs`, `tenant_slug_taken`, `tenant_placement_behind`, `tenant_too_deep` (the tenant tree would go past its deepest level), or a `tenancy.relocation_remap_*` code (a module's merge remap breaks its contract). A dry run lists every reason. The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A value is invalid or missing; see `errors`."
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A database cannot be reached; code `tenant_move_unreachable`."
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "apiKey": []
-          }
-        ],
-        "summary": "Split a tenant or merge tenants.",
-        "tags": [
-          "kernel"
-        ],
-        "x-approval": "agent",
-        "x-permissions": [
-          "kernel.tenants.relocate"
-        ]
-      }
-    },
-    "/api/v1/kernel/relocations/{id}": {
-      "get": {
-        "description": "Requires `kernel.tenants.read` and an account of the platform tenant. `state` goes `planned` →\n`frozen` → `copied` → `verified` → `switched` → `cleaned` → `done` (or `failed`); `error` tells\nwhy a run stopped (the job runs it again; once it is out of tries, a run that has not switched the tenants ends as\n`failed` and they work again).",
-        "operationId": "kernel_get_relocation",
-        "parameters": [
-          {
-            "description": "Id of the split or merge.",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
-            "in": "header",
-            "name": "Accept-Language",
-            "required": false,
-            "schema": {
-              "examples": [
-                "vi"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Data_TenantRelocation"
-                }
-              }
-            },
-            "description": "The split or merge."
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Missing permission `kernel.tenants.read` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`)."
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No such run; code `tenancy.relocation_not_found`."
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "apiKey": []
-          }
-        ],
-        "summary": "Get a split or merge of tenants.",
-        "tags": [
-          "kernel"
-        ],
-        "x-permissions": [
-          "kernel.tenants.read"
-        ]
-      }
-    },
-    "/api/v1/kernel/relocations/{id}/cancel": {
-      "post": {
-        "description": "Requires `kernel.tenants.relocate` and an account of the platform tenant. Possible until the run switches the tenants (a merge: until\nits rows are in the receiving tenant): what was already copied is deleted, the tenants work again as before, and the\nrun is `failed` with `tenancy.relocation_cancelled` in `error`. When the target could not be reached, `error` says that copied\nrows may remain there: cancel the same run again to delete them; for any other run that already failed, nothing changes.\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
-        "operationId": "kernel_cancel_relocation",
-        "parameters": [
-          {
-            "description": "Id of the split / merge.",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
-            "in": "header",
-            "name": "Accept-Language",
-            "required": false,
-            "schema": {
-              "examples": [
-                "vi"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "examples": [
-                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
-              ],
-              "maxLength": 255,
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Data_TenantRelocation"
-                }
-              }
-            },
-            "description": "The run, now `failed`."
-          },
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Missing permission `kernel.tenants.relocate` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`)."
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No such run; code `tenancy.relocation_not_found`."
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The run did not start yet, has switched the tenants or has merged its rows (`tenancy.relocation_not_cancellable`), or a step of it, or a new split of the same branch, is running (`tenancy.relocation_in_progress`): try again in a few minutes. What a failed run left cannot be deleted here because the branch is a tenant at another placement now (`tenancy.relocation_left_copy`, with the command to use). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid values; see `errors`. Called by an AI agent: also when the command is too large to show in full to the person who approves it (`body`, code `too_large`)."
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The target database of a merge cannot be reached, so it is not known whether its rows are there; code `tenant_move_unreachable`."
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "apiKey": []
-          }
-        ],
-        "summary": "Cancel a split or merge of tenants.",
-        "tags": [
-          "kernel"
-        ],
-        "x-approval": "agent",
-        "x-permissions": [
-          "kernel.tenants.relocate"
-        ]
-      }
-    },
     "/api/v1/kernel/sandbox/messages": {
       "get": {
         "description": "Requires `kernel.sandboxes.read`, called inside a sandbox (`Autoxide-Tenant: <sandbox id>`).\nPartners are always simulated in a sandbox: SMS and push notifications get receipts starting\nwith `SANDBOX-` and are listed here instead of being sent. Mail to anyone but staff who may enter the sandbox, and\nwebhooks to URLs not listed in the tenant setting `kernel.sandbox.webhook_urls`, are listed\nhere too instead of being sent. Newest first unless `order=asc`.",
@@ -71465,7 +69889,7 @@
                 }
               }
             },
-            "description": "The sandbox is still being set up (`tenant_erase_provisioning`; the setup stops, delete again in a moment), it is being moved, split or merged (`tenant_erase_moving`, `tenant_moving`), or another deletion of it is running (`tenant_erase_provisioning`, `tenant_not_suspended`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The sandbox is still being set up (`tenant_erase_provisioning`; the setup stops, delete again in a moment), or another deletion of it is running (`tenant_erase_provisioning`, `tenant_not_suspended`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {
@@ -72939,213 +71363,6 @@
         "x-permissions": []
       }
     },
-    "/api/v1/kernel/tenant/relocation-requests": {
-      "post": {
-        "description": "Requires `kernel.relocations.request`. Nothing changes: the request goes to the work inbox of\nthe platform staff, who check it and run it (or not). Follow it at the `Location` of the answer.",
-        "operationId": "kernel_request_relocation",
-        "parameters": [
-          {
-            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
-            "in": "header",
-            "name": "Accept-Language",
-            "required": false,
-            "schema": {
-              "examples": [
-                "vi"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "examples": [
-                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
-              ],
-              "maxLength": 255,
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RelocationAsk"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Data_TenantRelocation"
-                }
-              }
-            },
-            "description": "The request was sent to the platform staff.",
-            "headers": {
-              "Location": {
-                "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Missing permission `kernel.relocations.request`; code `permission_denied`."
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A value is invalid or missing; see `errors`."
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "apiKey": []
-          }
-        ],
-        "summary": "Ask for a split or merge of your tenant.",
-        "tags": [
-          "kernel"
-        ],
-        "x-permissions": [
-          "kernel.relocations.request"
-        ]
-      }
-    },
-    "/api/v1/kernel/tenant/relocation-requests/{id}": {
-      "get": {
-        "description": "Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it. Tables your\ntenant may not see (those its data export leaves out and the tables that follow them) and the job / event\nqueues are left out (no row count, conflict or warning about them).",
-        "operationId": "kernel_get_relocation_request",
-        "parameters": [
-          {
-            "description": "Id of the request.",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
-            "in": "header",
-            "name": "Accept-Language",
-            "required": false,
-            "schema": {
-              "examples": [
-                "vi"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Data_TenantRelocation"
-                }
-              }
-            },
-            "description": "The request (and the run, once started)."
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Missing permission `kernel.relocations.request`; code `permission_denied`."
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Your tenant has no such request; code `tenancy.relocation_not_found`."
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "apiKey": []
-          }
-        ],
-        "summary": "Get a request of your tenant.",
-        "tags": [
-          "kernel"
-        ],
-        "x-permissions": [
-          "kernel.relocations.request"
-        ]
-      }
-    },
     "/api/v1/kernel/tenants": {
       "get": {
         "description": "Requires `kernel.tenants.read` and an account of the platform tenant (not one entered with\n`Autoxide-Tenant`). Newest first unless `order=asc`.",
@@ -73198,7 +71415,7 @@
             }
           },
           {
-            "description": "Only tenants in this state: `provisioning`, `active`, `suspended`, `maintenance`, `moving`,\n`abandoned`, `merged` or `deleted`.",
+            "description": "Only tenants in this state: `provisioning`, `active`, `suspended`, `abandoned` or\n`deleted`.",
             "in": "query",
             "name": "status",
             "required": false,
@@ -73448,7 +71665,7 @@
                 }
               }
             },
-            "description": "The slug is taken (`tenant_slug_taken`), the installation runs one tenant (`tenant_single_mode`), the placement has migrations to apply (`tenant_placement_behind`), the parent is not set up yet, merged, deleted or set aside to be deleted (`tenant_parent_unavailable`) or being deleted (`tenant_provisioning_busy`), or the parent is at the deepest level of the tenant tree (`tenant_too_deep`)."
+            "description": "The slug is taken (`tenant_slug_taken`), the installation runs one tenant (`tenant_single_mode`), the placement has migrations to apply (`tenant_placement_behind`), the parent is not set up yet, deleted or set aside to be deleted (`tenant_parent_unavailable`) or being deleted (`tenant_provisioning_busy`), or the parent is at the deepest level of the tenant tree (`tenant_too_deep`)."
           },
           "422": {
             "content": {
@@ -73584,7 +71801,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `kernel.tenants.manage` and an account of the platform tenant. A suspended tenant\nanswers every request with `403 tenant_suspended` (other servers see the change within\n`AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted or merged\ntenant cannot be changed (final status); only an `active` or `suspended` tenant changes status by\nhand (a provisioning tenant becomes active only once provisioned, or can be deleted as it is).",
+        "description": "Requires `kernel.tenants.manage` and an account of the platform tenant. A suspended tenant\nanswers every request with `403 tenant_suspended` (other servers see the change within\n`AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted\ntenant cannot be changed (final status); only an `active` or `suspended` tenant changes status by\nhand (a provisioning tenant becomes active only once provisioned, or can be deleted as it is).",
         "operationId": "kernel_update_tenant",
         "parameters": [
           {
@@ -73701,7 +71918,7 @@
                 }
               }
             },
-            "description": "The tenant cannot change now: it is being moved (`tenant_moving`); it is deleted, merged into another tenant or set aside to be deleted (`abandoned`), a final status (`tenant_status_final`); its status is driven by provisioning or a split / merge (`tenant_status_locked`); or it cannot be made `active` while its data, or a copy of it, is being deleted (`tenant_provisioning_busy`)."
+            "description": "The tenant cannot change now: it is deleted or set aside to be deleted (`abandoned`), a final status (`tenant_status_final`); its status is driven by provisioning (`tenant_status_locked`); or it cannot be made `active` while its data is being deleted (`tenant_provisioning_busy`)."
           },
           "412": {
             "content": {
@@ -73749,7 +71966,7 @@
     },
     "/api/v1/kernel/tenants/{id}/erase": {
       "post": {
-        "description": "Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The\ntenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`; a tenant merged\ninto another or never provisioned can be deleted as it is); export its data\nbefore if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant in its database\nand every file of it is deleted, except the tables modules must keep (accounting records); the\ncopies earlier moves left at other placements are deleted too; its domains are released. The tenant stays listed with status `deleted`, and every request to it\nanswers `404 tenant_not_found`.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The\ntenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`; a tenant never\nprovisioned can be deleted as it is); export its data\nbefore if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant in its database\nand every file of it is deleted, except the tables modules must keep (accounting records); its\ndomains are released. The tenant stays listed with status `deleted`, and every request to it\nanswers `404 tenant_not_found`.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "kernel_erase_tenant",
         "parameters": [
           {
@@ -73856,7 +72073,7 @@
                 }
               }
             },
-            "description": "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning, a reseeding or another deletion still holds the tenant — one that stopped gives it up 10 minutes after it last made progress; delete again later), or it was just moved (`tenant_moving`), or other tenants are still below it (`tenant_has_children`), or a module refused because what it must keep does not verify (e.g. `audit.chain_broken`: the tenant's audit log does not match its signed head or outside checkpoint; nothing was deleted, see the error's message). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The tenant is not suspended (`tenant_not_suspended`), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning, a reseeding or another deletion still holds the tenant — one that stopped gives it up 10 minutes after it last made progress; delete again later), or other tenants are still below it (`tenant_has_children`), or a module refused because what it must keep does not verify (e.g. `audit.chain_broken`: the tenant's audit log does not match its signed head or outside checkpoint; nothing was deleted, see the error's message). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {
@@ -73879,7 +72096,7 @@
                 }
               }
             },
-            "description": "A placement that keeps a copy of the tenant's data (left by a move) cannot be reached (`tenant_erase_copy_unreachable`), or a module could not delete what it keeps outside the tenant's database first (e.g. `audit.anchor_unavailable`: the audit checkpoint store cannot be written to seal the log); nothing was deleted, the tenant stays suspended: fix the cause and call again."
+            "description": "A module could not delete what it keeps outside the tenant's database first (e.g. `audit.anchor_unavailable`: the audit checkpoint store cannot be written to seal the log); nothing was deleted, the tenant stays suspended: fix the cause and call again."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -74038,7 +72255,7 @@
                 }
               }
             },
-            "description": "The tenant is under maintenance or being moved; code `tenant_maintenance`."
+            "description": "The tenant is still being prepared, or its database is being upgraded; code `tenant_maintenance`."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -74160,7 +72377,7 @@
                 }
               }
             },
-            "description": "The tenant is under maintenance or being moved; code `tenant_maintenance`."
+            "description": "The tenant is still being prepared, or its database is being upgraded; code `tenant_maintenance`."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -74271,7 +72488,7 @@
                 }
               }
             },
-            "description": "The tenant is under maintenance or being moved; code `tenant_maintenance`."
+            "description": "The tenant is still being prepared, or its database is being upgraded; code `tenant_maintenance`."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -74407,7 +72624,7 @@
                 }
               }
             },
-            "description": "The tenant is under maintenance or being moved; code `tenant_maintenance`."
+            "description": "The tenant is still being prepared, or its database is being upgraded; code `tenant_maintenance`."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -74530,7 +72747,7 @@
                 }
               }
             },
-            "description": "The tenant is under maintenance or being moved; code `tenant_maintenance`."
+            "description": "The tenant is still being prepared, or its database is being upgraded; code `tenant_maintenance`."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -74684,7 +72901,7 @@
                 }
               }
             },
-            "description": "The tenant is under maintenance or being moved; code `tenant_maintenance`."
+            "description": "The tenant is still being prepared, or its database is being upgraded; code `tenant_maintenance`."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -74706,282 +72923,6 @@
         "x-permissions": [
           "kernel.data.export",
           "kernel.tenants.operate"
-        ]
-      }
-    },
-    "/api/v1/kernel/tenants/{id}/move": {
-      "post": {
-        "description": "Requires `kernel.tenants.move` and an account of the platform tenant (not one entered with\n`Autoxide-Tenant`). With `dry_run` (the default) nothing changes: the answer lists what blocks\nthe move and the rows of the tenant that would be copied. With `\"dry_run\": false` the tenant\nanswers `503 tenant_maintenance` while a background job copies its data, switches it to the new\nplacement and deletes the old copy; follow it at the `Location` of the answer. Sending the same\nmove again resumes one that stopped half-way.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
-        "operationId": "kernel_move_tenant",
-        "parameters": [
-          {
-            "description": "Id or slug of the tenant.",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
-            "in": "header",
-            "name": "Accept-Language",
-            "required": false,
-            "schema": {
-              "examples": [
-                "vi"
-              ],
-              "type": "string"
-            }
-          },
-          {
-            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": true,
-            "schema": {
-              "examples": [
-                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
-              ],
-              "maxLength": 255,
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TenantMoveRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Data_TenantMovePlan"
-                }
-              }
-            },
-            "description": "Dry run: what the move would do; nothing changed."
-          },
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Data_TenantMove"
-                }
-              }
-            },
-            "description": "The move started (or a stopped one resumed) in the background; `Location` is its status.",
-            "headers": {
-              "Location": {
-                "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`; `details` shows the person who decides every field of this command); sending the same command again while it waits returns this same request. Once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Missing permission `kernel.tenants.move` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`)."
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No such tenant or placement; code `tenant_not_found` or `tenant_placement_not_found`."
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The move cannot run now; code `tenant_move_platform`, `tenant_move_same_placement`, `tenant_move_not_active`, `tenant_move_running`, `tenant_move_unfinished`, `tenant_move_schema_differs`, `tenant_move_same_database`, `tenant_move_rows_refused` (another tenant of the target database holds the same ids), `tenancy.relocation_in_progress` (a split or merge of the tenant is not finished), `tenant_provisioning_busy` (it is being seeded again, or a copy of its data deleted) or `tenant_placement_behind`. A dry run lists every reason. The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
-          },
-          "422": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A value is invalid; see `errors`."
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "503": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "A database cannot be reached; code `tenant_move_unreachable`."
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "apiKey": []
-          }
-        ],
-        "summary": "Move a tenant to another placement.",
-        "tags": [
-          "kernel"
-        ],
-        "x-approval": "agent",
-        "x-permissions": [
-          "kernel.tenants.move"
-        ]
-      }
-    },
-    "/api/v1/kernel/tenants/{id}/moves/{move_id}": {
-      "get": {
-        "description": "Requires `kernel.tenants.read` and an account of the platform tenant. `state` goes `copying` →\n`copied` → `switched` → `done` (or `aborted`); `error` tells why a run stopped.",
-        "operationId": "kernel_get_tenant_move",
-        "parameters": [
-          {
-            "description": "Id or slug of the tenant.",
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "description": "Id of the move.",
-            "in": "path",
-            "name": "move_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
-            "in": "header",
-            "name": "Accept-Language",
-            "required": false,
-            "schema": {
-              "examples": [
-                "vi"
-              ],
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Data_TenantMove"
-                }
-              }
-            },
-            "description": "The move."
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Not signed in; code `unauthorized` or the code of the authentication module."
-          },
-          "403": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Missing permission `kernel.tenants.read` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`)."
-          },
-          "404": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "No such tenant or move; code `tenant_not_found` or `tenant_move_not_found`."
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "default": {
-            "$ref": "#/components/responses/Problem"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          },
-          {
-            "apiKey": []
-          }
-        ],
-        "summary": "Get a move of a tenant.",
-        "tags": [
-          "kernel"
-        ],
-        "x-permissions": [
-          "kernel.tenants.read"
         ]
       }
     },
@@ -75246,7 +73187,7 @@
         ]
       },
       "put": {
-        "description": "Requires `kernel.plans.manage` and an account of the platform tenant. Replaces the tenant's plan and its own\nlevels (`limits`, replacing the plan's for the keys listed), then counts what the tenant already uses. Takes\neffect at once on this server, on the others within `AUTOXIDE_TENANCY_CACHE_SECONDS`. The platform tenant\ncannot be put on a plan, nor a tenant that is deleted, merged into another or set aside to be deleted.",
+        "description": "Requires `kernel.plans.manage` and an account of the platform tenant. Replaces the tenant's plan and its own\nlevels (`limits`, replacing the plan's for the keys listed), then counts what the tenant already uses. Takes\neffect at once on this server, on the others within `AUTOXIDE_TENANCY_CACHE_SECONDS`. The platform tenant\ncannot be put on a plan, nor a tenant that is deleted or set aside to be deleted.",
         "operationId": "kernel_set_tenant_plan",
         "parameters": [
           {
@@ -75951,7 +73892,7 @@
                 }
               }
             },
-            "description": "The tenant is being moved to another placement; code `tenant_moving`. The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -76115,16 +74056,6 @@
               }
             },
             "description": "No such tenant; code `tenant_not_found`."
-          },
-          "409": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "The tenant is being moved to another placement; code `tenant_moving`."
           },
           "422": {
             "content": {
@@ -80801,7 +78732,7 @@
     },
     "/api/v1/notifications/public/unsubscribe/{token}": {
       "post": {
-        "description": "The one-click unsubscribe of RFC 8058: notification emails of a kind people may turn off carry\n`List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the\nmailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that\nrecipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs\nno sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. After a split or a\nmerge of that tenant it applies at every tenant that has the account. Works while the\ntenant is read-only: a person may refuse mail at any time. Only POST: a link\nscanner that GETs the address unsubscribes nobody.",
+        "description": "The one-click unsubscribe of RFC 8058: notification emails of a kind people may turn off carry\n`List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the\nmailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that\nrecipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs\nno sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Works while the\ntenant is read-only: a person may refuse mail at any time. Only POST: a link scanner that GETs the address\nunsubscribes nobody.",
         "operationId": "notifications_unsubscribe_from_email",
         "parameters": [
           {
@@ -80848,7 +78779,7 @@
                 }
               }
             },
-            "description": "A tenant that has the account is suspended; code `tenant_suspended`."
+            "description": "The tenant is suspended; code `tenant_suspended`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -80861,7 +78792,7 @@
                 }
               }
             },
-            "description": "A tenant that has the account does not serve for a moment; code `tenant_maintenance`. Send the request again."
+            "description": "The tenant does not serve for a moment; code `tenant_maintenance`. Send the request again."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -88548,7 +86479,7 @@
                 }
               }
             },
-            "description": "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), a request of theirs to restrict or object still holds (`privacy.restriction_in_force`), or the approval cannot be used (`kernel.approval_invalid`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The notice changed since you read it (`privacy.notice_outdated`: read the new version), the purpose is turned off (`privacy.purpose_inactive`), another tenant published its notice (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), a request of theirs to restrict or object still holds (`privacy.restriction_in_force`), or the approval cannot be used (`kernel.approval_invalid`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {
@@ -89000,7 +86931,7 @@
                 }
               }
             },
-            "description": "No purpose with this key, it is turned off, or its notice cannot take consent yet (published by a merged tenant, or the key changed since); code `privacy.purpose_not_found`."
+            "description": "No purpose with this key, it is turned off, or its notice cannot take consent yet (published by another tenant, or the key changed since); code `privacy.purpose_not_found`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -92766,7 +90697,7 @@
                 }
               }
             },
-            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), its key changed since the notice was published (`privacy.notice_required`), or a guardian consents for a person who is neither a child by the birth date recorded nor has a legal representative recorded (`privacy.not_a_child`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), a request of theirs to restrict or object still holds (`privacy.restriction_in_force`), or the approval cannot be used (`kernel.approval_invalid`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), another tenant published its notice (`privacy.notice_of_other_controller`), its key changed since the notice was published (`privacy.notice_required`), or a guardian consents for a person who is neither a child by the birth date recorded nor has a legal representative recorded (`privacy.not_a_child`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), a request of theirs to restrict or object still holds (`privacy.restriction_in_force`), or the approval cannot be used (`kernel.approval_invalid`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {
@@ -93863,7 +91794,7 @@
                 }
               }
             },
-            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), its notice comes from a merged tenant (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), a request of theirs to restrict or object still holds (`privacy.restriction_in_force`), or the approval cannot be used (`kernel.approval_invalid`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The notice changed (`privacy.notice_outdated`), the purpose is turned off (`privacy.purpose_inactive`), another tenant published its notice (`privacy.notice_of_other_controller`), or its key changed since the notice was published (`privacy.notice_required`). For an approved AI agent: the person withdrew or objected after the agent asked (`privacy.refused_since_asked`), a request of theirs to restrict or object still holds (`privacy.restriction_in_force`), or the approval cannot be used (`kernel.approval_invalid`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {

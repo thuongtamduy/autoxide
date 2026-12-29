@@ -25,7 +25,7 @@
 //!
 //! Multiple tenants: `.tenant("a")` adds a tenant on the app's database (shared placement),
 //! `.tenant_dedicated("b")` adds a tenant on its own database (one more empty database of the same kind);
-//! `.placement("p")` adds a dedicated placement with no tenant yet (a target to move a tenant to);
+//! `.placement("p")` adds a dedicated placement with no tenant yet (to create one on);
 //! `.user_in("a", "token-a", 1, &[…])` is a user of tenant `a`. Declaring any tenant runs the app in `multi`
 //! mode (bypassing the fact that this mode is not yet open to users); `app.tenant("a")` gives the tenant's
 //! context for calling services directly.
@@ -137,7 +137,7 @@ pub struct TestAppBuilder<'a> {
     multi: bool,
     /// Extra tenants declared: (slug, has its own database, slug of the parent tenant).
     tenants: Vec<(String, bool, Option<String>)>,
-    /// Dedicated placements with no tenant yet (a target to move a tenant to).
+    /// Dedicated placements with no tenant yet (to create one on).
     placements: Vec<String>,
     /// Tenant users: (slug, token, caller).
     tenant_users: Vec<(String, String, Principal)>,

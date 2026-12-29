@@ -1,5 +1,5 @@
 //! The internal tier of the kernel: parts only the `autoxide` binary drives, which the kernel itself also runs
-//! (the scheduled backup, moving / splitting / exporting tenants, managing placements and their migrations), so their
+//! (the scheduled backup, exporting and erasing tenants, managing placements and their migrations), so their
 //! code stays here. Reachable from outside
 //! the kernel only with the cargo feature `host`, which only `autoxide-host` turns on; the binary reaches them through
 //! `autoxide_host::{backup, config, http, module, transfer, migration, tenancy}`.

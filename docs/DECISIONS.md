@@ -2541,6 +2541,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   - **Khách `merged` thành `abandoned`**: dữ liệu đã ở khách nhận, chỗ này chỉ còn phần luật bắt giữ. `abandoned` đã có đúng
     nghĩa cần: không mở lại, không dựng lại, chỉ xoá hẳn được. Không thành `deleted`: phần giữ lại chưa ai xoá. Không giữ
     thêm trạng thái `merged` chỉ cho dữ liệu cũ.
+  - Ba bảng sổ bỏ ngay dù bản 0.9 có thể còn chạy cạnh lúc cập nhật cuốn chiếu: để lại thì nó mở được lượt mới sau khi đã kiểm. Bù
+    lại, xoá hẳn khách và job dọn hằng đêm ở máy chủ bản 0.9 báo lỗi tới khi máy đó được thay. Hai cột của `files`
+    (`copied_from`, `lent_elsewhere`) thì bản 0.9 đọc ở mọi câu nên chưa bỏ: không còn ai dùng, bản phát hành sau bỏ.
   - Lùi migration dựng lại các bảng trống; giờ `data_shared_until` mất, khách `abandoned` ở nguyên.
 - **Xoá hẳn**: chỉ khách không phục vụ (`suspended`, `provisioning`, `abandoned`); xoá mọi dòng cấp khách + file trừ
   `retained_tables`; giữ bia mộ `deleted`, slug không dùng lại. Lease của khách còn bên giữ → 409. Lần xoá giữ chính lease đó

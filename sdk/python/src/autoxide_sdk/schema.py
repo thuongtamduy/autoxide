@@ -967,7 +967,7 @@ class ChildTenantResponse(TypedDict):
 
     slug: str
 
-    #: `provisioning`, `active`, `suspended`, `maintenance` or `moving`.
+    #: `provisioning`, `active` or `suspended`.
     status: str
 
 
@@ -2529,13 +2529,6 @@ class Data_RegistrationResponse(TypedDict):
     data: RegistrationResponse
 
 
-class Data_RelocationPlan(TypedDict):
-    """Envelope of a single result."""
-
-    #: What a split or merge would do (dry run). Nothing is changed.
-    data: RelocationPlan
-
-
 class Data_RequestResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -2715,32 +2708,11 @@ class Data_TenantExportLink(TypedDict):
     data: TenantExportLink
 
 
-class Data_TenantMove(TypedDict):
-    """Envelope of a single result."""
-
-    #: A move of a tenant to another placement.
-    data: TenantMove
-
-
-class Data_TenantMovePlan(TypedDict):
-    """Envelope of a single result."""
-
-    #: What a move would do (dry run). Nothing is changed.
-    data: TenantMovePlan
-
-
 class Data_TenantPlanStatus(TypedDict):
     """Envelope of a single result."""
 
     #: A tenant's plan, what it may use and how much of each limit it uses.
     data: TenantPlanStatus
-
-
-class Data_TenantRelocation(TypedDict):
-    """Envelope of a single result."""
-
-    #: A split or merge of tenants.
-    data: TenantRelocation
 
 
 class Data_TenantSettingState(TypedDict):
@@ -5245,8 +5217,8 @@ class NoticeRequest(TypedDict):
     #: `true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so
     #: consents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier
     #: consents keep counting, unless the key changed after the previous version (then the stored `reconsent` is
-    #: `true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a
-    #: merged tenant, or changes `legal_basis`.
+    #: `true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use was published by
+    #: another tenant (`inherited`), or changes `legal_basis`.
     reconsent: NotRequired[bool | None]
 
     sensitive: NotRequired[bool]
@@ -7155,7 +7127,7 @@ class PurposeResponse(TypedDict):
 
     id: str
 
-    #: The notice in use was published by a tenant that was merged into this one: publish your own notice version
+    #: The notice in use was published by another tenant, and names it as the controller: publish your own notice version
     #: before asking for consent.
     inherited: bool
 
@@ -7352,196 +7324,6 @@ class RelationInfo(TypedDict):
     #: The permissions it gives on the shared record. The person receiving the share must still hold each
     #: permission somewhere (a share widens which records a permission reaches, it never adds a permission).
     permissions: list[str]
-
-
-class RelocationAsk(TypedDict):
-    """What a tenant asks the platform staff to do."""
-
-    #: Merge: id or slug of the tenant to join.
-    into: NotRequired[str | None]
-
-    #: `split`: a branch of your tenant becomes a tenant of its own. `merge`: your tenant joins
-    #: `into`.
-    kind: RelocationKind
-
-    #: Split: wished name of the new tenant.
-    name: NotRequired[str | None]
-
-    #: Split: the root unit of the branch.
-    org_id: NotRequired[str | None]
-
-    #: Split: wished placement (database), if the platform offers a choice.
-    placement: NotRequired[str | None]
-
-    #: Why (contract, consent of the people whose data moves).
-    reason: str
-
-    #: Split: wished slug of the new tenant.
-    slug: NotRequired[str | None]
-
-    #: Merge: the unit of `into` to go under.
-    under_org: NotRequired[str | None]
-
-
-class RelocationBlocker(TypedDict):
-    """Something that blocks a split or merge."""
-
-    #: Stable code, the same as the error a real run would answer.
-    code: str
-
-    message: str
-
-
-class RelocationConflict(TypedDict):
-    """Rows that cannot move as they are: a reference across the boundary or a unique value taken in
-    the target.
-    """
-
-    #: `reference` (a row that stays points to a row that goes, or the other way), `unique` (the
-    #: target tenant, or for a value unique across tenants any row of the target database, already has the value),
-    #: `one_per_tenant` (both tenants have their row of a table with one row per tenant, not declared as such),
-    #: `taken` (another tenant of the target database holds the primary key) or a code of the module.
-    code: str
-
-    #: Rows in conflict.
-    count: int
-
-    message: str
-
-    #: Keys of the first rows in conflict (at most 20).
-    rows: list[str]
-
-    table: str
-
-
-# Split or merge.
-RelocationKind: TypeAlias = 'Literal["split", "merge"]'
-
-
-class RelocationPlan(TypedDict):
-    """What a split or merge would do (dry run). Nothing is changed."""
-
-    blocking: list[RelocationBlocker]
-
-    conflicts: list[RelocationConflict]
-
-    kind: RelocationKind
-
-    #: Split: the root unit of the branch. Merge: the unit of the receiving tenant the merged
-    #: tenant goes under.
-    org_id: str
-
-    #: Placement (database) of the target; left out of a tenant's own view.
-    placement: NotRequired[str | None]
-
-    #: `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
-    #: blocking reasons about tables its data export leaves out are replaced by one blocker
-    #: `tenancy.relocation_withheld` (no count; `ready` stays as it was).
-    ready: bool
-
-    #: Rows that move or are copied.
-    rows: int
-
-    source: str
-
-    #: Tenant whose rows go.
-    source_tenant_id: str
-
-    #: Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
-    #: out, and `rows` then counts without them).
-    tables: list[RelocationTable]
-
-    target: str
-
-    #: Tenant that receives them (split: the new tenant, its id is the id of the branch unit).
-    target_tenant_id: str
-
-    warnings: list[RelocationWarning]
-
-
-class RelocationRequest(TypedDict):
-    """A split or merge of tenants to run (platform staff)."""
-
-    #: Only report what would happen, changing nothing. Defaults to `true`: send `false` to run.
-    dry_run: NotRequired[bool]
-
-    #: Merge: id or slug of the tenant that receives the rows.
-    into: NotRequired[str | None]
-
-    #: Split: the new tenant is a child of the source tenant. Defaults to `true`.
-    keep_parent: NotRequired[bool]
-
-    #: `split`: a branch of `tenant` becomes a tenant of its own. `merge`: `tenant` joins `into`.
-    kind: RelocationKind
-
-    #: Split: name of the new tenant.
-    name: NotRequired[str | None]
-
-    #: Split: the root unit of the branch. The new tenant gets this id.
-    org_id: NotRequired[str | None]
-
-    #: Split: placement (database) of the new tenant; it must be another database than the
-    #: source tenant's.
-    placement: NotRequired[str | None]
-
-    #: Why the data moves between tenants (contract, consent); kept with the run and in the audit
-    #: log.
-    reason: str
-
-    #: Carry out this request of a tenant (from `POST /tenant/relocation-requests`); the other
-    #: fields still apply.
-    request_id: NotRequired[str | None]
-
-    #: Split: slug of the new tenant.
-    slug: NotRequired[str | None]
-
-    #: Id or slug of the tenant whose rows go (split: the tenant with the branch; merge: the
-    #: tenant that is merged).
-    tenant: str
-
-    #: Merge: the unit of `into` that the root of the merged tenant goes under.
-    under_org: NotRequired[str | None]
-
-
-class RelocationTable(TypedDict):
-    """What happens to one table."""
-
-    #: `move` (copied to the target, then deleted from the source), `copy` (the source keeps
-    #: them too), `stay`, `drain` (due queue rows that must run first), `drop` (merge: the receiving tenant has its
-    #: own row of a table with one row per tenant, which stays; the merged tenant's rows are dropped), `combine` (merge:
-    #: the module folds the merged tenant's row into the receiving tenant's) or `custom`.
-    action: str
-
-    #: Merge: rows whose key the target already has, such as the copy made when the tenant was split. They are not
-    #: copied: the target's rows stay as they are. For a table with one row per tenant: 1 when the target has its own.
-    existing: int
-
-    #: Split, action `move`: of `rows`, those the source keeps as well because something that stays uses them (a file two
-    #: records share, a category of a unit above the branch): copied, not moved.
-    kept: int
-
-    #: The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,
-    #: `follow_leaving`, `shared_from_above`, `by_record`, `held_by`, `tenant_wide`, `one_per_tenant`, `must_be_empty`,
-    #: `handled_by` or `custom`.
-    policy: str
-
-    #: Rows concerned.
-    rows: int
-
-    #: Action `drain`: jobs waiting for a later time that go with their record and run at the target.
-    scheduled: int
-
-    table: str
-
-
-class RelocationWarning(TypedDict):
-    """Something the operator should know; it does not block."""
-
-    code: str
-
-    message: str
-
-    table: str
 
 
 class Reminders(TypedDict):
@@ -8514,8 +8296,8 @@ class SubjectConsentRequest(TypedDict):
 class SubjectDataRequest(TypedDict):
     """How to find what the other modules hold about a data subject."""
 
-    #: `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a
-    #: subject of a merged tenant). What they hold stays there. No effect for kind `contact`: its id is known, so the
+    #: `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (the
+    #: secret key it was hashed with was removed). What they hold stays there. No effect for kind `contact`: its id is known, so the
     #: modules are always asked.
     skip_modules: NotRequired[bool | None]
 
@@ -8927,8 +8709,8 @@ class Tenant(TypedDict):
     slug: str
 
     #: `provisioning`, `active`, `suspended` (every request is refused with
-    #: `403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant
-    #: is waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every
+    #: `403 tenant_suspended`), `abandoned` (provisioning never finished and the tenant
+    #: is waiting to be deleted: it can only be deleted) or `deleted` (its data was deleted; every
     #: request answers `404 tenant_not_found`).
     status: str
 
@@ -9013,27 +8795,8 @@ class TenantDomainRecord(TypedDict):
     value: str
 
 
-class TenantErasedCopy(TypedDict):
-    """A copy of the tenant's data deleted at a placement other than its own (left by a move with `keep_source`, or
-    by an aborted move).
-    """
-
-    #: Files deleted from the placement's own file storage.
-    files: int
-
-    #: Name of the placement that kept the copy.
-    placement: str
-
-    #: Rows deleted there.
-    rows: int
-
-
 class TenantErasure(TypedDict):
     """What deleting a tenant removed."""
-
-    #: Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in
-    #: `rows` and `files`.
-    copies: list[TenantErasedCopy]
 
     #: Files deleted.
     files: int
@@ -9120,94 +8883,6 @@ class TenantFeatureFlagInput(TypedDict):
     enabled: bool
 
 
-# A move of a tenant to another placement.
-TenantMove = TypedDict(
-    'TenantMove',
-    {
-        'created_at': 'str',
-        #: Why the last run stopped, when it did; running the move again resumes it.
-        'error': 'NotRequired[str | None]',
-        'finished_at': 'NotRequired[str | None]',
-        'from': 'str',
-        #: `true`: the background job gave up after its last retry (see `error`). The move stays in
-        #: `state` (the tenant may still answer `503`) until it is started again (which resumes it)
-        #: or aborted.
-        'gave_up': 'bool',
-        'id': 'str',
-        #: The tenant's data is kept at `from` after the move; becomes `false` once that copy is
-        #: deleted (`purge`, or a later move away from `from`).
-        'keep_source': 'bool',
-        #: Sum of `tables[].rows`.
-        'rows': 'int',
-        #: `copying` (the tenant answers `503`), `copied`, `switched` (the tenant works from `to`;
-        #: the old placement is being cleaned), `done` or `aborted`.
-        'state': 'str',
-        #: Rows copied per table (after `copied`).
-        'tables': 'list[TenantTableRows]',
-        'tenant_id': 'str',
-        'to': 'str',
-        'updated_at': 'str',
-    },
-)
-
-
-class TenantMoveBlocker(TypedDict):
-    """Why the move cannot run now."""
-
-    #: Stable code, the same as the error a real run would answer.
-    code: str
-
-    message: str
-
-
-# What a move would do (dry run). Nothing is changed.
-TenantMovePlan = TypedDict(
-    'TenantMovePlan',
-    {
-        #: What must be fixed first; empty when the move can run.
-        'blocking': 'list[TenantMoveBlocker]',
-        #: Files of the tenant that would be copied to the file storage of `to`. `0` in two cases:
-        #: both placements keep files in the same storage (nothing to copy), or the tenant has no
-        #: files.
-        'files': 'int',
-        #: Placement that keeps the tenant's data now.
-        'from': 'str',
-        'keep_source': 'bool',
-        #: `true` when nothing blocks the move (`blocking` is empty).
-        'ready': 'bool',
-        #: An interrupted move to `to` that a real run resumes.
-        'resumes': 'NotRequired[str | None]',
-        #: Sum of `tables[].rows`.
-        'rows': 'int',
-        #: Seconds the tenant answers `503 tenant_maintenance` before copying starts (other servers
-        #: see the move and requests in progress finish); copying takes longer for many rows.
-        'settle_seconds': 'int',
-        #: Rows of the tenant that would be copied, per table, in copy order.
-        'tables': 'list[TenantTableRows]',
-        #: Slug of the tenant.
-        'tenant': 'str',
-        'tenant_id': 'str',
-        #: Placement the data would move to.
-        'to': 'str',
-    },
-)
-
-
-class TenantMoveRequest(TypedDict):
-    """Where to move the tenant's data."""
-
-    #: Only report what the move would do, changing nothing. Defaults to `true`: send `false` to
-    #: move.
-    dry_run: NotRequired[bool]
-
-    #: Keep the tenant's data at the old placement as a backup copy (its queued jobs and events
-    #: are removed there so nothing runs twice). Defaults to `false`: the old copy is deleted.
-    keep_source: NotRequired[bool]
-
-    #: Name of the placement (database) to move the data to.
-    to: str
-
-
 class TenantPlanInput(TypedDict):
     """The plan to put a tenant on."""
 
@@ -9244,44 +8919,6 @@ class TenantPlanStatus(TypedDict):
     #: Version of this tenant's assignment (it changes each time the tenant is put on a plan): send it as it is in
     #: `If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
     version: NotRequired[str | None]
-
-
-class TenantRelocation(TypedDict):
-    """A split or merge of tenants."""
-
-    created_at: str
-
-    #: Why the last run stopped; running it again resumes it.
-    error: NotRequired[str | None]
-
-    finished_at: NotRequired[str | None]
-
-    id: str
-
-    kind: RelocationKind
-
-    org_id: NotRequired[str | None]
-
-    #: Placement of the target. A tenant's own view has only the one it asked for, until the run starts.
-    placement: NotRequired[str | None]
-
-    plan: NotRequired[RelocationPlan | None]
-
-    reason: str
-
-    source_tenant_id: str
-
-    #: `requested` (asked by the tenant, waiting for the platform staff), `planned`, `frozen`
-    #: (the tenants answer 503), `copied`, `verified`, `switched`, `cleaned`, `done` or `failed`.
-    state: str
-
-    #: Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was
-    #: resumed after a stop.
-    tables: list[TenantTableRows]
-
-    target_tenant_id: NotRequired[str | None]
-
-    updated_at: str
 
 
 class TenantSettingState(TypedDict):
@@ -9679,8 +9316,7 @@ class UpdatePurposeRequest(TypedDict):
     #: A label, like `name`.
     description: NotRequired[str | None]
 
-    #: A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before
-    #: merging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same
+    #: A new key, 1 to 100 lowercase letters, digits, `_` or `.`: only for a purpose turned off (or turned off in the same
     #: request). Modules that ask by the old key get `privacy.purpose_not_found` afterwards. Every consent stops
     #: counting: publish a new notice version, then ask again.
     key: NotRequired[str | None]

@@ -561,84 +561,6 @@
     {
       "arguments": [
         {
-          "multiple": false,
-          "name": "--dry-run",
-          "required": false,
-          "takes_value": false
-        },
-        {
-          "multiple": false,
-          "name": "--into",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--reason",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--resume",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--under-org",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "index": 1,
-          "multiple": false,
-          "name": "<tenant>",
-          "required": false,
-          "takes_value": true
-        }
-      ],
-      "path": "tenant merge"
-    },
-    {
-      "arguments": [
-        {
-          "multiple": false,
-          "name": "--abort",
-          "required": false,
-          "takes_value": false
-        },
-        {
-          "multiple": false,
-          "name": "--dry-run",
-          "required": false,
-          "takes_value": false
-        },
-        {
-          "multiple": false,
-          "name": "--keep-source",
-          "required": false,
-          "takes_value": false
-        },
-        {
-          "multiple": false,
-          "name": "--to",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "index": 1,
-          "multiple": false,
-          "name": "<tenant>",
-          "required": true,
-          "takes_value": true
-        }
-      ],
-      "path": "tenant move"
-    },
-    {
-      "arguments": [
-        {
           "index": 1,
           "multiple": false,
           "name": "<tenant>",
@@ -651,24 +573,6 @@
     {
       "arguments": [
         {
-          "multiple": false,
-          "name": "--placement",
-          "required": true,
-          "takes_value": true
-        },
-        {
-          "index": 1,
-          "multiple": false,
-          "name": "<tenant>",
-          "required": true,
-          "takes_value": true
-        }
-      ],
-      "path": "tenant purge-copy"
-    },
-    {
-      "arguments": [
-        {
           "index": 1,
           "multiple": false,
           "name": "<tenant>",
@@ -677,30 +581,6 @@
         }
       ],
       "path": "tenant read-only"
-    },
-    {
-      "arguments": [
-        {
-          "index": 1,
-          "multiple": false,
-          "name": "<id>",
-          "required": true,
-          "takes_value": true
-        }
-      ],
-      "path": "tenant relocation-cancel"
-    },
-    {
-      "arguments": [
-        {
-          "index": 1,
-          "multiple": false,
-          "name": "<id>",
-          "required": true,
-          "takes_value": true
-        }
-      ],
-      "path": "tenant relocation-status"
     },
     {
       "arguments": [
@@ -741,66 +621,6 @@
         }
       ],
       "path": "tenant show"
-    },
-    {
-      "arguments": [
-        {
-          "multiple": false,
-          "name": "--dry-run",
-          "required": false,
-          "takes_value": false
-        },
-        {
-          "multiple": false,
-          "name": "--name",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--no-keep-parent",
-          "required": false,
-          "takes_value": false
-        },
-        {
-          "multiple": false,
-          "name": "--org",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--placement",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--reason",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--resume",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "multiple": false,
-          "name": "--slug",
-          "required": false,
-          "takes_value": true
-        },
-        {
-          "index": 1,
-          "multiple": false,
-          "name": "<tenant>",
-          "required": false,
-          "takes_value": true
-        }
-      ],
-      "path": "tenant split"
     },
     {
       "arguments": [

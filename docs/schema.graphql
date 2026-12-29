@@ -1356,7 +1356,7 @@ type ChildTenantResponse {
 	parent_id: ID
 	slug: String
 	"""
-	`provisioning`, `active`, `suspended`, `maintenance` or `moving`.
+	`provisioning`, `active` or `suspended`.
 	"""
 	status: String
 }
@@ -7778,31 +7778,6 @@ type Mutation {
 		idempotency_key: String!
 	): Import
 	"""
-	Cancel a split or merge of tenants.
-	
-	Requires `kernel.tenants.relocate` and an account of the platform tenant. Possible until the run switches the tenants (a merge: until
-	its rows are in the receiving tenant): what was already copied is deleted, the tenants work again as before, and the
-	run is `failed` with `tenancy.relocation_cancelled` in `error`. When the target could not be reached, `error` says that copied
-	rows may remain there: cancel the same run again to delete them; for any other run that already failed, nothing changes.
-	An AI agent's call waits for a person's approval (202, see `x-approval`).
-	
-	REST: `POST /api/v1/kernel/relocations/{id}/cancel`. Permission: `kernel.tenants.relocate`.
-	"""
-	kernel_cancel_relocation(
-		"""
-		Id of the split / merge.
-		"""
-		id: ID!,
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,
-		"""
-		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
-		"""
-		approval: ID
-	): TenantRelocation
-	"""
 	Cancel a data export of a tenant.
 	
 	Same permissions as `POST /tenants/{id}/exports`, and only the person who asked for the export or
@@ -8117,11 +8092,11 @@ type Mutation {
 	Delete a tenant and its data for good.
 	
 	Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The
-	tenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`; a tenant merged
-	into another or never provisioned can be deleted as it is); export its data
+	tenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`; a tenant never
+	provisioned can be deleted as it is); export its data
 	before if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant in its database
-	and every file of it is deleted, except the tables modules must keep (accounting records); the
-	copies earlier moves left at other placements are deleted too; its domains are released. The tenant stays listed with status `deleted`, and every request to it
+	and every file of it is deleted, except the tables modules must keep (accounting records); its
+	domains are released. The tenant stays listed with status `deleted`, and every request to it
 	answers `404 tenant_not_found`.
 	
 	An AI agent's call waits for a person's approval (202, see `x-approval`).
@@ -8161,34 +8136,6 @@ type Mutation {
 		idempotency_key: String!
 	): Sandbox
 	"""
-	Move a tenant to another placement.
-	
-	Requires `kernel.tenants.move` and an account of the platform tenant (not one entered with
-	`Autoxide-Tenant`). With `dry_run` (the default) nothing changes: the answer lists what blocks
-	the move and the rows of the tenant that would be copied. With `"dry_run": false` the tenant
-	answers `503 tenant_maintenance` while a background job copies its data, switches it to the new
-	placement and deletes the old copy; follow it at the `Location` of the answer. Sending the same
-	move again resumes one that stopped half-way.
-	
-	An AI agent's call waits for a person's approval (202, see `x-approval`).
-	
-	REST: `POST /api/v1/kernel/tenants/{id}/move`. Permission: `kernel.tenants.move`.
-	"""
-	kernel_move_tenant(
-		"""
-		Id or slug of the tenant.
-		"""
-		id: String!,
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,
-		"""
-		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
-		"""
-		approval: ID,		input: TenantMoveRequestInput!
-	): TenantMovePlan
-	"""
 	Reject an agent's command.
 	
 	A person holding every one of the command's permissions the agent holds, at least as widely as the agent that
@@ -8207,30 +8154,6 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: RejectRequestInput!
 	): ApprovalRequest
-	"""
-	Split a tenant or merge tenants.
-	
-	Requires `kernel.tenants.relocate` and an account of the platform tenant. With `dry_run` (the
-	default) nothing changes: the answer lists what blocks, the conflicts (rows pointing across the
-	boundary, unique values the target already has) and the rows of every table. With
-	`"dry_run": false` the tenants answer `503 tenant_maintenance` while a background job copies the
-	rows (keeping their ids), checks them, switches the tenants and cleans the source; follow it at
-	the `Location` of the answer. Source and target must be two databases.
-	
-	An AI agent's call waits for a person's approval (202, see `x-approval`).
-	
-	REST: `POST /api/v1/kernel/relocations`. Permission: `kernel.tenants.relocate`.
-	"""
-	kernel_relocate_tenant(
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,
-		"""
-		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
-		"""
-		approval: ID,		input: RelocationRequestInput!
-	): RelocationPlan
 	"""
 	Remove a domain from this tenant.
 	
@@ -8302,20 +8225,6 @@ type Mutation {
 		"""
 		approval: ID
 	): Boolean
-	"""
-	Ask for a split or merge of your tenant.
-	
-	Requires `kernel.relocations.request`. Nothing changes: the request goes to the work inbox of
-	the platform staff, who check it and run it (or not). Follow it at the `Location` of the answer.
-	
-	REST: `POST /api/v1/kernel/tenant/relocation-requests`. Permission: `kernel.relocations.request`.
-	"""
-	kernel_request_relocation(
-		"""
-		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
-		"""
-		idempotency_key: String!,		input: RelocationAskInput!
-	): TenantRelocation
 	"""
 	Export all the data of a tenant.
 	
@@ -8468,7 +8377,7 @@ type Mutation {
 	Requires `kernel.plans.manage` and an account of the platform tenant. Replaces the tenant's plan and its own
 	levels (`limits`, replacing the plan's for the keys listed), then counts what the tenant already uses. Takes
 	effect at once on this server, on the others within `AUTOXIDE_TENANCY_CACHE_SECONDS`. The platform tenant
-	cannot be put on a plan, nor a tenant that is deleted, merged into another or set aside to be deleted.
+	cannot be put on a plan, nor a tenant that is deleted or set aside to be deleted.
 	
 	REST: `PUT /api/v1/kernel/tenants/{id}/plan`. Permission: `kernel.plans.manage`.
 	"""
@@ -8590,7 +8499,7 @@ type Mutation {
 	
 	Requires `kernel.tenants.manage` and an account of the platform tenant. A suspended tenant
 	answers every request with `403 tenant_suspended` (other servers see the change within
-	`AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted or merged
+	`AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted
 	tenant cannot be changed (final status); only an `active` or `suspended` tenant changes status by
 	hand (a provisioning tenant becomes active only once provisioned, or can be deleted as it is).
 	
@@ -9242,10 +9151,9 @@ type Mutation {
 	`List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
 	mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
 	recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
-	no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. After a split or a
-	merge of that tenant it applies at every tenant that has the account. Works while the
-	tenant is read-only: a person may refuse mail at any time. Only POST: a link
-	scanner that GETs the address unsubscribes nobody.
+	no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Works while the
+	tenant is read-only: a person may refuse mail at any time. Only POST: a link scanner that GETs the address
+	unsubscribes nobody.
 	
 	REST: `POST /api/v1/notifications/public/unsubscribe/{token}`.
 	"""
@@ -10820,8 +10728,8 @@ input NoticeRequestInput {
 	`true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so
 	consents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier
 	consents keep counting, unless the key changed after the previous version (then the stored `reconsent` is
-	`true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a
-	merged tenant, or changes `legal_basis`.
+	`true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use was published by
+	another tenant (`inherited`), or changes `legal_basis`.
 	"""
 	reconsent: Boolean
 	sensitive: Boolean
@@ -12804,7 +12712,7 @@ type PurposeResponse {
 	etag: String
 	id: ID
 	"""
-	The notice in use was published by a tenant that was merged into this one: publish your own notice version
+	The notice in use was published by another tenant, and names it as the controller: publish your own notice version
 	before asking for consent.
 	"""
 	inherited: Boolean
@@ -14955,37 +14863,6 @@ type Query {
 		count: Boolean
 	): ActivityItemConnection
 	"""
-	Get a split or merge of tenants.
-	
-	Requires `kernel.tenants.read` and an account of the platform tenant. `state` goes `planned` →
-	`frozen` → `copied` → `verified` → `switched` → `cleaned` → `done` (or `failed`); `error` tells
-	why a run stopped (the job runs it again; once it is out of tries, a run that has not switched the tenants ends as
-	`failed` and they work again).
-	
-	REST: `GET /api/v1/kernel/relocations/{id}`. Permission: `kernel.tenants.read`.
-	"""
-	kernel_get_relocation(
-		"""
-		Id of the split or merge.
-		"""
-		id: ID!
-	): TenantRelocation
-	"""
-	Get a request of your tenant.
-	
-	Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it. Tables your
-	tenant may not see (those its data export leaves out and the tables that follow them) and the job / event
-	queues are left out (no row count, conflict or warning about them).
-	
-	REST: `GET /api/v1/kernel/tenant/relocation-requests/{id}`. Permission: `kernel.relocations.request`.
-	"""
-	kernel_get_relocation_request(
-		"""
-		Id of the request.
-		"""
-		id: ID!
-	): TenantRelocation
-	"""
 	Get a tenant.
 	
 	Requires `kernel.tenants.read` and an account of the platform tenant.
@@ -15015,24 +14892,6 @@ type Query {
 		"""
 		export_id: ID!
 	): TenantExport
-	"""
-	Get a move of a tenant.
-	
-	Requires `kernel.tenants.read` and an account of the platform tenant. `state` goes `copying` →
-	`copied` → `switched` → `done` (or `aborted`); `error` tells why a run stopped.
-	
-	REST: `GET /api/v1/kernel/tenants/{id}/moves/{move_id}`. Permission: `kernel.tenants.read`.
-	"""
-	kernel_get_tenant_move(
-		"""
-		Id or slug of the tenant.
-		"""
-		id: String!,
-		"""
-		Id of the move.
-		"""
-		move_id: ID!
-	): TenantMove
 	"""
 	Get a tenant's plan and usage.
 	
@@ -15937,8 +15796,8 @@ type Query {
 		"""
 		count: Boolean,
 		"""
-		Only tenants in this state: `provisioning`, `active`, `suspended`, `maintenance`, `moving`,
-		`abandoned`, `merged` or `deleted`.
+		Only tenants in this state: `provisioning`, `active`, `suspended`, `abandoned` or
+		`deleted`.
 		"""
 		status: String,
 		"""
@@ -17790,229 +17649,6 @@ type RelationInfo {
 }
 
 """
-What a tenant asks the platform staff to do.
-"""
-input RelocationAskInput {
-	"""
-	Merge: id or slug of the tenant to join.
-	"""
-	into: String
-	"""
-	`split`: a branch of your tenant becomes a tenant of its own. `merge`: your tenant joins
-	`into`.
-	"""
-	kind: String!
-	"""
-	Split: wished name of the new tenant.
-	"""
-	name: String
-	"""
-	Split: the root unit of the branch.
-	"""
-	org_id: ID
-	"""
-	Split: wished placement (database), if the platform offers a choice.
-	"""
-	placement: String
-	"""
-	Why (contract, consent of the people whose data moves).
-	"""
-	reason: String!
-	"""
-	Split: wished slug of the new tenant.
-	"""
-	slug: String
-	"""
-	Merge: the unit of `into` to go under.
-	"""
-	under_org: ID
-}
-
-"""
-Something that blocks a split or merge.
-"""
-type RelocationBlocker {
-	"""
-	Stable code, the same as the error a real run would answer.
-	"""
-	code: String
-	message: String
-}
-
-"""
-Rows that cannot move as they are: a reference across the boundary or a unique value taken in
-the target.
-"""
-type RelocationConflict {
-	"""
-	`reference` (a row that stays points to a row that goes, or the other way), `unique` (the
-	target tenant, or for a value unique across tenants any row of the target database, already has the value),
-	`one_per_tenant` (both tenants have their row of a table with one row per tenant, not declared as such),
-	`taken` (another tenant of the target database holds the primary key) or a code of the module.
-	"""
-	code: String
-	"""
-	Rows in conflict.
-	"""
-	count: Int64
-	message: String
-	"""
-	Keys of the first rows in conflict (at most 20).
-	"""
-	rows: [String]
-	table: String
-}
-
-"""
-What a split or merge would do (dry run). Nothing is changed.
-"""
-type RelocationPlan {
-	blocking: [RelocationBlocker]
-	conflicts: [RelocationConflict]
-	kind: String
-	"""
-	Split: the root unit of the branch. Merge: the unit of the receiving tenant the merged
-	tenant goes under.
-	"""
-	org_id: ID
-	"""
-	Placement (database) of the target; left out of a tenant's own view.
-	"""
-	placement: String
-	"""
-	`true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
-	blocking reasons about tables its data export leaves out are replaced by one blocker
-	`tenancy.relocation_withheld` (no count; `ready` stays as it was).
-	"""
-	ready: Boolean
-	"""
-	Rows that move or are copied.
-	"""
-	rows: Int64
-	source: String
-	"""
-	Tenant whose rows go.
-	"""
-	source_tenant_id: ID
-	"""
-	Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
-	out, and `rows` then counts without them).
-	"""
-	tables: [RelocationTable]
-	target: String
-	"""
-	Tenant that receives them (split: the new tenant, its id is the id of the branch unit).
-	"""
-	target_tenant_id: ID
-	warnings: [RelocationWarning]
-}
-
-"""
-A split or merge of tenants to run (platform staff).
-"""
-input RelocationRequestInput {
-	"""
-	Only report what would happen, changing nothing. Defaults to `true`: send `false` to run.
-	"""
-	dry_run: Boolean
-	"""
-	Merge: id or slug of the tenant that receives the rows.
-	"""
-	into: String
-	"""
-	Split: the new tenant is a child of the source tenant. Defaults to `true`.
-	"""
-	keep_parent: Boolean
-	"""
-	`split`: a branch of `tenant` becomes a tenant of its own. `merge`: `tenant` joins `into`.
-	"""
-	kind: String!
-	"""
-	Split: name of the new tenant.
-	"""
-	name: String
-	"""
-	Split: the root unit of the branch. The new tenant gets this id.
-	"""
-	org_id: ID
-	"""
-	Split: placement (database) of the new tenant; it must be another database than the
-	source tenant's.
-	"""
-	placement: String
-	"""
-	Why the data moves between tenants (contract, consent); kept with the run and in the audit
-	log.
-	"""
-	reason: String!
-	"""
-	Carry out this request of a tenant (from `POST /tenant/relocation-requests`); the other
-	fields still apply.
-	"""
-	request_id: ID
-	"""
-	Split: slug of the new tenant.
-	"""
-	slug: String
-	"""
-	Id or slug of the tenant whose rows go (split: the tenant with the branch; merge: the
-	tenant that is merged).
-	"""
-	tenant: String!
-	"""
-	Merge: the unit of `into` that the root of the merged tenant goes under.
-	"""
-	under_org: ID
-}
-
-"""
-What happens to one table.
-"""
-type RelocationTable {
-	"""
-	`move` (copied to the target, then deleted from the source), `copy` (the source keeps
-	them too), `stay`, `drain` (due queue rows that must run first), `drop` (merge: the receiving tenant has its
-	own row of a table with one row per tenant, which stays; the merged tenant's rows are dropped), `combine` (merge:
-	the module folds the merged tenant's row into the receiving tenant's) or `custom`.
-	"""
-	action: String
-	"""
-	Merge: rows whose key the target already has, such as the copy made when the tenant was split. They are not
-	copied: the target's rows stay as they are. For a table with one row per tenant: 1 when the target has its own.
-	"""
-	existing: Int64
-	"""
-	Split, action `move`: of `rows`, those the source keeps as well because something that stays uses them (a file two
-	records share, a category of a unit above the branch): copied, not moved.
-	"""
-	kept: Int64
-	"""
-	The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,
-	`follow_leaving`, `shared_from_above`, `by_record`, `held_by`, `tenant_wide`, `one_per_tenant`, `must_be_empty`,
-	`handled_by` or `custom`.
-	"""
-	policy: String
-	"""
-	Rows concerned.
-	"""
-	rows: Int64
-	"""
-	Action `drain`: jobs waiting for a later time that go with their record and run at the target.
-	"""
-	scheduled: Int64
-	table: String
-}
-
-"""
-Something the operator should know; it does not block.
-"""
-type RelocationWarning {
-	code: String
-	message: String
-	table: String
-}
-
-"""
 How long before a deadline the reminder event is sent.
 """
 type Reminders {
@@ -19367,8 +19003,8 @@ How to find what the other modules hold about a data subject.
 """
 input SubjectDataRequestInput {
 	"""
-	`true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a
-	subject of a merged tenant). What they hold stays there. No effect for kind `contact`: its id is known, so the
+	`true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (the
+	secret key it was hashed with was removed). What they hold stays there. No effect for kind `contact`: its id is known, so the
 	modules are always asked.
 	"""
 	skip_modules: Boolean
@@ -19972,8 +19608,8 @@ type Tenant {
 	slug: String
 	"""
 	`provisioning`, `active`, `suspended` (every request is refused with
-	`403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant
-	is waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every
+	`403 tenant_suspended`), `abandoned` (provisioning never finished and the tenant
+	is waiting to be deleted: it can only be deleted) or `deleted` (its data was deleted; every
 	request answers `404 tenant_not_found`).
 	"""
 	status: String
@@ -20126,33 +19762,9 @@ type TenantEdge {
 }
 
 """
-A copy of the tenant's data deleted at a placement other than its own (left by a move with `keep_source`, or
-by an aborted move).
-"""
-type TenantErasedCopy {
-	"""
-	Files deleted from the placement's own file storage.
-	"""
-	files: Int64
-	"""
-	Name of the placement that kept the copy.
-	"""
-	placement: String
-	"""
-	Rows deleted there.
-	"""
-	rows: Int64
-}
-
-"""
 What deleting a tenant removed.
 """
 type TenantErasure {
-	"""
-	Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in
-	`rows` and `files`.
-	"""
-	copies: [TenantErasedCopy]
 	"""
 	Files deleted.
 	"""
@@ -20274,129 +19886,6 @@ input TenantFeatureFlagInputInput {
 }
 
 """
-A move of a tenant to another placement.
-"""
-type TenantMove {
-	created_at: String
-	"""
-	Why the last run stopped, when it did; running the move again resumes it.
-	"""
-	error: String
-	finished_at: String
-	from: String
-	"""
-	`true`: the background job gave up after its last retry (see `error`). The move stays in
-	`state` (the tenant may still answer `503`) until it is started again (which resumes it)
-	or aborted.
-	"""
-	gave_up: Boolean
-	id: ID
-	"""
-	The tenant's data is kept at `from` after the move; becomes `false` once that copy is
-	deleted (`purge`, or a later move away from `from`).
-	"""
-	keep_source: Boolean
-	"""
-	Sum of `tables[].rows`.
-	"""
-	rows: Int64
-	"""
-	`copying` (the tenant answers `503`), `copied`, `switched` (the tenant works from `to`;
-	the old placement is being cleaned), `done` or `aborted`.
-	"""
-	state: String
-	"""
-	Rows copied per table (after `copied`).
-	"""
-	tables: [TenantTableRows]
-	tenant_id: ID
-	to: String
-	updated_at: String
-}
-
-"""
-Why the move cannot run now.
-"""
-type TenantMoveBlocker {
-	"""
-	Stable code, the same as the error a real run would answer.
-	"""
-	code: String
-	message: String
-}
-
-"""
-What a move would do (dry run). Nothing is changed.
-"""
-type TenantMovePlan {
-	"""
-	What must be fixed first; empty when the move can run.
-	"""
-	blocking: [TenantMoveBlocker]
-	"""
-	Files of the tenant that would be copied to the file storage of `to`. `0` in two cases:
-	both placements keep files in the same storage (nothing to copy), or the tenant has no
-	files.
-	"""
-	files: Int64
-	"""
-	Placement that keeps the tenant's data now.
-	"""
-	from: String
-	keep_source: Boolean
-	"""
-	`true` when nothing blocks the move (`blocking` is empty).
-	"""
-	ready: Boolean
-	"""
-	An interrupted move to `to` that a real run resumes.
-	"""
-	resumes: ID
-	"""
-	Sum of `tables[].rows`.
-	"""
-	rows: Int64
-	"""
-	Seconds the tenant answers `503 tenant_maintenance` before copying starts (other servers
-	see the move and requests in progress finish); copying takes longer for many rows.
-	"""
-	settle_seconds: Int64
-	"""
-	Rows of the tenant that would be copied, per table, in copy order.
-	"""
-	tables: [TenantTableRows]
-	"""
-	Slug of the tenant.
-	"""
-	tenant: String
-	tenant_id: ID
-	"""
-	Placement the data would move to.
-	"""
-	to: String
-}
-
-"""
-Where to move the tenant's data.
-"""
-input TenantMoveRequestInput {
-	"""
-	Only report what the move would do, changing nothing. Defaults to `true`: send `false` to
-	move.
-	"""
-	dry_run: Boolean
-	"""
-	Keep the tenant's data at the old placement as a backup copy (its queued jobs and events
-	are removed there so nothing runs twice). Defaults to `false`: the old copy is deleted.
-	"""
-	keep_source: Boolean
-	"""
-	Name of the placement (database) to move the data to.
-	"""
-	to: String!
-}
-
-"""
 The plan to put a tenant on.
 """
 input TenantPlanInputInput {
@@ -20442,40 +19931,6 @@ type TenantPlanStatus {
 	`If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
 	"""
 	version: String
-}
-
-"""
-A split or merge of tenants.
-"""
-type TenantRelocation {
-	created_at: String
-	"""
-	Why the last run stopped; running it again resumes it.
-	"""
-	error: String
-	finished_at: String
-	id: ID
-	kind: String
-	org_id: ID
-	"""
-	Placement of the target. A tenant's own view has only the one it asked for, until the run starts.
-	"""
-	placement: String
-	plan: RelocationPlan
-	reason: String
-	source_tenant_id: ID
-	"""
-	`requested` (asked by the tenant, waiting for the platform staff), `planned`, `frozen`
-	(the tenants answer 503), `copied`, `verified`, `switched`, `cleaned`, `done` or `failed`.
-	"""
-	state: String
-	"""
-	Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was
-	resumed after a stop.
-	"""
-	tables: [TenantTableRows]
-	target_tenant_id: ID
-	updated_at: String
 }
 
 """
@@ -21110,8 +20565,7 @@ input UpdatePurposeRequestInput {
 	"""
 	description: String
 	"""
-	A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before
-	merging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same
+	A new key, 1 to 100 lowercase letters, digits, `_` or `.`: only for a purpose turned off (or turned off in the same
 	request). Modules that ask by the old key get `privacy.purpose_not_found` afterwards. Every consent stops
 	counting: publish a new notice version, then ask again.
 	"""

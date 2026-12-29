@@ -399,7 +399,7 @@ async fn khach_da_bo_khong_con_giu_goi() {
             .await
             .unwrap();
         assert_eq!(refused.json()["code"], "plan_in_use");
-        // Khách đã bỏ không nhận gói mới.
+        // Khách đã bỏ (chỉ còn chờ xoá hẳn) không nhận gói mới.
         let assign = app
             .request(autoxide_testkit::http::Method::PUT, "/api/v1/kernel/tenants/b1/plan")
             .token(PLATFORM)
@@ -407,7 +407,7 @@ async fn khach_da_bo_khong_con_giu_goi() {
             .send()
             .await
             .unwrap();
-        assert_eq!(assign.json()["code"], "tenant_not_found");
+        assert_eq!(assign.json()["code"], "tenant_status_final");
         // Sandbox bị xoá: xoá gói của khách đã bỏ được, dòng gán gói của nó đi theo.
         sql("UPDATE kernel_tenants SET status = 'deleted' WHERE slug = 'b2' AND sandbox_of = :origin").await;
         send(&app, "DELETE", "/api/v1/kernel/plans/one", None).await;
@@ -568,11 +568,9 @@ async fn khach_da_di_hay_bo_do_khong_nhan_goi_ke_ca_khi_ban_doc_tre() {
         }
         write.commit().await.unwrap();
 
-        for (slug, code, expected) in [
-            ("b1", 409, "tenant_status_final"),
-            ("b2", 404, "tenant_not_found"),
-            ("b3", 404, "tenant_not_found"),
-        ] {
+        for (slug, code, expected) in
+            [("b1", 409, "tenant_status_final"), ("b2", 404, "tenant_not_found")]
+        {
             let answer = app
                 .request(
                     autoxide_testkit::http::Method::PUT,

@@ -404,7 +404,7 @@ impl AuditService {
         if let Some(request_id) = filter.request_id {
             all = all.with(AuditEntry::REQUEST_ID.eq(Some(request_id)));
         }
-        // `id` là UUIDv7 sinh gần lúc `occurred_at` (outbox gán khi ghi event; dời khách giữ nguyên cả hai): khoảng
+        // `id` là UUIDv7 sinh gần lúc `occurred_at` (outbox gán khi ghi event): khoảng
         // khoảng `id` nới `ID_TIME_SLACK` mỗi bên cho index `(tenant_id, id)` — cùng index sắp trang — tìm khoảng, còn so
         // `occurred_at` giữ kết quả đúng tới từng micro giây.
         if let Some(from) = filter.from {

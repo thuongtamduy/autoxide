@@ -255,9 +255,9 @@ async fn bang_khong_xuat_phai_cua_chinh_module() {
             }
         }
         let db = connect(database).await;
-        Modules::new(vec![Box::new(Hides("shop_private"))]).unwrap().start(&db).unwrap();
+        Modules::new(vec![Box::new(Hides("shop_jobs"))]).unwrap().start(&db).unwrap();
 
-        for other in ["billing_invoices", "shop_extra_rows", "shop_privat"] {
+        for other in ["billing_invoices", "shop_extra_rows", "shop_job"] {
             let mut modules = Modules::new(vec![Box::new(Hides(other))]).unwrap();
             let error = modules.start(&db).unwrap_err().to_string();
             assert!(

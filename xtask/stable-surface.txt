@@ -256,11 +256,6 @@ autoxide_kernel::tenancy::OrgId
 autoxide_kernel::tenancy::OrgTree
 autoxide_kernel::tenancy::root_of
 autoxide_kernel::tenancy::RequestDomain
-# Bảng của module đi theo thế nào khi tách / gộp khách (`Manifest::relocation`). `Relocation::{table, custom, handled_by,
-# merge_remap}` cùng các kiểu của chúng vẫn thử nghiệm (`unstable::tenancy`).
-autoxide_kernel::tenancy::Relocation
-autoxide_kernel::tenancy::OnSplit
-autoxide_kernel::tenancy::CombineRow
 autoxide_kernel::tenancy::TenantSeed
 autoxide_kernel::tenancy::TenantSetting
 autoxide_kernel::tenancy::TenantSettings
@@ -271,12 +266,11 @@ autoxide_kernel::tenancy::SettingGuard
 autoxide_kernel::tenancy::ProposedSetting
 autoxide_kernel::tenancy::SettingChanged
 # Link trong thư: token mang khách, tìm khách từ token (`TenantDirectory` ở bản dựng mặc định chỉ có
-# `resolve_link_token`, `link_tenants` và `ensure_writable`; các cửa rộng hơn sau feature `unstable`), link theo tên miền của khách.
+# `resolve_link_token` và `ensure_writable`; các cửa rộng hơn sau feature `unstable`), link theo tên miền của khách.
 autoxide_kernel::tenancy::link_token
 autoxide_kernel::tenancy::split_link_token
 autoxide_kernel::tenancy::OptionalTenant
 autoxide_kernel::tenancy::TenantDirectory
-autoxide_kernel::tenancy::LinkTenants
 autoxide_kernel::tenancy::SiteLinks
 
 # Người gọi và phạm vi đơn vị mà kernel đưa cho nguồn tìm kiếm / số liệu tổng quan.
@@ -412,7 +406,6 @@ autoxide_testkit::ColumnSnapshot
 autoxide_testkit::IndexSnapshot
 autoxide_testkit::schema_ownership_violations
 autoxide_testkit::schema_tenancy_violations
-autoxide_testkit::relocation_violations
 autoxide_testkit::module_openapi
 autoxide_testkit::check_openapi_snapshot
 # Đồ giả của hợp đồng ổn định `tenancy::TenantSettings`, `mail::Mailer`.

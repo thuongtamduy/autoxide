@@ -51,17 +51,16 @@ pub trait AccountLockOut: Send + Sync {
 /// 1. it has an account, in any tenant;
 /// 2. its **last** account was deleted, which is on record, and it has none left;
 /// 3. unknown: nothing on record says so. The id never was an account (typed by staff, imported), the tenant that had the
-///    account, or one of the two it had since a split, was erased, or a database was restored from an older backup.
+///    account, or one of the two it had since a 0.9 release split a tenant, was erased, or a database was restored from an older backup.
 #[async_trait::async_trait]
 pub trait AccountPresence: Send + Sync {
     /// Which of `user_ids` deleted their account, in a way that counts for the data of `tenant`, and have none left in any
     /// tenant of the installation. An id nothing is known about is never among them. A deletion counts
     ///
-    /// - for the tenant that carried it out, over what it held then: not over what a merge brought it later;
-    /// - for a tenant split off after the deletion, which holds a part of that data;
+    /// - for the tenant that carried it out, over what it held then;
     /// - when the account was one of staff, for the tenants its people may work in: those below its own, its sandboxes, and
-    ///   every tenant for platform staff. Not for a tenant whose data was once together with that of the account's tenant (one
-    ///   was split off from the other, or both hold a part of a third tenant): the two are separate controllers since then,
+    ///   every tenant for platform staff. Not between two tenants that a 0.9 release split or merged
+    ///   ([`TenantDirectory::data_shared_until`](crate::tenancy::TenantDirectory::data_shared_until)): the two are separate controllers since then,
     ///   and nothing tells what came along from what the person did there (unless the account is newer than that).
     ///
     /// Only the deletion of their last account counts: whoever dropped one of two accounts and went on working here with the other did

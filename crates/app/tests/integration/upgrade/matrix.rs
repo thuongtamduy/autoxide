@@ -11,10 +11,11 @@
 use super::*;
 
 /// Khoá gốc chỉ cho test (chế độ `multi` bắt buộc có).
-const SECRET_KEY: &str = "dGVzdC1vbmx5LXNlY3JldC1rZXktZm9yLXVwZ3JhZGUtdGVzdHMtMDEyMzQ1Njc4OQ";
+pub(super) const SECRET_KEY: &str =
+    "dGVzdC1vbmx5LXNlY3JldC1rZXktZm9yLXVwZ3JhZGUtdGVzdHMtMDEyMzQ1Njc4OQ";
 
 /// Binary của bản trước; `None` (test in "skipped" rồi qua) khi chưa đặt binary hay nó không phải bản ngay trước.
-fn previous_binary() -> Option<PathBuf> {
+pub(super) fn previous_binary() -> Option<PathBuf> {
     let Some(binary) = std::env::var_os(BINARY_VARIABLE).map(PathBuf::from) else {
         eprintln!("skipped: set {BINARY_VARIABLE} (cargo xtask upgrade-test does it)");
         return None;
@@ -26,10 +27,10 @@ fn previous_binary() -> Option<PathBuf> {
     Some(binary)
 }
 
-type Variables = Vec<(String, String)>;
+pub(super) type Variables = Vec<(String, String)>;
 
 /// Cấu hình của bản cũ và của bản mới (cùng database; module mặc định `official` ở cả hai bản: module mẫu thuộc nó).
-fn environments(
+pub(super) fn environments(
     binary: &Path,
     directory: &Path,
     database_url: &str,
@@ -49,7 +50,7 @@ fn environments(
 }
 
 /// Địa chỉ database của test: SQLite là file trong thư mục dữ liệu chung (hai bản cùng thấy).
-fn database_url(test: &TestDatabase) -> String {
+pub(super) fn database_url(test: &TestDatabase) -> String {
     match test.backend() {
         DatabaseBackend::Sqlite => "sqlite://data/autoxide.sqlite".to_owned(),
         DatabaseBackend::Postgres => test.url().to_owned(),
@@ -57,7 +58,7 @@ fn database_url(test: &TestDatabase) -> String {
 }
 
 /// `upgrade --json` của bản mới; trả báo cáo, đòi `done` hay `up_to_date` (giữa hai bản có thể không có migration).
-fn upgrade(directory: &Path, environment: &[(String, String)], extra: &[&str]) -> Value {
+pub(super) fn upgrade(directory: &Path, environment: &[(String, String)], extra: &[&str]) -> Value {
     let mut arguments = vec!["upgrade", "--json"];
     arguments.extend_from_slice(extra);
     let output = current(directory, environment, &arguments);

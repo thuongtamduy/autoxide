@@ -155,7 +155,7 @@ impl<'a> TestAppBuilder<'a> {
     }
 
     /// Adds a `dedicated` placement named `name` on one more empty database of the same kind (cleaned up with
-    /// the test), with no tenant yet — e.g. a target to move a tenant to. Turns on multi-tenant mode.
+    /// the test), with no tenant yet — e.g. to create one on. Turns on multi-tenant mode.
     pub fn placement(mut self, name: &str) -> Self {
         self.multi = true;
         self.placements.push(name.to_owned());

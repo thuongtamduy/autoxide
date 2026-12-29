@@ -769,7 +769,7 @@ export type ChildTenantResponse = {
   /** The tenant right above it (this tenant for a direct child). */
   parent_id: string;
   slug: string;
-  /** `provisioning`, `active`, `suspended`, `maintenance` or `moving`. */
+  /** `provisioning`, `active` or `suspended`. */
   status: string;
 };
 
@@ -3562,7 +3562,7 @@ export type Data_PurposeResponse = {
     etag: string;
     id: string;
     /**
-     * The notice in use was published by a tenant that was merged into this one: publish your own notice version
+     * The notice in use was published by another tenant, and names it as the controller: publish your own notice version
      * before asking for consent.
      */
     inherited: boolean;
@@ -3648,43 +3648,6 @@ export type Data_RegistrationResponse = {
      * when it already had one, a notice to sign in or reset the password.
      */
     email: string;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_RelocationPlan = {
-  /** What a split or merge would do (dry run). Nothing is changed. */
-  data: {
-    blocking: RelocationBlocker[];
-    conflicts: RelocationConflict[];
-    kind: RelocationKind;
-    /**
-     * Split: the root unit of the branch. Merge: the unit of the receiving tenant the merged
-     * tenant goes under.
-     */
-    org_id: string;
-    /** Placement (database) of the target; left out of a tenant's own view. */
-    placement?: string | null;
-    /**
-     * `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
-     * blocking reasons about tables its data export leaves out are replaced by one blocker
-     * `tenancy.relocation_withheld` (no count; `ready` stays as it was).
-     */
-    ready: boolean;
-    /** Rows that move or are copied. */
-    rows: number;
-    source: string;
-    /** Tenant whose rows go. */
-    source_tenant_id: string;
-    /**
-     * Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
-     * out, and `rows` then counts without them).
-     */
-    tables: RelocationTable[];
-    target: string;
-    /** Tenant that receives them (split: the new tenant, its id is the id of the branch unit). */
-    target_tenant_id: string;
-    warnings: RelocationWarning[];
   };
 };
 
@@ -4205,8 +4168,8 @@ export type Data_Tenant = {
     slug: string;
     /**
      * `provisioning`, `active`, `suspended` (every request is refused with
-     * `403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant
-     * is waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every
+     * `403 tenant_suspended`), `abandoned` (provisioning never finished and the tenant
+     * is waiting to be deleted: it can only be deleted) or `deleted` (its data was deleted; every
      * request answers `404 tenant_not_found`).
      */
     status: string;
@@ -4257,11 +4220,6 @@ export type Data_TenantDomain = {
 export type Data_TenantErasure = {
   /** What deleting a tenant removed. */
   data: {
-    /**
-     * Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in
-     * `rows` and `files`.
-     */
-    copies: TenantErasedCopy[];
     /** Files deleted. */
     files: number;
     /** Tables kept, as modules require (accounting records must be kept for years). */
@@ -4318,78 +4276,6 @@ export type Data_TenantExportLink = {
 };
 
 /** Envelope of a single result. */
-export type Data_TenantMove = {
-  /** A move of a tenant to another placement. */
-  data: {
-    created_at: string;
-    /** Why the last run stopped, when it did; running the move again resumes it. */
-    error?: string | null;
-    finished_at?: string | null;
-    from: string;
-    /**
-     * `true`: the background job gave up after its last retry (see `error`). The move stays in
-     * `state` (the tenant may still answer `503`) until it is started again (which resumes it)
-     * or aborted.
-     */
-    gave_up: boolean;
-    id: string;
-    /**
-     * The tenant's data is kept at `from` after the move; becomes `false` once that copy is
-     * deleted (`purge`, or a later move away from `from`).
-     */
-    keep_source: boolean;
-    /** Sum of `tables[].rows`. */
-    rows: number;
-    /**
-     * `copying` (the tenant answers `503`), `copied`, `switched` (the tenant works from `to`;
-     * the old placement is being cleaned), `done` or `aborted`.
-     */
-    state: string;
-    /** Rows copied per table (after `copied`). */
-    tables: TenantTableRows[];
-    tenant_id: string;
-    to: string;
-    updated_at: string;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_TenantMovePlan = {
-  /** What a move would do (dry run). Nothing is changed. */
-  data: {
-    /** What must be fixed first; empty when the move can run. */
-    blocking: TenantMoveBlocker[];
-    /**
-     * Files of the tenant that would be copied to the file storage of `to`. `0` in two cases:
-     * both placements keep files in the same storage (nothing to copy), or the tenant has no
-     * files.
-     */
-    files: number;
-    /** Placement that keeps the tenant's data now. */
-    from: string;
-    keep_source: boolean;
-    /** `true` when nothing blocks the move (`blocking` is empty). */
-    ready: boolean;
-    /** An interrupted move to `to` that a real run resumes. */
-    resumes?: string | null;
-    /** Sum of `tables[].rows`. */
-    rows: number;
-    /**
-     * Seconds the tenant answers `503 tenant_maintenance` before copying starts (other servers
-     * see the move and requests in progress finish); copying takes longer for many rows.
-     */
-    settle_seconds: number;
-    /** Rows of the tenant that would be copied, per table, in copy order. */
-    tables: TenantTableRows[];
-    /** Slug of the tenant. */
-    tenant: string;
-    tenant_id: string;
-    /** Placement the data would move to. */
-    to: string;
-  };
-};
-
-/** Envelope of a single result. */
 export type Data_TenantPlanStatus = {
   /** A tenant's plan, what it may use and how much of each limit it uses. */
   data: {
@@ -4415,37 +4301,6 @@ export type Data_TenantPlanStatus = {
      * `If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
      */
     version?: string | null;
-  };
-};
-
-/** Envelope of a single result. */
-export type Data_TenantRelocation = {
-  /** A split or merge of tenants. */
-  data: {
-    created_at: string;
-    /** Why the last run stopped; running it again resumes it. */
-    error?: string | null;
-    finished_at?: string | null;
-    id: string;
-    kind: RelocationKind;
-    org_id?: string | null;
-    /** Placement of the target. A tenant's own view has only the one it asked for, until the run starts. */
-    placement?: string | null;
-    plan?: RelocationPlan | null;
-    reason: string;
-    source_tenant_id: string;
-    /**
-     * `requested` (asked by the tenant, waiting for the platform staff), `planned`, `frozen`
-     * (the tenants answer 503), `copied`, `verified`, `switched`, `cleaned`, `done` or `failed`.
-     */
-    state: string;
-    /**
-     * Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was
-     * resumed after a stop.
-     */
-    tables: TenantTableRows[];
-    target_tenant_id?: string | null;
-    updated_at: string;
   };
 };
 
@@ -6816,8 +6671,8 @@ export type NoticeRequest = {
    * `true` (default): the change matters to what the person agreed to (data, purpose, controller, rights), so
    * consents to earlier versions stop counting and must be asked again. `false`: a wording fix only; earlier
    * consents keep counting, unless the key changed after the previous version (then the stored `reconsent` is
-   * `true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use came from a
-   * merged tenant, or changes `legal_basis`.
+   * `true`). Must be `true` when the version adds data kinds, adds sensitive data, or the notice in use was published by
+   * another tenant (`inherited`), or changes `legal_basis`.
    */
   reconsent?: boolean | null;
   sensitive?: boolean;
@@ -7951,7 +7806,7 @@ export type Page_ChildTenantResponse = {
     /** The tenant right above it (this tenant for a direct child). */
     parent_id: string;
     slug: string;
-    /** `provisioning`, `active`, `suspended`, `maintenance` or `moving`. */
+    /** `provisioning`, `active` or `suspended`. */
     status: string;
   }[];
   pagination: Pagination;
@@ -9365,7 +9220,7 @@ export type Page_PurposeResponse = {
     etag: string;
     id: string;
     /**
-     * The notice in use was published by a tenant that was merged into this one: publish your own notice version
+     * The notice in use was published by another tenant, and names it as the controller: publish your own notice version
      * before asking for consent.
      */
     inherited: boolean;
@@ -9985,8 +9840,8 @@ export type Page_Tenant = {
     slug: string;
     /**
      * `provisioning`, `active`, `suspended` (every request is refused with
-     * `403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant
-     * is waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every
+     * `403 tenant_suspended`), `abandoned` (provisioning never finished and the tenant
+     * is waiting to be deleted: it can only be deleted) or `deleted` (its data was deleted; every
      * request answers `404 tenant_not_found`).
      */
     status: string;
@@ -10814,7 +10669,7 @@ export type PurposeResponse = {
   etag: string;
   id: string;
   /**
-   * The notice in use was published by a tenant that was merged into this one: publish your own notice version
+   * The notice in use was published by another tenant, and names it as the controller: publish your own notice version
    * before asking for consent.
    */
   inherited: boolean;
@@ -10995,172 +10850,6 @@ export type RelationInfo = {
    * permission somewhere (a share widens which records a permission reaches, it never adds a permission).
    */
   permissions: string[];
-};
-
-/** What a tenant asks the platform staff to do. */
-export type RelocationAsk = {
-  /** Merge: id or slug of the tenant to join. */
-  into?: string | null;
-  /**
-   * `split`: a branch of your tenant becomes a tenant of its own. `merge`: your tenant joins
-   * `into`.
-   */
-  kind: RelocationKind;
-  /** Split: wished name of the new tenant. */
-  name?: string | null;
-  /** Split: the root unit of the branch. */
-  org_id?: string | null;
-  /** Split: wished placement (database), if the platform offers a choice. */
-  placement?: string | null;
-  /** Why (contract, consent of the people whose data moves). */
-  reason: string;
-  /** Split: wished slug of the new tenant. */
-  slug?: string | null;
-  /** Merge: the unit of `into` to go under. */
-  under_org?: string | null;
-};
-
-/** Something that blocks a split or merge. */
-export type RelocationBlocker = {
-  /** Stable code, the same as the error a real run would answer. */
-  code: string;
-  message: string;
-};
-
-/**
- * Rows that cannot move as they are: a reference across the boundary or a unique value taken in
- * the target.
- */
-export type RelocationConflict = {
-  /**
-   * `reference` (a row that stays points to a row that goes, or the other way), `unique` (the
-   * target tenant, or for a value unique across tenants any row of the target database, already has the value),
-   * `one_per_tenant` (both tenants have their row of a table with one row per tenant, not declared as such),
-   * `taken` (another tenant of the target database holds the primary key) or a code of the module.
-   */
-  code: string;
-  /** Rows in conflict. */
-  count: number;
-  message: string;
-  /** Keys of the first rows in conflict (at most 20). */
-  rows: string[];
-  table: string;
-};
-
-/** Split or merge. */
-export type RelocationKind = "split" | "merge";
-
-/** What a split or merge would do (dry run). Nothing is changed. */
-export type RelocationPlan = {
-  blocking: RelocationBlocker[];
-  conflicts: RelocationConflict[];
-  kind: RelocationKind;
-  /**
-   * Split: the root unit of the branch. Merge: the unit of the receiving tenant the merged
-   * tenant goes under.
-   */
-  org_id: string;
-  /** Placement (database) of the target; left out of a tenant's own view. */
-  placement?: string | null;
-  /**
-   * `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
-   * blocking reasons about tables its data export leaves out are replaced by one blocker
-   * `tenancy.relocation_withheld` (no count; `ready` stays as it was).
-   */
-  ready: boolean;
-  /** Rows that move or are copied. */
-  rows: number;
-  source: string;
-  /** Tenant whose rows go. */
-  source_tenant_id: string;
-  /**
-   * Every tenant-level table, in copy order (a tenant's own view leaves out the tables its data export leaves
-   * out, and `rows` then counts without them).
-   */
-  tables: RelocationTable[];
-  target: string;
-  /** Tenant that receives them (split: the new tenant, its id is the id of the branch unit). */
-  target_tenant_id: string;
-  warnings: RelocationWarning[];
-};
-
-/** A split or merge of tenants to run (platform staff). */
-export type RelocationRequest = {
-  /** Only report what would happen, changing nothing. Defaults to `true`: send `false` to run. */
-  dry_run?: boolean;
-  /** Merge: id or slug of the tenant that receives the rows. */
-  into?: string | null;
-  /** Split: the new tenant is a child of the source tenant. Defaults to `true`. */
-  keep_parent?: boolean;
-  /** `split`: a branch of `tenant` becomes a tenant of its own. `merge`: `tenant` joins `into`. */
-  kind: RelocationKind;
-  /** Split: name of the new tenant. */
-  name?: string | null;
-  /** Split: the root unit of the branch. The new tenant gets this id. */
-  org_id?: string | null;
-  /**
-   * Split: placement (database) of the new tenant; it must be another database than the
-   * source tenant's.
-   */
-  placement?: string | null;
-  /**
-   * Why the data moves between tenants (contract, consent); kept with the run and in the audit
-   * log.
-   */
-  reason: string;
-  /**
-   * Carry out this request of a tenant (from `POST /tenant/relocation-requests`); the other
-   * fields still apply.
-   */
-  request_id?: string | null;
-  /** Split: slug of the new tenant. */
-  slug?: string | null;
-  /**
-   * Id or slug of the tenant whose rows go (split: the tenant with the branch; merge: the
-   * tenant that is merged).
-   */
-  tenant: string;
-  /** Merge: the unit of `into` that the root of the merged tenant goes under. */
-  under_org?: string | null;
-};
-
-/** What happens to one table. */
-export type RelocationTable = {
-  /**
-   * `move` (copied to the target, then deleted from the source), `copy` (the source keeps
-   * them too), `stay`, `drain` (due queue rows that must run first), `drop` (merge: the receiving tenant has its
-   * own row of a table with one row per tenant, which stays; the merged tenant's rows are dropped), `combine` (merge:
-   * the module folds the merged tenant's row into the receiving tenant's) or `custom`.
-   */
-  action: string;
-  /**
-   * Merge: rows whose key the target already has, such as the copy made when the tenant was split. They are not
-   * copied: the target's rows stay as they are. For a table with one row per tenant: 1 when the target has its own.
-   */
-  existing: number;
-  /**
-   * Split, action `move`: of `rows`, those the source keeps as well because something that stays uses them (a file two
-   * records share, a category of a unit above the branch): copied, not moved.
-   */
-  kept: number;
-  /**
-   * The policy of the table: `by_org`, `org_tree`, `follow_parent`, `referenced`,
-   * `follow_leaving`, `shared_from_above`, `by_record`, `held_by`, `tenant_wide`, `one_per_tenant`, `must_be_empty`,
-   * `handled_by` or `custom`.
-   */
-  policy: string;
-  /** Rows concerned. */
-  rows: number;
-  /** Action `drain`: jobs waiting for a later time that go with their record and run at the target. */
-  scheduled: number;
-  table: string;
-};
-
-/** Something the operator should know; it does not block. */
-export type RelocationWarning = {
-  code: string;
-  message: string;
-  table: string;
 };
 
 /** How long before a deadline the reminder event is sent. */
@@ -11998,8 +11687,8 @@ export type SubjectConsentRequest = {
 /** How to find what the other modules hold about a data subject. */
 export type SubjectDataRequest = {
   /**
-   * `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a
-   * subject of a merged tenant). What they hold stays there. No effect for kind `contact`: its id is known, so the
+   * `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (the
+   * secret key it was hashed with was removed). What they hold stays there. No effect for kind `contact`: its id is known, so the
    * modules are always asked.
    */
   skip_modules?: boolean | null;
@@ -12341,8 +12030,8 @@ export type Tenant = {
   slug: string;
   /**
    * `provisioning`, `active`, `suspended` (every request is refused with
-   * `403 tenant_suspended`), `maintenance`, `moving`, `abandoned` (provisioning never finished and the tenant
-   * is waiting to be deleted: it can only be deleted), `merged` or `deleted` (its data was deleted; every
+   * `403 tenant_suspended`), `abandoned` (provisioning never finished and the tenant
+   * is waiting to be deleted: it can only be deleted) or `deleted` (its data was deleted; every
    * request answers `404 tenant_not_found`).
    */
   status: string;
@@ -12422,26 +12111,8 @@ export type TenantDomainRecord = {
   value: string;
 };
 
-/**
- * A copy of the tenant's data deleted at a placement other than its own (left by a move with `keep_source`, or
- * by an aborted move).
- */
-export type TenantErasedCopy = {
-  /** Files deleted from the placement's own file storage. */
-  files: number;
-  /** Name of the placement that kept the copy. */
-  placement: string;
-  /** Rows deleted there. */
-  rows: number;
-};
-
 /** What deleting a tenant removed. */
 export type TenantErasure = {
-  /**
-   * Copies of the tenant's data deleted at other placements (left by earlier moves); not counted in
-   * `rows` and `files`.
-   */
-  copies: TenantErasedCopy[];
   /** Files deleted. */
   files: number;
   /** Tables kept, as modules require (accounting records must be kept for years). */
@@ -12516,95 +12187,6 @@ export type TenantFeatureFlagInput = {
   enabled: boolean;
 };
 
-/** A move of a tenant to another placement. */
-export type TenantMove = {
-  created_at: string;
-  /** Why the last run stopped, when it did; running the move again resumes it. */
-  error?: string | null;
-  finished_at?: string | null;
-  from: string;
-  /**
-   * `true`: the background job gave up after its last retry (see `error`). The move stays in
-   * `state` (the tenant may still answer `503`) until it is started again (which resumes it)
-   * or aborted.
-   */
-  gave_up: boolean;
-  id: string;
-  /**
-   * The tenant's data is kept at `from` after the move; becomes `false` once that copy is
-   * deleted (`purge`, or a later move away from `from`).
-   */
-  keep_source: boolean;
-  /** Sum of `tables[].rows`. */
-  rows: number;
-  /**
-   * `copying` (the tenant answers `503`), `copied`, `switched` (the tenant works from `to`;
-   * the old placement is being cleaned), `done` or `aborted`.
-   */
-  state: string;
-  /** Rows copied per table (after `copied`). */
-  tables: TenantTableRows[];
-  tenant_id: string;
-  to: string;
-  updated_at: string;
-};
-
-/** Why the move cannot run now. */
-export type TenantMoveBlocker = {
-  /** Stable code, the same as the error a real run would answer. */
-  code: string;
-  message: string;
-};
-
-/** What a move would do (dry run). Nothing is changed. */
-export type TenantMovePlan = {
-  /** What must be fixed first; empty when the move can run. */
-  blocking: TenantMoveBlocker[];
-  /**
-   * Files of the tenant that would be copied to the file storage of `to`. `0` in two cases:
-   * both placements keep files in the same storage (nothing to copy), or the tenant has no
-   * files.
-   */
-  files: number;
-  /** Placement that keeps the tenant's data now. */
-  from: string;
-  keep_source: boolean;
-  /** `true` when nothing blocks the move (`blocking` is empty). */
-  ready: boolean;
-  /** An interrupted move to `to` that a real run resumes. */
-  resumes?: string | null;
-  /** Sum of `tables[].rows`. */
-  rows: number;
-  /**
-   * Seconds the tenant answers `503 tenant_maintenance` before copying starts (other servers
-   * see the move and requests in progress finish); copying takes longer for many rows.
-   */
-  settle_seconds: number;
-  /** Rows of the tenant that would be copied, per table, in copy order. */
-  tables: TenantTableRows[];
-  /** Slug of the tenant. */
-  tenant: string;
-  tenant_id: string;
-  /** Placement the data would move to. */
-  to: string;
-};
-
-/** Where to move the tenant's data. */
-export type TenantMoveRequest = {
-  /**
-   * Only report what the move would do, changing nothing. Defaults to `true`: send `false` to
-   * move.
-   */
-  dry_run?: boolean;
-  /**
-   * Keep the tenant's data at the old placement as a backup copy (its queued jobs and events
-   * are removed there so nothing runs twice). Defaults to `false`: the old copy is deleted.
-   */
-  keep_source?: boolean;
-  /** Name of the placement (database) to move the data to. */
-  to: string;
-};
-
 /** The plan to put a tenant on. */
 export type TenantPlanInput = {
   /** This tenant's own levels, replacing the plan's for the keys listed; `null`: unlimited. */
@@ -12639,34 +12221,6 @@ export type TenantPlanStatus = {
    * `If-Match` (MCP: `version`) when taking the tenant off its plan. `null`: no plan is assigned to the tenant itself.
    */
   version?: string | null;
-};
-
-/** A split or merge of tenants. */
-export type TenantRelocation = {
-  created_at: string;
-  /** Why the last run stopped; running it again resumes it. */
-  error?: string | null;
-  finished_at?: string | null;
-  id: string;
-  kind: RelocationKind;
-  org_id?: string | null;
-  /** Placement of the target. A tenant's own view has only the one it asked for, until the run starts. */
-  placement?: string | null;
-  plan?: RelocationPlan | null;
-  reason: string;
-  source_tenant_id: string;
-  /**
-   * `requested` (asked by the tenant, waiting for the platform staff), `planned`, `frozen`
-   * (the tenants answer 503), `copied`, `verified`, `switched`, `cleaned`, `done` or `failed`.
-   */
-  state: string;
-  /**
-   * Rows of each table's part at the target (after `copied`): the same numbers whether the copy ran once or was
-   * resumed after a stop.
-   */
-  tables: TenantTableRows[];
-  target_tenant_id?: string | null;
-  updated_at: string;
 };
 
 /** A setting the installed modules take per tenant, and its state in the current tenant. */
@@ -13006,8 +12560,7 @@ export type UpdatePurposeRequest = {
   /** A label, like `name`. */
   description?: string | null;
   /**
-   * A new key, 1 to 100 lowercase letters, digits, `_` or `.`: to resolve two purposes with the same key before
-   * merging tenants (change it at the tenant being merged). Only for a purpose turned off (or turned off in the same
+   * A new key, 1 to 100 lowercase letters, digits, `_` or `.`: only for a purpose turned off (or turned off in the same
    * request). Modules that ask by the old key get `privacy.purpose_not_found` afterwards. Every consent stops
    * counting: publish a new notice version, then ask again.
    */
@@ -17613,58 +17166,6 @@ export interface paths {
       };
     };
   };
-  "/api/v1/kernel/relocations": {
-    /** Split a tenant or merge tenants. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: RelocationRequest;
-      responses: {
-        200: Data_RelocationPlan;
-        201: Data_TenantRelocation;
-        202: Record<string, unknown>;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/relocations/{id}": {
-    /** Get a split or merge of tenants. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
-      responses: {
-        200: Data_TenantRelocation;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/relocations/{id}/cancel": {
-    /** Cancel a split or merge of tenants. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
-      responses: {
-        200: Data_TenantRelocation;
-        202: Record<string, unknown>;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/kernel/sandbox/messages": {
     /** List what this sandbox kept instead of sending out. */
     get: {
@@ -17871,35 +17372,6 @@ export interface paths {
       };
     };
   };
-  "/api/v1/kernel/tenant/relocation-requests": {
-    /** Ask for a split or merge of your tenant. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
-      requestBody: RelocationAsk;
-      responses: {
-        201: Data_TenantRelocation;
-        401: Problem;
-        403: Problem;
-        422: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/tenant/relocation-requests/{id}": {
-    /** Get a request of your tenant. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
-      responses: {
-        200: Data_TenantRelocation;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/kernel/tenants": {
     /** List the tenants of the platform. */
     get: {
@@ -18072,40 +17544,6 @@ export interface paths {
       };
     };
   };
-  "/api/v1/kernel/tenants/{id}/move": {
-    /** Move a tenant to another placement. */
-    post: {
-      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
-      requestBody: TenantMoveRequest;
-      responses: {
-        200: Data_TenantMovePlan;
-        201: Data_TenantMove;
-        202: Record<string, unknown>;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        409: Problem;
-        422: Problem;
-        429: Problem;
-        503: Problem;
-        default: Problem;
-      };
-    };
-  };
-  "/api/v1/kernel/tenants/{id}/moves/{move_id}": {
-    /** Get a move of a tenant. */
-    get: {
-      parameters: { header: { "Accept-Language"?: string }; path: { id: string; move_id: string }; };
-      responses: {
-        200: Data_TenantMove;
-        401: Problem;
-        403: Problem;
-        404: Problem;
-        429: Problem;
-        default: Problem;
-      };
-    };
-  };
   "/api/v1/kernel/tenants/{id}/plan": {
     /** Get a tenant's plan and usage. */
     get: {
@@ -18209,7 +17647,6 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
-        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

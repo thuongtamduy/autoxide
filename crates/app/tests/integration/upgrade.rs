@@ -25,9 +25,11 @@ use autoxide_testkit::TestDatabase;
 
 // Kịch bản chỉ chạy từ bản phát hành ngay trước (ma trận nâng cấp của CI).
 mod matrix;
-// Bảng sót lại của module đã bỏ, module có dữ liệu mà không được chọn.
 mod mfa;
+// Bảng sót lại của module đã bỏ, module có dữ liệu mà không được chọn.
 mod modules;
+// Lượt dời / gộp khách của bản 0.9 còn dở hay đã xong.
+mod moved_tenants;
 // Token bản cũ cấp còn dùng được sau khi nâng (ngay, hay sau một lần refresh, tuỳ bản cũ).
 mod tokens;
 use autoxide_kernel::config::DatabaseBackend;

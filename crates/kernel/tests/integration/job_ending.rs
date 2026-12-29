@@ -1,5 +1,5 @@
 //! Kết thúc một job hỏng hẳn (móc `gave_up`, dòng theo dõi, event báo người yêu cầu) khi có việc khác xảy ra cùng lúc: người
-//! vận hành chạy lại job, khách đang được dựng. Chạy trên cả SQLite và Postgres.
+//! vận hành chạy lại job. Chạy trên cả SQLite và Postgres.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -144,91 +144,6 @@ async fn chay_lai_luc_moc_dang_chay_thi_giu_ket_qua_lan_sau() {
         };
         tokio::join!(failed, again);
         assert_eq!(outcome(app.database(), id).await, ("succeeded".to_owned(), 1));
-        assert_eq!(runner.gave_up.load(Ordering::SeqCst), 1);
-    })
-    .await
-    .unwrap();
-}
-
-/// Khách `slug` sang trạng thái `status`.
-async fn set_status(app: &TestApp, slug: &str, status: &str) {
-    let update = Query::update()
-        .table(Alias::new("kernel_tenants"))
-        .value(Alias::new("status"), status)
-        .and_where(Expr::col(Alias::new("slug")).eq(slug))
-        .to_owned();
-    app.database().write().execute(&update).await.unwrap();
-    app.registry().invalidate(app.tenant(slug).await.unwrap().id());
-}
-
-/// Tiến trình chết ở lần thử cuối lúc khách đang được dựng lại: job đợi tới khi khách phục vụ rồi mới kết thúc — móc chạy
-/// đúng một lần, người yêu cầu được báo.
-#[tokio::test]
-async fn khach_dang_dung_thi_ket_thuc_job_sau() {
-    TestDatabase::run(async |test| {
-        let (app, runner, id) = queued(test).await;
-        let past = Timestamp::now() - jiff::SignedDuration::from_mins(10);
-        let crashed = Query::update()
-            .table(Alias::new("demo_jobs"))
-            .value(Alias::new("attempts"), 1)
-            .value(Alias::new("claimed_by"), "dead-worker")
-            .value(Alias::new("claimed_until"), past)
-            .to_owned();
-        set_status(&app, "t", "provisioning").await;
-        app.database().write().execute(&crashed).await.unwrap();
-        for _ in 0..2 {
-            work(&app).await;
-            assert_eq!(outcome(app.database(), id).await, ("queued".to_owned(), 0));
-        }
-        assert_eq!(runner.gave_up.load(Ordering::SeqCst), 0);
-        set_status(&app, "t", "active").await;
-        for _ in 0..2 {
-            work(&app).await;
-            assert_eq!(outcome(app.database(), id).await, ("failed".to_owned(), 1));
-        }
-        assert_eq!(runner.gave_up.load(Ordering::SeqCst), 1);
-    })
-    .await
-    .unwrap();
-}
-
-/// Nhiều job chưa kết thúc của một khách đang được dựng không chiếm chỗ của khách khác trong cùng bảng.
-#[tokio::test]
-async fn khach_dang_dung_khong_giu_cho_cua_khach_khac() {
-    TestDatabase::run(async |test| {
-        let queue = Arc::new(Mutex::new(None));
-        let runner = Arc::new(Runner::default());
-        let app = TestApp::builder(test)
-            .tenant("t")
-            .tenant("other")
-            .module(Demo(queue.clone(), runner.clone()))
-            .build()
-            .await
-            .unwrap();
-        let jobs = queue.lock().unwrap().clone().unwrap();
-        // Nhiều hơn số job một lượt quét xử lý (100).
-        for (slug, count) in [("t", 101), ("other", 1)] {
-            let tenant = app.tenant(slug).await.unwrap();
-            let tx = tenant.db().begin_write().await.unwrap();
-            for _ in 0..count {
-                let once = EnqueueOptions::default().max_attempts(1);
-                jobs.enqueue(&tx, &tenant, &Boom, once).await.unwrap().unwrap();
-            }
-            tx.commit().await.unwrap();
-        }
-        let past = Timestamp::now() - jiff::SignedDuration::from_mins(10);
-        let unended = Query::update()
-            .table(Alias::new("demo_jobs"))
-            .value(Alias::new("attempts"), 1)
-            .value(Alias::new("failed_at"), past)
-            .value(Alias::new("claimed_by"), "dead-worker")
-            .value(Alias::new("claimed_until"), past)
-            .to_owned();
-        set_status(&app, "t", "provisioning").await;
-        app.database().write().execute(&unended).await.unwrap();
-        for _ in 0..3 {
-            work(&app).await;
-        }
         assert_eq!(runner.gave_up.load(Ordering::SeqCst), 1);
     })
     .await

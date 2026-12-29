@@ -1,4 +1,4 @@
-//! Nâng cấp từ sổ của bản 0.9: dừng khi còn việc chỉ bản 0.9 làm được, giữ lại điều các lượt đã xong còn nói về dữ liệu. Cả SQLite và Postgres.
+// Nâng cấp từ sổ của bản 0.9: dừng khi còn việc chỉ bản 0.9 làm được, giữ lại điều các lượt đã xong còn nói về dữ liệu. Cả SQLite và Postgres.
 
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
@@ -17,7 +17,7 @@ struct Old {
 }
 
 impl Old {
-    /// Database của bản 0.9: mọi migration của kernel trước `m0014`, và một placement `other`.
+    // Database của bản 0.9: mọi migration của kernel trước `m0014`, và một placement `other`.
     async fn new(test: &TestDatabase) -> Self {
         let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
         let mut reader = ConfigReader::new(&source);
@@ -38,7 +38,7 @@ impl Old {
         old
     }
 
-    /// Lùi tới trước `m0014` (mọi migration sau nó lùi theo).
+    // Lùi tới trước `m0014` (mọi migration sau nó lùi theo).
     async fn back(&self) {
         let steps = crate::ops::builtin::migrations()
             .iter()
@@ -73,13 +73,13 @@ impl Old {
         id
     }
 
-    /// Một lượt dời `tenant`, như bản 0.9 ghi.
+    // Một lượt dời `tenant`, như bản 0.9 ghi.
     async fn moved(&self, tenant: Uuid, ends: (Uuid, Uuid), state: &str, left: (bool, bool)) {
         let write = self.write().await;
         let sql = "INSERT INTO kernel_tenant_moves (id, tenant_id, from_placement_id, to_placement_id, keep_source, \
                    state, tables, error, moving_since, created_at, updated_at, gave_up) \
-                   VALUES (:id, :tenant, :from, :to, :keep, :state, '[]', :error, :now, :now, :now, :no)";
-        let insert = write.sql(sql).bind("id", Uuid::now_v7()).bind("tenant", tenant);
+                   VALUES (:id, :who, :from, :to, :keep, :state, '[]', :error, :now, :now, :now, :no)";
+        let insert = write.sql(sql).bind("id", Uuid::now_v7()).bind("who", tenant);
         let insert = insert.bind("from", ends.0).bind("to", ends.1).bind("keep", left.0);
         let insert = insert.bind("state", state.to_owned()).bind("no", false);
         let insert = insert.bind("error", left.1.then(|| "unreachable".to_owned()));
@@ -87,7 +87,7 @@ impl Old {
         write.commit().await.unwrap();
     }
 
-    /// Một lượt tách / gộp, như bản 0.9 ghi; trả về ID.
+    // Một lượt tách / gộp, như bản 0.9 ghi; trả về ID.
     async fn relocated(&self, kind: &str, state: &str, ends: (Uuid, Uuid), at: Timestamp) -> Uuid {
         let id = Uuid::now_v7();
         let write = self.write().await;
@@ -102,7 +102,7 @@ impl Old {
         id
     }
 
-    /// Lỗi của lần nâng cấp phải nói `todo`, và không được đổi gì: cột mới chưa có, sổ cũ còn nguyên.
+    // Lỗi của lần nâng cấp phải nói `todo`, và không được đổi gì: cột mới chưa có, sổ cũ còn nguyên.
     async fn refused(&self, todo: &str) {
         let error = self.migrator.up(&self.database).await.unwrap_err().to_string();
         assert!(error.contains(todo), "{todo}\n{error}");
@@ -116,7 +116,7 @@ impl Old {
     }
 }
 
-/// Migration đầu tiên của bản mới: dừng ở nó thì bản 0.9 vẫn mở được database để làm nốt.
+// Migration đầu tiên của bản mới: dừng ở nó thì bản 0.9 vẫn mở được database để làm nốt.
 #[test]
 fn dung_ngay_sau_migration_cuoi_cua_ban_0_9() {
     let names: Vec<&str> =
@@ -216,9 +216,9 @@ async fn luot_da_xong_de_lai_gio_va_khach_da_gop_cho_xoa_han() {
         let write = old.write().await;
         for kind in ["kernel.relocate", "kernel.move_tenant", "kernel.erase_tenant"] {
             let sql = "INSERT INTO kernel_jobs (id, kind, payload, tenant_id, attempts, max_attempts, run_at, created_at) \
-                       VALUES (:id, :kind, '{}', :tenant, 0, 3, :now, :now)";
+                       VALUES (:id, :kind, '{}', :who, 0, 3, :now, :now)";
             let insert = write.sql(sql).bind("id", Uuid::now_v7()).bind("kind", kind.to_owned());
-            insert.bind("tenant", parent).bind("now", now).execute().await.unwrap();
+            insert.bind("who", parent).bind("now", now).execute().await.unwrap();
         }
         write.commit().await.unwrap();
 

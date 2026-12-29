@@ -6,6 +6,7 @@
   - a half-made tenant of a split that failed: erase it (`POST /api/v1/kernel/tenants/{id}/erase`).
 
   A request of a tenant's administrator to split or merge that nobody started is dropped.
+- **Servers of 0.9 still running after the upgrade** go on serving, but cannot move, split, merge or erase a tenant: replace them soon.
 - **A tenant that was merged into another** has status `abandoned` instead of `merged`: it still serves nobody, cannot be resumed, and can only be
   erased. Its rows are with the tenant that received them.
 - **Addresses that led to the receiving tenant of a merge, or to the new tenant of a split, no longer do.** This concerns links in mails already sent

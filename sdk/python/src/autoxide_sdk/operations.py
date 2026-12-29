@@ -4073,25 +4073,6 @@ class Operations:
             self._call('post', '/api/v1/kernel/imports/{id}/cancel', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
-    def kernel_cancel_relocation(
-        self,
-        id: str,
-        *,
-        idempotency_key: str | None = None,
-    ) -> TenantRelocation | dict[str, Any]:
-        """`POST /api/v1/kernel/relocations/{id}/cancel`: Cancel a split or merge of tenants.
-
-        Requires `kernel.tenants.relocate` and an account of the platform tenant. Possible until the run switches the tenants (a merge: until
-        its rows are in the receiving tenant): what was already copied is deleted, the tenants work again as before, and the
-        run is `failed` with `tenancy.relocation_cancelled` in `error`. When the target could not be reached, `error` says that copied
-        rows may remain there: cancel the same run again to delete them; for any other run that already failed, nothing changes.
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'TenantRelocation | dict[str, Any]',
-            self._call('post', '/api/v1/kernel/relocations/{id}/cancel', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
     def kernel_cancel_tenant_export(
         self,
         id: str,
@@ -4488,11 +4469,11 @@ class Operations:
         """`POST /api/v1/kernel/tenants/{id}/erase`: Delete a tenant and its data for good.
 
         Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The
-        tenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`; a tenant merged
-        into another or never provisioned can be deleted as it is); export its data
+        tenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`; a tenant never
+        provisioned can be deleted as it is); export its data
         before if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant in its database
-        and every file of it is deleted, except the tables modules must keep (accounting records); the
-        copies earlier moves left at other placements are deleted too; its domains are released. The tenant stays listed with status `deleted`, and every request to it
+        and every file of it is deleted, except the tables modules must keep (accounting records); its
+        domains are released. The tenant stays listed with status `deleted`, and every request to it
         answers `404 tenant_not_found`.
 
         An AI agent's call waits for a person's approval (202, see `x-approval`).
@@ -4733,37 +4714,6 @@ class Operations:
             self._call('get', '/api/v1/kernel/records/{kind}/{id}/activity', path_params={'kind': kind, 'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
-    def kernel_get_relocation(
-        self,
-        id: str,
-    ) -> TenantRelocation:
-        """`GET /api/v1/kernel/relocations/{id}`: Get a split or merge of tenants.
-
-        Requires `kernel.tenants.read` and an account of the platform tenant. `state` goes `planned` →
-        `frozen` → `copied` → `verified` → `switched` → `cleaned` → `done` (or `failed`); `error` tells
-        why a run stopped (the job runs it again; once it is out of tries, a run that has not switched the tenants ends as
-        `failed` and they work again).
-        """
-        return cast(
-            'TenantRelocation',
-            self._call('get', '/api/v1/kernel/relocations/{id}', path_params={'id': id}),
-        )
-
-    def kernel_get_relocation_request(
-        self,
-        id: str,
-    ) -> TenantRelocation:
-        """`GET /api/v1/kernel/tenant/relocation-requests/{id}`: Get a request of your tenant.
-
-        Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it. Tables your
-        tenant may not see (those its data export leaves out and the tables that follow them) and the job / event
-        queues are left out (no row count, conflict or warning about them).
-        """
-        return cast(
-            'TenantRelocation',
-            self._call('get', '/api/v1/kernel/tenant/relocation-requests/{id}', path_params={'id': id}),
-        )
-
     def kernel_get_tenant(
         self,
         id: str,
@@ -4789,21 +4739,6 @@ class Operations:
         return cast(
             'TenantExport',
             self._call('get', '/api/v1/kernel/tenants/{id}/exports/{export_id}', path_params={'id': id, 'export_id': export_id}),
-        )
-
-    def kernel_get_tenant_move(
-        self,
-        id: str,
-        move_id: str,
-    ) -> TenantMove:
-        """`GET /api/v1/kernel/tenants/{id}/moves/{move_id}`: Get a move of a tenant.
-
-        Requires `kernel.tenants.read` and an account of the platform tenant. `state` goes `copying` →
-        `copied` → `switched` → `done` (or `aborted`); `error` tells why a run stopped.
-        """
-        return cast(
-            'TenantMove',
-            self._call('get', '/api/v1/kernel/tenants/{id}/moves/{move_id}', path_params={'id': id, 'move_id': move_id}),
         )
 
     def kernel_get_tenant_plan(
@@ -5427,29 +5362,6 @@ class Operations:
             self._call('get', '/api/v1/kernel/work', query={'org_id': org_id, 'limit': limit}),
         )
 
-    def kernel_move_tenant(
-        self,
-        id: str,
-        *,
-        body: TenantMoveRequest,
-        idempotency_key: str | None = None,
-    ) -> TenantMovePlan | TenantMove | dict[str, Any]:
-        """`POST /api/v1/kernel/tenants/{id}/move`: Move a tenant to another placement.
-
-        Requires `kernel.tenants.move` and an account of the platform tenant (not one entered with
-        `Autoxide-Tenant`). With `dry_run` (the default) nothing changes: the answer lists what blocks
-        the move and the rows of the tenant that would be copied. With `"dry_run": false` the tenant
-        answers `503 tenant_maintenance` while a background job copies its data, switches it to the new
-        placement and deletes the old copy; follow it at the `Location` of the answer. Sending the same
-        move again resumes one that stopped half-way.
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'TenantMovePlan | TenantMove | dict[str, Any]',
-            self._call('post', '/api/v1/kernel/tenants/{id}/move', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
     def kernel_reject_request(
         self,
         id: str,
@@ -5466,28 +5378,6 @@ class Operations:
         return cast(
             'ApprovalRequest',
             self._call('post', '/api/v1/kernel/approvals/{id}/reject', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def kernel_relocate_tenant(
-        self,
-        *,
-        body: RelocationRequest,
-        idempotency_key: str | None = None,
-    ) -> RelocationPlan | TenantRelocation | dict[str, Any]:
-        """`POST /api/v1/kernel/relocations`: Split a tenant or merge tenants.
-
-        Requires `kernel.tenants.relocate` and an account of the platform tenant. With `dry_run` (the
-        default) nothing changes: the answer lists what blocks, the conflicts (rows pointing across the
-        boundary, unique values the target already has) and the rows of every table. With
-        `"dry_run": false` the tenants answer `503 tenant_maintenance` while a background job copies the
-        rows (keeping their ids), checks them, switches the tenants and cleans the source; follow it at
-        the `Location` of the answer. Source and target must be two databases.
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'RelocationPlan | TenantRelocation | dict[str, Any]',
-            self._call('post', '/api/v1/kernel/relocations', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def kernel_remove_tenant_domain(
@@ -5542,22 +5432,6 @@ class Operations:
         return cast(
             'dict[str, Any] | None',
             self._call('delete', '/api/v1/kernel/tenants/{id}/plan', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
-        )
-
-    def kernel_request_relocation(
-        self,
-        *,
-        body: RelocationAsk,
-        idempotency_key: str | None = None,
-    ) -> TenantRelocation:
-        """`POST /api/v1/kernel/tenant/relocation-requests`: Ask for a split or merge of your tenant.
-
-        Requires `kernel.relocations.request`. Nothing changes: the request goes to the work inbox of
-        the platform staff, who check it and run it (or not). Follow it at the `Location` of the answer.
-        """
-        return cast(
-            'TenantRelocation',
-            self._call('post', '/api/v1/kernel/tenant/relocation-requests', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def kernel_request_tenant_export(
@@ -5701,7 +5575,7 @@ class Operations:
         Requires `kernel.plans.manage` and an account of the platform tenant. Replaces the tenant's plan and its own
         levels (`limits`, replacing the plan's for the keys listed), then counts what the tenant already uses. Takes
         effect at once on this server, on the others within `AUTOXIDE_TENANCY_CACHE_SECONDS`. The platform tenant
-        cannot be put on a plan, nor a tenant that is deleted, merged into another or set aside to be deleted.
+        cannot be put on a plan, nor a tenant that is deleted or set aside to be deleted.
         """
         return cast(
             'TenantPlanStatus',
@@ -5864,7 +5738,7 @@ class Operations:
 
         Requires `kernel.tenants.manage` and an account of the platform tenant. A suspended tenant
         answers every request with `403 tenant_suspended` (other servers see the change within
-        `AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted or merged
+        `AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted
         tenant cannot be changed (final status); only an `active` or `suspended` tenant changes status by
         hand (a provisioning tenant becomes active only once provisioned, or can be deleted as it is).
         """
@@ -6835,10 +6709,9 @@ class Operations:
         `List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
         mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
         recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
-        no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. After a split or a
-        merge of that tenant it applies at every tenant that has the account. Works while the
-        tenant is read-only: a person may refuse mail at any time. Only POST: a link
-        scanner that GETs the address unsubscribes nobody.
+        no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Works while the
+        tenant is read-only: a person may refuse mail at any time. Only POST: a link scanner that GETs the address
+        unsubscribes nobody.
         """
         return cast(
             'None',

@@ -271,6 +271,7 @@ errors, database addresses included, are in the command's log.
 | --- | --- | --- |
 | `refused` (1) | Nothing changed; old servers keep working | Fix what it names (release too old, `--confirm` a manual step, `kernel.database_newer`, failed backup), rerun |
 | `failed` (1) | Main database failed; earlier migrations stay applied | Keep old servers stopped; fix, rerun (applied ones are skipped), or follow `rollback` |
+| `failed` (1), naming moves, splits or merges of tenants | Nothing changed | Start the 0.9 servers again, do there what the error lists, upgrade again |
 | `partial` (3) | Main upgraded; tenant databases with `error` not (their tenants 503) | Fix, rerun |
 | done, but misbehaving | — | Stop servers; with the new binary `autoxide rollback --to <earlier> --dry-run`, then `--yes` ([rollback](OPERATIONS.md#rolling-back-to-an-earlier-release)). If it refuses, restore the upgrade's backup (`backup` in the report) |
 

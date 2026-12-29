@@ -344,10 +344,10 @@ where
             async move {
                 match checked.await {
                     Ok(()) => None,
-                    // Dòng biến mất khỏi khách đã đọc nó giữa lúc quét (dời sang khách khác khi tách / gộp, hay bị xoá):
-                    // lần quét sau xét lại dưới khách mới.
+                    // Dòng biến mất khỏi khách đã đọc nó giữa lúc quét (bị xoá): không còn gì
+                    // để xét.
                     Err(error) if error.kind() == ErrorKind::NotFound => {
-                        tracing::info!(domain_id = %id, code = error.code(), "tenant domain moved or removed during the check; skipped");
+                        tracing::info!(domain_id = %id, code = error.code(), "tenant domain removed during the check; skipped");
                         None
                     }
                     Err(error) => {

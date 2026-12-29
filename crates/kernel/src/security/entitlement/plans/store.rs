@@ -365,7 +365,7 @@ impl PlanService {
         if expected.is_some_and(|expected| expected != plan.updated_at) {
             return Err(crate::version::changed_with(&plan, plan.updated_at));
         }
-        // Khách đã xoá / đã gộp / bỏ dở còn dòng gán gói này (gộp khách để lại dòng): gỡ trước, chúng không còn "dùng"
+        // Khách đã xoá / bỏ dở (kể cả khách bản 0.9 đã gộp) còn dòng gán gói này: gỡ trước, chúng không còn "dùng"
         // gói.
         self.forget_gone(Some(plan.id)).await?;
         let plane = self.plane();
@@ -453,11 +453,11 @@ impl PlanService {
         // Cùng khoá toàn cục với tạo / sửa / xoá gói: `lock_key` của handle khách gắn tiền tố khách, hai bên sẽ không
         // chờ nhau trên Postgres (gán vào gói đang bị xoá).
         crate::rows::lock_key(&tx.transaction, LOCK).await?;
-        // Khách còn nhận gói: đọc lại trong transaction (bản đọc lúc tìm khách có thể trễ). Khách đã xoá, đã gộp hay
+        // Khách còn nhận gói: đọc lại trong transaction (bản đọc lúc tìm khách có thể trễ). Khách đã xoá hay
         // dựng dở bị bỏ (chỉ còn chờ xoá hẳn) không nhận gói: dòng gán gói của nó giữ gói "còn khách dùng".
         let found = tx.find::<TenantRow>().filter(TenantRow::ID.eq(tenant.as_uuid())).one().await?;
         let status = still_live(found.as_ref(), tenant)?;
-        // Khoá dòng khách tới hết transaction bằng một UPDATE giữ nguyên giá trị, lọc đúng trạng thái vừa đọc: lượt gộp,
+        // Khoá dòng khách tới hết transaction bằng một UPDATE giữ nguyên giá trị, lọc đúng trạng thái vừa đọc:
         // xoá hẳn hay bỏ dở (không lấy khoá `kernel.plans`) commit chen giữa thì UPDATE không khớp dòng nào (Postgres
         // kiểm lại điều kiện trên bản mới nhất) → từ chối; đến sau thì chờ lần gán này commit. SQLite: transaction ghi
         // đã giữ cả database.

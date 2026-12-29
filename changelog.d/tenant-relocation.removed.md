@@ -7,8 +7,7 @@
   - Permissions `kernel.tenants.move`, `kernel.tenants.relocate` and `kernel.relocations.request`, the setting
     `AUTOXIDE_RELOCATION_DRAIN_SECONDS`, the events `kernel.relocation_started`, `…_finished` and `…_failed`, the tenant statuses `moving`, `maintenance` and `merged`, and the
     error codes `tenancy.relocation_*`, `tenant_move_*`, `tenant_moving` and `tenant_purge_current`.
-  - The tables `kernel_tenant_moves`, `kernel_relocations` and `kernel_relocation_merges`, and the columns `copied_from` and
-    `lent_elsewhere` of module `files`.
+  - The tables `kernel_tenant_moves`, `kernel_relocations` and `kernel_relocation_merges`.
 - **Breaking (Rust), for modules in their own repository.** Delete what the module declares for splits, merges and moves:
   - `Manifest::relocation` with `Relocation`, `OnSplit` and `CombineRow`; `RelocationCheck`, `RelocateTable`, `MergeRemap`,
     `SwitchHook`, `Narrowed` and the types they take; `DormantContext::relocation_check`. Three things a `Relocation` also said move to
