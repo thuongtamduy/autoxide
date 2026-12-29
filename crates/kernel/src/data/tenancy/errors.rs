@@ -223,15 +223,26 @@ pub(crate) fn tenant_status_final(status: &str) -> Error {
     .with_param("status", status)
 }
 
-/// `tenant_parent_final` (409): the parent asked for a new tenant is deleted, merged or set aside to be deleted.
-pub(crate) fn tenant_parent_final(slug: &str, status: &str) -> Error {
+/// `tenant_parent_unavailable` (409): the parent asked for a new tenant is not set up yet, deleted, merged or set aside to
+/// be deleted.
+pub(crate) fn tenant_parent_unavailable(slug: &str, status: &str) -> Error {
     Error::conflict(
-        "tenant_parent_final",
-        "The parent tenant `{slug}` is `{status}`: that status is final, so no tenant can be created below it. Choose \
-         another parent; the tenants below a merged tenant are now below the tenant that received it.",
+        "tenant_parent_unavailable",
+        "The parent tenant `{slug}` is `{status}`: a tenant is created only below one that is set up and is neither \
+         merged, deleted nor set aside to be deleted. Choose another parent; the tenants below a merged tenant are now \
+         below the tenant that received it.",
     )
     .with_param("slug", slug)
     .with_param("status", status)
+}
+
+/// `tenant_has_children` (409): a tenant with others below it cannot be erased.
+pub(crate) fn tenant_has_children() -> Error {
+    Error::conflict(
+        "tenant_has_children",
+        "Other tenants are below this tenant (`GET /api/v1/kernel/tenants?parent_id=…` lists them). Delete them first, \
+         or resume this tenant and merge it into another one, which takes them along.",
+    )
 }
 
 /// The tenant's status is driven by a process (provisioning, a split / merge) and cannot be set by hand.

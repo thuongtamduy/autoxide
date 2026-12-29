@@ -309,6 +309,8 @@ impl TenantRelocations {
         self.record_held(&lease, row.source_tenant_id, actor, row.id, &event, left_behind).await?;
         // Bản đồ của `merge_remap` ghi cùng lần chuyển trạng thái, khi bên này còn giữ lease: bên chạy cũ đã mất lease
         // không ghi đè được bản đồ bên đang chạy đã dùng để chép.
+        // Bước đóng băng đã xong: lần hỏng trước đây của nó không tính cho các bước sau.
+        options.failing.remove(&row.state);
         let json = options.json()?;
         self.set_state(self.control().write(), row, runner, store::FROZEN, |query| {
             Ok(query.col_expr(Column::Options, Expr::value(json)))

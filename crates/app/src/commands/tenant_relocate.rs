@@ -97,7 +97,11 @@ fn describe_plan(plan: &RelocationPlan) -> String {
     let what = match plan.kind {
         RelocationKind::Split => format!(
             "Split unit {} of `{}` into tenant `{}` ({}) on placement `{}`:",
-            plan.org_id, plan.source, plan.target, plan.target_tenant_id, plan.placement
+            plan.org_id,
+            plan.source,
+            plan.target,
+            plan.target_tenant_id,
+            plan.placement.as_deref().unwrap_or_default()
         ),
         RelocationKind::Merge => {
             format!("Merge `{}` into `{}` under unit {}:", plan.source, plan.target, plan.org_id)

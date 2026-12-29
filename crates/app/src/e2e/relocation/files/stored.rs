@@ -89,6 +89,7 @@ async fn nothing_is_stored_or_swept_during_a_split() {
         let run = service.start(Actor::system(), &site.splitting(), None, false).await.unwrap();
         settle(&site.app).await;
         while service.step(run.id, "first").await.unwrap().state != "verified" {}
+        without_job(&site.app).await;
         let a = site.tenant("a").await;
         let late = || printed("late", "late");
         let refused = site.blog.files().store(&a, Actor::system(), &site.going, late()).await;

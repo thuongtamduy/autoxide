@@ -399,12 +399,11 @@ impl TenantAdmin {
         // Huỷ khoá của khách: dữ liệu mã hoá bằng nó trong mọi bản backup cũ không mở được nữa. Sau khi
         // xoá dòng: lỗi ở đây thì khách vẫn `suspended`, gọi xoá lần nữa làm tiếp.
         if let Some(keys) = self.data_keys() {
-            // Trong transaction giữ dòng của khách: lượt tách sau lấy lại ID này phải chờ, nên khoá bị huỷ không bao giờ là
-            // khoá của khách mới. Kho khoá có thể ở xa: có hạn, để không giữ dòng đó mãi.
-            let tx = self.registry().control().begin_write().await?;
-            held.check(&tx).await?;
+            // Mở kho khoá trước (lần đầu có thể đọc database): từ câu trả lời của `held` tới lệnh huỷ không còn chỗ chờ nào,
+            // nên khoá bị huỷ không bao giờ là khoá của khách mới mang cùng ID.
+            keys.provider().await?;
+            held.still_held().await?;
             within(keys.destroy_tenant(tenant_id)).await?;
-            tx.commit().await?;
         }
         // Mặt điều khiển: tên miền (trả cho người khác dùng), lượt xuất, gói và lượng dùng; khách thành bia mộ — một
         // transaction, kèm event ở khách nền tảng.
@@ -617,7 +616,7 @@ pub(super) fn tools(admin: Arc<TenantAdmin>) -> Vec<crate::mcp::Tool> {
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.delete` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such tenant, or already deleted; code `tenant_not_found`.", body = Problem),
-        (status = 409, description = "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning, a reseeding or another deletion still holds the tenant — one that stopped gives it up 10 minutes after it last made progress; delete again later), or it was just moved (`tenant_moving`), or a module refused because what it must keep does not verify (e.g. `audit.chain_broken`: the tenant's audit log does not match its signed head or outside checkpoint; nothing was deleted, see the error's message).", body = Problem),
+        (status = 409, description = "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning, a reseeding or another deletion still holds the tenant — one that stopped gives it up 10 minutes after it last made progress; delete again later), or it was just moved (`tenant_moving`), or other tenants are still below it (`tenant_has_children`), or a module refused because what it must keep does not verify (e.g. `audit.chain_broken`: the tenant's audit log does not match its signed head or outside checkpoint; nothing was deleted, see the error's message).", body = Problem),
         (status = 422, description = "`confirm` is not the tenant's slug, `reason` is missing or too long, or the tenant is the platform; every problem in `errors`.", body = Problem),
         (status = 503, description = "A placement that keeps a copy of the tenant's data (left by a move) cannot be reached (`tenant_erase_copy_unreachable`), or a module could not delete what it keeps outside the tenant's database first (e.g. `audit.anchor_unavailable`: the audit checkpoint store cannot be written to seal the log); nothing was deleted, the tenant stays suspended: fix the cause and call again.", body = Problem),
     )

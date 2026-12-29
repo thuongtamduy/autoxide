@@ -7430,8 +7430,8 @@ class RelocationPlan(TypedDict):
     #: tenant goes under.
     org_id: str
 
-    #: Placement (database) of the target.
-    placement: str
+    #: Placement (database) of the target; left out of a tenant's own view.
+    placement: NotRequired[str | None]
 
     #: `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
     #: blocking reasons about tables its data export leaves out are replaced by one blocker
@@ -9261,6 +9261,7 @@ class TenantRelocation(TypedDict):
 
     org_id: NotRequired[str | None]
 
+    #: Placement of the target. A tenant's own view has only the one it asked for, until the run starts.
     placement: NotRequired[str | None]
 
     plan: NotRequired[RelocationPlan | None]

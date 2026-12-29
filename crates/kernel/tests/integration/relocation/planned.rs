@@ -22,6 +22,15 @@ pub(super) async fn settle(app: &TestApp) {
     while app.run_jobs().await.unwrap() + app.deliver_events().await.unwrap() > 0 {}
 }
 
+/// Bỏ job chạy tiếp lượt: bài tự chạy từng bước.
+pub(super) async fn without_job(app: &TestApp) {
+    let jobs = Query::delete()
+        .from_table(Alias::new("kernel_jobs"))
+        .and_where(Expr::col(Alias::new("kind")).eq("kernel.relocate"))
+        .to_owned();
+    app.database().write().execute(&jobs).await.unwrap();
+}
+
 pub(super) async fn set(app: &TestApp, slug: &str, status: &str) {
     let mut change = TenantChanges::default();
     change.status = Some(status.to_owned());

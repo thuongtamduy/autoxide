@@ -220,7 +220,9 @@ async fn an_erasure_that_stalls_at_the_key_leaves_the_key_of_the_later_tenant() 
                 return;
             }
             let again = async {
+                // Lease chỉ hết hạn khi thời gian thật sự trôi qua: đồng hồ của máy chủ tỉnh lại cũng đã chạy.
                 sql(&app, "UPDATE kernel_tenants SET lease_until = 0").await;
+                test.clock().advance(autoxide_kernel::time::Duration::from_mins(11));
                 let run = service.start(Actor::system(), &input, None, false).await.ok()?.id;
                 assert_eq!(service.run(run, "test").await.unwrap().state, "done");
                 keys.init_tenant(&spare, north).await.unwrap();

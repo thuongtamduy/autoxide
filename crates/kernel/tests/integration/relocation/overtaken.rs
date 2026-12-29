@@ -2,6 +2,7 @@
 //! bỏ quên. Lượt nào cũng phải tới một kết cục, và không khách nào nằm lại ở trạng thái không phục vụ.
 
 use super::planned::{set, settle, split, status};
+use super::tenant_tree::put_below;
 use super::*;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
@@ -185,7 +186,9 @@ async fn a_split_takes_back_what_an_older_version_left() {
             let (write, id) = (app.database().write(), id_of(&app, "a-north").await);
             assert_eq!(id, seeded.north.as_uuid());
             if child {
-                create(&app, NewTenant::new("child", "C").parent_id(Some(id))).await;
+                // Bản cũ cho tạo khách con dưới khách còn dựng dở.
+                let child = create(&app, NewTenant::new("child", "C")).await;
+                put_below(&app, child, Some(id), &id.simple().to_string()).await;
             }
             let set = Query::update()
                 .table(Alias::new("kernel_tenants"))

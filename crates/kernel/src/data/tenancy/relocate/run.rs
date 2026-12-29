@@ -225,7 +225,7 @@ impl TenantRelocations {
             target_tenant_id: prepared.target_id,
             target: prepared.target_slug.clone(),
             org_id: prepared.org.as_uuid(),
-            placement: prepared.placement.name.clone(),
+            placement: Some(prepared.placement.name.clone()),
             ready: blocking.is_empty() && conflicts.is_empty(),
             blocking,
             conflicts,

@@ -308,9 +308,9 @@ pub struct RelocationPlan {
     /// Split: the root unit of the branch. Merge: the unit of the receiving tenant the merged
     /// tenant goes under.
     pub org_id: Uuid,
-    /// Placement (database) of the target.
+    /// Placement (database) of the target; left out of a tenant's own view.
     #[schema(example = "acme-north-db")]
-    pub placement: String,
+    pub placement: Option<String>,
     /// `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
     /// blocking reasons about tables its data export leaves out are replaced by one blocker
     /// `tenancy.relocation_withheld` (no count; `ready` stays as it was).
@@ -338,6 +338,7 @@ pub struct TenantRelocation {
     pub source_tenant_id: Uuid,
     pub target_tenant_id: Option<Uuid>,
     pub org_id: Option<Uuid>,
+    /// Placement of the target. A tenant's own view has only the one it asked for, until the run starts.
     pub placement: Option<String>,
     pub reason: String,
     /// The plan made when it started (or when it was requested).

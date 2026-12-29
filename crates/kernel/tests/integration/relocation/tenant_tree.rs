@@ -7,7 +7,7 @@ use autoxide_kernel::unstable::tenancy::{NewTenant, TenantAdmin};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Đặt khách `id` vào đường dẫn `above` + chính nó.
-async fn put_below(app: &TestApp, id: Uuid, parent: Option<Uuid>, above: &str) {
+pub(super) async fn put_below(app: &TestApp, id: Uuid, parent: Option<Uuid>, above: &str) {
     let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     write
         .sql("UPDATE kernel_tenants SET parent_id = :parent, path = :path WHERE id = :id")
@@ -45,14 +45,14 @@ async fn no_tenant_is_created_below_a_merged_one() {
                 let (switched, created) = tokio::join!(service.step(run, "test"), &mut creating);
                 assert_eq!(switched.unwrap().state, "switched");
                 if let Err(error) = created {
-                    assert_eq!(error.code(), "tenant_parent_final");
+                    assert_eq!(error.code(), "tenant_parent_unavailable");
                 }
                 together.fetch_add(1, Ordering::SeqCst);
             }
             drop(creating);
             assert_eq!(service(&app).run(run, "test").await.unwrap().state, "done");
             let error = admin.create(Actor::system(), new("late")).await.unwrap_err();
-            assert_eq!((error.code(), error.kind().status()), ("tenant_parent_final", 409));
+            assert_eq!((error.code(), error.kind().status()), ("tenant_parent_unavailable", 409));
             let below = app.registry().tenant_descendants(TenantId::from_uuid(north)).await;
             assert!(below.unwrap().is_empty(), "{ahead}");
         })
@@ -127,4 +127,45 @@ async fn two_merges_do_not_close_a_circle() {
     })
     .await
     .unwrap();
+}
+
+/// Khách còn khách con thì chưa xoá hẳn được, kể cả khi khách con tạo cùng lúc; xoá khách con trước thì được. Khách đang dựng
+/// chưa nhận khách con.
+#[tokio::test]
+async fn no_tenant_is_left_below_an_erased_one() {
+    for ahead in [0, 2, 4, 8, 16, 32, 64] {
+        TestDatabase::run(async |test| {
+            let (app, _, _) = gated(test).await;
+            let admin = app.api::<TenantAdmin>().unwrap();
+            let above = create(&app, NewTenant::new("above", "A")).await;
+            settle(&app).await;
+            super::planned::set(&app, "above", "suspended").await;
+            let new = NewTenant::new("child", "C").parent_id(Some(above));
+            let mut creating = Box::pin(admin.create(Actor::system(), new));
+            let erase = || admin.erase(Actor::system(), "above", "Closed.");
+            let (created, erased) = if super::stalled::stall(creating.as_mut(), ahead).await {
+                (Ok(()), erase().await.map(|_| ()))
+            } else {
+                let (created, erased) = tokio::join!(&mut creating, erase());
+                (created.map(|_| ()), erased.map(|_| ()))
+            };
+            drop(creating);
+            match (created, erased) {
+                (Ok(()), Err(error)) => {
+                    assert_eq!(error.code(), "tenant_has_children");
+                    super::planned::set(&app, "child", "suspended").await;
+                    admin.erase(Actor::system(), "child", "Closed.").await.unwrap();
+                    erase().await.unwrap();
+                }
+                (Err(error), Ok(())) => assert!(
+                    ["tenant_parent_unavailable", "tenant_provisioning_busy"]
+                        .contains(&error.code()),
+                    "{error:?}"
+                ),
+                both => panic!("{ahead}: {both:?}"),
+            }
+        })
+        .await
+        .unwrap();
+    }
 }

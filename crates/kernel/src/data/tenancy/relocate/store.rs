@@ -242,8 +242,8 @@ pub(crate) fn for_tenant(mut relocation: TenantRelocation, withheld: &[&str]) ->
             .any(|code| error.contains(code))
         {
             relocation.error = Some(QUEUE_WITHHELD.to_owned());
-        } else if UNREACHABLE.iter().any(|code| error.contains(&format!("{code}:"))) {
-            relocation.error = Some(UNREACHABLE_WITHHELD.to_owned());
+        } else if error.contains(A_PLACEMENT) {
+            relocation.error = Some(NOT_READY_WITHHELD.to_owned());
         } else if names(error)
             || ["internal_error:", "tenancy.relocation_conflict_after_plan:"]
                 .iter()
@@ -252,14 +252,19 @@ pub(crate) fn for_tenant(mut relocation: TenantRelocation, withheld: &[&str]) ->
             relocation.error = Some(WITHHELD.to_owned());
         }
     }
+    // Tên placement là cách nền tảng đặt dữ liệu: khách chỉ thấy tên chính họ đã xin, khi lượt chưa bắt đầu.
+    if relocation.state != REQUESTED {
+        relocation.placement = None;
+    }
     if let Some(plan) = &mut relocation.plan {
+        plan.placement = None;
         plan.tables.retain(|table| !hidden(&table.table));
         let conflicts = plan.conflicts.len();
         plan.conflicts.retain(|conflict| !hidden(&conflict.table) && !names(&conflict.message));
         plan.warnings.retain(|warning| !hidden(&warning.table) && !names(&warning.message));
         for blocker in &mut plan.blocking {
-            if UNREACHABLE.contains(&blocker.code.as_str()) {
-                UNREACHABLE_WITHHELD.clone_into(&mut blocker.message);
+            if blocker.message.contains(A_PLACEMENT) {
+                NOT_READY_WITHHELD.clone_into(&mut blocker.message);
             }
         }
         let blockers = plan.blocking.len();
@@ -287,11 +292,14 @@ pub(crate) fn for_tenant(mut relocation: TenantRelocation, withheld: &[&str]) ->
 /// The sentence a tenant sees in place of an error that counts the work waiting in its queues.
 const QUEUE_WITHHELD: &str = "Work still queued for the tenants held up the run; try again later.";
 
-/// Errors that name a placement and quote its database or file storage (hosts, users, paths).
-const UNREACHABLE: [&str; 2] = ["tenant_move_unreachable", "tenant_move_storage_unavailable"];
+/// How every sentence of the kernel that names a placement does it (some also quote its database or file storage).
+//
+// Theo câu, không theo danh sách mã: lỗi mới nêu tên placement thì cũng được che.
+const A_PLACEMENT: &str = "placement `";
 
-/// The sentence a tenant sees in place of one of [`UNREACHABLE`].
-const UNREACHABLE_WITHHELD: &str = "A database or file storage of the installation did not answer; try again later or ask the platform staff.";
+/// The sentence a tenant sees in place of one that names a placement.
+const NOT_READY_WITHHELD: &str = "A database or file storage of the installation is not ready or did not answer; try again \
+     later or ask the platform staff.";
 
 /// The policy name of a queue table (`TablePolicy::MustBeEmpty`) in a plan.
 const QUEUE_POLICY: &str = "must_be_empty";
@@ -349,7 +357,7 @@ mod tests {
             target_tenant_id: Uuid::nil(),
             target: "alpha".to_owned(),
             org_id: Uuid::nil(),
-            placement: "main".to_owned(),
+            placement: Some("main".to_owned()),
             ready: false,
             blocking: vec![
                 RelocationBlocker {
@@ -485,7 +493,7 @@ mod tests {
             target_tenant_id: Uuid::nil(),
             target: "alpha".to_owned(),
             org_id: Uuid::nil(),
-            placement: "main".to_owned(),
+            placement: Some("main".to_owned()),
             ready: true,
             blocking: Vec::new(),
             conflicts: Vec::new(),
@@ -544,8 +552,8 @@ mod tests {
                 message: raw.to_owned(),
             }];
             let seen = for_tenant(dead, &[]);
-            assert_eq!(seen.error.as_deref(), Some(UNREACHABLE_WITHHELD));
-            assert_eq!(seen.plan.unwrap().blocking[0].message, UNREACHABLE_WITHHELD);
+            assert_eq!(seen.error.as_deref(), Some(NOT_READY_WITHHELD));
+            assert_eq!(seen.plan.unwrap().blocking[0].message, NOT_READY_WITHHELD);
         }
     }
 }

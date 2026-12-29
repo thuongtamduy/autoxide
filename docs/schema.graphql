@@ -17873,7 +17873,7 @@ type RelocationPlan {
 	"""
 	org_id: ID
 	"""
-	Placement (database) of the target.
+	Placement (database) of the target; left out of a tenant's own view.
 	"""
 	placement: String
 	"""
@@ -20454,6 +20454,9 @@ type TenantRelocation {
 	id: ID
 	kind: String
 	org_id: ID
+	"""
+	Placement of the target. A tenant's own view has only the one it asked for, until the run starts.
+	"""
 	placement: String
 	plan: RelocationPlan
 	reason: String

@@ -156,6 +156,7 @@ async fn the_source_is_cleaned_only_when_every_file_arrived() {
         let started = service.start(Actor::system(), &site.splitting(), None, false).await.unwrap();
         settle(&site.app).await;
         while service.step(started.id, "first").await.unwrap().state != "copied" {}
+        without_job(&site.app).await;
         let store = site.app.api::<dyn Storage>().unwrap();
         let early = format!("tenants/{}/files/{}", site.north, Uuid::now_v7());
         let content = futures_util::stream::iter([Ok(bytes::Bytes::from_static(b"early"))]);

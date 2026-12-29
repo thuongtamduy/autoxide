@@ -25,6 +25,7 @@
   `tenant_placement_behind`.
 - Audit entries about an account keep their content when the account was deleted at one tenant before a merge brought it
   back.
-- Creating a tenant below one that is merged, deleted or set aside to be deleted is refused with `tenant_parent_final`.
-- The administrators of a tenant see one general sentence when a database or file storage does not answer during its split
-  or merge; platform staff see the details.
+- Creating a tenant below one that is not set up yet, merged, deleted or set aside to be deleted is refused with
+  `tenant_parent_unavailable`; erasing a tenant that still has tenants below it is refused with `tenant_has_children`.
+- The administrators of a tenant no longer see the name of a placement, or what its database or file storage answered, in a
+  split or merge of their tenant (`placement` is empty once the run starts); platform staff do.

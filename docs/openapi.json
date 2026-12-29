@@ -9780,9 +9780,12 @@
                 "type": "string"
               },
               "placement": {
-                "description": "Placement (database) of the target.",
+                "description": "Placement (database) of the target; left out of a tenant's own view.",
                 "example": "acme-north-db",
-                "type": "string",
+                "type": [
+                  "string",
+                  "null"
+                ],
                 "x-autoxide-untrusted": true
               },
               "ready": {
@@ -9836,7 +9839,6 @@
               "target_tenant_id",
               "target",
               "org_id",
-              "placement",
               "ready",
               "blocking",
               "conflicts",
@@ -11846,6 +11848,7 @@
                 ]
               },
               "placement": {
+                "description": "Placement of the target. A tenant's own view has only the one it asked for, until the run starts.",
                 "type": [
                   "string",
                   "null"
@@ -30617,9 +30620,12 @@
             "type": "string"
           },
           "placement": {
-            "description": "Placement (database) of the target.",
+            "description": "Placement (database) of the target; left out of a tenant's own view.",
             "example": "acme-north-db",
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "x-autoxide-untrusted": true
           },
           "ready": {
@@ -30673,7 +30679,6 @@
           "target_tenant_id",
           "target",
           "org_id",
-          "placement",
           "ready",
           "blocking",
           "conflicts",
@@ -34655,6 +34660,7 @@
             ]
           },
           "placement": {
+            "description": "Placement of the target. A tenant's own view has only the one it asked for, until the run starts.",
             "type": [
               "string",
               "null"
@@ -73439,7 +73445,7 @@
                 }
               }
             },
-            "description": "The slug is taken (`tenant_slug_taken`), the installation runs one tenant (`tenant_single_mode`), the placement has migrations to apply (`tenant_placement_behind`), the parent is merged, deleted or set aside to be deleted (`tenant_parent_final`), or the parent is at the deepest level of the tenant tree (`tenant_too_deep`)."
+            "description": "The slug is taken (`tenant_slug_taken`), the installation runs one tenant (`tenant_single_mode`), the placement has migrations to apply (`tenant_placement_behind`), the parent is not set up yet, merged, deleted or set aside to be deleted (`tenant_parent_unavailable`) or being deleted (`tenant_provisioning_busy`), or the parent is at the deepest level of the tenant tree (`tenant_too_deep`)."
           },
           "422": {
             "content": {
@@ -73847,7 +73853,7 @@
                 }
               }
             },
-            "description": "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning, a reseeding or another deletion still holds the tenant — one that stopped gives it up 10 minutes after it last made progress; delete again later), or it was just moved (`tenant_moving`), or a module refused because what it must keep does not verify (e.g. `audit.chain_broken`: the tenant's audit log does not match its signed head or outside checkpoint; nothing was deleted, see the error's message). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The tenant is not suspended (`tenant_not_suspended`), a move or split / merge of it is unfinished (`tenant_erase_moving`: finish or abort it first), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning, a reseeding or another deletion still holds the tenant — one that stopped gives it up 10 minutes after it last made progress; delete again later), or it was just moved (`tenant_moving`), or other tenants are still below it (`tenant_has_children`), or a module refused because what it must keep does not verify (e.g. `audit.chain_broken`: the tenant's audit log does not match its signed head or outside checkpoint; nothing was deleted, see the error's message). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {

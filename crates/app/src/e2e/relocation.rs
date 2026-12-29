@@ -28,7 +28,7 @@ mod templates;
 
 /// Bảng theo đơn vị của các bài này: giá trị cài đặt riêng của từng nút.
 const SETTINGS: &str = "organizations_setting";
-use quiet::quiet;
+use quiet::{quiet, without_job};
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use sea_orm::{ConnectionTrait as _, DatabaseBackend};
 use serde_json::{Value, json};

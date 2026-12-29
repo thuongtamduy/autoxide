@@ -60,6 +60,7 @@ async fn a_dead_database_does_not_hold_the_other_tenant_of_a_merge() {
             if from == "a" {
                 // Tên placement và câu của database chỉ cho nhân sự nền tảng.
                 let own = service(&app).get_own(&tenant(&app, "a").await, run).await.unwrap();
+                assert!(!serde_json::to_string(&own).unwrap().contains("spare"), "{own:?}");
                 let error = own.error.unwrap();
                 assert!(error.starts_with("A database or file storage"), "{error}");
             }

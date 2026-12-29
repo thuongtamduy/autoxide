@@ -3662,8 +3662,8 @@ export type Data_RelocationPlan = {
      * tenant goes under.
      */
     org_id: string;
-    /** Placement (database) of the target. */
-    placement: string;
+    /** Placement (database) of the target; left out of a tenant's own view. */
+    placement?: string | null;
     /**
      * `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
      * blocking reasons about tables its data export leaves out are replaced by one blocker
@@ -4428,6 +4428,7 @@ export type Data_TenantRelocation = {
     id: string;
     kind: RelocationKind;
     org_id?: string | null;
+    /** Placement of the target. A tenant's own view has only the one it asked for, until the run starts. */
     placement?: string | null;
     plan?: RelocationPlan | null;
     reason: string;
@@ -11056,8 +11057,8 @@ export type RelocationPlan = {
    * tenant goes under.
    */
   org_id: string;
-  /** Placement (database) of the target. */
-  placement: string;
+  /** Placement (database) of the target; left out of a tenant's own view. */
+  placement?: string | null;
   /**
    * `true` when nothing blocks and there is no conflict. In a tenant's own view of its request, conflicts and
    * blocking reasons about tables its data export leaves out are replaced by one blocker
@@ -12646,6 +12647,7 @@ export type TenantRelocation = {
   id: string;
   kind: RelocationKind;
   org_id?: string | null;
+  /** Placement of the target. A tenant's own view has only the one it asked for, until the run starts. */
   placement?: string | null;
   plan?: RelocationPlan | null;
   reason: string;

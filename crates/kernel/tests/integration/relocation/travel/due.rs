@@ -17,6 +17,8 @@ async fn step_while_workers_run(app: &TestApp, run: Uuid, due: impl Fn()) {
     while state != "done" {
         let next = service.step(run, "first").await.unwrap().state;
         if state == "planned" {
+            // Bài này tự chạy từng bước: job chạy tiếp lượt khi lệnh bị đóng thì không được chen vào.
+            super::super::planned::without_job(app).await;
             due();
             work(app).await;
         } else {

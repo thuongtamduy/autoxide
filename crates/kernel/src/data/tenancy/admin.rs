@@ -267,10 +267,11 @@ pub(crate) async fn lock_tree<A: crate::db::Access>(
 }
 
 /// Holds tenant `id` as the parent of a new one until the end of `transaction`: refused once the tenant is merged,
-/// deleted or set aside to be deleted. Take it after the lock of the tenant tree.
+/// deleted, set aside to be deleted or being erased, and before it is set up. Take it after the lock of the tenant tree.
 //
 // Gộp dời các khách con sang khách nhận ngay trong transaction đổi trạng thái: khách con ghi sau đó dưới khách đã gộp
-// thì không ai dời nữa. Khoá dòng vì xoá hẳn đổi trạng thái mà không khoá cây.
+// thì không ai dời nữa. Khoá dòng vì xoá hẳn đổi trạng thái mà không khoá cây. Khách của một lượt tách còn dựng dở thì bị bỏ
+// khi lượt hỏng, khách con dưới nó sẽ mồ côi.
 async fn hold_parent<A: crate::db::Access>(
     transaction: &crate::db::Tx<A>,
     id: Uuid,
@@ -282,8 +283,15 @@ async fn hold_parent<A: crate::db::Access>(
         .one()
         .await?
         .ok_or_else(|| errors::tenant_not_found(&id.to_string()))?;
-    if TenantStatus::parse(&row.status).is_some_and(TenantStatus::is_final) {
-        return Err(errors::tenant_parent_final(&row.slug, &row.status));
+    let status = TenantStatus::parse(&row.status);
+    if status.is_none_or(|status| status.is_final() || status == TenantStatus::Provisioning) {
+        return Err(errors::tenant_parent_unavailable(&row.slug, &row.status));
+    }
+    // Khách không phục vụ mà có bên giữ lease: đang bị xoá hẳn.
+    if status != Some(TenantStatus::Active)
+        && super::lease::is_held(&transaction.transaction, id).await?
+    {
+        return Err(errors::tenant_provisioning_busy());
     }
     Ok(())
 }
