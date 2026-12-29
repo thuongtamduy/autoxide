@@ -141,7 +141,7 @@ impl Module for NotificationsModule {
         .schedules([Schedule::new(purge::PURGE, purge::PURGE, Duration::from_secs(86_400))])
         .cross_tenant(cross_tenant::ALL.into_iter().chain([BENCH_SEED]))
         .translation("vi", include_str!("../locales/vi.json"))
-        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "Sáu thứ mỗi module phủ đủ").
+        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "MCP bắt buộc, năm thứ làm khi cần").
         .unstable(|unstable| {
             unstable.content(
                 [],

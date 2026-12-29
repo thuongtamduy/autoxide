@@ -173,18 +173,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   lại, không ghi vào khách đang chép hay sắp xoá.
   Giới hạn: module mới bật lần đầu không gieo cho khách có từ trước khi module có trong chương trình.
 
-### Sáu thứ mỗi module phủ đủ
-- **Luật cho mọi module**, module nền lẫn module ở repo riêng: phủ đủ sáu thứ dưới, hay ghi lý do "không cần" trong tài
-  liệu của module. Thiếu mà không có lý do là chưa xong. (chủ dự án, 24/12/2026)
+### MCP bắt buộc, năm thứ làm khi cần
+- **Mỗi module bắt buộc có MCP; năm thứ còn lại làm khi có nhu cầu**, không làm thì không phải ghi lý do. Áp cho module
+  nền lẫn module ở repo riêng. (chủ dự án, 29/12/2026)
   1. **MCP:** việc làm được qua REST có tool cùng permission, cùng service (gate `mcp-parity`).
   2. **AI:** mỗi trường người dùng nhập được khai cách đọc trong `unstable.content(…)`: được gửi ra ngoài, chỉ đọc trên máy
-     chủ (gồm dữ liệu cá nhân), hay không đọc kèm lý do (secret, giấy tờ, không phải chữ hay ảnh). Phủ đủ là trường nào
-     cũng đã xét, không phải trường nào cũng gửi cho AI. Cách khai: `docs/guides/content-scanning.md`.
+     chủ (gồm dữ liệu cá nhân), hay không đọc kèm lý do (secret, giấy tờ, không phải chữ hay ảnh). Module không khai thì
+     không trường nào được đọc. Cách khai: `docs/guides/content-scanning.md`.
   3. **Thông báo:** việc quan trọng tự xảy ra hay cần người xử lý thì báo đúng người có quyền (module `notifications`).
   4. **Nhập / xuất file:** dữ liệu chính nhập được và lấy ra được bằng file, đúng quyền; nhập qua khung `imports`, xuất qua khung `exports`.
   5. **Tìm kiếm chung:** khai `FinderSource` cho thứ người dùng hay tìm (`GET /kernel/find`).
   6. **Số liệu tổng quan:** khai `FigureSource` cho vài con số chính, đúng quyền và đúng nút tổ chức (`GET /kernel/figures`).
-- **Cả sáu đã có chỗ cắm** nên áp dụng ngay với module mới (chỗ khai cho AI: hạng thử nghiệm). Mọi module nền đã rà (24/12/2026): phần không làm và lý do ở các mục dưới; còn thiếu duy nhất nhập lời mời bằng file của `auth`.
+- **Cả sáu đã có chỗ cắm** (chỗ khai cho AI: hạng thử nghiệm). Phần module nền không làm và lý do ở các mục dưới.
 - **Phần không làm của `organizations`, `privacy`, `audit`, `idempotency`** (24/12/2026, do AI chọn; phần không nêu là đã có):
   - `organizations`: **nhập file** — cây phải tạo cha trước con, mỗi nút giữ hạn mức và có thể chờ duyệt, nên tạo qua
     `POST /units` theo thứ tự; khách có vài chục tới vài trăm nút, tạo một lần. **AI** — tên, mã nút và nhóm do nhân
@@ -222,7 +222,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   gốc), không có loại này trong ô tìm chung, dùng `GET /files?q=`.
 - **Nhập / xuất của `auth`:** xuất thành viên + role + đơn vị (`auth.members`, `modules/auth/src/member_export.rs`, đòi
   `auth.read_personal`). Nhập lời mời bằng CSV: chưa có, chờ chủ dự án.
-- **Phủ AI là việc bắt buộc khi làm module; bật là quyền của từng khách** (chủ dự án, 24/12/2026). Khách chưa bật thì phần AI
+- **Bật AI là quyền của từng khách** (chủ dự án, 24/12/2026), với module có khai trường cho AI. Khách chưa bật thì phần AI
   nằm yên, mọi việc khác của module chạy đủ. Khách bật và gắn tài khoản của mình là dùng được ngay, cả với dữ liệu đã có,
   không phải viết thêm code. Có test cho cả hai trạng thái, và cho lúc nhà cung cấp lỗi (việc chính không hỏng theo).
 - **AI không đổi quyết định "Không gọi nhà cung cấp AI":** core chỉ giữ luật và chỗ khai; lời gọi mô hình nằm ở module ở repo
@@ -4639,7 +4639,13 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   gộp trước. Lời giao nêu cả điều KHÔNG làm; phình phạm vi thì dừng báo (chủ dự án).
 - **Kiểm độc lập** bắt buộc cho xác thực / phân quyền / bảo mật, tiền, thuế, chứng từ, dữ liệu cá nhân, cách ly khách,
   migration xoá dữ liệu: agent khác chỉ đọc code, nhận hợp đồng và bất biến (không nhận kết luận tác giả), cố dựng phản
-  ví dụ; lỗi chặn sửa rồi kiểm lại. Còn lại (kernel thường, test, tài liệu, CI) dựa CI xanh (chủ dự án).
+  ví dụ. Lặp tới khi một lượt không còn lỗi chặn / cao; lỗi vừa / thấp báo phiên điều phối để xếp đợt sau, không ghi danh
+  sách lỗi vào repo công khai; phần sửa sau lượt cuối vẫn có người xem. Còn lại (kernel thường, test, tài liệu, CI) dựa
+  CI xanh. (chủ dự án, 29/12/2026)
+- **PostgreSQL kiểm trên CI, máy chỉ chạy test SQLite.** Trước khi báo xong thì dispatch `ci.yml` với
+  `inputs[databases]=all` trên nhánh; PR lô vào `main` chạy lại PostgreSQL và test nâng cấp. Yêu cầu chạy được trên cả hai
+  database giữ nguyên. Chạy PostgreSQL trên máy chỉ để gỡ lỗi chỉ PostgreSQL mới có. (chủ dự án, 29/12/2026)
+  Vì: một lượt PostgreSQL trên máy của phiên mất vài giờ và hay hết bộ nhớ.
 - **Đĩa:** mỗi worktree biên dịch ~25–30 GB; tính cả đĩa khi chọn số agent (chủ dự án). Phiên song song không sửa cùng
   file. Không ngồi chờ test: chạy nền, trong lúc chờ không sửa file gate đang đọc.
 

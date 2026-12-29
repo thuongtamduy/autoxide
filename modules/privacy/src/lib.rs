@@ -118,7 +118,7 @@ impl Module for PrivacyModule {
         .events(events::all())
         .exporters([export::REQUESTS_EXPORT, export::BREACHES_EXPORT])
         .translation("vi", include_str!("../locales/vi.json"))
-        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "Sáu thứ mỗi module phủ đủ").
+        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "MCP bắt buộc, năm thứ làm khi cần").
         .unstable(|unstable| {
             unstable.content(
                 [],

@@ -35,7 +35,8 @@ công khai không giữ lộ trình, danh sách việc hay báo cáo rà soát n
 - **Phạm vi:** làm việc được giao; không dựng thứ ở bảng "Chưa làm, đã cân nhắc" của `docs/STACK.md` (microservice,
   MySQL, MongoDB) khi chủ dự án chưa mở.
 - Thay đổi chạm bảo mật / phân quyền, tiền, thuế, chứng từ, cách ly dữ liệu giữa khách phải qua **kiểm độc lập** (agent
-  khác đọc code và hợp đồng, không đọc kết luận của người viết); còn lại dựa CI xanh.
+  khác đọc code và hợp đồng, không đọc kết luận của người viết), lặp tới khi một lượt không còn lỗi chặn / cao; lỗi vừa /
+  thấp còn lại báo phiên điều phối, không ghi vào repo; phần sửa sau lượt cuối vẫn có người xem. Còn lại dựa CI xanh.
 - **0.x không giữ tương thích:** đổi API, hợp đồng Rust, migration chưa phát hành, tên cấu hình tự do — không cần
   `#[deprecated]`, không giữ endpoint cũ, không cần ghi chú nâng cấp. `api-diff`, `semver`, `migration-safety` chỉ cảnh báo ở
   0.x, chặn từ 1.x (`docs/COMPATIBILITY.md`).
@@ -46,7 +47,10 @@ công khai không giữ lộ trình, danh sách việc hay báo cáo rà soát n
 
 - Chỉ chạy trên một database là **chưa xong**. Không dùng kiểu, hàm, cú pháp chỉ một bên có; buộc rẽ nhánh thì giấu sau
   một trait và test cả hai nhánh.
-- Test mới chạy trên cả hai; không bỏ qua test cho một database.
+- Test mới chạy được trên cả hai; không bỏ qua test cho một database.
+- **Cách kiểm** (chủ dự án): trên máy chỉ chạy test SQLite; PostgreSQL do CI kiểm (dispatch `ci.yml` với
+  `inputs[databases]=all` trên nhánh trước khi báo xong, và PR lô vào `main`). Chạy PostgreSQL trên máy chỉ để gỡ lỗi mà
+  chỉ PostgreSQL mới có. Lệnh: skill `ship`.
 - Không thấy cách chạy trên cả hai thì đổi thiết kế; muốn bỏ yêu cầu cho một trường hợp thì hỏi chủ dự án.
 
 ## Luật số hai: tuân thủ pháp luật Việt Nam
@@ -142,9 +146,9 @@ Quy trình (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `main`, phát 
    không phụ thuộc module `auth`.
 8. **REST, MCP dùng chung service.** Tool MCP không có logic riêng, không làm được điều REST cùng permission
    không làm được; permission REST giới hạn theo phạm vi thì tool truyền `principal` vào service (gate `mcp-principal`).
-9. **Mỗi module phủ đủ sáu thứ** (chủ dự án): MCP, AI (khai trường nào được quét nội dung), thông báo, nhập / xuất file,
-   tìm kiếm chung, số liệu tổng quan. Không cần thứ nào thì ghi lý do; thiếu mà không có lý do là chưa xong. Core không
-   gọi AI: module ngoài gọi. Nghĩa, thứ nào đã có chỗ cắm: `docs/DECISIONS.md`, "Sáu thứ mỗi module phủ đủ".
+9. **Mỗi module bắt buộc có MCP** (chủ dự án): tool tương ứng endpoint (gate `mcp-parity`). Khai trường cho AI quét, thông
+   báo, nhập / xuất file, tìm kiếm chung, số liệu tổng quan làm khi có nhu cầu; không làm thì không phải ghi lý do. Core
+   không gọi AI: module ngoài gọi. Chỗ cắm của từng thứ: `docs/DECISIONS.md`, "MCP bắt buộc, năm thứ làm khi cần".
 10. **Core chỉ có API** — không giao diện web hay trang quản trị (trang tài liệu API sinh tự động thì được).
 
 ## Luật dữ liệu

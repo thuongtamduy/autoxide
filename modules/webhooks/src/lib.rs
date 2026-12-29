@@ -102,7 +102,7 @@ impl Module for WebhooksModule {
         .cross_tenant([BENCH_SEED, cleanup::CLEANUP_REASON])
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
-        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "Sáu thứ mỗi module phủ đủ").
+        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "MCP bắt buộc, năm thứ làm khi cần").
         .unstable(|unstable| {
             unstable.content(
                 [],

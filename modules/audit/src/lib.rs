@@ -134,7 +134,7 @@ impl Module for AuditModule {
         // Mọi lý do chạm khách khác khách được trao: một chỗ, xem `cross_tenant.rs`.
         .cross_tenant(cross_tenant::all().into_iter().chain([BENCH_SEED]))
         .translation("vi", include_str!("../locales/vi.json"))
-        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "Sáu thứ mỗi module phủ đủ").
+        // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "MCP bắt buộc, năm thứ làm khi cần").
         .unstable(|unstable| {
             unstable.content(
                 [],

@@ -28,6 +28,8 @@ scripts/cloud-setup.sh --prebuild-budget=240  # dựng chính các thứ đó ng
 
 ## Chạy test trên Postgres ở máy cloud
 
+Chỉ để gỡ lỗi mà chỉ PostgreSQL mới có; còn lại PostgreSQL do CI kiểm (skill `ship`).
+
 Setup script của môi trường cloud cài PostgreSQL 19 (không cần Docker). `scripts/cloud-setup.sh` bật cụm `19/main`, đặt mật khẩu cho role `postgres`
 (chỉ nghe loopback, container dùng xong bỏ) và in giá trị cần đặt. Test chạm database lấy `TEST_DATABASE_URL` (mỗi test một
 database trống, tự tạo và xoá):

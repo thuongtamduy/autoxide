@@ -1498,9 +1498,10 @@ Its tests reach further into the experimental tier than a module's tests need to
 `unstable::access::{StepUp, PermissionCatalog}`, and the test kit's `unstable` feature (`MemoryIdempotencyStore`). The
 module in `examples/external-module/bookmarks` tests with the stable contract only.
 
-## What every module covers
+## What a module can cover
 
-A module is finished when it covers each row, or its docs say why it does not need one.
+MCP is required: `cargo autoxide check` refuses an endpoint without its tool. The other areas are optional: add one
+when the people who use the module need it.
 
 | Area | Covered when | Extension point |
 | --- | --- | --- |
@@ -1511,14 +1512,13 @@ A module is finished when it covers each row, or its docs say why it does not ne
 | Global search | Records people look for are found, within the caller's permissions | [`FinderSource`](#global-search) |
 | Overview | A few key figures, limited to the caller's permissions and units | [`FigureSource`](#overview-figures) |
 
-The core calls no AI provider: a module outside this repository does the scanning. Covering AI is part of building a
-module; turning it on is each tenant's choice. While it is off, everything else in the module works. Once a tenant turns
-it on with its own provider account, it works at once, existing records included, with no further development. Test both
-states, and a provider failure, which must not break the main operation.
+The core calls no AI provider: a module outside this repository does the scanning, and turning it on is each tenant's
+choice. A module that declares its fields works fully while scanning is off. Test both states, and a provider failure,
+which must not break the main operation.
 
 ## Checklist
 
-- [ ] [Six areas](#what-every-module-covers) covered, or the reason written down
+- [ ] MCP tools for the endpoints; the [optional areas](#what-a-module-can-cover) your users need
 - [ ] Only `pub mod api` and `pub fn module`; registered once
 - [ ] Tables `<module>_…`, UUIDv7 ids, `tenant_id` first in every key and index, indexes for lists and lookups,
       migrations with `down`; event and job tables from `helper_tables`

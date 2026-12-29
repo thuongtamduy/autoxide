@@ -28,9 +28,9 @@ it): with `--all-targets` it reuses what a `--workspace` build compiled.
 ## Rules that decide most reviews
 
 1. **Both databases.** Anything that touches the database (migrations, queries, tests, CLI commands…) works on SQLite
-   and PostgreSQL; never skip a test for one. Locally run
-   the tests you touch on SQLite; CI of the `develop` → `main` pull request runs PostgreSQL, and nothing reaches `main`
-   before it is green.
+   and PostgreSQL; never skip a test for one. Locally run the tests you touch on SQLite; CI runs PostgreSQL (`ci.yml`
+   dispatched on your branch with `databases=all`, and the `develop` → `main` pull request), and nothing reaches `main`
+   before it is green. Run PostgreSQL locally only to debug a failure that only it shows.
 2. **Layers.** A handler only reads input, calls a service and returns an envelope; logic lives in the service layer.
    REST and MCP tools share the service.
 3. **Modules own their tables.** No reading, writing or joining another module's tables, no cross-module foreign key
@@ -67,10 +67,9 @@ it): with `--all-targets` it reuses what a `--workspace` build compiled.
     `how to fix:` line.
 14. **Keep the kernel clean.** Changing how something is done removes the old way in the same change: no parallel paths,
     dead code or temporary bridges. What cannot go yet is in an `xtask/` baseline (shrink only) with the reason.
-15. **Six things every module covers**, or its docs say why it does not need one: MCP tools, AI (each user-entered field
-    declares whether content scanning may read it; ready to use once a tenant turns AI on, and the module works fully
-    while it is off; the core itself calls no AI provider), notifications, file import
-    and export, global search, overview figures. Details: `docs/MODULE_GUIDE.md`, "What every module covers".
+15. **Every module has MCP tools** matching its endpoints (check `mcp-parity`). Content scanning by AI, notifications, file
+    import and export, global search and overview figures are optional: add them when users need them; the core itself
+    calls no AI provider. Extension points: `docs/MODULE_GUIDE.md`, "What a module can cover".
 
 ## Before you push
 

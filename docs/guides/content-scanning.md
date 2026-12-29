@@ -9,7 +9,8 @@ nothing runs.
 
 ## Declare your fields
 
-Every input field of the module is declared once, named as in the OpenAPI document (`<schema>.<property>`):
+Optional: a module that declares nothing is never read. Once it declares, every input field is declared once, named as
+in the OpenAPI document (`<schema>.<property>`):
 
 | Declaration | Read | Use for |
 | --- | --- | --- |

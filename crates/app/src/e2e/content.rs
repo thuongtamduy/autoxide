@@ -1,11 +1,10 @@
-//! Mọi module của chương trình khai cách đọc từng trường nhập cho bộ quét nội dung, và không trường nào của module nền được
-//! gửi ra ngoài máy chủ.
+//! Module nền nào khai trường cho bộ quét nội dung thì khai đủ và đúng, và không trường nào được gửi ra ngoài máy chủ.
 
 use autoxide_kernel::unstable::content::Reading;
 use autoxide_testkit::{TestApp, TestDatabase};
 
 #[tokio::test]
-async fn moi_module_khai_du_va_khong_gui_gi_ra_ngoai() {
+async fn module_da_khai_thi_khai_du_va_khong_gui_gi_ra_ngoai() {
     TestDatabase::run(async |test| {
         let dir = std::env::temp_dir().join(format!("autoxide-content-{}", uuid::Uuid::now_v7()));
         let mut builder = TestApp::builder(test)
@@ -18,9 +17,10 @@ async fn moi_module_khai_du_va_khong_gui_gi_ra_ngoai() {
         let contents = app.modules().contents();
         let mut read = Vec::new();
         for module in app.module_names() {
-            // `kernel` phục vụ cả `/me`: không phải nội dung.
+            // Khai là tuỳ chọn; module không khai thì không trường nào được đọc.
+            let Some(fields) = contents.fields_of(module) else { continue };
             assert_eq!(app.undeclared_content(module), Vec::<String>::new(), "{module}");
-            for field in contents.fields_of(module).unwrap() {
+            for field in fields {
                 assert_ne!(field.reading(), Reading::Outside, "{module}: {}", field.name());
                 if !matches!(field.reading(), Reading::Never(_)) {
                     read.push(format!("{}.{}", field.kind(), field.name()));
