@@ -108,7 +108,19 @@ impl SyncLog {
         let connection = tenant.database().fresh_connection();
         // Vị trí dòng thay đổi của con trỏ; UUID rỗng = "từ đầu" (lần gọi không con trỏ chưa qua dòng nào).
         let passed = cursor.map(|cursor| cursor.change).filter(|change| !change.is_nil());
-        let settled = settled_cursor(Timestamp::now() - SETTLE);
+        // Bản 0.9 từng tách / gộp khách: dòng đi theo giữ ID và giờ cũ, nên thiết bị có con trỏ trước lúc đó không bao giờ thấy
+        // chúng. Con trỏ cũ hơn mốc → tải lại từ đầu; không con trỏ thì đọc từ mốc, và không trả con trỏ nào cũ hơn mốc
+        // (không thì thiết bị vừa tải lại bị đòi tải lại nữa).
+        let reset = tenant.data_shared_until();
+        if let (Some(cursor), Some(reset)) = (cursor, reset)
+            && passed.map_or(cursor.ended.0 < reset, |change| change < settled_cursor(reset))
+        {
+            return Err(expired());
+        }
+        let settled = settled_cursor(std::cmp::max(
+            Timestamp::now() - SETTLE,
+            reset.unwrap_or(Timestamp::UNIX_EPOCH),
+        ));
         let settled_at = cursor_time(settled).unwrap_or_else(|| Timestamp::now() - SETTLE);
         let floor = (settled_at, Uuid::nil());
 
@@ -126,7 +138,10 @@ impl SyncLog {
         // qua rào hay hết phần đã ổn định.
         // Không con trỏ: từ đầu hạn giữ, bỏ giờ đầu: dòng ở đó (chưa tới lượt dọn) cho ra con trỏ sắp quá hạn — 410 ngay
         // lần gọi sau, thiết bị tải lại rồi lại nhận đúng trang đó. Danh sách vừa tải đã có các thay đổi ấy.
-        let origin = Timestamp::now() - self.keep + FIRST_SYNC_MARGIN;
+        let origin = std::cmp::max(
+            Timestamp::now() - self.keep + FIRST_SYNC_MARGIN,
+            reset.unwrap_or(Timestamp::UNIX_EPOCH),
+        );
         let start_ended = cursor.map_or((origin, Uuid::nil()), |cursor| cursor.ended);
         let shared = resource.shares.is_some();
         let take = u64::from(limit) + 1;

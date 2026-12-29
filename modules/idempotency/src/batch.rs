@@ -229,8 +229,7 @@ async fn run_lane(mut runner: Runner) {
     }
 }
 
-/// Lấy một lô từ hàng chờ: các việc cùng nơi đặt dữ liệu với việc đầu (khách đang chuyển database thì việc theo
-/// database mới không chạy trên database cũ), tối đa [`MAX_JOBS`] việc và [`MAX_BYTES`] thân response, ít nhất một
+/// Lấy một lô từ hàng chờ: các việc cùng nơi đặt dữ liệu với việc đầu, tối đa [`MAX_JOBS`] việc và [`MAX_BYTES`] thân response, ít nhất một
 /// việc. Việc còn lại giữ thứ tự.
 fn take(waiting: &mut Vec<Job>) -> Vec<Job> {
     let placement = waiting.first().map(|job| job.tenant.placement());

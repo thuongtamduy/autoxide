@@ -192,6 +192,8 @@ struct Inner {
     read_only: bool,
     /// Sandbox: the original tenant and the expiry; `None` for a real tenant.
     sandbox: Option<(TenantId, Option<Timestamp>)>,
+    /// Until when version 0.9 let the tenant hold rows in common with another one (`kernel_tenants.data_shared_until`).
+    data_shared_until: Option<Timestamp>,
     /// The request came from a page on this tenant's own verified domain (CORS).
     from_page_origin: bool,
     /// The server's root key, shared with the database registry that built the context (it fills the cell when the
@@ -224,6 +226,7 @@ impl TenantContext {
             storage: None,
             read_only: false,
             sandbox: None,
+            data_shared_until: None,
             from_page_origin: false,
             secret: None,
         }))
@@ -319,6 +322,20 @@ impl TenantContext {
     pub fn with_sandbox_of(self, of: TenantId, expires_at: Option<Timestamp>) -> Self {
         let inner = Arc::unwrap_or_clone(self.0);
         TenantContext(Arc::new(Inner { sandbox: Some((of, expires_at)), ..inner }))
+    }
+
+    /// Same tenant, whose rows 0.9 last brought in from or handed to another tenant at `until` (built by the database
+    /// registry; tests build it). Kernel and test kit only.
+    #[must_use]
+    #[autoxide_macros::unstable_pub(feature = "testing")]
+    pub fn with_data_shared_until(self, until: Option<Timestamp>) -> Self {
+        let inner = Arc::unwrap_or_clone(self.0);
+        TenantContext(Arc::new(Inner { data_shared_until: until, ..inner }))
+    }
+
+    /// When 0.9 last brought rows into or out of this tenant (a split or a merge); `None`: never.
+    pub(crate) fn data_shared_until(&self) -> Option<Timestamp> {
+        self.0.data_shared_until
     }
 
     /// A test tenant (sandbox): partners are always simulated, mail and webhooks do not leave.

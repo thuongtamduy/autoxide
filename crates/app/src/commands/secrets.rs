@@ -198,7 +198,7 @@ async fn previous_keys(modules: &Modules) -> Result<Vec<String>, String> {
 }
 
 /// Gỡ khoá gốc tự sinh còn lưu trong database, khi đã đặt `AUTOXIDE_SECRET_KEY`: câu báo cho người vận hành
-/// (`None`: không có khoá nào để gỡ). Còn giá trị cần khoá đó, hay đang chuyển khách: lỗi nêu chỗ, khoá ở lại;
+/// (`None`: không có khoá nào để gỡ). Còn giá trị cần khoá đó: lỗi nêu chỗ, khoá ở lại;
 /// `autoxide doctor` tiếp tục cảnh báo tới khi gỡ được.
 async fn retire_stored_key(modules: &Modules) -> Result<Option<String>, String> {
     let Some(key) = modules.api::<SecretKey>() else { return Ok(None) };

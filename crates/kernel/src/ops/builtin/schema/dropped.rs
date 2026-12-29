@@ -118,7 +118,8 @@ impl DataStep for RefuseUnfinished {
         for (tenant, placement) in copies {
             todo.push(format!(
                 "a copy of tenant `{tenant}` is left on placement `{placement}`: \
-                 `tenant purge-copy {tenant} --placement {placement}`"
+                 `tenant purge-copy {tenant} --placement {placement}` (if the database of that placement no longer \
+                 exists, see \"naming moves, splits or merges\" in docs/RUNBOOK.md)"
             ));
         }
         let left = db

@@ -110,7 +110,7 @@ impl ExpiryNotices {
         let tenant = match self.tenants.open_other_tenant(TenantId::from_uuid(id), reason).await {
             Ok(tenant) => Some(tenant),
             Err(error) if error.kind() == ErrorKind::NotFound => None,
-            // Khách tạm không mở được (vd đang chuyển database): lượt sau báo, không chặn khách khác.
+            // Khách tạm không mở được (vd database của khách không trả lời): lượt sau báo, không chặn khách khác.
             Err(error) => {
                 tracing::warn!(tenant_id = %id, %error, "tenant skipped in this round of expiry notices");
                 None

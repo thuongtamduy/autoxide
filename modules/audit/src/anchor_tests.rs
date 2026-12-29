@@ -179,6 +179,64 @@ async fn khach_con_checkpoint_ma_mat_chuoi_bi_bao() {
     .unwrap();
 }
 
+/// Khách còn checkpoint mà không còn chuỗi: chỉ không báo khi khách đã xoá hẳn, hay đã bị bản 0.9 gộp vào khách khác. Khách bỏ dở (`abandoned`) vì
+/// lý do khác thì vẫn báo.
+#[tokio::test]
+async fn khach_nao_mat_chuoi_thi_khong_bao() {
+    use autoxide_kernel::unstable::security::DataKeys;
+    TestDatabase::run(async |test| {
+        let app = autoxide_testkit::TestApp::builder(test)
+            .tenant("b")
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let b = app.tenant("b").await.unwrap().id();
+        let keys = (*app.api::<DataKeys>().unwrap()).clone();
+        let (_scratch, anchor) = scratch();
+        let key = keys
+            .in_sweep(&all_tenants(app.database()), b)
+            .active(SIGN_PURPOSE, KeyKind::Sign).await.unwrap();
+        anchor.publish(&Checkpoint::sign(b, 1, "hash", Timestamp::now(), &key).unwrap()).await.unwrap();
+        // Khách mới đã có dòng đầu tiên của chuỗi: bỏ đi, chỉ còn checkpoint.
+        let tx = all_tenants(app.database()).begin_write().await.unwrap();
+        for table in ["audit_entry", "audit_chain"] {
+            let delete = tx.sql(&format!("DELETE FROM {table} WHERE tenant_id = :id"));
+            delete.bind("id", b.as_uuid()).execute().await.unwrap();
+        }
+        tx.commit().await.unwrap();
+        let now = Timestamp::now();
+        for (status, shared, reported) in [
+            ("active", None, true),
+            ("abandoned", None, true),
+            ("abandoned", Some(now), false),
+            ("deleted", None, false),
+        ] {
+            let tx = all_tenants(app.database()).begin_write().await.unwrap();
+            tx.sql("UPDATE kernel_tenants SET status = :status, data_shared_until = :shared WHERE id = :id")
+                .bind("status", status.to_owned())
+                .bind("shared", shared)
+                .bind("id", b.as_uuid())
+                .execute()
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            app.registry().invalidate(b);
+            let probe = crate::chain::tests::probe_through(
+                app.tenant_directory(&crate::chain::tests::manifest()),
+                keys.clone(),
+                Some(anchor.clone()),
+            );
+            let task = crate::chain::VerifyAnchors { probe };
+            let done = autoxide_kernel::unstable::task::TaskRun::run(&task, &Default::default()).await;
+            let said = done.as_ref().err().map(ToString::to_string).unwrap_or_default();
+            assert_eq!(said.contains("no audit chain"), reported, "{status} {shared:?}: {done:?}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
 /// Không có nơi lưu: job không làm gì, doctor không đòi checkpoint, task nói rõ.
 #[tokio::test]
 async fn khong_co_noi_luu_thi_tat() {

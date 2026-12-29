@@ -1,4 +1,4 @@
-//! Work a tool starts in the background (an export, a tenant move, an import), followed as an MCP **task**
+//! Work a tool starts in the background (an export, an import), followed as an MCP **task**
 //! (the `io.modelcontextprotocol/tasks` extension of the 2026-07-28 specification).
 //!
 //! The tool itself does not change: it queues the work and returns its state, as today. It declares with

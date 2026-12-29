@@ -271,9 +271,19 @@ errors, database addresses included, are in the command's log.
 | --- | --- | --- |
 | `refused` (1) | Nothing changed; old servers keep working | Fix what it names (release too old, `--confirm` a manual step, `kernel.database_newer`, failed backup), rerun |
 | `failed` (1) | Main database failed; earlier migrations stay applied | Keep old servers stopped; fix, rerun (applied ones are skipped), or follow `rollback` |
-| `failed` (1), naming moves, splits or merges of tenants | Nothing changed | Start the 0.9 servers again, do there what the error lists, upgrade again |
+| `failed` (1), naming moves, splits or merges of tenants | Nothing changed | Start the 0.9 servers again, do there what the error lists, upgrade again. `purge-copy` for a placement whose database is gone for good cannot work: see below |
 | `partial` (3) | Main upgraded; tenant databases with `error` not (their tenants 503) | Fix, rerun |
 | done, but misbehaving | — | Stop servers; with the new binary `autoxide rollback --to <earlier> --dry-run`, then `--yes` ([rollback](OPERATIONS.md#rolling-back-to-an-earlier-release)). If it refuses, restore the upgrade's backup (`backup` in the report) |
+
+A copy of a tenant on a placement whose database **no longer exists** needs no deleting. Make sure it is gone (not just unreachable: the copy would
+stay there unnoticed), back up, then forget the copy on the main database and upgrade again:
+
+```sql
+UPDATE kernel_tenant_moves SET error = NULL, keep_source = FALSE
+WHERE state IN ('done', 'aborted')
+  AND tenant_id = (SELECT id FROM kernel_tenants WHERE slug = '<tenant>')
+  AND (SELECT id FROM kernel_placements WHERE name = '<placement>') IN (from_placement_id, to_placement_id);
+```
 
 ## A customer reports lost data
 

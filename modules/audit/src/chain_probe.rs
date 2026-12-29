@@ -392,11 +392,14 @@ impl autoxide_kernel::unstable::task::TaskRun for VerifyAnchors {
             if chained.contains(&id.as_uuid()) {
                 continue;
             }
-            let erased = matches!(
-                self.probe.registered(id).await.map(|tenant| tenant.status()),
-                Ok(autoxide_kernel::unstable::tenancy::TenantStatus::Deleted
-                    | autoxide_kernel::unstable::tenancy::TenantStatus::Abandoned)
-            );
+            let erased = match self.probe.registered(id).await.map(|tenant| tenant.status()) {
+                Ok(TenantStatus::Deleted) => true,
+                // Khách bỏ dở khác thì chuỗi phải còn cho tới khi xoá hẳn xong.
+                Ok(TenantStatus::Abandoned) => {
+                    self.probe.tenants.data_shared_until(id).await?.is_some()
+                }
+                _ => false,
+            };
             if !erased {
                 return Err(Error::internal(format!(
                     "tenant {} has checkpoints but no audit chain: its audit log was removed",

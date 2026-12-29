@@ -174,7 +174,22 @@ async fn ban_sao_hay_khach_dung_do_thi_dung_nang_cap() {
         old.run("DELETE FROM kernel_tenant_moves").await;
         old.moved(acme, (main, other), "aborted", (false, true)).await;
         old.refused(purge).await;
-        old.run("DELETE FROM kernel_tenant_moves").await;
+        // Database của placement đã mất hẳn: câu SQL ở `docs/RUNBOOK.md` bỏ lời nhắc về bản sao đó, không đụng placement khác.
+        let forget = |placement: &str| {
+            format!(
+                "UPDATE kernel_tenant_moves SET error = NULL, keep_source = FALSE \
+                 WHERE state IN ('done', 'aborted') \
+                 AND tenant_id = (SELECT id FROM kernel_tenants WHERE slug = 'acme') \
+                 AND (SELECT id FROM kernel_placements WHERE name = '{placement}') \
+                 IN (from_placement_id, to_placement_id)"
+            )
+        };
+        old.run(&forget("elsewhere")).await;
+        old.refused(purge).await;
+        old.moved(acme, (other, main), "done", (true, false)).await;
+        old.run(&forget("other")).await;
+        old.migrator.up(&old.database).await.unwrap();
+        old.back().await;
         // Không còn bản sao nào: đã dọn, là chỗ khách đang ở, khách đã xoá hẳn, hay placement đã gỡ khỏi sổ.
         let gone = old.tenant("gone", "deleted").await;
         old.moved(acme, (other, main), "done", (false, false)).await;

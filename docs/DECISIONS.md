@@ -390,7 +390,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
     trần của webhook không đếm (vượt trần, khách đang bảo trì hay đã xoá) thì trần chung lại đếm, không thì ai có một địa chỉ thật gửi được không giới
     hạn. Hệ quả: nhà cung cấp gửi dồn hơn 60 request cho một khách đang bảo trì thì thông báo của khách khác từ cùng IP nhận 429 (tối đa một phút
     sau request cuối) rồi gửi lại.
-  Giới hạn: sau khi tách hai khách có thể giữ cùng secret: `check` phải tìm bản ghi mà thông báo nói tới, không thì khách cấp địa chỉ nhận hết. Dấu đã
+  Giới hạn: hai khách từng tách nhau ra ở bản 0.9 có thể giữ cùng secret: `check` phải tìm bản ghi mà thông báo nói tới, không thì khách cấp địa chỉ nhận hết. Dấu đã
   nhận tính theo địa chỉ (hai tài khoản có thể đánh số trùng nhau), nên một thông báo gửi lại tới địa chỉ KHÁC được nhận lần nữa.
 
 ## Database, dữ liệu, job, event
@@ -2543,6 +2543,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   - Ba bảng sổ bỏ ngay dù bản 0.9 có thể còn chạy cạnh lúc cập nhật cuốn chiếu: để lại thì nó mở được lượt mới sau khi đã kiểm. Bù
     lại, xoá hẳn khách và job dọn hằng đêm ở máy chủ bản 0.9 báo lỗi tới khi máy đó được thay. Hai cột của `files`
     (`copied_from`, `lent_elsewhere`) thì bản 0.9 đọc ở mọi câu nên chưa bỏ: không còn ai dùng, bản phát hành sau bỏ.
+  - **`kernel_tenants.data_shared_until`** giữ giờ của lượt tách / gộp cuối (29/12/2026, do AI chọn), vì ba chỗ còn cần: xoá dữ liệu cá
+    nhân (hai khách cùng giữ dòng về một người), đồng bộ offline (dòng đưa sang giữ ID cũ nên con trỏ có từ trước phải nhận
+    410 mà tải lại), và bước kiểm audit (khách đã gộp không còn chuỗi là đúng; khách `abandoned` khác mất chuỗi thì báo).
   - Lùi migration dựng lại các bảng trống; giờ `data_shared_until` mất, khách `abandoned` ở nguyên.
 - **Xoá hẳn**: chỉ khách không phục vụ (`suspended`, `provisioning`, `abandoned`); xoá mọi dòng cấp khách + file trừ
   `retained_tables`; giữ bia mộ `deleted`, slug không dùng lại. Lease của khách còn bên giữ → 409. Lần xoá giữ chính lease đó

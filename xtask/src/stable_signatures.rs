@@ -112,10 +112,9 @@ pub fn run(workspace: &Workspace) -> Result<Vec<Violation>, String> {
 
 /// Item khai trong mô-đun thử nghiệm nhưng cố ý có đường ổn định (đường khai báo đầy đủ). Thêm vào đây là đưa item
 /// lên hạng ổn định: cần một quyết định trong `docs/DECISIONS.md`.
-const STABLE_FROM_UNSTABLE: [&str; 3] = [
+const STABLE_FROM_UNSTABLE: [&str; 2] = [
     "autoxide_kernel::contracts::sms::PhoneNumber",
     "autoxide_kernel::data::tenancy::sandbox::TenantKind",
-    "autoxide_kernel::data::tenancy::moves::TenantTableRows",
 ];
 
 /// Nơi mở hạng thử nghiệm của kernel.

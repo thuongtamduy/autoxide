@@ -89,6 +89,31 @@ async fn khach_nha_xoa_han_do_dang() {
     }
 }
 
+/// Khách vừa đổi khách cha, bản sao sổ khách chưa theo kịp: khách cha đọc từ bản vừa commit.
+#[tokio::test]
+async fn cay_khach_khong_doc_ban_sao_tre() {
+    TestDatabase::run(async |test| {
+        let (chain, _) = chain(test).await;
+        let app = &chain.app;
+        let presence = app.api::<dyn AccountPresence>().unwrap();
+        let (parent, child) = (&chain.parent, &chain.child);
+        let other = app.tenant("stranger").await.unwrap();
+        test.freeze_reads(app.database()).await.unwrap();
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        let sql = "UPDATE kernel_tenants SET parent_id = :parent, path = :path WHERE id = :id";
+        let path = format!("{}{}", uuid(&other).simple(), uuid(child).simple());
+        let update = write.sql(sql).bind("parent", uuid(&other)).bind("path", path);
+        update.bind("id", uuid(child)).execute().await.unwrap();
+        write.commit().await.unwrap();
+        let (theirs, before) = (Uuid::now_v7(), Uuid::now_v7());
+        deleted(&other, theirs).await;
+        deleted(parent, before).await;
+        assert_eq!(presence.gone(child, &[theirs, before]).await.unwrap(), [theirs]);
+    })
+    .await
+    .unwrap();
+}
+
 /// Khách chưa từng chia sẻ dữ liệu với khách nào: tài khoản ở đó là duy nhất, không phải hỏi database nào khác. Từng chia sẻ thì chỉ tài khoản tạo sau
 /// lúc đó mới chắc.
 #[tokio::test]

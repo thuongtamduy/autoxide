@@ -150,6 +150,70 @@ async fn chay_lai_luc_moc_dang_chay_thi_giu_ket_qua_lan_sau() {
     .unwrap();
 }
 
+/// Khách `slug` sang trạng thái `status`.
+async fn set_status(app: &TestApp, slug: &str, status: &str) {
+    let tenant = app.tenant(slug).await.map(|tenant| tenant.id());
+    let update = Query::update()
+        .table(Alias::new("kernel_tenants"))
+        .value(Alias::new("status"), status)
+        .and_where(Expr::col(Alias::new("slug")).eq(slug))
+        .to_owned();
+    app.database().write().execute(&update).await.unwrap();
+    if let Ok(tenant) = tenant {
+        app.registry().invalidate(tenant);
+    }
+}
+
+/// Chưa tra được khách của các job hỏng hẳn (ở đây: trạng thái mà bản này không biết, như bản mới hơn vừa ghi): job của khách khác trong
+/// cùng bảng vẫn được kết thúc, còn job của khách đó đợi tới khi tra được rồi kết thúc đúng một lần.
+#[tokio::test]
+async fn khach_chua_tra_duoc_khong_giu_cho_cua_khach_khac() {
+    TestDatabase::run(async |test| {
+        let queue = Arc::new(Mutex::new(None));
+        let runner = Arc::new(Runner::default());
+        let app = TestApp::builder(test)
+            .tenant("t")
+            .tenant("other")
+            .module(Demo(queue.clone(), runner.clone()))
+            .build()
+            .await
+            .unwrap();
+        let jobs = queue.lock().unwrap().clone().unwrap();
+        for slug in ["t", "t", "t", "other"] {
+            let tenant = app.tenant(slug).await.unwrap();
+            let tx = tenant.db().begin_write().await.unwrap();
+            let once = EnqueueOptions::default().max_attempts(1);
+            jobs.enqueue(&tx, &tenant, &Boom, once).await.unwrap().unwrap();
+            tx.commit().await.unwrap();
+        }
+        let past = Timestamp::now() - jiff::SignedDuration::from_mins(10);
+        let unended = Query::update()
+            .table(Alias::new("demo_jobs"))
+            .value(Alias::new("attempts"), 1)
+            .value(Alias::new("failed_at"), past)
+            .value(Alias::new("claimed_by"), "dead-worker")
+            .value(Alias::new("claimed_until"), past)
+            .to_owned();
+        set_status(&app, "t", "later").await;
+        app.database().write().execute(&unended).await.unwrap();
+        work(&app).await;
+        assert_eq!(runner.gave_up.load(Ordering::SeqCst), 1);
+        set_status(&app, "t", "active").await;
+        let free = Query::update()
+            .table(Alias::new("demo_jobs"))
+            .value(Alias::new("claimed_until"), past)
+            .and_where(Expr::col(Alias::new("claimed_by")).is_not_null())
+            .to_owned();
+        app.database().write().execute(&free).await.unwrap();
+        for _ in 0..2 {
+            work(&app).await;
+        }
+        assert_eq!(runner.gave_up.load(Ordering::SeqCst), 4);
+    })
+    .await
+    .unwrap();
+}
+
 /// Job của cả database hỏng hẳn: người vận hành chạy lại được như job của khách.
 #[tokio::test]
 async fn chay_lai_job_khong_thuoc_khach_nao() {
