@@ -17,7 +17,7 @@ production; dữ liệu mất khi container dừng. Một bản phát hành là 
 build đầu mất từ 20 phút tới hơn một giờ ([yêu cầu](docs/DEPLOY.md#building-from-source)).
 
 ```bash
-TAG=v0.9.1   # bản mới nhất: https://github.com/thuongtamduy/autoxide/releases/latest
+TAG=v0.10.0   # bản mới nhất: https://github.com/thuongtamduy/autoxide/releases/latest
 docker build -t autoxide:local "https://github.com/thuongtamduy/autoxide.git#$TAG"
 docker run --rm -it -p 127.0.0.1:8080:8080 autoxide:local demo
 ```
@@ -30,7 +30,7 @@ Trang xem API ở <http://127.0.0.1:8080/api/docs>. Không dùng Docker, giữ d
 Cài một máy chủ bằng Docker Compose (SQLite trong một volume). Cần Docker có Compose, `git` và `openssl`.
 
 ```bash
-TAG=v0.9.1   # bản mới nhất: https://github.com/thuongtamduy/autoxide/releases/latest
+TAG=v0.10.0   # bản mới nhất: https://github.com/thuongtamduy/autoxide/releases/latest
 git clone --depth 1 --branch "$TAG" https://github.com/thuongtamduy/autoxide.git autoxide && cd autoxide
 docker build -t autoxide:local .
 # Hai secret trong deploy/.env (không commit)
