@@ -11,7 +11,9 @@ impl autoxide_kernel::migration::Migration for Migration {
     }
 
     fn up(&self, plan: &mut Plan) {
+        // migration-safety: bản này đòi dừng mọi máy chủ 0.9 trước khi nâng cấp, nên không bản cũ nào còn đọc hai cột.
         plan.alter_table(Alter::table("files_file").drop_column("copied_from"));
+        // migration-safety: như trên.
         plan.alter_table(Alter::table("files_attachments").drop_column("lent_elsewhere"));
     }
 

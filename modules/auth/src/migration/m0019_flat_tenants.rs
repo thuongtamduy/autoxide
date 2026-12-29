@@ -24,6 +24,7 @@ impl autoxide_kernel::migration::Migration for Migration {
     fn up(&self, plan: &mut Plan) {
         // migration-safety: bản này đòi dừng mọi máy chủ 0.9 trước khi nâng cấp, nên không bản cũ nào còn đọc hai bảng.
         plan.drop_table("auth_delegation");
+        // migration-safety: như trên.
         plan.drop_table("auth_tenant_guardrails");
     }
 
