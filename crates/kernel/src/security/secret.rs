@@ -48,7 +48,7 @@ use crate::database::Database;
 use crate::error::Error;
 
 pub use super::seal::{Plaintext, Sealer, is_sealed};
-pub use reseal::SealedColumn;
+pub(crate) use reseal::SealedColumn;
 
 /// Minimum length of `AUTOXIDE_SECRET_KEY`.
 const MIN_LENGTH: usize = 32;

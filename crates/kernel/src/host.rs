@@ -119,6 +119,11 @@ pub mod tenancy {
     }
 }
 
+/// What `autoxide secrets reseal` works on.
+pub mod secret {
+    pub use crate::security::secret::reseal::SealedColumn;
+}
+
 /// Claiming jobs from the queue by hand and the default attempt limit (the worker does both itself).
 pub mod job {
     pub use crate::job::claim::{Claim, ClaimRequest, claim_for};
