@@ -12,8 +12,8 @@ Read when: limiting what a tenant may use (modules, features, storage, staff, mo
 - **Limits** are declared by modules (`files.storage_bytes`, `auth.members`, `kernel.api_requests`…), each with a
   kind: `count` (records), `amount` (in use), `metered` (per month). `GET /api/v1/kernel/modules` lists them.
 - **A plan** (`/api/v1/kernel/plans`): `modules` and `features` default to `["*"]` (including what modules add
-  later); `limits` maps key → level, `null` = unlimited. A key the plan does not list does not limit, except limits
-  with a server default (`kernel.sandboxes`, `kernel.api_rate_per_minute`) which keep it. Unknown keys or modules,
+  later); `limits` maps key → level, `null` = unlimited. A key the plan does not list does not limit, except
+  `kernel.api_rate_per_minute`, which keeps its server default. Unknown keys or modules,
   negative levels: `422` listing every problem.
 - **Changing a plan:** `PATCH /api/v1/kernel/plans/{id or code}` with `If-Match`; `limits` replaces the whole map.
   `"is_default": true` makes it the plan of every tenant without one. `DELETE` is refused while a tenant uses it

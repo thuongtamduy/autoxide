@@ -76,8 +76,6 @@ pub(crate) struct KernelModule {
     domains: Option<Arc<crate::tenancy::TenantDomains>>,
     /// What the lifecycle of a tenant needs from all modules (filled after all modules have started).
     tenant_setup: crate::tenancy::setup::TenantSetup,
-    /// Test tenants (sandbox).
-    sandboxes: crate::tenancy::sandbox::Wiring,
     /// Plans kept as data: the default entitlements provider, its routes, tools and upkeep job.
     plans: crate::entitlement::plans::Wiring,
     /// Bulk import of CSV / Excel files: settings, service, routes, tools, jobs.
@@ -143,7 +141,6 @@ impl KernelModule {
             orgs,
             domains: None,
             tenant_setup,
-            sandboxes: Default::default(),
             plans: Default::default(),
             imports: Default::default(),
             row_exports: Default::default(),
@@ -240,9 +237,6 @@ impl Module for KernelModule {
         .records([
             crate::db::RecordInfo::of::<crate::ops::user_flags::FlagRow>(),
             crate::db::RecordInfo::of::<crate::ops::request_log::LogRow>(),
-            crate::db::RecordInfo::of::<crate::tenancy::sandbox::entity::SandboxRow>(),
-            crate::db::RecordInfo::of::<crate::tenancy::sandbox::mailbox::MessageRow>(),
-            crate::db::RecordInfo::of::<crate::tenancy::sandbox::LinkRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::settings::SettingRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::migration_runs::RunRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::domains::DomainRow>(),
@@ -292,8 +286,6 @@ impl Module for KernelModule {
             crate::tenancy::TENANTS_MANAGE,
             crate::tenancy::PLACEMENTS_READ,
             crate::tenancy::DOMAINS_MANAGE,
-            crate::tenancy::SANDBOXES_READ,
-            crate::tenancy::SANDBOXES_MANAGE,
             crate::tenancy::DATA_EXPORT,
             crate::tenancy::TENANTS_DELETE,
             crate::job::runs::JOBS_READ,
@@ -328,9 +320,6 @@ impl Module for KernelModule {
             crate::tenancy::domains::DOMAIN_UPDATED,
             crate::tenancy::stray_units::STRAY_UNITS_ATTACHED,
             crate::tenancy::erasure::TENANT_DELETED,
-            crate::tenancy::sandbox::SANDBOX_CREATED,
-            crate::tenancy::sandbox::SANDBOX_EXTENDED,
-            crate::tenancy::sandbox::SANDBOX_DELETED,
             crate::tenancy::exports::TENANT_EXPORT_REQUESTED,
             crate::tenancy::exports::TENANT_EXPORT_ACCESSED,
             crate::tenancy::exports::TENANT_EXPORT_CANCELLED,
@@ -349,9 +338,8 @@ impl Module for KernelModule {
         .limits([
             crate::entitlement::API_REQUESTS,
             crate::http::tenant_rate_limit::API_RATE,
-            crate::tenancy::SANDBOXES_LIMIT,
         ])
-        .tenant_settings([crate::tenancy::PUBLIC_URL, crate::tenancy::sandbox::WEBHOOK_URLS])
+        .tenant_settings([crate::tenancy::PUBLIC_URL])
         .navigation(navigation())
         // Nhập hàng loạt: lượt và lỗi dòng giữ `AUTOXIDE_IMPORT_RETENTION_DAYS` ngày (job dọn theo từng khách, tự hoãn
         // mỗi ngày).
@@ -397,7 +385,6 @@ impl Module for KernelModule {
         });
         let stream_config = crate::event::stream::StreamConfig::read(reader);
         let graphql = crate::graphql::read_settings(reader);
-        let sandbox = crate::tenancy::sandbox::Wiring::read(reader);
         let imports = crate::ops::imports::ImportSettings::read(reader);
         let row_exports = crate::ops::exports::ExportSettings::read(reader);
         let source_timeout = crate::ops::work::read_source_timeout(reader);
@@ -415,7 +402,6 @@ impl Module for KernelModule {
         self.source_timeout = source_timeout?;
         self.stream_config = stream_config?;
         self.graphql = graphql?;
-        self.sandboxes.set(sandbox?);
         self.imports.set(imports?);
         self.row_exports.set(row_exports?);
         Ok(())
@@ -512,7 +498,6 @@ impl Module for KernelModule {
             .with_data_keys(data_keys),
         );
         self.admin = Some(admin.clone());
-        self.sandboxes.start(context, admin.clone())?;
         self.plans.start(context)?;
         self.imports.start(context)?;
         self.row_exports.start(context)?;
@@ -651,7 +636,7 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
         Box::new(schema::RowExports),
         Box::new(schema::RowExportFilters),
         Box::new(crate::inbound::InboundDeliveries),
-        Box::new(schema::DropRelocation),
+        Box::new(schema::FlatTenants),
     ]
 }
 

@@ -37,10 +37,9 @@ curl -sS "$API/api/v1/auth/scim/tokens" -H "Authorization: Bearer $TOKEN" -H "Id
 ```
 
 - Give the provider your public address + `scim_base_path` from the answer.
-- **The token can do only what its creator can do now**, within the parent tenant's guardrails
-  ([`ACCESS.md`](../ACCESS.md#guardrails-parent-tenant-limits-like-an-aws-scp)). It creates accounts, but changes,
+- **The token can do only what its creator can do now.** It creates accounts, but changes,
   disables, deletes, gives or takes roles only within the creator's current permissions (else `403`, which the
-  provider swallows quietly). Only a staff account of the tenant itself creates one: entered through a delegation or
+  provider swallows quietly). Only a staff account of the tenant itself creates one: entered through
   support access, `403 auth.home_account_required`.
   Create it from an account that holds every role your group mappings give, and whose email the provider does **not**
   manage: changing or disabling the creator through SCIM revokes the token (sync stops with `401`).

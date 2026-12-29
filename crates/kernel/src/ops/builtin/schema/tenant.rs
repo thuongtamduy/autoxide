@@ -218,42 +218,7 @@ pub(super) fn create(plan: &mut Plan) {
     plan.create_index(
         Index::new("kernel_request_log_tenant_idx").on("kernel_request_log", ["tenant_id", "id"]),
     );
-    // `kernel_sandbox_messages`: Hộp thư giả của khách thử nghiệm.
-    plan.create_table(
-        Table::new("kernel_sandbox_messages")
-            .column(schema::pk_uuid("id"))
-            .column(schema::uuid("tenant_id"))
-            .column(schema::string_len("channel", 16))
-            .column(schema::string_len("provider", 64))
-            .column(schema::string_len("reason", 32))
-            .column(schema::string_len_null("recipient", 320))
-            .column(schema::string_len_null("subject", 320))
-            .column(schema::text("body"))
-            .column(schema::timestamp_with_time_zone("created_at")),
-    );
-    plan.create_index(
-        Index::new("kernel_sandbox_messages_tenant")
-            .on("kernel_sandbox_messages", ["tenant_id", "id"]),
-    );
-    // `kernel_sandbox_links`: Bản ghi chép sang khách thử nghiệm và bản gốc của nó.
-    plan.create_table(
-        Table::new("kernel_sandbox_links")
-            .column(schema::pk_uuid("id"))
-            .column(schema::uuid("tenant_id"))
-            .column(schema::string_len("kind", 64))
-            .column(schema::uuid("record_id"))
-            .column(schema::uuid_null("source_id"))
-            .column(schema::timestamp_with_time_zone("created_at"))
-            .column(schema::timestamp_with_time_zone("updated_at")),
-    );
-    plan.create_index(
-        Index::unique("kernel_sandbox_links_record")
-            .on("kernel_sandbox_links", ["tenant_id", "kind", "record_id"]),
-    );
-    plan.create_index(
-        Index::new("kernel_sandbox_links_source")
-            .on("kernel_sandbox_links", ["tenant_id", "kind", "source_id"]),
-    );
+    sandboxes(plan);
     // `kernel_shares`: Chia sẻ bản ghi có hạn.
     plan.create_table(
         Table::new("kernel_shares")
@@ -400,4 +365,45 @@ pub(super) fn drop(plan: &mut Plan) {
     ] {
         plan.drop_table(table);
     }
+}
+
+/// `kernel_sandbox_messages` and `kernel_sandbox_links`: created here, dropped by `m0014_flat_tenants`, whose `down` creates
+/// them again.
+pub(super) fn sandboxes(plan: &mut Plan) {
+    // `kernel_sandbox_messages`: Hộp thư giả của khách thử nghiệm.
+    plan.create_table(
+        Table::new("kernel_sandbox_messages")
+            .column(schema::pk_uuid("id"))
+            .column(schema::uuid("tenant_id"))
+            .column(schema::string_len("channel", 16))
+            .column(schema::string_len("provider", 64))
+            .column(schema::string_len("reason", 32))
+            .column(schema::string_len_null("recipient", 320))
+            .column(schema::string_len_null("subject", 320))
+            .column(schema::text("body"))
+            .column(schema::timestamp_with_time_zone("created_at")),
+    );
+    plan.create_index(
+        Index::new("kernel_sandbox_messages_tenant")
+            .on("kernel_sandbox_messages", ["tenant_id", "id"]),
+    );
+    // `kernel_sandbox_links`: Bản ghi chép sang khách thử nghiệm và bản gốc của nó.
+    plan.create_table(
+        Table::new("kernel_sandbox_links")
+            .column(schema::pk_uuid("id"))
+            .column(schema::uuid("tenant_id"))
+            .column(schema::string_len("kind", 64))
+            .column(schema::uuid("record_id"))
+            .column(schema::uuid_null("source_id"))
+            .column(schema::timestamp_with_time_zone("created_at"))
+            .column(schema::timestamp_with_time_zone("updated_at")),
+    );
+    plan.create_index(
+        Index::unique("kernel_sandbox_links_record")
+            .on("kernel_sandbox_links", ["tenant_id", "kind", "record_id"]),
+    );
+    plan.create_index(
+        Index::new("kernel_sandbox_links_source")
+            .on("kernel_sandbox_links", ["tenant_id", "kind", "source_id"]),
+    );
 }

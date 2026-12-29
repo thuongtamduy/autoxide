@@ -1,6 +1,5 @@
 //! Một ID người dùng đã xoá tài khoản chưa (hợp đồng `autoxide_kernel::unstable::accounts::AccountPresence`), cho module giữ dữ liệu theo ID
-//! đó. Dữ liệu và tài khoản có thể ở hai khách: người của khách cha vào khách con bằng uỷ quyền, nhân sự nền tảng vào bằng lần cấp hỗ trợ,
-//! nhân sự của khách gốc vào sandbox. Người đã xoá tài khoản và không còn tài khoản nào: báo cho mọi module của khách giữ dữ liệu, bằng đúng
+//! đó. Dữ liệu và tài khoản có thể ở hai khách: người của khách cha vào khách con bằng uỷ quyền, nhân sự nền tảng vào bằng lần cấp hỗ trợ. Người đã xoá tài khoản và không còn tài khoản nào: báo cho mọi module của khách giữ dữ liệu, bằng đúng
 //! event của lần xoá tài khoản. Lần xoá nào tính cho khách nào: `deleted_accounts.rs`.
 
 use std::sync::Arc;
@@ -144,7 +143,6 @@ impl AccountPresence for Presence {
         if has_account(tenant, user_id).await? {
             return Ok(true);
         }
-        // Người vào sandbox có tài khoản ở khách gốc của nó, vốn không phải khách cha.
         let homes = Homes::of(&self.tenants, tenant).await?;
         for home in homes.living {
             let home = self.tenants.open_other_tenant(home, &HOME_TENANT).await?;

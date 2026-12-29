@@ -144,9 +144,6 @@ mod retention;
 #[cfg(test)]
 mod revocation_reads_tests;
 mod role;
-mod sandbox;
-#[cfg(test)]
-mod sandbox_recipients_tests;
 mod scim;
 mod security_mail;
 #[cfg(test)]
@@ -534,10 +531,6 @@ impl Module for AuthModule {
         // `Arc<X>` tự đổi thành `Arc<dyn Trait>`: bên dùng chỉ thấy trait.
         context.provide::<dyn Authenticator>(Arc::new(authenticator))?;
         context.provide::<dyn api::Users>(users.clone())?;
-        // Mail của sandbox chỉ tới nhân viên khách gốc vào được sandbox.
-        context.provide::<dyn autoxide_kernel::unstable::tenancy::sandbox::SandboxRecipients>(
-            Arc::new(sandbox::StaffRecipients { tenants: tenants.clone() }),
-        )?;
         context.provide::<dyn api::TenantAdmins>(users.clone())?;
         // Ai giữ một permission ở một nút, cho module gửi thông báo / giao việc theo quyền mà không phụ thuộc module này.
         context.provide::<dyn autoxide_kernel::unstable::access::PermissionHolders>(Arc::new(

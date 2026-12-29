@@ -1,5 +1,5 @@
 //! Hợp đồng `AccountPresence`: ai đã xoá tài khoản (lần xoá nào tính cho khách nào: `deleted_accounts_tests.rs`), và ai đang thuộc về một khách — tài khoản ở chính nó, uỷ quyền của khách cha,
-//! lần cấp hỗ trợ của nền tảng, nhân sự khách gốc vào sandbox. Đọc bản vừa commit. Cả SQLite và Postgres.
+//! lần cấp hỗ trợ của nền tảng. Đọc bản vừa commit. Cả SQLite và Postgres.
 
 use autoxide_kernel::db::TenantKey;
 use autoxide_kernel::time::Timestamp;

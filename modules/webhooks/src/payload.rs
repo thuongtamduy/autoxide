@@ -8,7 +8,7 @@ use autoxide_kernel::unstable::http::Webhook;
 use serde::Serialize;
 use uuid::Uuid;
 
-/// One event sent to a webhook endpoint (Standard Webhooks payload: `type`, `timestamp`, `data`, plus `sandbox`). The
+/// One event sent to a webhook endpoint (Standard Webhooks payload: `type`, `timestamp`, `data`). The
 /// body is signed: verify `webhook-signature` over `webhook-id.webhook-timestamp.body` with the endpoint's secret
 /// before trusting it.
 #[derive(Debug, Serialize, Schema)]
@@ -20,9 +20,6 @@ pub(crate) struct WebhookEvent<'a> {
     kind: &'a str,
     /// When the event happened (UTC, RFC 3339).
     timestamp: Timestamp,
-    /// `true` when the event comes from a sandbox (test data, e.g. a trial run): never act on it as real.
-    /// Part of the signed body, unlike the `Autoxide-Sandbox` header, so trust this field.
-    sandbox: bool,
     data: WebhookEventData<'a>,
 }
 
@@ -61,7 +58,6 @@ impl<'a> WebhookEvent<'a> {
         WebhookEvent {
             kind: &event.name,
             timestamp: event.occurred_at,
-            sandbox: event.tenant.is_sandbox(),
             data: WebhookEventData {
                 id: event.id,
                 module: event.module,
@@ -95,10 +91,5 @@ pub(crate) fn webhook() -> Webhook {
         "`v1,<base64 HMAC-SHA256>` of `webhook-id.webhook-timestamp.body` with the endpoint's secret (`whsec_…`). \
          After the secret was replaced with an overlap, two signatures separated by a space (new secret first): \
          accept the request when either matches.",
-    )
-    .optional_header(
-        "Autoxide-Sandbox",
-        "`true` when the event comes from a sandbox (test data, e.g. a trial run); absent otherwise. Not signed: \
-         the signed body's `sandbox` field says the same and is the one to trust.",
     )
 }

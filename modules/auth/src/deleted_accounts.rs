@@ -13,7 +13,7 @@
 //! Lần xoá là yêu cầu gửi tới MỘT khách (bên kiểm soát), nên chỉ tính cho:
 //!
 //! - **chính khách đó**;
-//! - **khách mà nhân sự của nó vào làm** ([`Realm::Staff`](autoxide_kernel::access::Realm)): khách con, sandbox, mọi khách với nhân sự nền
+//! - **khách mà nhân sự của nó vào làm** ([`Realm::Staff`](autoxide_kernel::access::Realm)): khách con, mọi khách với nhân sự nền
 //!   tảng. Ở đó họ chỉ là người của khách nhà. Trừ khi dữ liệu hai khách từng ở chung một chỗ (`TenantDirectory::data_shared_until` có ở cả hai): hai
 //!   bên là hai bên kiểm soát, dữ liệu về người đó có thể đã sang bằng lượt tách hay gộp của bản 0.9 chứ không do họ vào làm. Tài khoản tạo sau lúc đó
 //!   thì chắc chắn do vào làm.
@@ -277,7 +277,7 @@ pub(crate) async fn counting_for(
     Ok(Counting { people, proofs })
 }
 
-/// Các khách mà người có tài khoản ở đó vào một khách được: khách cha các cấp, khách gốc của sandbox (khách nền tảng thì vào mọi khách, không kể ở
+/// Các khách mà người có tài khoản ở đó vào một khách được: khách cha các cấp (khách nền tảng thì vào mọi khách, không kể ở
 /// đây).
 pub(crate) struct Homes {
     /// Chưa bị xoá hẳn: ở khách đã xoá hẳn không còn ai, và database của nó có thể không còn để mở.
@@ -289,8 +289,7 @@ impl Homes {
         tenants: &TenantDirectory,
         tenant: &TenantContext,
     ) -> Result<Self, Error> {
-        let mut all = tenants.tenant_ancestors(tenant.id()).await?;
-        all.extend(tenant.sandbox_of());
+        let all = tenants.tenant_ancestors(tenant.id()).await?;
         let erased = tenants.erased_tenants(&all).await?;
         let living = all.into_iter().filter(|home| !erased.contains(home)).collect();
         Ok(Homes { living })

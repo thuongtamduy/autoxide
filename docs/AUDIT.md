@@ -21,7 +21,7 @@ Endpoint details (filters, paging, errors): OpenAPI under `/api/v1/audit`; MCP t
   `app`, `scim`, `system`, `public`), `subject` (`auth.user:<id>`), `action` (event name), `module`, `from` (included)
   / `to` (excluded). A nonsensical value answers `422 validation_failed` listing every problem, never an empty list.
   `include=actor` (tool `include_actor`) adds who made each change.
-- `details.access` tells how the actor came in, when not plainly: `kind` and `id` of a delegation, support grant, automation
+- `details.access` tells how the actor came in, when not plainly: `kind` and `id` of a support grant, automation
   run or OAuth grant, and `via: "mcp"` when the call went through the MCP endpoint. `actor_kind` tells the credential, so an
   agent using a person's own session is `user` with `via: "mcp"`: to find everything agents did, take `actor_kind=agent` and
   the entries with that mark (no filter for it: read `details.access.via` of the list or the export).

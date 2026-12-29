@@ -74,7 +74,7 @@ impl<'a> TestAppBuilder<'a> {
 
     /// Contributes an implementation of a trait several parties provide together
     /// (`StartContext::contribute`), e.g.
-    /// `.contribute::<dyn SandboxCopy>(Arc::new(MyCopy))`.
+    /// `.contribute::<dyn TenantSeed>(Arc::new(MySeed))`.
     pub fn contribute<T>(mut self, api: Arc<T>) -> Self
     where
         T: ?Sized + Send + Sync + 'static,

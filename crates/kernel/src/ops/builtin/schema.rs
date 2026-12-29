@@ -19,7 +19,7 @@ use crate::time::Timestamp;
 use super::NAME;
 
 pub(crate) use bulk::{ImportErrorParams, RowExportFilters, RowExports};
-pub(crate) use dropped::DropRelocation;
+pub(crate) use dropped::FlatTenants;
 
 /// Helper tables of the kernel module itself: `kernel.setting_changed` and the other kernel events, the kernel's jobs
 /// (`kernel.verify_domains`…), the shared rate-limit counters.
@@ -249,7 +249,7 @@ impl Migration for RetainedDataKeys {
 }
 
 /// The marks of merges whose copy is committed, with the rows per table (`tables`, JSON). Dropped again by
-/// [`DropRelocation`].
+/// [`FlatTenants`].
 pub(crate) struct RelocationMerges;
 
 impl Migration for RelocationMerges {
@@ -258,7 +258,7 @@ impl Migration for RelocationMerges {
     }
 
     fn up(&self, plan: &mut Plan) {
-        dropped::merges(plan);
+        dropped::moves::merges(plan);
     }
 
     fn down(&self, plan: &mut Plan) {

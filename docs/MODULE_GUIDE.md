@@ -79,7 +79,7 @@ impl Module for NotesModule {
 
 - **Kernel handles**: `context.kernel::<H>()` — `Outbox`, `JobQueue`, `SyncLog`, `EntitlementsHandle`, `Trash`,
   `ControlPlane`, `DatabaseRegistry`, `unstable::privacy::PersonalDataExport`… (types that implement `KernelHandle`).
-- **Kernel extension points**: `context.contribute::<dyn Trait>(Arc::new(…))?` for `TenantSeed`, `SandboxCopy`,
+- **Kernel extension points**: `context.contribute::<dyn Trait>(Arc::new(…))?` for `TenantSeed`,
   `PersonalData`, `SubjectData`, `DataProcessors`, `SettingGuard`, `WorkSource`,
   `FinderSource`, `FigureSource`, `ConnectionProbe`, `MailRecheck`, `ContentSource` ([content scanning](guides/content-scanning.md)). Always name the trait: without `::<dyn Trait>` the concrete type is contributed, nobody reads it, and start fails.
 - The contract grows only by new `Manifest` and `StartContext` functions; a module written for an older release keeps
@@ -125,8 +125,8 @@ parts of the contract have no example in it; read them here.
 
 ### Tenants
 
-One installation serves many customers (tenants) whose data never mixes, in the shared database or one of their own;
-module code is the same either way. Classify every table:
+One installation serves many customers (tenants) in one database, and their data never mixes. Tenants are equals: none belongs
+to another. Classify every table:
 
 | Kind | `tenant_id` | Examples |
 | --- | --- | --- |
@@ -191,8 +191,8 @@ module code is the same either way. Classify every table:
 
   It runs inside the write transaction: read only, no network call; the guards of one save get 2 seconds together
   (then 503 `kernel.setting_check_timeout`). It cannot see a change made at the same moment or later: also refuse to
-  delete the section a setting names, or ignore a value that no longer fits when you read it. Values copied into a
-  sandbox, or changed because a unit moved, are not checked.
+  delete the section a setting names, or ignore a value that no longer fits when you read it. Values changed
+  because a unit moved are not checked.
 - **React to a changed setting**: subscribe to `kernel.setting_changed` and read the payload as
   `tenancy::SettingChanged` (`name`, `before`, `after`). A secret setting has `secret: true` and never a value. A
   webhook receives the event only when its creator holds `kernel.settings.manage`.
@@ -202,7 +202,7 @@ module code is the same either way. Classify every table:
   ```rust
   let app = TestApp::builder(test)
       .tenant("a")
-      .tenant_dedicated("b")            // a tenant on a database of its own
+      .tenant("b")
       .user_in("a", "admin-a", 1, &all)
       .user_in("b", "admin-b", 2, &all)
       .module(crate::module())
@@ -280,8 +280,8 @@ async fn list_products(
 
 ### What a tenant's tables declare
 
-A tenant stays on the placement it was created on, so a module says nothing about moving its rows. Three declarations on
-`Manifest` cover what the kernel does with them:
+Rows never move between tenants, so a module says nothing about that. Three declarations on `Manifest` cover what the kernel
+does with a tenant's tables:
 
 - `sealed(table, column, purpose, row_column)`, or `sealed_when(…, when)` for a column that is sealed only where a boolean column says so:
   every column that holds a value sealed with `Sealer`. `autoxide secrets reseal` encrypts those again after a rotation
@@ -290,20 +290,6 @@ A tenant stays on the placement it was created on, so a module says nothing abou
   tenant stray-units` never re-attaches their rows to another unit.
 - `unexported_tables([tables])`: tables the tenant's own administrators must not read. Name every one, also those that hold details
   of their rows or numbers derived from them.
-
-### Sandboxes
-
-A sandbox is a test copy of a tenant: its configuration, none of its personal data
-([guide](guides/sandbox.md)).
-
-- **Partners are simulated by the kernel** for every contract it wraps (`SmsSender`, `WebPushSender`,
-  `MobilePushSender`, `Mailer`). Do not branch on `TenantContext::is_sandbox()`; a partner contract your module
-  defines swaps in its simulation in one place.
-- **Copy configuration** with a contributed `SandboxCopy`, run once while the sandbox is created: write through your
-  own service (`context.principal`), skip what `copied(context.sandbox, kind, id)` already finds, record each copy with
-  `link_copy`, skip and log a row that cannot be written. Never copy users, orders, ledgers, documents, private files,
-  secrets or partner accounts.
-
 
 ### Rebuilding a table
 
@@ -778,7 +764,7 @@ needed).
 - Implement `PersonalData` (the user's data as JSON, no secrets) and contribute it: it appears in
   `GET /api/v1/auth/me/export`.
 - Implement `PersonalData::people` too: the ids of the users whose data that handler deletes, one page (`page.read(find,
-  column)` per table, `page.merge([…])`). The person's account may be in another tenant (staff of the parent tenant), whose
+  column)` per table, `page.merge([…])`). The person's account may be in another tenant (platform staff who worked here under a support grant), whose
   deletion sends no event here: the nightly check of `privacy` finds them through this list
   ([PRIVACY](PRIVACY.md#people-whose-account-is-gone)). It erases only people whose account deletion is on record and counts in this
   tenant; an id without an account is not enough. List only ids known to be user accounts (never one a caller typed
@@ -947,7 +933,7 @@ Device batches go through `POST /api/v1/kernel/sync/batch` with no extra code. E
 
 ```rust
 .schedules([
-    // Every hour, one job per database: `JobContext::tenant` is `None`.
+    // Every hour, one job for all tenants: `JobContext::tenant` is `None`.
     Schedule::new("shop.clean", CLEAN, Duration::from_secs(3600)),
     // Each day at midnight in Vietnam, one job for EACH tenant: `JobContext::tenant` is that tenant.
     Schedule::daily("shop.close_day", CLOSE_DAY, "00:00", "Asia/Ho_Chi_Minh")
@@ -1142,7 +1128,7 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
   tenant declared with `.tenant(…)`: the platform tenant and `always_enabled` modules are never restricted by a plan.
   `plans.set_modules(tenant_id, &["shop"])` gives a tenant only those modules: test what yours does without the others.
 - Events and jobs run only when the test asks: `app.deliver_events()` is one delivery round, `app.run_jobs()` one round
-  of due jobs (schedules queued first), **at most one job per module** (and per database). To finish everything, call
+  of due jobs (schedules queued first), **at most one job per module**. To finish everything, call
   both until they return 0.
 - Personal data: `app.personal_data_modules()` / `app.subject_data_modules()` name the modules that registered
   `PersonalData` / `SubjectData`. Assert yours is there, also with `.module_turned_off(…)`.

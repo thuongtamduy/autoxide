@@ -294,8 +294,8 @@ async fn tenant(setup: &Setup, slug: &str, placement: Option<&str>) -> TenantCon
 }
 
 /// Job lịch của module nội bộ `kernel` ở chế độ `multi`: `kernel.verify_domains`, `kernel.recheck_domains`,
-/// `kernel.expire_sandboxes`, `kernel.seed_dormant` và `kernel.plan_upkeep`, chỉ trên database chính.
-const KERNEL_JOBS: usize = 5;
+/// `kernel.seed_dormant` và `kernel.plan_upkeep`, chỉ trên database chính.
+const KERNEL_JOBS: usize = 4;
 
 #[tokio::test]
 async fn worker_chia_luot_cong_bang() {

@@ -180,7 +180,7 @@ fn mailbox_ok(raw: &str) -> bool {
         return false;
     }
     // Địa chỉ `lettre` đọc ra phải là địa chỉ thường theo luật email của kernel (không local part trong nháy, không ký
-    // tự đặc biệt): lớp cách ly sandbox và sổ dội tách địa chỉ theo cùng luật đó, nên mọi lớp hiểu MỘT địa chỉ như nhau.
+    // tự đặc biệt): sổ dội tách địa chỉ theo cùng luật đó, nên mọi chỗ hiểu MỘT địa chỉ như nhau.
     // Kiểm cả dạng gốc: header `To` mang đúng chữ bên gửi viết, mà viết thường có thể biến chữ bị cấm thành chữ hợp lệ
     // (dấu Kelvin `K` U+212A thành `k` ASCII).
     raw.parse::<Mailbox>()

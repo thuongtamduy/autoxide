@@ -70,13 +70,6 @@ pub(crate) const SUPPORT: CrossTenant = CrossTenant::new(
      tenant.",
 );
 
-/// Sandbox gửi mail thật chỉ cho nhân sự của khách gốc.
-pub(crate) const SANDBOX: CrossTenant = CrossTenant::new(
-    "auth.sandbox",
-    "A sandbox sends real mail only to staff of the tenant it was copied from: the delegations of the source tenant \
-     are read to know who they are.",
-);
-
 /// Lệnh người vận hành gieo dữ liệu đo hiệu năng vào khách nêu theo tên.
 pub(crate) const BENCH_SEED: CrossTenant = CrossTenant::new(
     "auth.bench_seed",
@@ -84,7 +77,7 @@ pub(crate) const BENCH_SEED: CrossTenant = CrossTenant::new(
 );
 
 /// Mọi lý do, cho `Manifest::cross_tenant`.
-pub(crate) fn all() -> [CrossTenant; 10] {
+pub(crate) fn all() -> [CrossTenant; 9] {
     [
         CLEANUP,
         ROLE_ACTIVATIONS,
@@ -94,7 +87,6 @@ pub(crate) fn all() -> [CrossTenant; 10] {
         HOME_TENANT,
         DELEGATION,
         SUPPORT,
-        SANDBOX,
         BENCH_SEED,
     ]
 }

@@ -205,7 +205,7 @@ async fn luot_gieo_lau_van_lam_moi_lease() {
         });
         within(seed.started.notified()).await;
         // Đổi tên khách giữa lúc dựng: lần sửa tên không bị từ chối, và lượt dựng không coi đó là lượt dựng khác.
-        let rename = crate::tenancy::TenantChanges {
+        let rename = crate::tenancy::admin::TenantChanges {
             name: Some("Renamed".to_owned()),
             ..Default::default()
         };
@@ -215,8 +215,10 @@ async fn luot_gieo_lau_van_lam_moi_lease() {
         renewed_after(&registry, id, first).await;
         assert_eq!(stamp(&registry, id).await, ("provisioning".to_owned(), version));
         // Làm mới lease không đổi phiên bản của khách: `If-Match` của phiên bản sau lần sửa tên vẫn khớp.
-        let again =
-            crate::tenancy::TenantChanges { name: Some("Again".to_owned()), ..Default::default() };
+        let again = crate::tenancy::admin::TenantChanges {
+            name: Some("Again".to_owned()),
+            ..Default::default()
+        };
         admin.update(Actor::system(), id, again, Some(version)).await.unwrap();
         seed.release.add_permits(1);
         let tenant = within(run).await.unwrap().unwrap();
@@ -381,7 +383,7 @@ async fn gieo_lai_khach_active_bi_tam_khoa_thi_dung() {
         // Để vài kỳ kiểm (100ms) thấy khách còn `active` trước: lần kiểm sau đó vẫn phải thấy lần tạm khoá. Code đúng
         // thì kết quả không phụ thuộc khoảng chờ này.
         tokio::time::sleep(Duration::from_millis(350)).await;
-        let suspend = crate::tenancy::TenantChanges {
+        let suspend = crate::tenancy::admin::TenantChanges {
             status: Some("suspended".to_owned()),
             ..Default::default()
         };

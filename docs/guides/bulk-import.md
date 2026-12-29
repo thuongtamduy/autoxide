@@ -50,7 +50,7 @@ examples use `notes.notes` of the sample module `notes`, which is a teaching exa
 - **Visibility:** your own imports; all of the tenant's with `kernel.imports.manage`.
 - **The starter is checked again** before each batch: a revoked API key or OAuth grant (`credential_revoked`), an
   account deleted or locked (`actor_revoked`), or a lost importer permission (`permission_revoked`) stops the run
-  before the next batch; written rows stay. Callers who entered from another tenant (delegation, support, platform staff) cannot start one
+  before the next batch; written rows stay. Platform staff who entered the tenant (support access) cannot start one
   (`403 actor_revoked`).
 - **Cancel:** `POST …/imports/{id}/cancel` stops before the next batch; written rows stay. An ended import answers
   `409 import_not_cancellable`.

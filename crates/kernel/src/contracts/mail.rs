@@ -97,8 +97,7 @@ pub struct Mail {
     /// person without an account about a request on their personal data. This hides it in the mail module only: the
     /// module that sends it hides its own records. The mail has no row in the mail log (its
     /// API, the tenant data export, the personal data export), records no use of the mail connection, emits no
-    /// `mail.delivery_failed` and is never held in a sandbox's fake mailbox (dropped when not allowed there, after
-    /// only the `cc` / `bcc` check below); a
+    /// `mail.delivery_failed`; a
     /// hard bounce reported with the mail (at sending, or with its `Message-ID`) does not enter the bounce list (it
     /// counts toward a hidden block of later private mail to that address only, with the bounce list's rule), while a
     /// spam complaint does, like any complaint. With [`to_user`](Self::to_user) too, the mail is left out of that user's
@@ -334,8 +333,7 @@ impl MailRate {
     }
 }
 
-/// The program's mail sender: `context.require::<dyn Mailer>()` in `start`. For a sandbox tenant the kernel holds back
-/// mail to people who may not enter the sandbox, whichever way it is sent.
+/// The program's mail sender: `context.require::<dyn Mailer>()` in `start`.
 #[async_trait::async_trait]
 pub trait Mailer: Send + Sync {
     /// Queues `mail` of tenant `tenant` for sending (the mail server is chosen by the tenant's configuration).
@@ -353,7 +351,7 @@ pub trait Mailer: Send + Sync {
     /// Malformed addresses, headers and too many recipients or attachments are errors here, as in `send`. What needs
     /// more than the mail itself is checked after the commit, in the background: attachments that cannot be read
     /// then put the mail in the dead-letter queue, and mail to an account ([`Mail::to_user`]) deleted meanwhile is
-    /// dropped. A sandbox tenant's mail that is held back is not checked. A mail with a private recipient
+    /// dropped. A mail with a private recipient
     /// ([`Mail::private_recipient`]) and a transaction of another tenant are refused as programming mistakes
     /// (`internal_error`); the content of a private mail may not wait in the job queue, so use `send` for it.
     ///

@@ -43,8 +43,7 @@ pub trait AccountLockOut: Send + Sync {
 
 /// Whether a person deleted their account, answered by the module that owns accounts. For a module that keeps data about
 /// people under their user id and must know whether that person asked to be forgotten: an account may live in another tenant
-/// than the data (staff of a parent tenant or of the platform, who work here through a delegation or a support grant, and
-/// staff of the tenant a sandbox was copied from).
+/// than the data (staff of a parent tenant or of the platform, who work here through a delegation or a support grant).
 ///
 /// A user id is in one of three states, and only the second lets anything be deleted:
 ///
@@ -58,7 +57,7 @@ pub trait AccountPresence: Send + Sync {
     /// tenant of the installation. An id nothing is known about is never among them. A deletion counts
     ///
     /// - for the tenant that carried it out, over what it held then;
-    /// - when the account was one of staff, for the tenants its people may work in: those below its own, its sandboxes, and
+    /// - when the account was one of staff, for the tenants its people may work in: those below its own, and
     ///   every tenant for platform staff. Not between two tenants that a 0.9 release split or merged
     ///   ([`TenantDirectory::data_shared_until`](crate::tenancy::TenantDirectory::data_shared_until)): the two are separate controllers since then,
     ///   and nothing tells what came along from what the person did there (unless the account is newer than that).

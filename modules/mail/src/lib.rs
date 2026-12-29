@@ -348,12 +348,10 @@ impl Module for MailModule {
         context.job(JobRegistration::new(accept::ACCEPT, Arc::new(accept)))?;
         context.provide::<dyn Mailer>(service.clone())?;
         // Kiểm trước một thư (cùng luật với `send`) cho module khác báo lỗi ngay lúc nhận yêu cầu.
-        context.provide::<dyn api::MailCheck>(service)?;
+        context.provide::<dyn api::MailCheck>(service.clone())?;
         // Bộ nối nhà cung cấp (module đăng ký sau) báo dội / khiếu nại qua trait này.
         context.provide::<dyn api::MailFeedback>(bounces.clone())?;
-        // Lấy lại `dyn Mailer` từ kernel: bản đã bọc lớp cách ly sandbox, để thư thử của khách sandbox không ra ngoài.
-        let mailer = context.require::<dyn Mailer>()?;
-        let test = Arc::new(test_send::TestMail::new(mailer, context.translations().clone())?);
+        let test = Arc::new(test_send::TestMail::new(service, context.translations().clone())?);
         context.routes(test_send::http::routes(test.clone()))?;
         context.tools(tools::all(&bounces, &test, &messages))
     }

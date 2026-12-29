@@ -4,8 +4,8 @@
 
 mod contributed;
 mod order;
+mod read;
 mod resource_events;
-mod sandbox;
 mod start;
 
 use jiff::SignedDuration;
@@ -105,8 +105,6 @@ pub struct Modules {
     backlog: crate::job::backlog::BacklogModules,
     /// The database registry; available after [`start`](Self::start).
     tenancy: Option<crate::tenancy::DatabaseRegistry>,
-    /// The sandbox copy registry.
-    sandbox: crate::tenancy::sandbox::SandboxCatalog,
     /// The retention period of the sync change stream (`AUTOXIDE_SYNC_RETENTION_DAYS`).
     sync_keep: SignedDuration,
     /// How long a row stays in a module's trash (`AUTOXIDE_TRASH_RETENTION_DAYS`).
@@ -362,7 +360,6 @@ impl Modules {
                 setup,
                 backlog,
                 tenancy: None,
-                sandbox: Default::default(),
                 sync_keep: SignedDuration::from_hours(24 * 30),
                 trash_keep: crate::time::Duration::from_days(
                     crate::db::trash::DEFAULT_RETENTION_DAYS,

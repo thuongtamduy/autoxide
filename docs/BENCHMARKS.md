@@ -29,7 +29,7 @@ of this file.
 | `LOADTEST_ONLY=api_key` + `LOADTEST_RATE_LIMIT_STORE` | Rate limit store cost |
 | `LOADTEST_ONLY=queries` | Needs `shared_preload_libraries = 'pg_stat_statements'`; restarts the server with `AUTOXIDE_PROCESS_ROLE=api` |
 | `LOADTEST_SOAK=15m` | Mixed load; memory / open files / connections every 30 s, leak verdict |
-| `LOADTEST_TENANCY=multi` | 100 shared + 10 dedicated tenants |
+| `LOADTEST_TENANCY=multi` | 100 tenants |
 | `LOADTEST_DATASET=small\|full\|large` | Realistic data from `scripts/bench-seed.sh` (`large` runs multi-tenant, with neighbour tenants) |
 | `LOADTEST_ONLY=modules` | Hot paths of every module (needs `LOADTEST_DATASET`) |
 | `LOADTEST_SEEDED=<dir>` | Measure again on a database seeded before (its work directory; same `LOADTEST_DATABASE_URL` and `AUTOXIDE_SECRET_KEY`) |

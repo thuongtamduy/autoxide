@@ -13,7 +13,7 @@ problem at once; `autoxide doctor` checks the whole installation.
 - [Backups and recovery](#backups-and-recovery) · [RPO and RTO](#recovery-objectives-rpo-and-rto)
 - [Files](#files): [S3 uploads](#uploads-straight-to-s3), [virus scanning](#virus-scanning-of-uploads)
 - [Tenants](#tenants): [settings](#settings-and-state-of-each-tenant), [domains](#custom-domains-of-tenants),
-  [accounts](#accounts-of-a-tenant), [a database of their own](#a-tenant-on-its-own-database)
+  [accounts](#accounts-of-a-tenant), [moving data between tenants](#moving-data-between-tenants)
 - [Monitoring](#monitoring)
 
 ## Settings worth knowing
@@ -61,7 +61,7 @@ secrets and the IP hashes; `autoxide doctor` warns.
 ### Rotating the root key
 
 `autoxide secrets reseal` encrypts again, in batches, every secret an old key encrypted: the columns each module
-declares as sealed (`Manifest::sealed`) and the placement connection URLs, in every database. It is safe to run again
+declares as sealed (`Manifest::sealed`). It is safe to run again
 and while servers serve. It then reports, for each key of `AUTOXIDE_SECRET_KEY_PREVIOUS`, whether a stored value still
 needs it (a value outside the declared columns, a key `autoxide keys rotate-kek` has not wrapped again); keep the old
 key while it does. After removing it, links and short-lived tokens signed with it (upload and download links, form
@@ -209,7 +209,8 @@ the `GRANT SELECT ON ALL TABLES` line.
 - Secrets in a Kubernetes `Secret` (`kubectl create secret`), never in the file.
 - The `Job` runs `autoxide upgrade --backup recent --backup-max-age-hours 30`: it relies on scheduled backups and
   refuses without a good one from the last 30 hours. Pods refuse to start while a migration is pending, so old pods
-  serve until the `Job` ends.
+  serve until the `Job` ends. When the upgrade notes of a release ask you to stop every server first, scale the
+  `Deployment` (and workers) to `0` and wait for the pods to end before you apply the `Job`.
 - Probes, a 15-second drain and `terminationGracePeriodSeconds: 60` give rolling updates without dropped requests.
 - `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database`; `AUTOXIDE_HTTP_CLIENT_IP_HEADER` with `AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT=1`
   (the ingress controller), and a `NetworkPolicy` that lets only the ingress controller reach the pods, so no other pod
@@ -250,66 +251,63 @@ One server without a balancer: keep drain `0`.
 
 1. **Checks** the installed release (from applied migrations): refuses one older than it supports, or a database of a
    newer release (`kernel.database_newer`); lists manual steps of releases in between — do each, rerun with
-   `--confirm <id>`. Releases that add no migration leave the database unchanged, so `from` is the newest release with
+   `--confirm <id>`. A release that removes something may stop here while the database holds work only the release you
+   have can finish: the error lists it, nothing was changed. Releases that add no migration leave the database unchanged, so `from` is the newest release with
    the same migrations: it can be a patch release after the one you ran.
-2. **Backs up** (like `autoxide backup --all`) the main database and every tenant database with pending migrations,
-   with files, into `--backup-dir` (default `backups/upgrade-<from>-to-<to>-<time>`; in a container, a volume). Backup
-   fails → nothing migrated. It refuses an unreadable or empty tenant database (wrong address, unmounted volume) and a
-   turned-off module that still holds data.
+2. **Backs up** (like `autoxide backup`) the database, with files, when migrations are pending, into `--backup-dir` (default `backups/upgrade-<from>-to-<to>-<time>`; in a container, a volume). Backup
+   fails → nothing migrated. It refuses a turned-off module that still holds data.
    - `--no-backup`: only with another way back (point-in-time recovery, volume snapshot).
    - `--backup recent`: no new backup; requires a good scheduled backup newer than `--backup-max-age-hours` (24) with
-     its files still in storage; listed as `recent_backups`, kept 30 days regardless of `AUTOXIDE_BACKUP_KEEP`.
+     its files still in storage; listed as `recent_backup`, kept 30 days regardless of `AUTOXIDE_BACKUP_KEEP`.
      Scheduled backups hold no uploads unless `AUTOXIDE_BACKUP_INCLUDE_FILES=true`: keep your own copy of the storage.
    - `--leave-out-unowned`: back up without tables no module of this build owns.
-   - `--keep N`: after every database is upgraded, delete all but the newest `N` `upgrade-…` backups in `backups/`
+   - `--keep N`: after the upgrade, delete all but the newest `N` `upgrade-…` backups in `backups/`
      (this run's included). Only folders of that name that hold a `backup.json` are touched; not allowed with
      `--backup-dir`. Without it old backups stay until you delete them.
    - A **new install** (empty database: no migrations applied) takes no backup. If `backups/` already holds `upgrade-…`
      folders the report warns: an empty database after a PostgreSQL major version change, an unmounted volume or a wrong
      `DATABASE_URL` looks exactly like a first install.
-3. **Migrates** the main database, then tenant databases, `--parallel` at a time (1–16, default 2; 1 on SQLite). A
-   failing tenant database does not stop the others. Recorded as a migration run of kind `upgrade`
-   (`GET /api/v1/kernel/placements/migrations`).
+3. **Migrates** the database.
 4. **Runs `doctor`** and prints a report with the way back.
 
 | Option / output | Meaning |
 | --- | --- |
 | `--dry-run` | Prints the plan, only reads; current servers keep serving |
-| `--json` `outcome` | `up_to_date`, `planned`, `done`, `partial`, `failed`, `refused`; also `from`, `to`, `backup`, `recent_backups`, `parallel`, `databases` (`pending`, `applied`, `error`), `doctor_failed`, `rollback`, `earlier_backup`, `pruned_backups` (`--keep`) |
-| exit 0 / 1 / 2 / 3 | done or nothing to do / refused or main database failed / invalid configuration / main done, some tenant databases failed |
+| `--json` `outcome` | `up_to_date`, `planned`, `done`, `failed`, `refused`; also `from`, `to`, `message` (why it refused or failed, or a warning), `pending` and `applied` (migrations), `backup`, `recent_backup` (`id`, `storage_prefix`, `finished_at`), `doctor_failed`, `rollback`, `pruned_backups` (`--keep`) |
+| exit 0 / 1 / 2 | done or nothing to do / refused or failed / invalid configuration |
 
-Rerunning continues where it stopped (new backup only of databases still behind). What to do per outcome:
+Rerunning continues where it stopped, with a new backup. That one holds a half-upgraded database: keep the backup of the first run
+until the upgrade is done. What to do per outcome:
 [RUNBOOK](RUNBOOK.md#an-upgrade-failed-or-went-wrong).
 
 ### Two versions at once
 
 During a rolling update old and new servers share the database, so schema changes go **expand** (add nullable or
 defaulted columns and new tables; write both shapes) then, in a later release, **contract** (drop the old shape).
-Run `autoxide migrate up --all` (main, then every tenant database) before starting new servers, then replace old ones
+Run `autoxide migrate up` before starting new servers, then replace old ones
 as in [Updating without dropping requests](#updating-without-dropping-requests).
+
+The upgrade notes in the [changelog](../CHANGELOG.md) say when a release cannot run next to the one before: stop every
+server and worker, upgrade, then start the new ones.
 
 ### Migration locks
 
-One process migrates at a time, with two locks: main database (`migrate up`, `AUTOXIDE_MIGRATE_ON_START`) and tenant
-databases (`migrate up --all` takes it after the main one; background runs take only it).
+One process migrates at a time (`upgrade`, `migrate up`, `AUTOXIDE_MIGRATE_ON_START`); the others wait.
 
-- PostgreSQL: advisory locks on their own connection. A proxy or failover that cuts it drops the lock; the run stops
-  before the next tenant database (rerun). Use PgBouncer in session mode, or connect directly.
-- SQLite: files `.migrate-lock`, `.placements-lock` next to the database; in-memory SQLite has none.
-- `migrate up --all` holds the main lock while it waits (up to 15 min) for the tenant lock; servers with start-up work
-  wait too.
+- PostgreSQL: an advisory lock on its own connection. A proxy or failover that cuts it drops the lock and the run stops
+  (rerun). Use PgBouncer in session mode, or connect directly.
+- SQLite: a file `.migrate-lock` next to the database; in-memory SQLite has none.
 
 ### Rolling back to an earlier release
 
 `autoxide rollback --to X.Y.Z`, with the binary of the release you leave (only it can revert its migrations;
 keep that binary or image until you no longer need the way back, or build it again from its tag):
 
-1. `--dry-run`: per database, migrations to revert, tables / columns dropped with row counts, rows deleted. SQLite works
+1. `--dry-run`: migrations to revert, tables / columns dropped with row counts, rows deleted. SQLite works
    on a copy next to the database (needs that much free space); PostgreSQL runs the reverts in a rolled-back
    transaction holding locks up to `--lock-timeout-seconds` (2) — run at low load.
 2. Stop every server and worker; back up if data would be dropped.
-3. `--yes` (plus `--accept-data-loss` when data is dropped). Tenant databases first, main last; a failure leaves main
-   unchanged — fix and rerun.
+3. `--yes` (plus `--accept-data-loss` when data is dropped). When it fails, fix and rerun.
 4. Start the servers of `X.Y.Z` (the binary or image you kept, or a new build of tag `vX.Y.Z`:
    [DEPLOY](DEPLOY.md#building-from-source)).
 
@@ -329,16 +327,12 @@ max, no redirect, `User-Agent: autoxide`, nothing about your installation sent).
 the server runs. Restore with `autoxide restore <dir>` into an empty database. PostgreSQL and SQLite restore into each
 other.
 
-- **Several tenants.** The backup holds the main database and the shared file storage. `--all` adds every placement
-  with its own storage under `placements/<name>/`; `backup.json` of the main database is written last, so a failed
-  placement means an incomplete directory (delete, rerun). To bring a placement back: restore main first if lost,
-  create an empty database at the placement's address, stop the service, then `autoxide restore <dir> --placement
-  <name>` (same name and id; its tenants get 503 meanwhile). Main restored from an older backup than its placements lacks
-  the accounts made since (what their owners left in other tenants [stays](PRIVACY.md#people-whose-account-is-gone)) and has back those
-  deleted since: delete them again. No command restores one tenant into a live database:
-  [RUNBOOK](RUNBOOK.md#restoring-one-tenant-from-a-backup).
+- **Several tenants.** A backup holds every tenant: the database and the file storage. `backup.json` is written last: a
+  directory without it is incomplete (delete, rerun). A database restored from an older backup has back the accounts deleted
+  since: delete them again ([personal data](PRIVACY.md#people-whose-account-is-gone)). No command restores one tenant into a
+  live database: [RUNBOOK](RUNBOOK.md#restoring-one-tenant-from-a-backup).
 - **Checking a backup.** `backup.json` records the SHA-256 of `database.sqlite` and of every file. `autoxide backup
-  verify <dir>` checks them without a database or configuration (and every placement of an `--all` backup); it exits
+  verify <dir>` checks them without a database or configuration; it exits
   with status 1 naming the first missing, extra or damaged file. Run it after copying a backup off-site, and on the
   copy you are about to restore. A backup made before checksums were recorded is checked for its file count and size
   only, and the command says so.
@@ -355,8 +349,8 @@ other.
 
 ### Scheduled backups
 
-Every process running background work backs up each database it handles every `AUTOXIDE_BACKUP_INTERVAL_HOURS` (24;
-`0` = off) into the `files` storage under `kernel/backups/<database>/<id>/`, keeping the newest `AUTOXIDE_BACKUP_KEEP`
+A process running background work backs up the database every `AUTOXIDE_BACKUP_INTERVAL_HOURS` (24;
+`0` = off) into the `files` storage under `kernel/backups/main/<id>/`, keeping the newest `AUTOXIDE_BACKUP_KEEP`
 good ones (7). Each is `backup.json`, `database.sqlite` and, with `AUTOXIDE_BACKUP_INCLUDE_FILES=true`, `files/`. Their
 `backup.json` records checksums like a manual backup's.
 
@@ -375,16 +369,15 @@ good ones (7). Each is `backup.json`, `database.sqlite` and, with `AUTOXIDE_BACK
 
 CI practises this (`dien_tap_backup_restore_roi_khoi_dong`); practise it yourself too.
 
-1. **Get the directory.** Scheduled: copy `kernel/backups/<database>/<id>/` out (S3: `aws s3 cp --recursive
+1. **Get the directory.** Scheduled: copy `kernel/backups/main/<id>/` out (S3: `aws s3 cp --recursive
    s3://<bucket>/kernel/backups/main/<id>/ ./restore/`), choosing the newest `succeeded` row of `kernel_backups`. Manual:
    the directory as is. Only backups you made. `autoxide backup verify <dir>` tells a complete copy from a damaged one.
 2. **Empty target**: a new database (`createdb`, or a SQLite path that does not exist), empty file storage, the same
    `AUTOXIDE_SECRET_KEY` as at backup time.
 3. **Stop the servers** on the target; `autoxide restore <dir>` with the target's `DATABASE_URL` and storage settings.
    It migrates, copies every table and file, and refuses a database that already has Autoxide tables.
-4. **Check**: `autoxide migrate up --all` (multi-tenant), `autoxide doctor`, `autoxide serve`; `/health/ready` is `200`
+4. **Check**: `autoxide doctor`, `autoxide serve`; `/health/ready` is `200`
    and an administrator can sign in.
-5. **Placements**: `autoxide restore --placement <name> <dir>` as above.
 
 ### Encrypted off-site backups
 
@@ -403,7 +396,7 @@ autoxide backup verify restore/2026-11-21
 ### Point-in-time recovery on PostgreSQL
 
 Standard PostgreSQL WAL archiving; Autoxide needs nothing special. Covers the database only: turn on bucket versioning
-for files. Each placement needs its own setup.
+for files.
 
 - **Managed** (RDS, Cloud SQL, Azure…): turn on automated backups with point-in-time recovery and storage encryption;
   restore to a new database, point `DATABASE_URL` at it.
@@ -458,16 +451,13 @@ RPO: data you can lose. RTO: time until the service answers again. Measure RTO b
 | PostgreSQL with point-in-time recovery | bad bulk change, database server | seconds to minutes (`archive_timeout`) | base backup + WAL replay: minutes to an hour | a standby |
 | Several servers, PostgreSQL standby | one app server | none | balancer health check: seconds | — |
 | | primary database | none (synchronous) or seconds | your failover (often 1–2 min); servers reconnect | — |
-| Tenants on their own placement | its database or storage | its backups / PITR | `restore --placement`; only its tenants wait | per-placement PITR |
 | Files on S3 | deleted or overwritten files | none with versioning | restore versions | versioning + cross-region replication |
 
 - The RPO assumes scheduled backups are copied off their storage.
 - Count fetching `AUTOXIDE_SECRET_KEY` in the RTO.
 - Jobs and events waiting at backup time run after restore; outside effects after the backup (mail, partner payments)
   are not undone: check provider dashboards.
-- CI drills on SQLite and PostgreSQL: full restore then sign-in (`dien_tap_backup_restore_roi_khoi_dong`),
-  `backup --all` + `restore --placement` (`multi_backup_all_roi_restore_placement`), a tenant with its own database and
-  storage both lost (`dien_tap_khoi_phuc_khach_co_database_va_kho_file_rieng`).
+- CI drills on SQLite and PostgreSQL: full restore then sign-in (`dien_tap_backup_restore_roi_khoi_dong`).
 
 ## Files
 
@@ -508,7 +498,7 @@ new file in the background before it can be downloaded (e.g. `docker run -d -p 1
 
 ## Tenants
 
-With `AUTOXIDE_TENANCY_MODE=multi`. Platform staff entering a tenant's data, delegation between tenants:
+With `AUTOXIDE_TENANCY_MODE=multi`. Platform staff entering a tenant's data:
 [ACCESS.md](ACCESS.md#3-platform-staff-entering-a-tenants-data). Plans and limits: [guides/plans.md](guides/plans.md).
 
 ### Settings and state of each tenant
@@ -543,8 +533,8 @@ Tenant settings replace server settings for one tenant:
   the breach register. Other changes get `403 tenant_read_only`, and so do MCP tools that write, except those of the
   breach register and `auth.delete_user` / `auth.delete_end_user`. Approving an AI agent's call is refused too: make the tenant writable for it.
 - Both keep jobs, events and retention deletions running. The platform tenant can be neither.
-- `GET /api/v1/kernel/tenants` filters: `status`, `read_only`, `placement_kind`, `schema_state`, `near_limit` (≥ 80% of a
-  plan limit), `subscription_status`; `expand=placement,subscription,usage`.
+- `GET /api/v1/kernel/tenants` filters: `status`, `read_only`, `near_limit` (≥ 80% of a plan limit),
+  `subscription_status`; `expand=subscription,usage`.
 
 ### Custom domains of tenants
 
@@ -626,41 +616,17 @@ server):
   outbound 443.
 - Links and invitations need SMTP and a running worker. Tree depth: `AUTOXIDE_ORGANIZATIONS_MAX_DEPTH` (8).
 
-### A tenant on its own database
+### Moving data between tenants
 
-Each tenant lives on a *placement*: `main` (`DATABASE_URL`) or a database added with `autoxide placement add`. The
-platform tenant always is on `main`. Choose the placement when you create the tenant; it does not change afterwards.
+Every tenant lives in the one database (`DATABASE_URL`), told apart by `tenant_id`; tenants are equals, none belongs to
+another. No command copies, splits or merges tenants, and none imports a whole tenant. By hand: create the new tenant, give its
+people accounts there, then carry over what each module can import from a file ([exports](guides/bulk-export.md),
+[imports](guides/bulk-import.md)). `POST /api/v1/kernel/tenants/{id}/exports` (`kernel.data.export`) writes every row of the old
+tenant as JSON Lines, to keep or to read from: without secrets, and without the contents of files. Records get new ids, and
+passwords, API keys, consents, links in mails already sent and the audit log do not come along. Suspend the old tenant when the
+new one is in use, and erase it once nothing in it has to be kept.
 
-```bash
-printf '%s' 'postgres://autoxide:<password>@db2.example.com:5432/acme' \
-  | autoxide placement add acme-db --kind dedicated --url -
-autoxide migrate up --all
-autoxide tenant create --slug acme --name "Acme" --placement acme-db
-```
-
-- Placements can also be migrated from the API: `POST /api/v1/kernel/placements/migrations` (`{"dry_run": true}` to
-  preview; follow `GET …/migrations/{id}`).
-- Several tenants can share a placement (`--kind shared`).
-- **To another placement, into two tenants, or two tenants into one:** no command does this, and no command imports a whole
-  tenant. By hand: create the new tenant on the placement you want, give its people accounts there, then carry over what each module can
-  import from a file ([exports](guides/bulk-export.md), [imports](guides/bulk-import.md)). `POST /api/v1/kernel/tenants/{id}/exports`
-  (`kernel.data.export`) writes every row of the old tenant as JSON Lines, to keep or to read from: without secrets, and without the contents of files. Records get new
-  ids, and passwords, API keys, consents, links in mails already sent and the audit log do not come along. Suspend the old tenant when the new
-  one is in use, and erase it once nothing in it has to be kept.
-
-**A placement's own file storage** (set while it has no tenants; stored encrypted, keys never shown):
-
-```bash
-printf '%s' "$SECRET_ACCESS_KEY" | autoxide placement storage acme-db \
-  --s3-bucket acme-files --s3-region eu-west-1 \
-  --s3-endpoint https://<account>.r2.cloudflarestorage.com \
-  --s3-access-key-id "$ACCESS_KEY_ID" --s3-secret-access-key -
-autoxide placement storage acme-db --dir /var/lib/autoxide/files-acme   # or a directory
-```
-
-The bucket must exist. Changing it later is refused while the placement has tenants
-(`tenant_placement_storage_in_use`), unless `--force` (same files, e.g. a new key); `--clear` sends new
-uploads back to shared storage. Every server must run the `files` module.
+A customer who must have a database or file storage of their own gets an installation of their own.
 
 ## Monitoring
 
@@ -710,8 +676,7 @@ Shipped files:
 - [`deploy/grafana/autoxide-dashboard.json`](../deploy/grafana/autoxide-dashboard.json): Grafana dashboard (Import).
 
 Besides `http_requests_total` and `http_request_duration_seconds`, worker processes update backlog gauges every
-`AUTOXIDE_METRICS_BACKLOG_SECONDS` (30), labelled `database` and `module` (past `AUTOXIDE_METRICS_MAX_DATABASE_LABELS`,
-50, summed as `other`). With several workers, take the maximum across instances, not the sum. Only processes that run
+`AUTOXIDE_METRICS_BACKLOG_SECONDS` (30), labelled `database` (always `main`) and `module`. With several workers, take the maximum across instances, not the sum. Only processes that run
 background work set them (and stop exporting them when they stop), which is what `AutoxideNoWorker` relies on.
 
 | Gauge | Meaning |
@@ -724,7 +689,7 @@ background work set them (and stop exporting them when they stop), which is what
 
 **One tenant.** Metrics have no tenant label. Logs and spans carry `tenant_id` (JSON logs: `span.tenant_id`; spans
 `job`, `event_delivery`, `mcp_tool`; OTLP attribute `tenant_id`): `jq 'select(.span.tenant_id == "<id>")'`.
-`GET /api/v1/kernel/ops/backlog` (`kernel.ops.read`) counts waiting work per database and module.
+`GET /api/v1/kernel/ops/backlog` (`kernel.ops.read`) counts waiting work per module.
 
 **Traces** follow OpenTelemetry semantic conventions: requests `<METHOD> <route>`, jobs and events `process <kind>`
 (`messaging.*`), outgoing calls are client spans (`server.address`, never the URL). Outgoing calls carry

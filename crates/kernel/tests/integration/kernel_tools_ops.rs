@@ -1,5 +1,5 @@
-//! Tool MCP của tên miền và sandbox: cùng service, cùng permission, cùng lỗi với REST; tool phá huỷ
-//! (gỡ tên miền, xoá sandbox) chờ người duyệt khi agent gọi. Chạy trên SQLite và Postgres.
+//! Tool MCP của tên miền: cùng service, cùng permission, cùng lỗi với REST; tool phá huỷ
+//! (gỡ tên miền) chờ người duyệt khi agent gọi. Chạy trên SQLite và Postgres.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -9,8 +9,7 @@ use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-const OWNER: [&str; 3] =
-    ["kernel.domains.manage", "kernel.sandboxes.manage", "kernel.sandboxes.read"];
+const OWNER: [&str; 1] = ["kernel.domains.manage"];
 
 async fn call(client: &McpClient, name: &str, arguments: Value) -> Value {
     client.call_tool(tool(name, arguments)).await.unwrap().structured_content.unwrap()
@@ -35,7 +34,7 @@ async fn app(test: &TestDatabase) -> TestApp {
 }
 
 #[tokio::test]
-async fn go_ten_mien_va_xoa_sandbox_qua_tool() {
+async fn go_ten_mien_qua_tool() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
         let owner = app.mcp("owner-a").await.unwrap();
@@ -62,32 +61,6 @@ async fn go_ten_mien_va_xoa_sandbox_qua_tool() {
         // Gỡ lại không đổi gì.
         let again = call(&owner, "kernel.remove_tenant_domain", json!({"id": id})).await;
         assert_eq!(again["data"]["deleted"], id.as_str(), "{again}");
-
-        // Sandbox: cùng lỗi với REST; agent chờ duyệt.
-        let missing = Uuid::now_v7();
-        let refused = call(&owner, "kernel.delete_sandbox", json!({"id": missing})).await;
-        let rest = app
-            .delete(&format!("/api/v1/kernel/sandboxes/{missing}"))
-            .token("owner-a")
-            .unchecked()
-            .send()
-            .await
-            .unwrap()
-            .json();
-        assert_eq!(refused["code"], rest["code"], "{refused} {rest}");
-        let held = call(&agent, "kernel.delete_sandbox", json!({"id": missing})).await;
-        assert_eq!(held["code"], "approval_required", "{held}");
-
-        // Sandbox thật: agent chờ duyệt, người của khách xoá được và danh sách không còn nó.
-        let made = call(&owner, "kernel.create_sandbox", json!({"name": "try"})).await;
-        let sandbox = made["data"]["id"].as_str().unwrap_or_else(|| panic!("{made}")).to_owned();
-        // Xoá chờ việc dựng sandbox chạy xong.
-        let worker = app.modules().worker(4).unwrap();
-        while worker.run_once().await.unwrap() > 0 {}
-        let held = call(&agent, "kernel.delete_sandbox", json!({"id": sandbox})).await;
-        assert_eq!(held["code"], "approval_required", "{held}");
-        let deleted = call(&owner, "kernel.delete_sandbox", json!({"id": sandbox})).await;
-        assert_eq!(deleted["data"]["deleted"], sandbox.as_str(), "{deleted}");
     })
     .await
     .unwrap();

@@ -54,7 +54,6 @@ mod recipients;
 mod registry;
 mod responsible;
 mod revoked_access;
-mod sandbox;
 mod schedule;
 mod service;
 mod templates;
@@ -106,7 +105,7 @@ struct NotificationsModule {
 }
 
 // Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
-// gì cần service (route, tool MCP, job, event nghe, bản sao sandbox, trait cho module khác).
+// gì cần service (route, tool MCP, job, event nghe, trait cho module khác).
 impl Module for NotificationsModule {
     fn manifest(&self) -> Manifest {
         use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
@@ -224,10 +223,6 @@ impl Module for NotificationsModule {
         context.contribute::<dyn autoxide_kernel::privacy::PersonalData>(Arc::new(
             privacy::NotificationsPersonalData,
         ))?;
-        // Mẫu thông báo trong sandbox.
-        context.contribute::<dyn autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy>(
-            Arc::new(sandbox::Templates { service: service.clone() }),
-        )?;
         context.routes(
             http_me::routes(service.clone())
                 .merge(http_inbox::routes(service.clone()))

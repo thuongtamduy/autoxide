@@ -147,8 +147,8 @@ impl McpClient {
         Ok(client)
     }
 
-    /// Sends `name: value` with every later request — e.g. `Autoxide-Tenant: <sandbox id>` to act inside a
-    /// sandbox the token may enter.
+    /// Sends `name: value` with every later request — e.g. `Autoxide-Tenant: <tenant id>` to act inside a
+    /// tenant the token may enter.
     #[must_use]
     pub fn with_header(mut self, name: &str, value: &str) -> Self {
         self.headers.push((name.to_owned(), value.to_owned()));

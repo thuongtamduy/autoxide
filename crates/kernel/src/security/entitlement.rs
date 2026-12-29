@@ -14,7 +14,7 @@
 //! - A module that is [`always_enabled`](crate::module::Manifest::always_enabled) (foundation: `auth`, `files`,
 //!   ...) is never blocked by a plan.
 //! - A limit a plan does not set does not limit the tenant (a limit with a server default, like
-//!   `kernel.sandboxes` or `kernel.api_rate_per_minute`, keeps that default).
+//!   `kernel.api_rate_per_minute`, keeps that default).
 //!
 //! The handle exists before the provider starts (a module registered before the provider can still hold it):
 //! the kernel attaches the provider after every module has started.

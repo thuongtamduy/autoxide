@@ -41,7 +41,7 @@ const VARIANTS_PREFIX: &str = "files-variants/";
 /// Chứng cứ (`evidence.rs`): `files-evidence/<id dòng>`, mồ côi khi dòng không còn.
 const EVIDENCE_PREFIX: &str = "files-evidence/";
 
-/// Khách mà dòng và nội dung file đã đủ: khách thử nghiệm (sandbox) đang tạo thì nội dung có thể tới trước dòng của nó.
+/// Khách mà dòng và nội dung file đã đủ: khách chưa dựng xong hay đã bỏ thì không phán được nội dung nào mồ côi.
 fn settled(status: TenantStatus) -> bool {
     matches!(status, TenantStatus::Active | TenantStatus::Suspended)
 }

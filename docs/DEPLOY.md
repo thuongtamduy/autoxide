@@ -130,7 +130,7 @@ git fetch --tags && git checkout v<new version>
 docker compose up -d --build
 ```
 
-The `upgrade` service backs up the databases with pending migrations into the `backups` volume, migrates and checks
+The `upgrade` service backs up the database, when migrations are pending, into the `backups` volume, migrates and checks
 ([Upgrading with one command](OPERATIONS.md#upgrading-with-one-command)). If it fails or refuses
 (`docker compose logs upgrade`), the server does not start. To go back, with the **new** image:
 
@@ -307,8 +307,7 @@ Then B steps 3, 3b and 4. Connection problems: `autoxide doctor` says what to fi
 First run: README, [Try it with plain Docker](../README.md#try-it-with-plain-docker) (defines `IMAGE` and `RUN`). Then:
 
 - `serve` does not migrate by itself (error `kernel.migrations_pending`): run `$RUN $IMAGE migrate up` first. On a
-  single server, `AUTOXIDE_MIGRATE_ON_START=true` migrates on start instead (under a lock; tenant databases in the
-  background, their tenants get 503 until done); with it, `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL` creates the first
+  single server, `AUTOXIDE_MIGRATE_ON_START=true` migrates on start instead (under a lock); with it, `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL` creates the first
   administrator and `AUTOXIDE_STARTUP_TASKS` loads reference data. With several servers keep `migrate up` per
   deployment.
 - Data lives in the volume `autoxide-data` (`/var/lib/autoxide/data`); without it, data dies with the container.

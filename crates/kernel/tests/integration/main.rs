@@ -146,8 +146,6 @@ mod request_log;
 mod request_log_batch;
 mod root_without_tree;
 mod route_headers;
-mod sandbox_partners;
-mod sandbox_role;
 mod schedule_each_tenant;
 mod scheduled_work;
 mod seal;

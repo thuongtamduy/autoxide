@@ -1,6 +1,5 @@
 //! Contributions to the kernel's own extension points through [`StartContext::contribute`]: one registration call
 //! for every "many modules plug in an implementation" concept - [`TenantSeed`](crate::tenancy::TenantSeed),
-//! `SandboxCopy` (experimental),
 //! [`PersonalData`](crate::privacy::PersonalData), [`SubjectData`](crate::privacy::SubjectData),
 //! [`DataProcessors`](crate::privacy::DataProcessors), [`SettingGuard`](crate::tenancy::SettingGuard), `WorkSource`,
 //! [`FinderSource`](crate::find::FinderSource),
@@ -9,7 +8,7 @@
 // Cài đặt: `contribute::<T>` là hàm generic, `T` biết lúc biên dịch. `Arc<T>` được xem như `dyn Any` rồi thử ép
 // về từng `Arc<dyn Trait>` của kernel (`downcast_ref` so `TypeId`, sai kiểu trả `None` — không có gì không an
 // toàn). Khớp thì gửi vào đúng registry của kernel; không khớp thì là trait giữa các module (cất ở `Apis`).
-// Seed, dữ liệu mẫu và bản sao sandbox không có registry dùng được lúc `start`: chúng cất ở `Apis` như đóng góp
+// Seed và dữ liệu mẫu không có registry dùng được lúc `start`: chúng cất ở `Apis` như đóng góp
 // thường, registry gom sau khi mọi module đã khởi động (`registry/contributed.rs`).
 
 use std::any::Any;

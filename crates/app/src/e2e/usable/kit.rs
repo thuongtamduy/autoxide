@@ -22,8 +22,6 @@ const KERNEL_PERMISSIONS: &[&str] = &[
     "kernel.tenants.manage",
     "kernel.placements.read",
     "kernel.domains.manage",
-    "kernel.sandboxes.read",
-    "kernel.sandboxes.manage",
     "kernel.data.export",
     "kernel.tenants.delete",
     "kernel.jobs.read",

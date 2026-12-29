@@ -26,7 +26,6 @@ impl Modules {
         let probes = self.catalog.connection_probes();
         let shareables = self.catalog.shareables();
         let mut apis = Apis::default();
-        let partners = crate::tenancy::sandbox::PartnerGuard::new(registry.clone());
         let mut counters = std::collections::BTreeMap::new();
         // Gọi sau `configure` của mọi module: thời hạn đọc từ cấu hình.
         self.retention = crate::privacy::RetentionCatalog::new(
@@ -91,8 +90,6 @@ impl Modules {
                 sync_keep: self.sync_keep,
                 sync_resources: manifest.unstable.sync_resources.clone(),
                 trash_keep: self.trash_keep,
-                partners: &partners,
-                sandbox: &self.sandbox,
             };
             module.module_mut().start(&mut context).map_err(|error| {
                 ModuleError(format!("module `{name}` failed to start: {error}"))
@@ -136,7 +133,6 @@ impl Modules {
         self.dormant_jobs = dormant_started.jobs;
         let shared_storage = dormant_started.storage;
         self.dns.fill(apis.get::<dyn crate::tenancy::DnsTxtLookup>());
-        partners.fill(apis.get::<dyn crate::tenancy::sandbox::SandboxRecipients>());
         self.orgs.fill(apis.get::<dyn crate::tenancy::OrgNodes>());
         self.catalog.history().fill(apis.get::<dyn crate::resource::RecordHistory>());
         self.entitlements.fill(apis.get::<dyn crate::entitlement::Entitlements>());
@@ -185,7 +181,6 @@ impl Modules {
         self.catalog.fill(&self.modules, self.entitlements.catalog());
         // Tool khai sai thì chương trình dừng khi dựng endpoint MCP (cùng `tools()`); ở đây chỉ để
         // sổ rỗng.
-        self.fill_sandbox()?;
         let seeds = self.per_module::<dyn crate::tenancy::TenantSeed>()?;
         // Tên module bật / tắt: tạo khách lúc module tắt thì ghi dấu để gieo bù khi bật lại.
         self.seeds.fill(

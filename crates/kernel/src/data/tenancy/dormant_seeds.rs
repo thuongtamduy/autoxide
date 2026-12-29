@@ -4,7 +4,7 @@
 //! only from the modules that are turned on in the process that provisions it: a turned-off module never
 //! starts, so it has no seeder. The kernel remembers the gap per tenant and fills it once the module is on.
 //!
-//! - Provisioning a tenant (create, rerun, sandbox) first writes one row per module turned off in that
+//! - Provisioning a tenant (create, rerun) first writes one row per module turned off in that
 //!   process into `kernel_dormant_seeds` (control plane): `(module, tenant_id)`.
 //! - The job `kernel.seed_dormant` (every 10 minutes, control database only, multi-tenant mode) walks the rows
 //!   of every module that is turned on with a seeder in the process running it. It reads the tenant's status

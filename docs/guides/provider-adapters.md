@@ -173,8 +173,7 @@ A provider's test account usually works only against the provider's sandbox addr
 has one, declare a tenant setting `<module>.connection.<kind>.environment` checked with
 `Environment::check` (`production`, the default, or `sandbox`), and two operator settings,
 `AUTOXIDE_<NAME>_API_URL` and `AUTOXIDE_<NAME>_SANDBOX_API_URL`. The tenant chooses between the two
-fixed addresses with `Environment::pick`; it never types an address. A kernel sandbox tenant never
-reaches a real adapter at all: the kernel gives it the simulated partners.
+fixed addresses with `Environment::pick`; it never types an address.
 
 ## 5. Test without the network
 

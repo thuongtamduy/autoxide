@@ -266,6 +266,7 @@ impl Migrator {
         database: &Database,
         wanted: &(dyn Fn(&str, &str) -> bool + Sync),
     ) -> Result<Vec<MigrationState>, MigrationError> {
+        self.refuse_early(database, wanted).await?;
         let mut done = Vec::new();
         let context = self.context(database);
         for set in &self.modules {
@@ -299,6 +300,33 @@ impl Migrator {
             }
         }
         Ok(done)
+    }
+
+    /// Runs the checks ([`Migration::refuse`]) of the pending migrations of every module before the first change: a
+    /// check of the last module must not stop an upgrade that already changed the tables of the first.
+    async fn refuse_early(
+        &self,
+        database: &Database,
+        wanted: &(dyn Fn(&str, &str) -> bool + Sync),
+    ) -> Result<(), MigrationError> {
+        for set in &self.modules {
+            if set.skipped_on(database.fresh_connection()).await? {
+                continue;
+            }
+            let applied = applied_names(set, database.fresh_connection()).await?;
+            // Chỉ migration chưa áp đầu tiên: các migration trước nó đã áp nên bảng đúng như phần kiểm mong đợi.
+            let Some(next) = set
+                .entries()
+                .into_iter()
+                .find(|entry| !applied.contains(entry.name()) && wanted(set.module, entry.name()))
+            else {
+                continue;
+            };
+            next.refuse(database)
+                .await
+                .map_err(|error| failure(set.module, "cannot apply migrations", &error))?;
+        }
+        Ok(())
     }
 
     /// Reverts the newest `steps` migrations of ONE module. Returns the migrations just reverted, newest
@@ -404,13 +432,36 @@ impl Entry {
     /// upgrade, which has none (it runs its own transaction).
     pub(super) fn plan(&self, plan: &mut Plan, module: &str, direction: Direction) -> bool {
         match (self, direction) {
-            (Entry::Schema(migration), Direction::Up) => migration.up(plan),
+            (Entry::Schema(migration), Direction::Up) => {
+                if let Some(check) = migration.refuse() {
+                    plan.refuse(check);
+                }
+                migration.up(plan);
+            }
             (Entry::Schema(migration), Direction::Down) => migration.down(plan),
             (Entry::Helper(helper), Direction::Up) => (helper.up)(plan, module),
             (Entry::Helper(helper), Direction::Down) => (helper.down)(plan, module),
             (Entry::Upgrade(_), _) => return false,
         }
         true
+    }
+
+    /// The migration's check alone, in a transaction that is rolled back.
+    async fn refuse(&self, database: &Database) -> Result<(), Error> {
+        let Entry::Schema(migration) = self else { return Ok(()) };
+        let Some(check) = migration.refuse() else { return Ok(()) };
+        let mut plan = Plan::new(database.backend());
+        plan.refuse(check);
+        let transaction = crate::database::begin_immediate(database.write()).await?;
+        let outcome = async {
+            crate::database::unbounded(&transaction).await?;
+            plan.run(&transaction).await
+        }
+        .await;
+        if let Err(error) = transaction.rollback().await {
+            tracing::warn!(error = %error, "cannot end the check of a migration");
+        }
+        outcome
     }
 
     /// Applies (or reverts) and then records (or deletes) the history row. Schema migration: both in ONE

@@ -132,7 +132,7 @@ mod tests {
     fn signed() -> Value {
         json!([
             {"in": "header", "name": "webhook-id", "required": true, "schema": {"type": "string"}},
-            {"in": "header", "name": "Autoxide-Sandbox", "required": false, "schema": {"type": "string"}}
+            {"in": "header", "name": "x-region", "required": false, "schema": {"type": "string"}}
         ])
     }
 
@@ -194,7 +194,7 @@ mod tests {
     fn header_bat_buoc_mat_la_pha_vo_header_tuy_chon_chi_canh_bao() {
         let properties = json!({"type": {"type": "string"}, "data": {"type": "object"}});
         let without_id = hook(
-            json!([{"in": "header", "name": "Autoxide-Sandbox", "required": false, "schema": {"type": "string"}}]),
+            json!([{"in": "header", "name": "x-region", "required": false, "schema": {"type": "string"}}]),
             properties.clone(),
             &["type", "data"],
         );
@@ -205,12 +205,12 @@ mod tests {
             &["type", "data"],
         );
         assert_eq!(rules(&base(), &optional_id), ["webhook.header_optional"]);
-        let without_sandbox = hook(
+        let without_region = hook(
             json!([{"in": "header", "name": "webhook-id", "required": true, "schema": {"type": "string"}}]),
             properties,
             &["type", "data"],
         );
-        let report = diff_webhooks(&base(), &without_sandbox);
+        let report = diff_webhooks(&base(), &without_region);
         assert_eq!(report.breaking().count(), 0);
         assert_eq!(report.findings[0].level, Level::Warning);
     }

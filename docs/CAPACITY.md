@@ -31,16 +31,8 @@ a database up to a few tens of GB.
 
 ## Tenants per server
 
-Measured: 100 tenants on the shared database + 10 on their own SQLite database, one server, no errors, same speed. The
-limit is tenants' traffic and data, not their count.
-
-- **Shared database** (default): thousands of small tenants; every query filtered and indexed by tenant.
-- **Own database** (placement) for large or isolated tenants, or to spread load: chosen when the tenant is created
-  ([how](OPERATIONS.md#a-tenant-on-its-own-database)). A server keeps
-  `AUTOXIDE_TENANCY_MAX_OPEN_DATABASES` (32) open, each with `AUTOXIDE_TENANCY_WRITE_CONNECTIONS` +
-  `AUTOXIDE_TENANCY_READ_CONNECTIONS` (2 + 4) connections.
-- Many placements: dedicated worker processes per group with `AUTOXIDE_WORKER_PLACEMENTS`. It splits background jobs and events
-  only: a command (`doctor`, `keys`, `task`, `upgrade`…) covers every placement wherever it runs.
+Every tenant shares one database, and every query is filtered and indexed by tenant: thousands of small tenants fit. Measured with 100
+tenants on one server: no errors, same speed. The limit is their traffic and data, not their count. One tenant that needs a machine or a database for itself gets an installation of its own.
 
 ## Suggested setups
 

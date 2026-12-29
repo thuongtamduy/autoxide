@@ -1,6 +1,6 @@
 - `privacy`: the nightly job `privacy.forget_gone` acts on the record of an account deletion, kept by `auth` (table
   `auth_deleted_account`, the user id alone), and no longer on accounts it cannot find. A deletion counts for the tenant that
-  carried it out and, for staff, for the tenants they may work in with that account; between tenants that a 0.9 release split or merged it
+  carried it out and, for platform staff, for every tenant; between tenants that a 0.9 release split or merged it
   counts only when it was the person's last account and that account is newer than the split or merge. Whoever has an account again
   after a restore is no longer taken for deleted.
 - `privacy_deletions_held_total` has no label `reason` any more.

@@ -41,16 +41,6 @@ Worth a panel without an alert: `database_write_retries_total`, `kernel_request_
 `entitlement_denials_total`, `mcp_tool_calls_total`, `jobs_retried_total`, `backup_size_bytes`,
 `backup_duration_seconds`.
 
-`kernel_placement_failures_total` (multi-database setups): the job worker and event dispatcher could not open, or got a
-database error from, a tenant placement's own database, and skipped that placement. It counts one per failed try; the
-placement is skipped and retried after 5 seconds, doubling per consecutive failure up to 5 minutes, so one broken
-placement cannot stall the others. Each try logs `placement database failed` (fields `placement`, `failures`, `error`);
-`placement database works again` follows recovery. Alert when `increase(kernel_placement_failures_total[15m]) > 0`
-persists: that placement's jobs and events are not running, and its tenants see delayed mail, webhooks and
-notifications. Fix: read the `error` in the log (wrong or rotated URL, database down, network, missing tables), repair
-the placement database or its URL, then run `autoxide migrate up --all` if tables are missing. No restart is needed.
-Errors of the control (`main`) database are not counted here; they stop the worker round as usual.
-
 `privacy_deletions_held_total`: deleting the data of someone who deleted their account has waited for over a day; it counts
 once per retry (hourly). A module keeps failing on the `auth.user_deleted` event — read `last_error` of its delivery in
 the log or in `kernel_event_deliveries`, and fix that module. Alert when `increase(privacy_deletions_held_total[3h]) > 0`: the law sets a deadline for a request to delete.
@@ -135,16 +125,15 @@ was left out (`kernel_people_failures_total`, by `module`); the people of every 
 ## Stuck queue and dead-letter queue
 
 1. **A worker runs?** At least one process with `AUTOXIDE_PROCESS_ROLE` `all` or `worker`: its `/health/ready` and logs.
-2. **Which module?** `jobs_pending`, `jobs_oldest_pending_seconds` by `module` and `database`, or
+2. **Which module?** `jobs_pending`, `jobs_oldest_pending_seconds` by `module`, or
    `curl -H "Authorization: Bearer $TOKEN" "$API/api/v1/kernel/ops/backlog"` (`kernel.ops.read`).
-3. **Multi-tenant:** a database being migrated (`503 tenant_maintenance`) waits for `autoxide migrate up --all`.
-4. **Jobs that gave up:** `GET /api/v1/kernel/dead-letter/jobs?module=<module>` (`kernel.jobs.read`; MCP
+3. **Jobs that gave up:** `GET /api/v1/kernel/dead-letter/jobs?module=<module>` (`kernel.jobs.read`; MCP
    `kernel.list_dead_jobs`) lists a tenant's failed jobs with the last error. Fix the cause (SMTP password, partner
    down) **before** `POST /api/v1/kernel/dead-letter/jobs/<module>/<id>/retry` (`kernel.jobs.manage`; MCP
-   `kernel.retry_dead_job`). Platform staff reach another tenant with the `Autoxide-Tenant` header. Jobs of a whole
-   database (no tenant), or every tenant at once: `autoxide jobs failed [--module <module>] [--limit <n>]` and
+   `kernel.retry_dead_job`). Platform staff reach another tenant with the `Autoxide-Tenant` header. Jobs that belong to no
+   tenant, or every tenant at once: `autoxide jobs failed [--module <module>] [--limit <n>]` and
    `autoxide jobs retry <module> <id>`.
-5. **Events that gave up:** logs say `event delivery failed`. `GET /api/v1/kernel/dead-letter/events`
+4. **Events that gave up:** logs say `event delivery failed`. `GET /api/v1/kernel/dead-letter/events`
    (`kernel.jobs.read`; MCP `kernel.list_dead_event_deliveries`) lists each event one subscriber module never got,
    with `last_error`. After fixing, `POST /api/v1/kernel/dead-letter/events/<id>/retry` (`kernel.jobs.manage`; MCP
    `kernel.retry_dead_event_delivery`) delivers it to that module only, from its first attempt. A `<module>_events` row
@@ -252,11 +241,9 @@ Afterwards, read the audit log for what the credentials did ([lost data](#a-cust
 
 ## Restoring one tenant from a backup
 
-No command restores one tenant into a live shared database (it would overwrite newer data irreversibly).
+No command restores one tenant into a live database (it would overwrite newer data of every tenant irreversibly).
 
-- **Own placement**: suspend the tenant, restore that placement's database ([steps](OPERATIONS.md#restoring-step-by-step))
-  or a PostgreSQL point-in-time recovery, `autoxide doctor`, `autoxide migrate up --all`, resume.
-- **Shared database**: restore into a temporary installation (empty database and storage, same `AUTOXIDE_SECRET_KEY`):
+- Restore into a temporary installation (empty database and storage, same `AUTOXIDE_SECRET_KEY`):
   `autoxide restore ./restore-dir`, `autoxide doctor`, `autoxide serve`. Read the tenant's data there (API, or
   `POST /api/v1/kernel/tenants/{id}/exports` with `kernel.data.export`, then `GET …/exports/{export_id}/content`) and put
   back what was lost through the live API (records, revisions, trash, CSV [imports](guides/bulk-import.md) where the module has them).
@@ -270,10 +257,42 @@ errors, database addresses included, are in the command's log.
 | Outcome (exit) | State | Do |
 | --- | --- | --- |
 | `refused` (1) | Nothing changed; old servers keep working | Fix what it names (release too old, `--confirm` a manual step, `kernel.database_newer`, failed backup), rerun |
-| `failed` (1) | Main database failed; earlier migrations stay applied | Keep old servers stopped; fix, rerun (applied ones are skipped), or follow `rollback` |
-| `failed` (1), naming moves, splits or merges of tenants | Nothing changed | Start the 0.9 servers again, do there what the error lists, upgrade again. `purge-copy` for a placement whose database is gone for good cannot work: see below |
-| `partial` (3) | Main upgraded; tenant databases with `error` not (their tenants 503) | Fix, rerun |
+| `failed` (1) | A migration failed; earlier ones stay applied | Keep old servers stopped; fix, rerun (applied ones are skipped), or follow `rollback` |
+| `failed` (1), naming moves, splits or merges, sandboxes, guardrails or placements | Nothing changed | [Upgrading from 0.9](#upgrading-from-09): start the 0.9.1 servers again, do there what the error lists, upgrade again |
 | done, but misbehaving | — | Stop servers; with the new binary `autoxide rollback --to <earlier> --dry-run`, then `--yes` ([rollback](OPERATIONS.md#rolling-back-to-an-earlier-release)). If it refuses, restore the upgrade's backup (`backup` in the report) |
+
+### Upgrading from 0.9
+
+Release 0.10 keeps every tenant in one database (`DATABASE_URL`) and makes all tenants equals: no sandboxes, no parent and child
+tenants, no placements, no moves, splits or merges. It cannot finish or clean up what those left, so the upgrade checks first
+and **stops, with the database unchanged**, while something of the table below exists. The error names each item.
+
+1. **On a release older than 0.9?** Upgrade to 0.9.1 first; also from 0.9.0 when something of the table below exists.
+2. **While the 0.9.1 servers run**, do what the table says.
+3. **Stop every 0.9 server and worker.** This upgrade is not a rolling one: 0.9 cannot work on the upgraded database.
+4. `autoxide upgrade` with the new binary, then start the new servers. If it stops, the 0.9.1 servers can start again on the same
+   database: finish what the error lists there, stop them, upgrade again.
+
+| Left in 0.9 | Find it | End it on 0.9.1 | Why the upgrade does not do it for you |
+| --- | --- | --- | --- |
+| A move that is not over | the error | `autoxide tenant move <tenant> --to <placement>` resumes, `--abort` gives up | Only 0.9 knows how to finish it |
+| A split or merge that is not over | the error | `autoxide tenant split --resume <id>` / `tenant merge --resume <id>` | as above |
+| A copy of a tenant left on another placement | the error | `autoxide tenant purge-copy <tenant> --placement <placement>` (database gone for good: [below](#a-copy-on-a-placement-whose-database-is-gone)) | Nothing would know about the copy any more |
+| A tenant left half-made by a failed split | the error | Erase it: `POST /api/v1/kernel/tenants/{id}/erase` | as above |
+| A sandbox | `GET /api/v1/kernel/tenants/{id}/sandboxes` | In its tenant: `DELETE /api/v1/kernel/sandboxes/{id}` | A sandbox holds mail and webhooks back; as an ordinary tenant it would send them for real |
+| A guardrail | `GET /api/v1/auth/guardrails` in each tenant with child tenants | The tenant that set it: `DELETE /api/v1/auth/guardrails/{tenant_id}` | Without it people in the child tenant can do more: someone who may decide that has to |
+| A tenant on a placement other than `main` | `GET /api/v1/kernel/tenants?expand=placement` | `autoxide tenant move <tenant> --to main`, then `tenant purge-copy` if a copy is left. Only an active tenant moves: resume a suspended one, move it, suspend it again; erase an abandoned one | Its data is in a database the new release does not open |
+
+Rather keep tenants on databases of their own, sandboxes or parent and child tenants? Stay on 0.9.x.
+
+These do not stop the upgrade, but change:
+
+- **Child tenants** become independent tenants and keep all their data.
+- **Delegations end.** People of the former parent tenant can no longer enter the former child tenant
+  (`GET /api/v1/auth/delegations` on 0.9 lists who could). Whoever still needs to gets an account in that tenant
+  ([invitation](OPERATIONS.md#accounts-of-a-tenant)).
+
+#### A copy on a placement whose database is gone
 
 A copy of a tenant on a placement whose database **no longer exists** needs no deleting. Make sure it is gone (not just unreachable: the copy would
 stay there unnoticed), back up, then forget the copy on the main database and upgrade again:

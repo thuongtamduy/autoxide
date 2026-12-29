@@ -214,7 +214,7 @@ async fn xoa_than_qua_han_va_gui_lai_qua_rest() {
         let nine = now - Duration::from_days(9);
         let tried_long_ago = unmarked("failed", "{\"a\":5}", nine, Some(old));
         let tried_lately = unmarked(STATUS_SUCCEEDED, "{\"a\":6}", nine, Some(now));
-        let never_tried = unmarked("sandboxed", "{\"a\":7}", old, None);
+        let never_tried = unmarked("failed", "{\"a\":7}", old, None);
         // Lần gửi bị bỏ qua đã mất thân: gửi lại từng cái báo thân đã xoá.
         let skipped_gone = row(&tenant, id, STATUS_SKIPPED, "", None);
         let ids = [

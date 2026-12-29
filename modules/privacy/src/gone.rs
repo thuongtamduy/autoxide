@@ -4,7 +4,7 @@
 //! (`PersonalData::people`), rồi nhờ module tài khoản phát event đó ở khách này cho người đã xoá tài khoản
 //! (`AccountPresence::forget_gone`), nên mọi module của khách xoá phần của mình. Nó lo phần event gốc không tới được:
 //!
-//! - người có tài khoản ở khách khác (khách cha, nền tảng, khách gốc của sandbox) đã để lại dữ liệu ở khách này;
+//! - người có tài khoản ở khách khác (khách cha, nền tảng) đã để lại dữ liệu ở khách này;
 //! - dòng một module ghi muộn, sau khi event xoá đã tới nó.
 //!
 //! Chỉ dọn khi có bằng chứng người đó đã xoá tài khoản, bằng một lệnh tính cho dữ liệu của khách này. Không tìm thấy tài khoản KHÔNG phải là bằng

@@ -43,9 +43,8 @@ pub(crate) struct DeliveryResponse {
     event_id: Uuid,
     #[schema(example = "auth.user_created")]
     event_name: String,
-    /// `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up), `sandboxed`
-    /// (in a sandbox, to a URL not listed in `kernel.sandbox.webhook_urls`: kept in the sandbox
-    /// message box, not sent) or `skipped` (the endpoint was turned off when the event happened: not sent; see
+    /// `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up)
+    /// or `skipped` (the endpoint was turned off when the event happened: not sent; see
     /// `POST /api/v1/webhooks/{id}/replay-skipped`).
     #[schema(example = "succeeded")]
     status: String,
@@ -84,7 +83,7 @@ impl From<Delivery> for DeliveryResponse {
 pub(crate) struct DeliveryDetailResponse {
     #[serde(flatten)]
     delivery: DeliveryResponse,
-    /// The exact JSON body sent (the signed event: `type`, `timestamp`, `sandbox`, `data`); `null` when `withheld`, and
+    /// The exact JSON body sent (the signed event: `type`, `timestamp`, `data`); `null` when `withheld`, and
     /// once removed, `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS` days (7 by default) after the delivery succeeded, failed for
     /// good or was skipped.
     #[schema(value_type = Option<Object>)]
@@ -152,7 +151,7 @@ pub(crate) struct AttemptResponse {
     #[schema(example = 503)]
     response_status: Option<i32>,
     /// Milliseconds from sending the request to reading the answer (or the failure); `null` when nothing was sent
-    /// (the endpoint was off, the address not allowed, a sandbox).
+    /// (the endpoint was off, the address not allowed).
     #[schema(example = 182)]
     duration_ms: Option<i32>,
     /// Why it failed, in a few words; `null` when it succeeded.
@@ -231,7 +230,7 @@ async fn list_deliveries(
 #[derive(Debug, Default, Deserialize, Params)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct DeliveriesFilter {
-    /// `pending`, `succeeded`, `failed`, `sandboxed` or `skipped`.
+    /// `pending`, `succeeded`, `failed` or `skipped`.
     #[param(example = "failed")]
     status: Option<String>,
     /// Only deliveries to this endpoint.

@@ -1,6 +1,6 @@
 //! Phần của kernel dùng được qua API như quản trị viên thật (cả SQLite và Postgres): module, hoạt động của bản
-//! ghi, lệnh của agent chờ duyệt bị từ chối, khách mới, xuất dữ liệu, migration của placement, nhật ký request,
-//! sandbox. Loại bản ghi cho hoạt động và sandbox là của module thử [`trial`](super::trial).
+//! ghi, lệnh của agent chờ duyệt bị từ chối, khách mới, xuất dữ liệu, migration của placement, nhật ký request.
+//! Loại bản ghi cho hoạt động là của module thử [`trial`](super::trial).
 
 use std::sync::Arc;
 
@@ -9,7 +9,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::TestDatabase;
 use serde_json::json;
 
-use super::kit::{ADMIN_PASSWORD, call_tool, drain, expect, id, owner_of, real_app_with};
+use super::kit::{ADMIN_PASSWORD, call_tool, drain, expect, id, real_app_with};
 use super::trial;
 
 #[tokio::test]
@@ -93,50 +93,6 @@ async fn khach_moi_xuat_du_lieu_migration_va_nhat_ky_request() {
         call_tool(app, admin, "kernel.request_log", json!({})).await;
         let setting = json!({"name": "mail.connection.smtp.url"});
         call_tool(app, admin, "kernel.test_connection", setting).await;
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
-async fn sandbox_tao_gia_han_bang_tool() {
-    TestDatabase::run(async |test| {
-        let store = Arc::new(trial::Store::default());
-        let module = trial::module(store.clone());
-        let real = real_app_with(test, &[], |builder| builder.tenant("shop").module(module)).await;
-        let app = &real.app;
-        // Sandbox là của một khách thật, không của nền tảng: chủ khách `shop` làm.
-        let owner = owner_of(app, "shop").await;
-        let admin = owner.as_str();
-        let sandbox = call_tool(app, admin, "kernel.create_sandbox", json!({"name": "Try"})).await;
-        let sandbox_id = sandbox["id"].as_str().unwrap_or_else(|| panic!("{sandbox}")).to_owned();
-        call_tool(app, admin, "kernel.list_sandboxes", json!({})).await;
-        call_tool(app, admin, "kernel.extend_sandbox", json!({"id": sandbox_id})).await;
-
-        // Job sao cấu hình và mở quyền vào sandbox chạy xong thì chủ khách mới vào được.
-        drain(app).await;
-        // Trong sandbox: tin nhắn giữ lại thay vì gửi đi. Client MCP vào sandbox bằng header
-        // `Autoxide-Tenant` như REST.
-        let sandbox_header = axum::http::HeaderValue::from_str(&sandbox_id).unwrap();
-        let router = app.router().into_axum().layer(axum::middleware::map_request(
-            move |mut request: axum::extract::Request| {
-                let value = sandbox_header.clone();
-                async move {
-                    request.headers_mut().insert("autoxide-tenant", value);
-                    request
-                }
-            },
-        ));
-        let client = autoxide_testkit::mcp::McpClient::new(
-            autoxide_kernel::unstable::http::AppRouter::from_axum(router),
-            "/mcp",
-            Some(admin),
-        );
-        let kept = client
-            .call_tool(autoxide_testkit::tool("kernel.list_sandbox_messages", json!({})))
-            .await
-            .unwrap();
-        assert_ne!(kept.is_error, Some(true), "{:?}", kept.content);
     })
     .await
     .unwrap();

@@ -726,7 +726,7 @@ mod rest;
 mod stale;
 pub(crate) mod system;
 mod tools;
-pub(crate) use catalog::{Catalog, copy_plain, declaration_problems};
+pub(crate) use catalog::{Catalog, declaration_problems};
 pub(crate) use changed::SETTING_CHANGED;
 pub use changed::SettingChanged;
 pub use guard::{ProposedSetting, SettingGuard};

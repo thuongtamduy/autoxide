@@ -173,8 +173,7 @@ use view::describe;
 pub(super) use view::describe_placement;
 pub use view::{NewTenant, Placement, Tenant, TenantChanges, TenantExpanded, TenantFilter};
 
-/// A row of `kernel_tenants` (control plane): the tenant register. The sandbox columns are read through
-/// [`SandboxRow`](super::sandbox::entity::SandboxRow).
+/// A row of `kernel_tenants` (control plane): the tenant register.
 #[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "kernel_tenants", scope = global)]
 pub(crate) struct TenantRow {

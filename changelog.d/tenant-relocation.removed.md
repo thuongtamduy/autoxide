@@ -1,6 +1,6 @@
-- Moving a tenant to another placement, splitting a branch into its own tenant and merging tenants. A tenant stays on the
-  placement chosen when it is created. Creating a tenant on its own placement, placement health and migrations, a
-  placement's own file storage, sandboxes, parent and child tenants, tenant exports and erasing a tenant stay as they are.
+- Moving a tenant to another placement, splitting a branch into its own tenant and merging tenants. Tenant exports and erasing
+  a tenant stay as they are; to carry data into another tenant by hand, use the exports and imports of the modules
+  ([how](https://github.com/thuongtamduy/autoxide/blob/main/docs/OPERATIONS.md#moving-data-between-tenants)).
   - Commands `tenant move`, `tenant purge-copy`, `tenant split`, `tenant merge` and `tenant relocation-status`.
   - REST `/api/v1/kernel/tenants/{id}/move`, `/api/v1/kernel/tenants/{id}/moves/{move_id}`, `/api/v1/kernel/relocations…` and
     `/api/v1/kernel/tenant/relocation…`, with their MCP tools.

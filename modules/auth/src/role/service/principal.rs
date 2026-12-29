@@ -438,7 +438,7 @@ pub(crate) async fn role_grants(
     if ids.is_empty() {
         return Ok(std::collections::HashMap::new());
     }
-    // Bản vừa commit: kết quả quyết quyền (vào khách con, hỗ trợ, sandbox), bản sao trễ có thể còn luật cũ của role.
+    // Bản vừa commit: kết quả quyết quyền (vào khách con, hỗ trợ), bản sao trễ có thể còn luật cũ của role.
     let read = tenant.db().read_latest();
     let rows = read.find::<RoleRow>().filter(RoleRow::ID.is_in(ids.iter().copied())).all().await?;
     let mut permissions = permissions_of(&read, rows.iter().map(|row| row.id)).await?;

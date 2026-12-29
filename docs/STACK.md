@@ -141,4 +141,5 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | Microservice | Tách khi có lý do cụ thể (tải khác biệt, nhiều đội) |
 | MySQL | SeaORM chạy được, nhưng không test, không cam kết |
 | MongoDB | Ngoài phạm vi: không ORM SQL nào phủ được |
+| Database riêng từng khách, sandbox khách, khách cha–con, tách / gộp / dời khách | Không làm (chủ dự án, 29/12/2026): mọi khách ngang hàng trong một database; khách cần tách hẳn thì dùng bản cài riêng |
 | Autoxide làm OpenID Provider, token introspection (RFC 7662), SAML service provider | Chưa làm (chủ dự án, 12/12/2026): core đăng nhập qua nhà cung cấp ngoài (OIDC client) đã đủ, việc lớn; mở khi có nhu cầu |

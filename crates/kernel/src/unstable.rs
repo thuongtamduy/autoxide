@@ -282,7 +282,7 @@ pub mod mcp {
 }
 
 /// The experimental part of multi-tenancy: tenant administration, statuses and placements, the database registry,
-/// sandboxes, custom domains and organization-tree settings. The stable part stays in [`crate::tenancy`].
+/// custom domains and organization-tree settings. The stable part stays in [`crate::tenancy`].
 pub mod tenancy {
     pub use crate::data::tenancy::admin::view::{
         NewTenant, Placement, Tenant, TenantChanges, TenantFilter,
@@ -306,10 +306,6 @@ pub mod tenancy {
         ChildTenant, DatabaseRegistry, FileStore, PLACEMENT_URL,
     };
     pub use crate::data::tenancy::request::{SignedInTenant, TenantHint};
-    pub use crate::data::tenancy::sandbox::{
-        NewSandbox, SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ, Sandbox, TenantKind,
-        TenantSandboxes,
-    };
     pub use crate::data::tenancy::settings::system::{
         OrgSettingStore, SettingRule, SettingSystem, SettingsView, StoredOrgSetting,
     };
@@ -325,11 +321,6 @@ pub mod tenancy {
     /// Errors of multi-tenancy that a module or a test raises or compares with.
     pub mod errors {
         pub use crate::data::tenancy::errors::{tenant_domain_dns_failed, tenant_slug_taken};
-    }
-
-    /// Copying a tenant's configuration into a sandbox.
-    pub mod sandbox {
-        pub use crate::data::tenancy::sandbox::*;
     }
 }
 

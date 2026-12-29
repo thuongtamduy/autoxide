@@ -49,6 +49,17 @@ pub trait Migration: Send + Sync {
     /// Name of the migration, unique within the module (`m0001_create_note`).
     fn name(&self) -> &'static str;
 
+    /// A check that may refuse the upgrade: something is left in the database that only the release before this migration
+    /// can finish or clean up. `up` of the whole program runs the checks of every module **before it changes anything**
+    /// (a refusal then leaves a database the earlier release still opens) and once more at the start of this migration, in
+    /// its transaction. Only reads. Say in the error what to do, and with which release. Default: none.
+    ///
+    /// The early run is skipped when an earlier migration of the module is not applied either: the tables are not yet
+    /// what the check expects.
+    fn refuse(&self) -> Option<Box<dyn DataStep>> {
+        None
+    }
+
     /// Records the steps that apply the migration.
     fn up(&self, plan: &mut Plan);
 
@@ -219,6 +230,11 @@ impl Plan {
     /// A data step, run in order with the other steps.
     pub fn data(&mut self, step: impl DataStep + 'static) -> &mut Self {
         self.push(Step::Data(Box::new(step)))
+    }
+
+    /// Runs [`Migration::refuse`] before the steps recorded after this call.
+    pub(super) fn refuse(&mut self, check: Box<dyn DataStep>) {
+        self.push(Step::Data(check));
     }
 
     /// Notes that the steps create the helper table `table` (called by `helper_tables`).

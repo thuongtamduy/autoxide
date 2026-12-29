@@ -7,7 +7,7 @@ use axum::http::Extensions;
 
 /// The extensions of the outer request an inner call keeps — an ALLOW LIST of what the outer layers attach and the
 /// REST handlers need: database registry, authenticator, client address, host, origin decision, OAuth resources,
-/// sandbox slot, connection. The authentication result, the resolved tenant and the matched path do not travel: each inner call authenticates and resolves its tenant again,
+/// connection. The authentication result, the resolved tenant and the matched path do not travel: each inner call authenticates and resolves its tenant again,
 /// and the limits per address, per API key and per tenant count it as one request.
 pub(crate) fn kept_extensions(from: &Extensions) -> Extensions {
     let mut kept = Extensions::new();
@@ -17,7 +17,6 @@ pub(crate) fn kept_extensions(from: &Extensions) -> Extensions {
     copy::<super::ForwardedHost>(from, &mut kept);
     copy::<super::OriginGrant>(from, &mut kept);
     copy::<super::OAuthResources>(from, &mut kept);
-    copy::<crate::tenancy::sandbox::headers::SandboxSlot>(from, &mut kept);
     copy::<axum::extract::ConnectInfo<std::net::SocketAddr>>(from, &mut kept);
     // Lệnh bên trong một lệnh đã giữ chỗ chạy tách ra (lô đồng bộ có `Idempotency-Key`): không lấy thêm chỗ.
     copy::<super::detached::SlotHeld>(from, &mut kept);

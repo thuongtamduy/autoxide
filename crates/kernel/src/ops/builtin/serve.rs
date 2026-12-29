@@ -127,7 +127,6 @@ impl KernelModule {
         if let Some(runs) = &self.migration_runs {
             routes = routes.merge(crate::tenancy::migration_runs::routes(runs.clone()));
         }
-        routes = routes.merge(self.sandboxes.routes());
         if let Some(flags) = &self.feature_flags {
             routes = routes.merge(crate::ops::flags::routes(flags.clone()));
         }
@@ -181,7 +180,6 @@ impl KernelModule {
             tools.extend(crate::tenancy::migration_runs::tools(runs.clone()));
         }
         tools.extend(crate::ops::request_log::tools());
-        tools.extend(self.sandboxes.tools());
         if let Some(flags) = &self.feature_flags {
             tools.extend(crate::ops::flags::tools(flags.clone()));
         }
@@ -284,7 +282,6 @@ impl KernelModule {
                 .timeout(backups.timeout()),
             );
         }
-        jobs.extend(self.sandboxes.jobs());
         jobs.extend(self.plans.jobs());
         jobs.extend(self.imports.jobs());
         jobs.extend(self.row_exports.jobs());
@@ -374,7 +371,6 @@ impl KernelModule {
         if multi {
             schedules.push(crate::tenancy::dormant_seeds::schedule());
         }
-        schedules.extend(self.sandboxes.schedules(multi));
         schedules.extend(self.plans.schedules(multi));
         schedules
     }

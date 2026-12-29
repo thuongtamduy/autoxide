@@ -37,7 +37,7 @@ pub(crate) struct Plan {
     pub features: Vec<String>,
     /// Level of each limit, by key (the keys are listed by `GET /api/v1/kernel/modules`); `null`: unlimited.
     /// A limit the plan does not list does not limit the tenant (a limit with a server default, like
-    /// `kernel.sandboxes`, keeps that default).
+    /// `kernel.api_rate_per_minute`, keeps that default).
     #[schema(value_type = BTreeMap<String, Option<i64>>, example = json!({"files.storage_bytes": 1_073_741_824_i64, "auth.members": 5}))]
     pub limits: Levels,
     pub created_at: Timestamp,

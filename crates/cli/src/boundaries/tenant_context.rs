@@ -1,7 +1,7 @@
 //! Luật `tenant-context`: code của module (ngoài test) không tự dựng hay sửa ngữ cảnh khách (hay ngữ cảnh job, thứ mang
 //! khách và lý do xuyên khách), không mở đường thô vào dữ liệu khách khác.
 //!
-//! `TenantContext` mang những gì kernel đọc từ sổ khách: khách nào, trạng thái, chỉ đọc, sandbox, placement đã migrate
+//! `TenantContext` mang những gì kernel đọc từ sổ khách: khách nào, trạng thái, chỉ đọc, placement đã migrate
 //! xong chưa, kho file. Module nhận nó từ request / job / event; dựng tay (`TenantContext::new`, `default_on`, sổ riêng
 //! `DatabaseRegistry::single(…)`) hay đổi cờ / kho (`with_read_only(false)`, `with_storage`…) là tự cấp cho mình khách
 //! khác hay gỡ chặn ghi của khách đang chỉ đọc. Ngữ cảnh job dựng tay (`JobContext::for_database`, `for_tenant`)
@@ -24,8 +24,7 @@ use crate::workspace::Package;
 const MARKER: &str = "tenant-context:";
 
 /// Tên bị chặn ở mọi vị trí (phương thức, đường đầy đủ, tham chiếu hàm): hàm kernel chỉ test kit được gọi.
-const NAMES: [&str; 5] =
-    ["default_on", "with_read_only", "with_schema_ready", "with_sandbox_of", "with_storage"];
+const NAMES: [&str; 4] = ["default_on", "with_read_only", "with_schema_ready", "with_storage"];
 
 /// `<kiểu>::<hàm>` bị chặn; `<kiểu>` tính cả tên khác của nó trong file (`use … as`, `type … =`).
 const PATHS: [(&str, &str); 4] = [
@@ -116,7 +115,7 @@ mod tests {
         let text =
             "#[cfg(test)]\nmod tests {\n    fn t() { TenantContext::new(a, b, c, d, e, f); }\n}\n";
         assert_eq!(rules("src/service.rs", text), Vec::<String>::new());
-        let call = "fn t() { x.with_sandbox_of(id, None); }\n";
+        let call = "fn t() { x.with_read_only(true); }\n";
         assert_eq!(rules("src/tests/api.rs", call), Vec::<String>::new());
         assert_eq!(rules("src/service_tests.rs", call), Vec::<String>::new());
         // `bench_seed.rs` không còn được miễn: feature `bench-seed` không mở `testing` nữa.

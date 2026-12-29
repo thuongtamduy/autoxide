@@ -82,7 +82,7 @@ texts. A request or breach keeps the version in force on the day it was received
    and `privacy.consent_recorded` is emitted. No history entry is removed. Consents recorded after the lock-out stay, and so
    does what a guardian answered, which never went through the account. A consent sent with a session, API key or OAuth grant
    that the lock-out cut is refused (`401`), even when the server had already let the request in; a withdrawal is always
-   recorded. Locking out an account of another tenant (staff of a parent tenant) voids nothing here. Runs while the module is on (a turned-off module only
+   recorded. Locking out an account of another tenant (platform staff) voids nothing here. Runs while the module is on (a turned-off module only
    handles account deletion).
 
 ## People without an account
@@ -304,8 +304,8 @@ address lingers in event payloads, webhook deliveries or the audit log.
 ### People whose account is gone
 
 The `auth.user_deleted` event cleans up at once, in the tenant that had the account. The daily job `privacy.forget_gone` (each
-tenant, at night Vietnam time) finishes what the event could not reach: a person who worked here from another tenant (their
-account was deleted there), or a row a module recorded after it had handled the event. It asks **every** module, also a
+tenant, at night Vietnam time) finishes what the event could not reach: platform staff who worked here (their
+account was deleted in the platform tenant), or a row a module recorded after it had handled the event. It asks **every** module, also a
 turned-off one, whose data it holds (`PersonalData::people`), so a person who left only a note or a file is found too. For each it
 has the accounts module record the same event in this tenant, and every module here erases its part.
 
@@ -317,25 +317,21 @@ A user id is in one of three states, and the job acts only on the second:
 | Its last account **was deleted**, and that deletion counts here | Erased |
 | Unknown: nobody deleted it as far as the server knows | Nothing |
 
-*Unknown* is an id that never was an account (typed by staff, imported), the account of a tenant that was erased, and an account
-lost when a database was restored from an older backup. An account that is merely not found is never taken for a deletion.
-Whoever has an account again after such a restore did not leave: once the job sees the account, the earlier deletion no longer counts.
-Restoring the same tenant once more, from a backup taken after the deletion, brings back the deletion as well: what the person recorded in other
-tenants between the two restores is then erased.
+*Unknown* is an id that never was an account (typed by staff, imported) or the account of a tenant that was erased. An account
+that is merely not found is never taken for a deletion.
 
 A deletion is a request to **one** tenant, the controller that received it. It counts:
 
 - in the tenant that carried it out;
-- for staff, in the tenants they may work in with that account: child tenants, sandboxes, and every tenant for platform staff.
+- for platform staff, in every tenant: that is where they may work with that account, under a support grant.
 
-Someone who dropped a spare account here and went on working here with the one of the parent tenant did not ask to have that later work
-erased: when they leave the parent, it stays. The record of a deletion goes with the tenant that keeps it: once that tenant is erased, the
-other tenants the person worked in no longer act on it.
+Someone who dropped a spare account here and went on working here with their platform account did not ask to have that later work
+erased: when they leave the platform, it stays.
 
 **Tenants that a 0.9 release split or merged.** There one person may have an account in two tenants, and both may hold data about someone who never worked
 in the other. So, for these tenants only:
 
-- the deletion of an account counts only when it was the person's **last** one, asked of every tenant right after it. When a database does not
+- the deletion of an account counts only when it was the person's **last** one, asked of every tenant right after it. When the database does not
   answer at that moment it stays unknown, and an earlier deletion never counts, also not once the last account is deleted too;
 - when both the tenant that had a staff account and the one the person worked in took part in a split or a merge, the deletion does not count in the
   second, unless the account was created more than a day after the later of the two runs. They are separate controllers of what each holds: a split transferred
@@ -360,10 +356,10 @@ The job:
 - never touches a person without an account (`email`, `phone`, `contact`);
 - does not record the event again for a person while a module still has to handle the previous one;
 - goes on without a module that cannot answer, then fails, so it is retried and shows up among the failed jobs;
-- changes nothing while it cannot be sure: the database of a tenant does not answer.
+- changes nothing while it cannot be sure (the database does not answer).
 
 The proof of a deletion or of such a request is a row with the user id alone (`auth_deleted_account`): no name, no address. It is kept as long as the
-tenant. Deletions carried out before release 0.9.2 have no such row, so what is left about those people counts as unknown.
+tenant. Deletions carried out before release 0.10.0 have no such row, so what is left about those people counts as unknown.
 
 | Module | Lists a user who |
 | --- | --- |
@@ -415,7 +411,7 @@ consents given, with the proof of who gave them, for 3 years in case of a disput
 the period existed the 3 years count from the upgrade that brought it, or from the night the daily job finds their
 [deletion](#people-whose-account-is-gone). Staff cannot record an answer, a request, a birth date or a representative for a
 user id whose account was deleted, nor for one nobody here knows (`404 privacy.subject_not_found`). Someone whose account is not
-in this tenant (staff of the parent tenant working here through a delegation, platform staff with a support grant, a customer whose data
+in this tenant (platform staff with a support grant, a customer whose data
 came with a split by a 0.9 release) can be recorded while they may enter this tenant, and otherwise as long as a module of this tenant holds data
 about them. What another module records for
 a deleted account is found by the daily job.

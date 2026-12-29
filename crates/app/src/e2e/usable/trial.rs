@@ -1,9 +1,9 @@
 //! Module thử `trial` chỉ cho test e2e: góp vào các điểm mở rộng của kernel mà không module nào còn trong
-//! binary dùng tới — sổ đối tượng (ghi chú trên bản ghi), sao cấu hình vào sandbox (`SandboxCopy`) và hộp việc
+//! binary dùng tới — sổ đối tượng (ghi chú trên bản ghi) và hộp việc
 //! (`WorkSource`). Nhờ nó test vẫn phủ trọn các phần đó của kernel trên cả SQLite và Postgres.
 //!
 //! Bản ghi `trial.item` (tên + bản nháp) nằm trong bộ nhớ của test, không có bảng: phần cần kiểm là phần
-//! của kernel (bảng nối sandbox, hộp việc), và phần đó ghi vào database.
+//! của kernel (sổ đối tượng, hộp việc), và phần đó ghi vào database.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -13,7 +13,6 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSetting};
 use autoxide_kernel::unstable::resource::{Resource, ResourceResolver};
-use autoxide_kernel::unstable::tenancy::sandbox::{CopyContext, SandboxCopy, copied, link_copy};
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
 use uuid::Uuid;
 
@@ -23,7 +22,7 @@ pub(crate) const ITEM: &str = "trial.item";
 pub(crate) const WORK: &str = "trial.drafts";
 const READ: Permission = Permission::new("trial.read", "See trial items.");
 const WRITE: Permission = Permission::new("trial.write", "Change trial items.");
-/// Cài đặt của khách (sao vào sandbox như mọi cài đặt không phải kết nối).
+/// Cài đặt của khách.
 const GREETING: TenantSetting =
     TenantSetting::new("trial.greeting", "Greeting of the trial pages.");
 
@@ -71,10 +70,6 @@ impl Store {
             change(item);
         }
     }
-
-    fn insert(&self, tenant: TenantId, item: Item) {
-        self.0.lock().unwrap().entry(tenant).or_default().push(item);
-    }
 }
 
 /// Module `trial` dùng chung kho `store` với test.
@@ -96,7 +91,6 @@ impl Module for Trial {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         context.resource_type(ITEM, Arc::new(Resolver(self.0.clone())))?;
-        context.contribute::<dyn SandboxCopy>(Arc::new(Copy(self.0.clone())))?;
         context.contribute::<dyn WorkSource>(Arc::new(Drafts(self.0.clone())))
     }
 }
@@ -108,27 +102,6 @@ impl ResourceResolver for Resolver {
     async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
         let Ok(id) = id.parse::<Uuid>() else { return Ok(None) };
         Ok(self.0.get(tenant.id(), id).map(|item| Resource::new(item.title)))
-    }
-}
-
-/// Sao bản ghi đang dùng của khách gốc vào sandbox (ID mới, nối bằng `link_copy`); chạy lại không sao hai lần.
-struct Copy(Arc<Store>);
-
-#[autoxide_kernel::async_trait]
-impl SandboxCopy for Copy {
-    async fn copy(&self, context: &CopyContext<'_>) -> Result<u64, Error> {
-        let mut count = 0;
-        for item in self.0.items(context.source.id()).into_iter().filter(|item| item.live) {
-            if copied(context.sandbox, ITEM, item.id).await?.is_some() {
-                continue;
-            }
-            let copy = Item { id: Uuid::now_v7(), ..item.clone() };
-            let copy_id = copy.id;
-            self.0.insert(context.sandbox.id(), copy);
-            link_copy(context.sandbox, ITEM, copy_id, item.id).await?;
-            count += 1;
-        }
-        Ok(count)
     }
 }
 

@@ -43,7 +43,7 @@ impl Old {
         let steps = crate::ops::builtin::migrations()
             .iter()
             .rev()
-            .position(|migration| migration.name() == "m0014_drop_relocation")
+            .position(|migration| migration.name() == "m0014_flat_tenants")
             .unwrap()
             + 1;
         let steps = u32::try_from(steps).unwrap();
@@ -108,7 +108,7 @@ impl Old {
         assert!(error.contains(todo), "{todo}\n{error}");
         assert!(error.contains("go back to version 0.9"), "{error}");
         let pending = self.migrator.pending(&self.database).await.unwrap();
-        assert_eq!(pending[0].name, "m0014_drop_relocation");
+        assert_eq!(pending[0].name, "m0014_flat_tenants");
         let write = self.write().await;
         write.sql("SELECT id FROM kernel_relocations").all::<(Uuid,)>().await.unwrap();
         let column = write.sql("SELECT data_shared_until FROM kernel_tenants");
@@ -121,7 +121,7 @@ impl Old {
 fn dung_ngay_sau_migration_cuoi_cua_ban_0_9() {
     let names: Vec<&str> =
         crate::ops::builtin::migrations().iter().map(|migration| migration.name()).collect();
-    let here = names.iter().position(|name| *name == "m0014_drop_relocation").unwrap();
+    let here = names.iter().position(|name| *name == "m0014_flat_tenants").unwrap();
     assert_eq!(names[here - 1], "m0013_inbound_deliveries");
 }
 
@@ -269,6 +269,46 @@ async fn luot_da_xong_de_lai_gio_va_khach_da_gop_cho_xoa_han() {
         }
         write.commit().await.unwrap();
         old.migrator.up(&old.database).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+// Sandbox không gửi thư, webhook thật; bản này không còn chỗ giữ lại đó nên không để nó thành khách thường.
+#[tokio::test]
+async fn con_sandbox_thi_dung_nang_cap() {
+    TestDatabase::run(async |test| {
+        let old = Old::new(test).await;
+        old.tenant("acme", "active").await;
+        let trial = old.tenant("trial", "active").await;
+        old.run(
+            "UPDATE kernel_tenants SET kind = 'sandbox', \
+             sandbox_of = (SELECT id FROM kernel_tenants WHERE slug = 'acme') WHERE slug = 'trial'",
+        )
+        .await;
+        for status in ["provisioning", "active", "suspended", "abandoned"] {
+            old.run(&format!("UPDATE kernel_tenants SET status = '{status}' WHERE slug = 'trial'"))
+                .await;
+            old.refused("sandbox `trial` of tenant `acme` still exists").await;
+            old.refused(&format!("`DELETE /api/v1/kernel/sandboxes/{trial}`")).await;
+        }
+        // Đã xoá hẳn: dòng còn lại chỉ là dấu vết. Cài đặt chỉ dùng trong sandbox đi theo.
+        old.run("UPDATE kernel_tenants SET status = 'deleted' WHERE slug = 'trial'").await;
+        for name in ["kernel.sandbox.webhook_urls", "kernel.public_url"] {
+            old.run(&format!(
+                "INSERT INTO kernel_tenant_settings (tenant_id, name, value, secret, updated_at) \
+                 SELECT id, '{name}', 'https://a.example', read_only, created_at FROM kernel_tenants \
+                 WHERE slug = 'acme'"
+            ))
+            .await;
+        }
+        old.migrator.up(&old.database).await.unwrap();
+        let write = old.write().await;
+        let left = write.sql("SELECT name FROM kernel_tenant_settings");
+        let left: Vec<(String,)> = left.all().await.unwrap();
+        assert_eq!(left, [("kernel.public_url".to_owned(),)]);
+        let gone = write.sql("SELECT kind FROM kernel_tenants").all::<(String,)>().await;
+        assert!(gone.is_err());
     })
     .await
     .unwrap();

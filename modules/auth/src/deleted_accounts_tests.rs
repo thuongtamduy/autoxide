@@ -323,23 +323,6 @@ async fn khach_cha_bi_xoa_han_khong_lam_dau_cu_o_day_co_gia_tri() {
     .unwrap();
 }
 
-/// Nhân sự của khách gốc vào sandbox của nó: xoá tài khoản ở khách gốc thì tính ở sandbox.
-#[tokio::test]
-async fn nhan_su_khach_goc_da_xoa_thi_tinh_o_sandbox() {
-    TestDatabase::run(async |test| {
-        let (chain, services) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let sandbox = chain.app.tenant("stranger").await.unwrap();
-        let staff = person(&services, &chain.parent, "staff@parent.example").await;
-        services.users.delete(&chain.parent, Actor::system(), staff).await.unwrap();
-        assert!(presence.gone(&sandbox, &[staff]).await.unwrap().is_empty());
-        let sandbox = sandbox.with_sandbox_of(chain.parent.id(), None);
-        assert_eq!(presence.gone(&sandbox, &[staff]).await.unwrap(), [staff]);
-    })
-    .await
-    .unwrap();
-}
-
 /// ID gõ tay hay nhập từ file, không mang giờ tạo: không suy ra họ vào làm sau lượt tách.
 #[tokio::test]
 async fn id_khong_mang_gio_tao_thi_khong_suy_doan() {

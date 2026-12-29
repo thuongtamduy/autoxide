@@ -3,7 +3,7 @@
 //!
 //! - Only a tenant that is **suspended** (`suspended`) can be erased: the earlier suspension makes every
 //!   server stop serving the tenant (tenant cache TTL) and is the moment for a final data export. A tenant never
-//!   provisioned (`provisioning`, e.g. a sandbox whose copy failed) can be erased as it is: it serves no request. It is
+//!   provisioned (`provisioning`) can be erased as it is: it serves no request. It is
 //!   first set aside as `abandoned` (never reopened nor provisioned again; an erasure that stops midway leaves it so).
 //!   The platform tenant is never erased.
 //! - Deletes every row with `tenant_id = X` in every tenant-level table in the tenant's database (the outbox
@@ -192,7 +192,7 @@ impl TenantAdmin {
         if row.status == TenantStatus::Deleted.as_str() {
             return Err(errors::tenant_not_found(id_or_slug));
         }
-        // Khách không phục vụ request: tạm khoá, chưa dựng xong (sandbox sao hỏng), đã bỏ để xoá.
+        // Khách không phục vụ request: tạm khoá, chưa dựng xong, đã bỏ để xoá.
         // Trạng thái đọc lúc đầu phải còn nguyên tới lúc ghi bia mộ.
         let erasable =
             [TenantStatus::Suspended, TenantStatus::Provisioning, TenantStatus::Abandoned];
@@ -201,22 +201,16 @@ impl TenantAdmin {
         }
         // Lượt dựng / gieo lại giữ lease của khách (`tenancy::lease`, hạn tính bằng đồng hồ database điều khiển): xoá
         // hẳn chờ tới khi không ai giữ — kể cả khách `suspended` (bị tạm khoá giữa lúc gieo lại: lượt đó dừng ở lần làm
-        // mới kế tiếp rồi trả lease). Khách chưa dựng xong thì trước hết đổi sang `abandoned`: khách thường chỉ khi
-        // không ai giữ lease, trong cùng câu lệnh; sandbox thì ngay (job sao của nó thấy và dừng), rồi chờ job.
+        // mới kế tiếp rồi trả lease). Khách chưa dựng xong thì trước hết đổi sang `abandoned`, chỉ khi
+        // không ai giữ lease, trong cùng câu lệnh.
         // `abandoned` (khác `suspended`) không mở lại bằng `PATCH` được: lần xoá dừng giữa chừng thì khách chỉ còn đường
         // xoá tiếp. Chỉ khách `provisioning` / `active` nhận được lease: từ đây không lượt dựng nào nhận được nữa, trừ
         // khi khách bị mở lại giữa lúc xoá — lần ghi bia mộ kiểm lại.
-        let sandbox = self.sandbox_source(row.id).await?;
         let row = if row.status == TenantStatus::Provisioning.as_str() {
-            self.set_aside(&row, sandbox.is_none()).await?
+            self.set_aside(&row).await?
         } else {
             row
         };
-        if let Some(source) = sandbox
-            && let Some(job) = self.sandbox_copy_unfinished(row.id, source).await?
-        {
-            return Err(pending::tenant_erase_provisioning(&format!("job {job}")));
-        }
         // Từ đây chính lần xoá giữ lease: không lượt dựng, gieo lại hay lần xoá khác nào chạy cùng.
         let holder = Uuid::now_v7();
         let control = self.registry().control().write();
@@ -551,7 +545,7 @@ pub(super) fn tools(admin: Arc<TenantAdmin>) -> Vec<crate::mcp::Tool> {
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.delete` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such tenant, or already deleted; code `tenant_not_found`.", body = Problem),
-        (status = 409, description = "The tenant is not suspended (`tenant_not_suspended`), or the tenant is still being set up (`tenant_erase_provisioning`: a sandbox's setup job is running, or a provisioning, a reseeding or another deletion still holds the tenant — one that stopped gives it up 10 minutes after it last made progress; delete again later), or other tenants are still below it (`tenant_has_children`), or a module refused because what it must keep does not verify (e.g. `audit.chain_broken`: the tenant's audit log does not match its signed head or outside checkpoint; nothing was deleted, see the error's message).", body = Problem),
+        (status = 409, description = "The tenant is not suspended (`tenant_not_suspended`), or the tenant is still being set up (`tenant_erase_provisioning`: a provisioning, a reseeding or another deletion still holds the tenant — one that stopped gives it up 10 minutes after it last made progress; delete again later), or other tenants are still below it (`tenant_has_children`), or a module refused because what it must keep does not verify (e.g. `audit.chain_broken`: the tenant's audit log does not match its signed head or outside checkpoint; nothing was deleted, see the error's message).", body = Problem),
         (status = 422, description = "`confirm` is not the tenant's slug, `reason` is missing or too long, or the tenant is the platform; every problem in `errors`.", body = Problem),
         (status = 503, description = "A module could not delete what it keeps outside the tenant's database first (e.g. `audit.anchor_unavailable`: the audit checkpoint store cannot be written to seal the log); nothing was deleted, the tenant stays suspended: fix the cause and call again.", body = Problem),
     )

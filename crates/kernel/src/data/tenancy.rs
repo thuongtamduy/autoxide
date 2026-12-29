@@ -42,7 +42,6 @@ pub(crate) mod placements;
 pub(crate) mod registry;
 pub(crate) mod request;
 mod request_domain;
-pub(crate) mod sandbox;
 pub(crate) mod settings;
 pub(crate) mod setup;
 pub(crate) mod status;
@@ -75,8 +74,7 @@ pub use settings::{
 // Phần thử nghiệm (mở ra ngoài ở `crate::unstable::tenancy`) và nội bộ (`crate::host::tenancy`, chỉ binary dùng);
 // ở đây chỉ những tên mã trong kernel gọi `tenancy::X`.
 pub(crate) use admin::{
-    PLACEMENTS_READ, Placement, TENANTS_MANAGE, TENANTS_READ, TenantAdmin, TenantChanges,
-    require_platform,
+    PLACEMENTS_READ, Placement, TENANTS_MANAGE, TENANTS_READ, TenantAdmin, require_platform,
 };
 pub(crate) use config::TenancyConfig;
 pub(crate) use current::CurrentTenant;
@@ -97,7 +95,6 @@ pub(crate) use placements::{Placements, SchemaState};
 pub(crate) use registry::{DatabaseRegistry, PLACEMENT_URL, WorkPlacement};
 pub(crate) use registry::{PLACEMENT_READ_URL, PLACEMENT_STORAGE};
 pub(crate) use request::{SignedInTenant, TENANT_HEADER, TenantHint};
-pub(crate) use sandbox::{SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ, TenantKind};
 pub(crate) use settings::{PUBLIC_URL, SETTINGS_MANAGE, SettingSystem};
 pub(crate) use status::{
     DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, PlacementKind, TenancyMode,
@@ -190,8 +187,6 @@ struct Inner {
     storage: Option<Arc<dyn crate::storage::Storage>>,
     /// Read-only (`kernel_tenants.read_only`): writes are blocked where the request's tenant is resolved.
     read_only: bool,
-    /// Sandbox: the original tenant and the expiry; `None` for a real tenant.
-    sandbox: Option<(TenantId, Option<Timestamp>)>,
     /// Until when version 0.9 let the tenant hold rows in common with another one (`kernel_tenants.data_shared_until`).
     data_shared_until: Option<Timestamp>,
     /// The request came from a page on this tenant's own verified domain (CORS).
@@ -225,7 +220,6 @@ impl TenantContext {
             schema_ready: true,
             storage: None,
             read_only: false,
-            sandbox: None,
             data_shared_until: None,
             from_page_origin: false,
             secret: None,
@@ -315,15 +309,6 @@ impl TenantContext {
         self.0.read_only
     }
 
-    /// Same tenant, as a sandbox of tenant `of`, expiring at `expires_at` (built by the database registry from
-    /// `kernel_tenants`; tests build it). Kernel and test kit only.
-    #[must_use]
-    #[autoxide_macros::unstable_pub(feature = "testing")]
-    pub fn with_sandbox_of(self, of: TenantId, expires_at: Option<Timestamp>) -> Self {
-        let inner = Arc::unwrap_or_clone(self.0);
-        TenantContext(Arc::new(Inner { sandbox: Some((of, expires_at)), ..inner }))
-    }
-
     /// Same tenant, whose rows 0.9 last brought in from or handed to another tenant at `until` (built by the database
     /// registry; tests build it). Kernel and test kit only.
     #[must_use]
@@ -336,27 +321,6 @@ impl TenantContext {
     /// When 0.9 last brought rows into or out of this tenant (a split or a merge); `None`: never.
     pub(crate) fn data_shared_until(&self) -> Option<Timestamp> {
         self.0.data_shared_until
-    }
-
-    /// A test tenant (sandbox): partners are always simulated, mail and webhooks do not leave.
-    pub fn is_sandbox(&self) -> bool {
-        self.0.sandbox.is_some()
-    }
-
-    /// The original tenant of the sandbox; `None` for a real tenant.
-    pub fn sandbox_of(&self) -> Option<TenantId> {
-        self.0.sandbox.map(|(of, _)| of)
-    }
-
-    /// Expiry of the sandbox; `None` for a real tenant.
-    pub fn sandbox_expires_at(&self) -> Option<Timestamp> {
-        self.0.sandbox.and_then(|(_, at)| at)
-    }
-
-    /// Kind of tenant.
-    #[autoxide_macros::unstable_pub]
-    pub fn kind(&self) -> TenantKind {
-        if self.is_sandbox() { TenantKind::Sandbox } else { TenantKind::Production }
     }
 
     /// The default tenant on `database`: `single` mode, and the transition path for code that has not yet

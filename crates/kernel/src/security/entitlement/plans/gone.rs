@@ -7,10 +7,6 @@
 //! Run by the upkeep job (every gone tenant still holding rows) and before a plan is deleted (gone tenants on that
 //! plan), so a gone tenant never blocks deleting the plan it was on.
 //!
-//! A gone tenant that still has a live sandbox keeps its rows until the sandbox is removed: the sandbox takes the
-//! entitlements of the tenant it copies, and forgetting them would leave the sandbox unlimited. The status is read
-//! again under the plans lock before deleting: a tenant reopened meanwhile keeps everything.
-
 use std::collections::BTreeSet;
 
 use uuid::Uuid;
@@ -21,16 +17,11 @@ use super::rows::{HoldRow, TenantPlanRow, UsageRecordRow, UsageRow};
 use crate::db::{Queries as _, TenantKey};
 use crate::error::Error;
 use crate::tenancy::admin::TenantRow;
-use crate::tenancy::sandbox::entity::SandboxRow;
 use crate::tenancy::{TenantId, TenantStatus};
 
 /// Statuses of a tenant that no longer serves and whose plan rows go away (the final statuses,
 /// [`TenantStatus::is_final`]).
 const GONE: [TenantStatus; 2] = [TenantStatus::Deleted, TenantStatus::Abandoned];
-
-/// Statuses of a sandbox that still exists (it may serve again).
-const LIVE: [TenantStatus; 3] =
-    [TenantStatus::Provisioning, TenantStatus::Active, TenantStatus::Suspended];
 
 impl PlanService {
     /// Takes away the assignment and the usage ledger of every gone tenant that still has them (only the gone
@@ -70,23 +61,8 @@ impl PlanService {
                 .await?;
             gone.extend(rows.into_iter().map(|(id,)| TenantId::from_uuid(id)));
         }
-        // Khách đã đi mà còn sandbox sống: giữ gói tới khi sandbox bị xoá (sandbox chịu gói của khách gốc).
-        let mut kept: BTreeSet<TenantId> = BTreeSet::new();
-        for chunk in gone.chunks(super::IN_CHUNK) {
-            let rows = plane
-                .read_latest()
-                .find::<SandboxRow>()
-                .filter(
-                    SandboxRow::SANDBOX_OF.is_in(chunk.iter().map(|tenant| Some(tenant.as_uuid()))),
-                )
-                .filter(SandboxRow::STATUS.is_in(LIVE.map(|status| status.as_str().to_owned())))
-                .select((SandboxRow::SANDBOX_OF,))
-                .all()
-                .await?;
-            kept.extend(rows.into_iter().filter_map(|(origin,)| origin.map(TenantId::from_uuid)));
-        }
         let mut forgotten = 0;
-        for tenant in gone.into_iter().filter(|tenant| !kept.contains(tenant)) {
+        for tenant in gone {
             // Lỗi của một khách chỉ ghi log: các khách sau và các bước khác của lượt bảo trì vẫn chạy.
             match self.forget_tenant(tenant).await {
                 Ok(true) => forgotten += 1,
