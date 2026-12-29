@@ -29,3 +29,6 @@
   `tenant_parent_unavailable`; erasing a tenant that still has tenants below it is refused with `tenant_has_children`.
 - The administrators of a tenant no longer see the name of a placement, or what its database or file storage answered, in a
   split or merge of their tenant (`placement` is empty once the run starts); platform staff do.
+- The key store: a command that waits more than 10 seconds for its lock fails and says so, and erasing a tenant destroys its
+  key only while no one was given that key again. A key provider of your own implements `tenant_key_version`, and
+  `destroy_tenant_key` takes the version.

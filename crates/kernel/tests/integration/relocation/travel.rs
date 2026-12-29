@@ -703,11 +703,11 @@ async fn step_twice(app: &TestApp, run: Uuid) {
     while state != "done" {
         let next = service.step(run, "first").await.unwrap().state;
         // Bước đóng băng ghi event cho khách nguồn: chạy lại nó thì phải giao event trước, `lifecycle.rs` kiểm riêng.
-        if state == "planned" {
+        // Bước chuyển đổi trạng thái khách và trạng thái lượt trong cùng một transaction: không có lúc nào chỉ một bên đổi.
+        if state == "planned" || state == "verified" {
             state = next;
             continue;
         }
-        // Bước chuyển đã mở khách nhận: lùi nó thì chuyển lại, vô hại như chạy lại các bước khác.
         docs::rewind(app, run, &state).await;
         let again = service.step(run, "second").await.unwrap();
         assert_eq!(again.state, next, "{again:?}");

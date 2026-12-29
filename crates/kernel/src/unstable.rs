@@ -353,7 +353,7 @@ pub mod version {
 pub mod security {
     pub use crate::security::keys::{
         ACTIVE_TTL, AuditAnchor, Checkpoint, DataKey, DataKeys, DataKeysOn, KeyCheck, KeyCount,
-        KeyKind, KeyProvider, LocalKeyProvider, TenantKeyState, WrapKey,
+        KeyKind, KeyProvider, KeyVersion, LocalKeyProvider, TenantKeyState, WrapKey,
     };
     pub use crate::security::secret::reseal::{KeyUses, ResealReport};
 }

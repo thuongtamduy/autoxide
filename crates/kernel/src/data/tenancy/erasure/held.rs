@@ -107,7 +107,7 @@ impl Holder for Erasing<'_> {
 /// Whether a tenant that is not deleted, merged or set aside is directly below tenant `id`. The new tenant of a split that
 /// is not over does not count: only a split that froze nothing yet lets its source be erased, and it then ends and takes
 /// its new tenant away.
-async fn has_children<C: ConnectionTrait>(control: &C, id: Uuid) -> Result<bool, Error> {
+pub(super) async fn has_children<C: ConnectionTrait>(control: &C, id: Uuid) -> Result<bool, Error> {
     let last = [TenantStatus::Deleted, TenantStatus::Merged, TenantStatus::Abandoned];
     let of_a_split = Query::select()
         .column(Alias::new("target_tenant_id"))

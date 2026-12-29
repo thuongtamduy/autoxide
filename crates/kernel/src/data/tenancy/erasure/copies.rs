@@ -211,6 +211,10 @@ impl TenantAdmin {
         if let Some(run) = unfinished_run(&tx.transaction, row.id, Waiting::Ignored).await? {
             return Err(tenant_erase_moving(run.id()));
         }
+        // Còn khách con thì lần xoá bị từ chối: khách giữ nguyên trạng thái, không thành `abandoned` với con bên dưới.
+        if super::held::has_children(&tx.transaction, row.id).await? {
+            return Err(crate::tenancy::errors::tenant_has_children());
+        }
         tx.commit().await?;
         self.registry().invalidate(TenantId::from_uuid(row.id));
         // Không đọc lại dòng: dòng bây giờ có thể đã là của khách mới đó, đang phục vụ.

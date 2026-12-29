@@ -23,9 +23,12 @@ async fn step_while_workers_run(app: &TestApp, run: Uuid, due: impl Fn()) {
             work(app).await;
         } else {
             work(app).await;
-            docs::rewind(app, run, &state).await;
-            assert_eq!(service.step(run, "second").await.unwrap().state, next);
-            work(app).await;
+            // Bước chuyển đổi trạng thái khách và lượt trong cùng một transaction: không có lúc nào chỉ một bên đổi.
+            if state != "verified" {
+                docs::rewind(app, run, &state).await;
+                assert_eq!(service.step(run, "second").await.unwrap().state, next);
+                work(app).await;
+            }
         }
         state = next;
     }

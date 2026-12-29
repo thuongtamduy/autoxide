@@ -3,25 +3,27 @@
 //! outside the database and outside the database's backups (`AUTOXIDE_KEY_STORE`), one file per tenant, wrapped
 //! with the KEK.
 //!
-//! A tenant key file is never overwritten: it is written to a new temporary file (created exclusively), flushed to
-//! disk, then hard-linked to its final name — when another process created the file first, the link fails and
-//! the existing key is used. Only rotating the KEK replaces a file, after checking that the new content holds the
-//! same key, and only while the file still holds what was read: replacing and destroying (tenant deleted) take the
-//! store's lock (`flock` on `.lock`, across processes), so `keys rotate-kek` never brings back a key a deletion just
-//! destroyed. Files are `0600`, the directory `0700` (Unix).
+//! A tenant key is never overwritten: its file is written to a new temporary file (created exclusively), flushed to
+//! disk, then hard-linked to its final name — when the file exists already, the link fails and the existing key is
+//! used. A file is replaced only by the same key wrapped again (rotating the KEK, or handing the key out again), and only
+//! while it still holds what was read: replacing and destroying (tenant deleted) take the store's lock (`flock` on
+//! `.lock`, across processes), so `keys rotate-kek` never brings back a key a deletion just destroyed. Every wrapping
+//! differs, so the content of the file is the version of the key ([`KeyVersion`]). Files are `0600`, the directory `0700`
+//! (Unix).
 
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use hmac::{Hmac, KeyInit, Mac};
-use sha2::Sha256;
+use sha2::{Digest as _, Sha256};
 use zeroize::Zeroizing;
 
 use super::aead::{Aead, framed};
 use super::errors;
-use super::provider::{KeyCheck, KeyProvider, WrapKey};
+use super::provider::{KeyCheck, KeyProvider, KeyVersion, WrapKey};
 use crate::error::Error;
 use crate::tenancy::TenantId;
 
@@ -95,13 +97,7 @@ impl LocalKeyProvider {
             return Ok(Some(key));
         }
         let path = self.store_or_error()?.join(file_name(tenant));
-        let content = blocking(move || match std::fs::read_to_string(&path) {
-            Ok(content) => Ok(Some(content)),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
-        })
-        .await?;
-        let Some(content) = content else { return Ok(None) };
+        let Some(content) = blocking(move || read_if_any(&path)).await? else { return Ok(None) };
         let key = self.open_file(tenant, &content)?;
         lock(&self.opened).insert(tenant, key.clone());
         Ok(Some(key))
@@ -126,6 +122,17 @@ impl LocalKeyProvider {
         Ok(Arc::new(Zeroizing::new(bytes)))
     }
 
+    /// The content of the key file of `tenant` that holds the same `key`, wrapped again with the current KEK.
+    fn rewrap_file(&self, tenant: TenantId, key: &TenantKey) -> Result<String, Error> {
+        let fresh = self.kek.seal(&file_aad(tenant), key.as_slice())?;
+        // Kiểm lại trước khi đè: nội dung mới mở ra đúng khoá cũ (cùng dấu vân tay).
+        let reopened = self.open_file(tenant, &fresh)?;
+        if !check_value(&reopened).matches(&check_value(key)) {
+            return Err(Error::internal("re-wrapping a tenant key changed the key"));
+        }
+        Ok(fresh)
+    }
+
     async fn tenant_key(&self, tenant: TenantId) -> Result<TenantKey, Error> {
         self.load(tenant).await?.ok_or_else(|| errors::tenant_key_missing(tenant))
     }
@@ -142,28 +149,54 @@ impl KeyProvider for LocalKeyProvider {
     }
 
     async fn create_tenant_key(&self, tenant: TenantId) -> Result<KeyCheck, Error> {
-        if let Some(key) = self.load(tenant).await? {
-            return Ok(check_value(&key));
-        }
         let store = self.store_or_error()?.to_path_buf();
-        let mut fresh = Zeroizing::new([0u8; 32]);
-        getrandom::fill(fresh.as_mut_slice())
-            .map_err(|error| Error::internal(format!("random number generator: {error}")))?;
-        let content = self.kek.seal(&file_aad(tenant), fresh.as_slice())?;
-        let created = blocking(move || create_new(&store, &file_name(tenant), &content)).await?;
-        if created {
-            tracing::info!(tenant_id = %tenant, "tenant key created in the key store");
+        // Không dùng khoá trong cache: file có thể đã bị huỷ hay tạo lại ở tiến trình khác.
+        for _ in 0..TRIES {
+            let (dir, name) = (store.clone(), file_name(tenant));
+            let path = dir.join(&name);
+            let (key, done) = match blocking(move || read_if_any(&path)).await? {
+                // Khoá có sẵn (lần xoá khách dở dang để lại): giữ nguyên khoá, bọc lại để file mang phiên bản mới. Một lệnh
+                // huỷ đã đọc phiên bản cũ mà chạy muộn thì không xoá được khoá này nữa.
+                Some(content) => {
+                    let key = self.open_file(tenant, &content)?;
+                    let fresh = self.rewrap_file(tenant, &key)?;
+                    let replace = move || replace_if_unchanged(&dir, &name, &content, &fresh);
+                    (key, blocking(replace).await?)
+                }
+                None => {
+                    let mut fresh = Zeroizing::new([0u8; 32]);
+                    getrandom::fill(fresh.as_mut_slice()).map_err(|error| {
+                        Error::internal(format!("random number generator: {error}"))
+                    })?;
+                    let content = self.kek.seal(&file_aad(tenant), fresh.as_slice())?;
+                    let created = blocking(move || create_new(&dir, &name, &content)).await?;
+                    if created {
+                        tracing::info!(tenant_id = %tenant, "tenant key created in the key store");
+                    }
+                    (Arc::new(fresh), created)
+                }
+            };
+            if done {
+                let check = check_value(&key);
+                lock(&self.opened).insert(tenant, key);
+                return Ok(check);
+            }
+            // Bên khác vừa tạo, bọc lại hay huỷ file: đọc lại từ đầu.
         }
-        // Có thể tiến trình khác đã tạo trước: luôn đọc lại file đang nằm trên đĩa.
-        lock(&self.opened).remove(&tenant);
-        let key = self.tenant_key(tenant).await?;
-        Ok(check_value(&key))
+        Err(errors::data_key_changed())
     }
 
     async fn tenant_key_check(&self, tenant: TenantId) -> Result<Option<KeyCheck>, Error> {
         // Đọc lại file, không dùng cache: doctor phải thấy file đã mất hay bị thay trong lúc máy chủ đang chạy.
         lock(&self.opened).remove(&tenant);
         Ok(self.load(tenant).await?.map(|key| check_value(&key)))
+    }
+
+    async fn tenant_key_version(&self, tenant: TenantId) -> Result<Option<KeyVersion>, Error> {
+        // Không có kho khoá thì không có khoá nào của khách.
+        let Some(store) = &self.store else { return Ok(None) };
+        let path = store.join(file_name(tenant));
+        Ok(blocking(move || read_if_any(&path)).await?.map(|content| version_of(&content)))
     }
 
     async fn wrap(&self, with: WrapKey, aad: &[u8], key: &[u8]) -> Result<String, Error> {
@@ -204,27 +237,37 @@ impl KeyProvider for LocalKeyProvider {
         with == WrapKey::Installation && !self.kek.is_current(wrapped)
     }
 
-    async fn destroy_tenant_key(&self, tenant: TenantId) -> Result<(), Error> {
+    async fn destroy_tenant_key(
+        &self,
+        tenant: TenantId,
+        version: &KeyVersion,
+    ) -> Result<bool, Error> {
         // Không có kho khoá thì không có khoá nào của khách để huỷ.
-        let Some(store) = self.store.clone() else { return Ok(()) };
+        let Some(store) = self.store.clone() else { return Ok(true) };
         lock(&self.opened).remove(&tenant);
-        blocking(move || {
+        let version = version.clone();
+        let destroyed = blocking(move || {
             if !store.exists() {
-                return Ok(());
+                return Ok(true);
             }
-            // Khoá của kho: lệnh `keys rotate-kek` (tiến trình khác) không thay file này cùng lúc.
+            // So rồi xoá khi giữ khoá của kho: `keys rotate-kek` hay bên vừa nhận khoá (tiến trình khác) không thay file này
+            // vào giữa. Việc này không dừng được từ ngoài, nên có thể chạy muộn hơn bên gọi nó: vì thế phải so ở đây.
             locked(&store, || {
-                match std::fs::remove_file(store.join(file_name(tenant))) {
-                    Ok(()) => {}
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-                    Err(error) => return Err(error),
+                let path = store.join(file_name(tenant));
+                let Some(content) = read_if_any(&path)? else { return Ok(true) };
+                if version_of(&content) != version {
+                    return Ok(false);
                 }
-                sync_dir(&store)
+                std::fs::remove_file(&path)?;
+                sync_dir(&store)?;
+                Ok(true)
             })
         })
         .await?;
-        tracing::warn!(tenant_id = %tenant, "tenant key destroyed in the key store");
-        Ok(())
+        if destroyed {
+            tracing::warn!(tenant_id = %tenant, "tenant key destroyed in the key store");
+        }
+        Ok(destroyed)
     }
 
     async fn rewrap_tenant_keys(&self) -> Result<u64, Error> {
@@ -250,23 +293,12 @@ impl KeyProvider for LocalKeyProvider {
             let path = store.join(&name);
             let read = path.clone();
             // File vừa bị huỷ (khách bị xoá) sau khi liệt kê: không còn gì để bọc lại.
-            let content = blocking(move || match std::fs::read_to_string(read) {
-                Ok(content) => Ok(Some(content)),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                Err(error) => Err(error),
-            })
-            .await?;
-            let Some(content) = content else { continue };
+            let Some(content) = blocking(move || read_if_any(&read)).await? else { continue };
             if self.kek.is_current(content.trim()) {
                 continue;
             }
             let key = self.open_file(tenant, &content)?;
-            let fresh = self.kek.seal(&file_aad(tenant), key.as_slice())?;
-            // Kiểm lại trước khi đè: nội dung mới mở ra đúng khoá cũ (cùng dấu vân tay).
-            let reopened = self.open_file(tenant, &fresh)?;
-            if !check_value(&reopened).matches(&check_value(&key)) {
-                return Err(Error::internal("re-wrapping a tenant key changed the key"));
-            }
+            let fresh = self.rewrap_file(tenant, &key)?;
             let dir = store.clone();
             // Chỉ thay khi file còn đúng nội dung đã đọc: khách vừa bị xoá (file đã huỷ) thì không tạo lại.
             if blocking(move || replace_if_unchanged(&dir, &name, &content, &fresh)).await? {
@@ -288,6 +320,12 @@ pub(crate) fn check_value(key: &[u8; 32]) -> KeyCheck {
         Err(_) => Vec::new(),
     };
     KeyCheck::new(digest.iter().take(8).map(|byte| format!("{byte:02x}")).collect::<String>())
+}
+
+/// The version of a key file: a digest of its whole content, which no two wrappings share.
+fn version_of(content: &str) -> KeyVersion {
+    let digest = Sha256::digest(content.as_bytes());
+    KeyVersion::new(digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>())
 }
 
 /// Name of the key store file of tenant `tenant`.
@@ -317,6 +355,15 @@ async fn blocking<T: Send + 'static>(
         .await
         .map_err(|error| Error::internal(format!("key store task: {error}")))?
         .map_err(|error| Error::internal(format!("key store: {error}")))
+}
+
+/// The content of the file at `path`; `None` when there is no such file.
+fn read_if_any(path: &Path) -> std::io::Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(content) => Ok(Some(content)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// Creates the directory `dir` (`0700`) if missing.
@@ -368,7 +415,14 @@ fn create_new(dir: &Path, name: &str, content: &str) -> std::io::Result<bool> {
 /// Name of the key store's lock file.
 const LOCK_FILE: &str = ".lock";
 
-/// Runs `work` holding the key store's lock: an exclusive `flock` on `dir/.lock`, held by one process at a time.
+/// How often [`LocalKeyProvider::create_tenant_key`] starts over when another party changed the file meanwhile.
+const TRIES: u32 = 20;
+
+/// How long to wait for the key store's lock: every holder keeps it for one file.
+const LOCK_WAIT: Duration = Duration::from_secs(10);
+
+/// Runs `work` holding the key store's lock: an exclusive `flock` on `dir/.lock`, held by one process at a time. An error
+/// when it is not free within [`LOCK_WAIT`].
 fn locked<T>(dir: &Path, work: impl FnOnce() -> std::io::Result<T>) -> std::io::Result<T> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true).write(true).create(true).truncate(false);
@@ -378,14 +432,29 @@ fn locked<T>(dir: &Path, work: impl FnOnce() -> std::io::Result<T>) -> std::io::
         options.mode(0o600);
     }
     let file = options.open(dir.join(LOCK_FILE))?;
-    // Chặn tới khi tiến trình khác nhả khoá; khoá tự nhả khi `file` bị drop (kể cả khi `work` lỗi).
-    file.lock()?;
+    // Chờ có hạn: luồng này không ai dừng được từ ngoài, chờ mãi thì nó chạy tiếp khi bên gọi đã bỏ cuộc từ lâu. Khoá tự
+    // nhả khi `file` bị drop (kể cả khi `work` lỗi).
+    let until = Instant::now() + LOCK_WAIT;
+    while let Err(error) = file.try_lock() {
+        match error {
+            std::fs::TryLockError::WouldBlock if Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            std::fs::TryLockError::WouldBlock => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "another process holds its lock (`.lock`), for example a stopped `keys rotate-kek`",
+                ));
+            }
+            std::fs::TryLockError::Error(error) => return Err(error),
+        }
+    }
     let result = work();
     drop(file);
     result
 }
 
-/// Replaces `dir/name` with `content` in one step (rotating the KEK only), unless the file no longer holds
+/// Replaces `dir/name` with `content`, the same key wrapped again, in one step, unless the file no longer holds
 /// `expected` (destroyed or changed meanwhile); `true` when replaced.
 fn replace_if_unchanged(
     dir: &Path,
@@ -395,11 +464,8 @@ fn replace_if_unchanged(
 ) -> std::io::Result<bool> {
     locked(dir, || {
         let path = dir.join(name);
-        match std::fs::read_to_string(&path) {
-            Ok(current) if current == expected => {}
-            Ok(_) => return Ok(false),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-            Err(error) => return Err(error),
+        if read_if_any(&path)?.as_deref() != Some(expected) {
+            return Ok(false);
         }
         let temporary = write_temporary(dir, name, content)?;
         std::fs::rename(&temporary, &path)?;
@@ -483,7 +549,10 @@ mod tests {
         #[cfg(unix)]
         assert!(permission_problems(&path, 0o077).unwrap().is_empty());
         // Không file tạm nào sót lại.
-        assert_eq!(std::fs::read_dir(&path).unwrap().count(), 1);
+        let names = std::fs::read_dir(&path).unwrap().map(|entry| entry.unwrap().file_name());
+        let mut names: Vec<String> = names.map(|name| name.into_string().unwrap()).collect();
+        names.sort_unstable();
+        assert_eq!(names, [LOCK_FILE.to_owned(), file_name(tenant)]);
     }
 
     #[tokio::test]
@@ -501,12 +570,52 @@ mod tests {
         // Lỗi phía máy chủ người vận hành phải sửa: 500 có mã ổn định (không phải 503 "thử lại sau").
         assert_eq!(unreadable.kind().status(), 500, "{unreadable:?}");
         assert!(provider.unwrap(WrapKey::Installation, b"aad", &wrapped).await.is_err());
-        provider.destroy_tenant_key(a).await.unwrap();
+        let version = provider.tenant_key_version(a).await.unwrap().unwrap();
+        assert!(provider.destroy_tenant_key(a, &version).await.unwrap());
+        assert_eq!(provider.tenant_key_version(a).await.unwrap(), None);
         let error = provider.unwrap(WrapKey::Tenant(a), b"aad", &wrapped).await.unwrap_err();
         assert_eq!(error.code(), "db.tenant_key_missing");
         assert_eq!(error.kind().status(), 500);
         // Huỷ lần nữa vô hại.
-        provider.destroy_tenant_key(a).await.unwrap();
+        assert!(provider.destroy_tenant_key(a, &version).await.unwrap());
+    }
+
+    // Lệnh huỷ chạy muộn, sau khi khách sau đã nhận khoá: không xoá gì, kể cả khi khoá vẫn là khoá cũ.
+    #[tokio::test]
+    async fn huy_khoa_muon_khong_xoa_khoa_da_co_nguoi_nhan() {
+        let (_dir, path) = store();
+        let provider = LocalKeyProvider::new(Some(path.clone()), &[1; 32], &[]).unwrap();
+        let tenant = tenant();
+        let check = provider.create_tenant_key(tenant).await.unwrap();
+        let old = provider.tenant_key_version(tenant).await.unwrap().unwrap();
+        // Tiến trình khác nhận lại khoá cho khách sau.
+        let other = LocalKeyProvider::new(Some(path.clone()), &[1; 32], &[]).unwrap();
+        assert!(other.create_tenant_key(tenant).await.unwrap().matches(&check));
+        assert!(!provider.destroy_tenant_key(tenant, &old).await.unwrap());
+        assert!(other.tenant_key_check(tenant).await.unwrap().unwrap().matches(&check));
+        // Khoá đã huỷ rồi tạo mới: cũng không.
+        let next = provider.tenant_key_version(tenant).await.unwrap().unwrap();
+        assert!(provider.destroy_tenant_key(tenant, &next).await.unwrap());
+        // `other` còn khoá cũ trong cache mà file đã mất: tạo khoá mới, không trả khoá cũ.
+        let renewed = other.create_tenant_key(tenant).await.unwrap();
+        assert!(!renewed.matches(&check));
+        assert!(!provider.destroy_tenant_key(tenant, &next).await.unwrap());
+        assert!(provider.tenant_key_check(tenant).await.unwrap().unwrap().matches(&renewed));
+    }
+
+    // Nhiều bên cùng tạo khoá của một khách: mọi bên nhận đúng một khoá.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn tao_khoa_dong_thoi_nhan_cung_mot_khoa() {
+        let (_dir, path) = store();
+        for _ in 0..20 {
+            let tenant = tenant();
+            let create = || {
+                let provider = LocalKeyProvider::new(Some(path.clone()), &[1; 32], &[]).unwrap();
+                async move { provider.create_tenant_key(tenant).await.unwrap() }
+            };
+            let (a, b, c, d) = tokio::join!(create(), create(), create(), create());
+            assert!(a.matches(&b) && a.matches(&c) && a.matches(&d));
+        }
     }
 
     #[tokio::test]
@@ -515,7 +624,7 @@ mod tests {
         let error = provider.create_tenant_key(tenant()).await.unwrap_err();
         assert_eq!(error.code(), "kernel.key_store_not_configured");
         assert_eq!(error.kind().status(), 500);
-        provider.destroy_tenant_key(tenant()).await.unwrap();
+        assert_eq!(provider.tenant_key_version(tenant()).await.unwrap(), None);
         // KEK vẫn bọc được khoá của bản cài.
         let wrapped = provider.wrap(WrapKey::Installation, b"x", b"k").await.unwrap();
         assert!(wrapped.starts_with("kek:v1:"));
@@ -567,10 +676,14 @@ mod tests {
             let tenant = tenant();
             old.create_tenant_key(tenant).await.unwrap();
             let rotated = LocalKeyProvider::new(Some(path.clone()), &[2; 32], &[[1; 32]]).unwrap();
-            let (rewrapped, destroyed) =
-                tokio::join!(rotated.rewrap_tenant_keys(), old.destroy_tenant_key(tenant));
+            // Bọc lại đổi phiên bản: bên huỷ đọc lại rồi huỷ tiếp, như lần xoá khách.
+            let destroy = async {
+                while let Some(version) = old.tenant_key_version(tenant).await.unwrap() {
+                    old.destroy_tenant_key(tenant, &version).await.unwrap();
+                }
+            };
+            let (rewrapped, ()) = tokio::join!(rotated.rewrap_tenant_keys(), destroy);
             rewrapped.unwrap();
-            destroyed.unwrap();
             assert!(!path.join(file_name(tenant)).exists(), "a destroyed tenant key came back");
         }
     }

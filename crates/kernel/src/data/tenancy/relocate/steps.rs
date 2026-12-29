@@ -139,8 +139,7 @@ impl TenantRelocations {
         from: TenantStatus,
         to: TenantStatus,
     ) -> Result<(), Error> {
-        // Đã ở `to`: bước chuyển chạy lại.
-        if self.set_status(control, &[id], &[from, to], to).await? == 1 {
+        if self.set_status(control, &[id], &[from], to).await? == 1 {
             return Ok(());
         }
         Err(Error::internal(format!(

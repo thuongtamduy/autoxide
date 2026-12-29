@@ -399,11 +399,9 @@ impl TenantAdmin {
         // Huỷ khoá của khách: dữ liệu mã hoá bằng nó trong mọi bản backup cũ không mở được nữa. Sau khi
         // xoá dòng: lỗi ở đây thì khách vẫn `suspended`, gọi xoá lần nữa làm tiếp.
         if let Some(keys) = self.data_keys() {
-            // Mở kho khoá trước (lần đầu có thể đọc database): từ câu trả lời của `held` tới lệnh huỷ không còn chỗ chờ nào,
-            // nên khoá bị huỷ không bao giờ là khoá của khách mới mang cùng ID.
-            keys.provider().await?;
-            held.still_held().await?;
-            within(keys.destroy_tenant(tenant_id)).await?;
+            // Chỉ huỷ đúng phiên bản khoá đọc trước khi hỏi `held`: lệnh huỷ chạy muộn (máy đứng, kho khoá bận) không xoá
+            // khoá của khách mới mang cùng ID.
+            within(keys.destroy_tenant(tenant_id, || held.still_held())).await?;
         }
         // Mặt điều khiển: tên miền (trả cho người khác dùng), lượt xuất, gói và lượng dùng; khách thành bia mộ — một
         // transaction, kèm event ở khách nền tảng.

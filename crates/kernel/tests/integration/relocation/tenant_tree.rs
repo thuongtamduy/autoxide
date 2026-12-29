@@ -169,3 +169,24 @@ async fn no_tenant_is_left_below_an_erased_one() {
         .unwrap();
     }
 }
+
+/// Khách dựng dở của bản cũ còn khách con: lần xoá bị từ chối và không đổi gì, khách không thành `abandoned`.
+#[tokio::test]
+async fn a_refused_erasure_leaves_an_unfinished_parent_as_it_was() {
+    TestDatabase::run(async |test| {
+        let (app, _, _) = gated(test).await;
+        let above = create(&app, NewTenant::new("above", "A")).await;
+        create(&app, NewTenant::new("child", "C").parent_id(Some(above))).await;
+        settle(&app).await;
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        let back = "UPDATE kernel_tenants SET status = 'provisioning' WHERE slug = 'above'";
+        write.sql(back).execute().await.unwrap();
+        write.commit().await.unwrap();
+        let admin = app.api::<TenantAdmin>().unwrap();
+        let refused = admin.erase(Actor::system(), "above", "Closed.").await.unwrap_err();
+        assert_eq!(refused.code(), "tenant_has_children");
+        assert_eq!(super::planned::status(&app, "above").await, "provisioning");
+    })
+    .await
+    .unwrap();
+}

@@ -2156,6 +2156,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mặc định file trong `AUTOXIDE_KEY_STORE`, không bao giờ đè) → khoá dữ liệu `kernel_data_keys`. Kho thiếu / khác khoá
   → `db.tenant_key_missing`, không sinh lại; không tạo lười (provision khách hay `autoxide keys init`). Kho có bit quyền
   "other" → từ chối khởi động; bit nhóm chỉ `doctor` báo (Kubernetes `fsGroup`). Chi tiết: doc `security/keys*.rs`.
+  Mỗi lần khởi tạo khoá cho khách mà kho đã có khoá thì giữ khoá, đổi phiên bản (`KeyVersion`; mặc định: bọc lại file);
+  huỷ khoá phải nêu phiên bản, kho so rồi xoá trong một bước (29/12/2026, do AI chọn). Vì: ID khách được dùng lại khi tách
+  lại nhánh, lệnh huỷ chạy muộn (máy treo, kho bận) không được xoá khoá của khách sau; so dấu vân tay không đủ vì khách sau
+  nhận đúng khoá cũ. Chờ khoá của kho (`.lock`) tối đa 10 giây rồi báo lỗi.
 - **Khoá nghỉ** bọc với AAD gồm việc nghỉ + `retired_sequence`; chỉ mở bằng đúng AAD các cột của dòng nêu (sửa tay
   `retired_at` / `retired_sequence` thì khoá không mở, mã `kernel.data_key_unreadable`). Kiểm chuỗi audit (doctor, job,
   API) coi khoá chuỗi / khoá ký checkpoint không mở được là chuỗi `broken` kèm lý do, không phải lỗi; job không ký được
@@ -2817,13 +2821,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   dùng lại. Lượt dời / tách / gộp còn dở hay lease của khách còn bên giữ → 409. Lần xoá giữ chính lease đó tới khi xong
   (28/12/2026, do AI chọn) và kiểm lại nó cùng trạng thái, nơi ở của khách trước mỗi commit xoá dòng và theo nhịp khi xoá
   file. Vì: ID của khách dở dang được lượt tách sau dùng lại, lần xoá chạy muộn sẽ xoá dữ liệu của khách mới.
-  Câu trả lời "còn giữ" đọc muộn hơn nửa hạn lease (máy đứng lâu) thì coi như đã mất: huỷ khoá, xoá file không nằm trong
-  transaction nào nên chỉ dựa vào đó, và huỷ nhầm khoá của khách mới thì không cứu được. Mỗi lệnh xoá ngoài database có
+  Câu trả lời "còn giữ" đọc muộn hơn nửa hạn lease (máy đứng lâu) thì coi như đã mất: xoá file không nằm trong
+  transaction nào nên chỉ dựa vào đó. Huỷ khoá thì không dựa vào đồng hồ: chỉ huỷ đúng phiên bản khoá đã đọc trước khi hỏi
+  (mục "Cây khoá dữ liệu lưu trữ"), vì huỷ nhầm khoá của khách mới thì không cứu được. Mỗi lệnh xoá ngoài database có
   hạn 30 giây. Khách đang bị xoá thì không mở lại được (409 `tenant_provisioning_busy`); lần xoá đã treo quá hạn giữ thì
   mở lại được, và nó mất khách. Khách còn khách con (chưa xoá, gộp hay bỏ dở) thì không xoá hẳn được (409
   `tenant_has_children`): không tự chuyển khách con lên trên, vì người vận hành phải quyết chúng thuộc về ai.
-  Giới hạn: lần xoá chết giữa chừng thì 10 phút sau mới xoá lại hay mở lại được; một lệnh xoá một file (hay khoá, ở kho
-  khoá từ xa) đã gửi đi lúc máy chủ treo thì không rút lại được.
+  Giới hạn: lần xoá chết giữa chừng thì 10 phút sau mới xoá lại hay mở lại được; lệnh xoá một file đã gửi đi lúc máy chủ
+  treo thì không rút lại được.
   Căn cứ: chứng từ kế toán giữ theo Luật Kế toán 88/2015 Điều 41; nhật ký hệ thống (audit) ít nhất 12 tháng theo NĐ
   333/2026/NĐ-CP Điều 16 khoản 6 điểm c (`retained_tables`; module tự xoá khi hết hạn — mục "Thời hạn giữ audit").
 - **Lease dựng / gieo lại khách theo đồng hồ database điều khiển**, so trong câu lệnh, để máy lệch giờ vẫn thống nhất

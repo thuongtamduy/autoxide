@@ -98,6 +98,37 @@ impl DataKeys {
         }
         Ok(count)
     }
+
+    /// Destroys the key of `tenant` (crypto-shredding): data keys it wrapped cannot be opened any more, also
+    /// in backups of the database. Keys wrapped with the installation key (the audit chain) stay usable. Writes nothing to
+    /// the database: the erasure of the tenant deletes the row of its key together with its other rows.
+    ///
+    /// `allowed` is asked, after the version of the key was read, whether it is still the caller's to destroy. Once
+    /// another party may take the tenant over, that party gets the key with a new version
+    /// ([`KeyProvider::create_tenant_key`]), so however late the deletion runs it never destroys a key in use.
+    pub async fn destroy_tenant<F: Future<Output = Result<(), Error>> + Send>(
+        &self,
+        tenant: TenantId,
+        allowed: impl Fn() -> F + Send,
+    ) -> Result<(), Error> {
+        let provider = self.provider().await?;
+        // Phiên bản đổi mà vẫn được phép huỷ: `keys rotate-kek` vừa bọc lại khoá. Đọc lại rồi hỏi lại.
+        let mut tries = 0;
+        while let Some(version) = provider.tenant_key_version(tenant).await? {
+            allowed().await?;
+            if provider.destroy_tenant_key(tenant, &version).await? {
+                break;
+            }
+            tries += 1;
+            if tries == 5 {
+                return Err(super::errors::data_key_changed());
+            }
+        }
+        lock(&self.0.verified).remove(&tenant);
+        lock(&self.0.opened).clear();
+        lock(&self.0.active).retain(|(owner, _, _), _| *owner != tenant);
+        Ok(())
+    }
 }
 
 /// Number of data keys of `tenant` of the purposes in `retained` still wrapped with the tenant key: checked in the

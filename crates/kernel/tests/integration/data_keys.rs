@@ -251,7 +251,7 @@ async fn khoa_cua_khach_ngoai_database_khong_bao_gio_sinh_lai() {
             .active(&database, DEFAULT_TENANT, "audit.chain", KeyKind::Chain)
             .await
             .unwrap();
-        restored.destroy_tenant(DEFAULT_TENANT).await.unwrap();
+        restored.destroy_tenant(DEFAULT_TENANT, || async { Ok(()) }).await.unwrap();
         assert_eq!(
             restored.tenant_key_state(&database, DEFAULT_TENANT).await.unwrap(),
             TenantKeyState::Missing

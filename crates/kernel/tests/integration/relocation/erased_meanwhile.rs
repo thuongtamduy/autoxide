@@ -220,9 +220,8 @@ async fn an_erasure_that_stalls_at_the_key_leaves_the_key_of_the_later_tenant() 
                 return;
             }
             let again = async {
-                // Lease chỉ hết hạn khi thời gian thật sự trôi qua: đồng hồ của máy chủ tỉnh lại cũng đã chạy.
+                // Đồng hồ của máy chủ KHÔNG chạy theo (máy ảo bị tạm dừng): nó không tự biết mình đã treo.
                 sql(&app, "UPDATE kernel_tenants SET lease_until = 0").await;
-                test.clock().advance(autoxide_kernel::time::Duration::from_mins(11));
                 let run = service.start(Actor::system(), &input, None, false).await.ok()?.id;
                 assert_eq!(service.run(run, "test").await.unwrap().state, "done");
                 keys.init_tenant(&spare, north).await.unwrap();
@@ -240,6 +239,53 @@ async fn an_erasure_that_stalls_at_the_key_leaves_the_key_of_the_later_tenant() 
         .unwrap();
     }
     assert!(sqlite.into_inner() || tried.into_inner() > 0, "the later split was always blocked");
+}
+
+/// Kho khoá đang bị một tiến trình khác giữ thì lần xoá báo lỗi, và lệnh huỷ khoá của nó không chạy muộn: nhánh tách lại rồi
+/// kho được nhả, khoá của khách mới còn nguyên. (Chờ thật chừng 10 giây: hạn chờ khoá của kho.)
+#[tokio::test]
+async fn an_erasure_that_found_the_key_store_locked_destroys_no_key_later() {
+    TestDatabase::run(async |test| {
+        let store = KeyStore(std::env::temp_dir().join(format!("keys-{}", Uuid::now_v7())));
+        let builder = TestApp::builder(test)
+            .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123")
+            .setting("AUTOXIDE_KEY_STORE", store.0.to_str().unwrap());
+        let app = app_built(builder, Shop::default()).await;
+        let seeded = seed(&app).await;
+        settle(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let input = split(seeded.north, "a-north");
+        service.start(Actor::system(), &input, None, false).await.unwrap();
+        sql(&app, "UPDATE kernel_relocations SET state = 'failed'").await;
+        settle(&app).await;
+        let left = tenant(&app, "a-north").await;
+        let (spare, north) = (left.database().clone(), left.id());
+        let keys = app.api::<DataKeys>().unwrap();
+        keys.init_tenant(&spare, north).await.unwrap();
+
+        let lock = std::fs::File::create(store.0.join(".lock")).unwrap();
+        lock.lock().unwrap();
+        let admin = app.api::<TenantAdmin>().unwrap();
+        admin.erase(Actor::system(), "a-north", "Left over.").await.unwrap_err();
+        let run = service.start(Actor::system(), &input, None, false).await.unwrap().id;
+        assert_eq!(service.run(run, "test").await.unwrap().state, "done");
+        // Khách mới nhận khoá: xong ngay nếu không cần khoá của kho, không thì khi kho được nhả.
+        let mut init = Box::pin(keys.init_tenant(&spare, north));
+        let soon = tokio::time::timeout(std::time::Duration::from_millis(500), init.as_mut()).await;
+        drop(lock);
+        match soon {
+            Ok(done) => drop(done.unwrap()),
+            Err(_) => drop(init.await.unwrap()),
+        }
+        // Chờ mọi việc còn xếp hàng ở khoá của kho qua hết.
+        let queued = std::fs::File::open(store.0.join(".lock")).unwrap();
+        tokio::task::spawn_blocking(move || queued.lock().unwrap()).await.unwrap();
+        assert_eq!(status(&app, "a-north").await, "active");
+        let key = keys.tenant_key_state(&spare, north).await.unwrap();
+        assert_eq!(key, TenantKeyState::Ready);
+    })
+    .await
+    .unwrap();
 }
 
 /// Khách đang bị xoá thì chưa mở lại được. Lần xoá đã treo quá hạn thì mở lại được, và nó mất khách: khách lại bị tạm khoá
