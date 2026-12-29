@@ -4696,6 +4696,10 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **Cây mã sạch:** gate chặn file mới chưa theo dõi (không gitignore) sinh ra lúc chạy — test không ghi vào cây mã nguồn.
 - **gitleaks** quét lịch sử tới HEAD, thay đổi chưa commit và file untracked; image ghim digest ở `.github/gitleaks/Dockerfile`
   (gate và CI đọc cùng dòng).
+  Ngoại lệ cho một khoá mẫu trong lịch sử của `relocation/erased_meanwhile.rs` khớp đúng một chuỗi ở đúng file đó.
+  Vì: chuỗi vô hại, đã thay trong code, mà nhánh đã push thì không viết lại lịch sử. Ngoại lệ có `paths` phải kèm
+  `targetRules` và `condition = "AND"`, không thì cả file thôi được quét. Test cần `AUTOXIDE_SECRET_KEY` thì dùng câu
+  đọc được (`a-configured-secret-…`), không dùng chuỗi trông như khoá.
 - **Các mảnh** `./gate.sh --pr`, `--only lint|build|sqlite|postgres|example`, `--archive`, `--shard k/n` cộng lại đúng bằng gate đầy đủ.
 
 ### CI (GitHub Actions)
