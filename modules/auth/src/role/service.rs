@@ -369,7 +369,7 @@ impl RoleService {
             return Err(role_beyond_you(root_of(tenant.id()).as_uuid(), id));
         }
         if let Some(authority) = authority
-            && crate::role::conditions::restricted_holder(&transaction, authority.user_id(), id)
+            && crate::role::conditions::restricted_holder(&transaction, &behind(authority), id)
                 .await?
         {
             transaction.rollback().await?;

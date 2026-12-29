@@ -17,6 +17,8 @@ pub(super) struct Asked<'a> {
     pub body: &'a [u8],
     /// Any of these permissions may approve it.
     pub permissions: &'a [String],
+    /// The agent's reach, kept for the person who decides ([`requester_snapshot`]).
+    pub requester: String,
     /// HMAC of method, address, `If-Match`, `If-None-Match` and body (see the gate).
     pub hash: &'a str,
 }
@@ -79,7 +81,7 @@ pub(super) async fn ask(
                     details.into(),
                     hash.to_owned().into(),
                     serde_json::to_string(asked.permissions).map_err(Error::internal)?.into(),
-                    requester_snapshot(principal, asked.permissions)?.into(),
+                    asked.requester.into(),
                     "pending".into(),
                     (now + SignedDuration::from_hours(LIFETIME_HOURS)).into(),
                     now.into(),

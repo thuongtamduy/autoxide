@@ -189,7 +189,9 @@ widely (403 `kernel.approval_out_of_scope`): one grant covering each agent grant
 together covering its branch; `subtree` at the root covers the tenant; an agent's `own` grant (its owner's records at
 every unit) is covered only by the same person's `own` at that unit or reach over the whole tree. A permission the
 agent holds at the root is decided by someone who holds it at the root, scoped or not: to let a branch decide, give the
-agent the permission at that branch or bind its key to it (`org_id`). Module-raised
+agent the permission at that branch or bind its key to it (`org_id`). When the command's permission weighs its caller
+(`weighing_caller`: giving access to others, acting on another person's account), all of this holds for every permission
+of the agent, and the rules about one's own account count the approver too. Module-raised
 requests (role activation, support access) need a person of the same tenant, entered directly, with step-up, not the
 requester (403 `kernel.approval_self`), checked against the approver's permissions at decision time (that request's
 guardrail and membership conditions applied).
@@ -261,6 +263,9 @@ Walk-through: [`MODULE_GUIDE.md`](MODULE_GUIDE.md); example: `modules/notes` (`s
 - **Risk**: `Permission::with_risk(Risk::…)` (`read`, `write`, `destructive`, `sensitive_data`, `money`); default from
   the name (`….read` → `read`, else `write`). For a `sensitive_data` action handing out access call
   `principal.require_fresh(&P)?`.
+- **Weighing the caller**: a permission whose commands compare everything the caller holds with what they hand out or
+  touch is declared `.weighing_caller()` (feature `unstable`): the approver of an AI agent's command then holds what the
+  agent holds.
 - **Field classes**: `#[schema(extensions(("x-data-class" = json!("personal"))))]`; mask in the service (never the
   handler) unless `principal.sees_personal(&READ_PERSONAL)?` (`sees_personal_at` per unit), with
   `autoxide_kernel::privacy` (`mask_email`, `mask_phone`, `mask_url`, `mask_text`; `SensitiveReads::record` for the

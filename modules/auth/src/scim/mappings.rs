@@ -157,14 +157,22 @@ impl ScimService {
         let support = matches!(principal.access(), autoxide_kernel::access::AccessPath::Support(_))
             || principal.operator_from().is_some();
         let direct = principal.access() == autoxide_kernel::access::AccessPath::Direct;
-        if problems.is_empty() && (direct || support) {
-            let lasting = if support {
+        // Lệnh của agent: người duyệt cũng phải cấp được bằng quyền lâu dài (người từ khách khác vào duyệt không có quyền đó).
+        let approver = crate::role::behind(principal)
+            .into_iter()
+            .filter(|person| *person != principal.user_id());
+        let own = (direct || support).then(|| principal.user_id());
+        for person in own.into_iter().chain(approver) {
+            if !problems.is_empty() {
+                break;
+            }
+            let lasting = if support && person == principal.user_id() {
                 None
             } else {
-                self.roles.lasting_principal(tenant, principal.user_id()).await?
+                self.roles.lasting_principal(tenant, person).await?
             };
-            let lasting = lasting
-                .unwrap_or_else(|| Principal::new(principal.user_id(), []).in_tenant(tenant.id()));
+            let lasting =
+                lasting.unwrap_or_else(|| Principal::new(person, []).in_tenant(tenant.id()));
             problems = crate::role::grant_problems(
                 &transaction,
                 tenant,

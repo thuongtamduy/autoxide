@@ -5,6 +5,20 @@ use autoxide_kernel::access::Grant;
 
 use super::*;
 
+/// Những người đứng sau một việc của `actor`: chính họ, và người đã duyệt khi việc đó là lệnh của agent. Luật "không tự
+/// làm cho chính mình" (tự cấp quyền, giữ lại quyền tạm, tự cho mình vào khách) xét cả hai: việc người ta không tự làm
+/// cho mình được thì cũng không duyệt cho agent làm.
+pub(crate) fn behind(actor: &Principal) -> BTreeSet<Uuid> {
+    std::iter::once(actor.user_id())
+        .chain(actor.approval().map(|approval| approval.approved_by))
+        .collect()
+}
+
+/// `user_id` đứng sau việc của `actor` ([`behind`]).
+pub(crate) fn acts_for(actor: &Principal, user_id: Uuid) -> bool {
+    behind(actor).contains(&user_id)
+}
+
 /// Vì sao `actor` không gán được các role `roles` ở nút `org_id` (rỗng: gán được): nút phải có
 /// trong khách và trong phạm vi của người gán, role phải có, `admin` chỉ ở gốc, và người gán phải
 /// có mọi permission của role với phạm vi bao được phạm vi role sẽ phủ khi gán ở `org_id` (không
@@ -163,7 +177,7 @@ impl RoleService {
         sensitive(&self.catalog, actor, name)
     }
 
-    /// Khi `authority` đổi role của CHÍNH mình (`user_id` là họ): ngoài quyền nạp lúc xác thực, việc này còn phải nằm
+    /// Khi `authority` đổi role của CHÍNH mình (`user_id` là họ, hay là người duyệt lệnh này, [`acts_for`]): ngoài quyền nạp lúc xác thực, việc này còn phải nằm
     /// trong quyền LÂU DÀI của họ đọc lại trên `connection` (transaction ghi đã khoá dòng người dùng) — quyền tạm (role
     /// đủ điều kiện đang kích hoạt) hay quyền vừa bị gỡ (lần đổi khác commit giữa lúc xác thực và lúc ghi) không dùng
     /// để tự cấp mình thứ thường trực. `give`: cặp (nút, role) thêm hay đổi — phải cấp được; `take`: cặp gỡ — tự gỡ
@@ -180,7 +194,7 @@ impl RoleService {
     where
         H: Handle<Access = InTenant> + autoxide_kernel::db::Executor,
     {
-        if authority.user_id() != user_id || (give.is_empty() && take.is_empty()) {
+        if !acts_for(authority, user_id) || (give.is_empty() && take.is_empty()) {
             return Ok(());
         }
         let lasting = self.lasting_principal_on(connection, tenant, user_id).await?;
@@ -214,20 +228,40 @@ impl RoleService {
     where
         H: Handle<Access = InTenant> + autoxide_kernel::db::Executor,
     {
-        let holds = connection
+        let holders = connection
             .find::<UserRoleRow>()
-            .filter(UserRoleRow::USER_ID.eq(authority.user_id()))
+            .filter(UserRoleRow::USER_ID.is_in(behind(authority)))
             .filter(UserRoleRow::ROLE_ID.eq(role_id))
-            .exists()
+            .all()
             .await?;
-        if !holds {
-            return Ok(());
+        let holders: BTreeSet<Uuid> = holders.into_iter().map(|row| row.user_id).collect();
+        for holder in holders {
+            let lasting = self.lasting_principal_on(connection, tenant, holder).await?;
+            self.lasting_opens(connection, tenant, &lasting, role_id, before, after, loosens_mfa)
+                .await?;
         }
-        let lasting = self.lasting_principal_on(connection, tenant, authority.user_id()).await?;
+        Ok(())
+    }
+
+    /// Phần của [`Self::require_own_role_lasting`] cho một người giữ role, với quyền lâu dài `lasting` của họ.
+    #[allow(clippy::too_many_arguments)]
+    async fn lasting_opens<H>(
+        &self,
+        connection: &H,
+        tenant: &TenantContext,
+        lasting: &Principal,
+        role_id: Uuid,
+        before: &RoleRules,
+        after: Option<&RoleRules>,
+        loosens_mfa: bool,
+    ) -> Result<(), Error>
+    where
+        H: Handle<Access = InTenant> + autoxide_kernel::db::Executor,
+    {
         let root = root_of(tenant.id());
         let empty = RoleRules::default();
         if let Some(permission) =
-            opens_beyond(Covering::of(&lasting), root, before, after.unwrap_or(&empty))
+            opens_beyond(Covering::of(lasting), root, before, after.unwrap_or(&empty))
         {
             return Err(match after {
                 Some(_) => permission_beyond_you(&permission),
@@ -239,7 +273,7 @@ impl RoleService {
                 connection,
                 tenant,
                 &self.catalog,
-                &lasting,
+                lasting,
                 (root.as_uuid(), role_id),
                 true,
             )

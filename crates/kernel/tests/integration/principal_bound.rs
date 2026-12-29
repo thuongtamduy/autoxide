@@ -73,8 +73,8 @@ async fn gioi_han_giu_ca_pham_vi() {
             vec![Grant::new(a1, Scope::Unit)],
             "b dropped, a1 kept"
         );
-        // Permission không theo nút: có ở cả hai bên là đủ, nhưng lúc lưu chưa ở gốc thì bây giờ cũng không ở gốc.
-        assert_eq!(grants(&bounded, &EXPORT), vec![Grant::new(b, Scope::Tenant)]);
+        // Permission không theo nút: có ở cả hai bên là đủ, giữ grant hiện tại.
+        assert_eq!(grants(&bounded, &EXPORT), vec![Grant::new(root, Scope::Tenant)]);
         assert!(!bounded.allows("demo.purge"), "nothing the snapshot lacked");
         assert_eq!(bounded.user_id(), user);
 

@@ -215,7 +215,7 @@ impl SupportService {
         let approved =
             requests::check_role(&platform, principal, input.role_id, &mut problems).await?;
         // Không tự cấp cho mình: người cấp và người được vào là hai người.
-        if input.staff_user_id == principal.user_id() {
+        if crate::role::acts_for(principal, input.staff_user_id) {
             problems.push(FieldError::new(
                 "staff_user_id",
                 "self",

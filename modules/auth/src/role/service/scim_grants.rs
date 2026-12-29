@@ -436,7 +436,7 @@ impl RoleService {
         basis: &std::collections::BTreeMap<(Uuid, Uuid), Vec<Uuid>>,
         current: &LiveBasis,
     ) -> Result<Option<Vec<(Uuid, Uuid)>>, Error> {
-        let own = authority.user_id() == user_id;
+        let own = acts_for(authority, user_id);
         // Người có membership có điều kiện không tự cấp role cho mình qua SCIM: đường vòng qua điều kiện.
         if own
             && !add.is_empty()

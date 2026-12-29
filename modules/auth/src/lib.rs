@@ -16,6 +16,8 @@ mod activation_sweep_tests;
 mod activation_tests;
 #[cfg(test)]
 mod admin_mfa_tests;
+#[cfg(test)]
+mod agent_approval_tests;
 mod antispam;
 #[cfg(test)]
 mod antispam_tests;
