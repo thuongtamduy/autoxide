@@ -22,6 +22,7 @@ use uuid::Uuid;
 
 mod before_freeze;
 mod cancel;
+mod dead_database;
 mod depth;
 mod docs;
 mod erased_meanwhile;
@@ -45,6 +46,7 @@ mod split_rows;
 mod stalled;
 mod start_together;
 mod taken_over;
+mod tenant_tree;
 mod tools;
 mod trash;
 mod travel;

@@ -542,7 +542,8 @@ Tenant settings replace server settings for one tenant:
   are rechecked at each send; a lost domain falls back to the server address with a log warning. Stored values that no
   longer qualify show `problem: kernel.public_url_unverified` / `kernel.link_unverified`.
 - **Suspended**: `autoxide tenant suspend|resume <tenant>` or `PATCH /api/v1/kernel/tenants/{id}` `{"status":
-  "suspended"}` — every request `403 tenant_suspended`, no new certificates.
+  "suspended"}` — every request `403 tenant_suspended`, no new certificates. A tenant whose data is being deleted cannot be
+  resumed (`409 tenant_provisioning_busy`), up to 10 minutes after a deletion that stopped half-way.
 - **Read-only**: `autoxide tenant read-only|writable <tenant>` or `{"read_only": true}` — reads, sign-in, password
   reset, data export and mail links work, and so does what the law grants at any time: unsubscribing, withdrawing consent,
   deleting one's account or, for staff, an account of someone else, suppressing an address, requests on personal data and handling them,

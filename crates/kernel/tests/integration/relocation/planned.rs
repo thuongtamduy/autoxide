@@ -318,3 +318,40 @@ async fn each_step_has_its_own_hour_to_fail() {
     .await
     .unwrap();
 }
+
+/// Bước chép và bước kiểm hỏng xen nhau: lần hỏng của bước này không xoá mốc của bước kia, nên lượt vẫn hết giờ.
+#[tokio::test]
+async fn two_steps_that_fail_in_turn_end_the_run() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let seeded = seed(&app).await;
+        settle(&app).await;
+        let service = app.api::<TenantRelocations>().unwrap();
+        let input = split(seeded.north, "a-north");
+        let run = service.start(Actor::system(), &input, None, false).await.unwrap().id;
+        assert_eq!(service.step(run, "test").await.unwrap().state, "frozen");
+        let (main, target) = (app.database(), tenant(&app, "a-north").await.database().clone());
+        for _ in 0..8 {
+            let plain = "UPDATE shop_items SET secret = 'plain' WHERE name = 'teapot'";
+            main.write().execute_unprepared(plain).await.unwrap();
+            let _ = service.step(run, "test").await;
+            let sealed = "UPDATE shop_items SET secret = NULL WHERE name = 'teapot'";
+            main.write().execute_unprepared(sealed).await.unwrap();
+            if service.get(run).await.unwrap().state == "failed" {
+                break;
+            }
+            assert_eq!(service.step(run, "test").await.unwrap().state, "copied");
+            let gone = Query::delete()
+                .from_table(Alias::new("shop_lines"))
+                .and_where(Expr::col(Alias::new("tenant_id")).eq(seeded.north.as_uuid()))
+                .to_owned();
+            target.write().execute(&gone).await.unwrap();
+            let _ = service.step(run, "test").await;
+            test.clock().advance(autoxide_kernel::time::Duration::from_mins(10));
+        }
+        assert_eq!(service.get(run).await.unwrap().state, "failed");
+        assert_eq!(status(&app, "a").await, "active");
+    })
+    .await
+    .unwrap();
+}

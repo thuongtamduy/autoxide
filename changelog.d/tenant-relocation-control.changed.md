@@ -12,7 +12,7 @@
 - `purge-copy` keeps the tenant from being moved, seeded again or erased while it runs, and a tenant that is being seeded
   again cannot be moved (`tenant_provisioning_busy`).
 - Erasing a tenant keeps it from being provisioned, moved or erased by another party until it is over; the second one
-  answers `tenant_erase_provisioning`.
+  answers `tenant_erase_provisioning`, and a suspended tenant cannot be resumed meanwhile (`tenant_provisioning_busy`).
 - A split whose cancellation stopped half-way copies again when it is resumed.
 - `placement storage` is refused with `tenant_placement_storage_moving` while an unfinished move goes to or from the
   placement, and with `tenant_placement_storage_in_use` also while a copy of a tenant's data is kept there (`--force`
@@ -25,3 +25,6 @@
   `tenant_placement_behind`.
 - Audit entries about an account keep their content when the account was deleted at one tenant before a merge brought it
   back.
+- Creating a tenant below one that is merged, deleted or set aside to be deleted is refused with `tenant_parent_final`.
+- The administrators of a tenant see one general sentence when a database or file storage does not answer during its split
+  or merge; platform staff see the details.

@@ -2569,6 +2569,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   phút, không mất lượt thử. Lệnh tay đóng băng khách thì xếp job đó ngay trong transaction đóng băng: lệnh bị đóng thì
   job chạy tiếp. Mỗi lượt có thêm một job xem lại sau 24 giờ 5 phút, cho lượt lập bằng
   lệnh rồi bị bỏ.
+  Mỗi bước có mốc hỏng riêng, chỉ xoá khi bước kiểm đã qua: bước chép và bước kiểm hỏng xen nhau thì lượt vẫn hết giờ.
   Database của một khách hỏng hẳn không giữ khách kia lại: nguồn không trả lời thì vẫn kết thúc (lỗi nêu việc của module
   tắt còn bị đánh dấu hỏng ở đó); lượt gộp chắc chắn chưa ghi gì sang đích (`options.copying` = false) thì không hỏi
   đích. Có thể đã ghi thì phải hỏi được đích rồi mới lùi: lùi mà dòng đã sang thì dữ liệu có hai bản.
@@ -2801,7 +2802,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   dùng lại. Lượt dời / tách / gộp còn dở hay lease của khách còn bên giữ → 409. Lần xoá giữ chính lease đó tới khi xong
   (28/12/2026, do AI chọn) và kiểm lại nó cùng trạng thái, nơi ở của khách trước mỗi commit xoá dòng và theo nhịp khi xoá
   file. Vì: ID của khách dở dang được lượt tách sau dùng lại, lần xoá chạy muộn sẽ xoá dữ liệu của khách mới.
-  Giới hạn: lần xoá chết giữa chừng thì 10 phút sau mới xoá lại được.
+  Khoá của khách bị huỷ trong lúc transaction giữ dòng của khách, có hạn 30 giây: ngoại lệ cho luật "không gọi mạng trong
+  transaction ghi", vì huỷ nhầm khoá của khách mới thì không cứu được. Khách đang bị xoá thì không mở lại được (409
+  `tenant_provisioning_busy`); lần xoá đã treo quá hạn giữ thì mở lại được, và nó mất khách.
+  Giới hạn: lần xoá chết giữa chừng thì 10 phút sau mới xoá lại hay mở lại được; một lệnh xoá một file đang bay lúc máy
+  chủ treo thì không rút lại được.
   Căn cứ: chứng từ kế toán giữ theo Luật Kế toán 88/2015 Điều 41; nhật ký hệ thống (audit) ít nhất 12 tháng theo NĐ
   333/2026/NĐ-CP Điều 16 khoản 6 điểm c (`retained_tables`; module tự xoá khi hết hạn — mục "Thời hạn giữ audit").
 - **Lease dựng / gieo lại khách theo đồng hồ database điều khiển**, so trong câu lệnh, để máy lệch giờ vẫn thống nhất
@@ -2885,6 +2890,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   xuống rồi của chính khách; tổ tiên và con cháu (trang keyset trên index `(path, id)`) đọc từ đó, không đi từng tầng.
   Ghi path (tạo khách có cha, tách giữ cha, gộp) khoá cây trước khi đọc path. Quá 32 tầng (gốc là tầng 1) → 409
   `tenant_too_deep`, kiểm ở service khi tạo / tách / gộp và kiểm lại dưới khoá.
+  Không tạo khách con dưới khách đã gộp, đã xoá hay bị bỏ dở (409 `tenant_parent_final`): trạng thái của cha kiểm dưới
+  khoá cây và khoá dòng của cha, nên khách con tạo cùng lúc với bước chuyển của lượt gộp thì theo sang khách nhận hoặc
+  bị từ chối.
   Vì: index B-tree của Postgres giới hạn khoá ~2700 byte (~84 tầng); 32 tầng (1024 byte) xa ngưỡng mà dư cho cây thật.
   Giới hạn: bản cài cũ có chuỗi sâu hơn 32 tầng thì migration `m0005_tenant_path` cắt path thành khúc 32 tầng (khách ở
   tầng 33, 65… thành gốc của khúc); `parent_id` giữ nguyên.

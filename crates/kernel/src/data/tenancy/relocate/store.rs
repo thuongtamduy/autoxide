@@ -122,9 +122,9 @@ pub(crate) struct Options {
     /// When the tenants were switched: from then on the rows that went belong to the receiving tenant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) switched_at: Option<Timestamp>,
-    /// The state in which every step of the run has failed so far, and since when.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) failing: Option<Failing>,
+    /// The steps that failed since the run last passed its check, by the state each starts in, and since when.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) failing: std::collections::BTreeMap<String, Timestamp>,
     /// Merge: the answers of the `merge_remap` hooks at the end of the freeze step, by table; the copy and verify
     /// steps use these instead of asking again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -140,14 +140,6 @@ pub(crate) struct Options {
     /// left there.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) left: Option<String>,
-}
-
-/// Since when one step of a run fails.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Failing {
-    /// The state the step starts in.
-    pub(crate) step: String,
-    pub(crate) since: Timestamp,
 }
 
 /// Starts the part of a run's error that says what it left at the target.
@@ -250,6 +242,8 @@ pub(crate) fn for_tenant(mut relocation: TenantRelocation, withheld: &[&str]) ->
             .any(|code| error.contains(code))
         {
             relocation.error = Some(QUEUE_WITHHELD.to_owned());
+        } else if UNREACHABLE.iter().any(|code| error.contains(&format!("{code}:"))) {
+            relocation.error = Some(UNREACHABLE_WITHHELD.to_owned());
         } else if names(error)
             || ["internal_error:", "tenancy.relocation_conflict_after_plan:"]
                 .iter()
@@ -263,6 +257,11 @@ pub(crate) fn for_tenant(mut relocation: TenantRelocation, withheld: &[&str]) ->
         let conflicts = plan.conflicts.len();
         plan.conflicts.retain(|conflict| !hidden(&conflict.table) && !names(&conflict.message));
         plan.warnings.retain(|warning| !hidden(&warning.table) && !names(&warning.message));
+        for blocker in &mut plan.blocking {
+            if UNREACHABLE.contains(&blocker.code.as_str()) {
+                UNREACHABLE_WITHHELD.clone_into(&mut blocker.message);
+            }
+        }
         let blockers = plan.blocking.len();
         plan.blocking.retain(|blocker| !names(&blocker.message));
         // Xung đột / lý do chặn bị che vẫn chặn lượt (`ready` giữ nguyên): khách thấy đúng một lý do chung, không số,
@@ -287,6 +286,12 @@ pub(crate) fn for_tenant(mut relocation: TenantRelocation, withheld: &[&str]) ->
 
 /// The sentence a tenant sees in place of an error that counts the work waiting in its queues.
 const QUEUE_WITHHELD: &str = "Work still queued for the tenants held up the run; try again later.";
+
+/// Errors that name a placement and quote its database or file storage (hosts, users, paths).
+const UNREACHABLE: [&str; 2] = ["tenant_move_unreachable", "tenant_move_storage_unavailable"];
+
+/// The sentence a tenant sees in place of one of [`UNREACHABLE`].
+const UNREACHABLE_WITHHELD: &str = "A database or file storage of the installation did not answer; try again later or ask the platform staff.";
 
 /// The policy name of a queue table (`TablePolicy::MustBeEmpty`) in a plan.
 const QUEUE_POLICY: &str = "must_be_empty";
@@ -525,7 +530,22 @@ mod tests {
         // Lượt hết hạn khi còn chờ: mã nằm bên trong câu.
         let late =
             "tenancy.relocation_expired: it waited for: tenant_move_busy: 3 jobs are waiting";
-        let late = TenantRelocation { error: Some(late.to_owned()), ..relocation };
+        let late = TenantRelocation { error: Some(late.to_owned()), ..relocation.clone() };
         assert_eq!(for_tenant(late, &[]).error.as_deref(), Some(QUEUE_WITHHELD));
+        // Câu thô của database (máy chủ, tài khoản) chỉ dành cho nhân sự nền tảng: ở lỗi của lượt và ở lý do chặn của kế hoạch.
+        let raw = "Cannot reach the database of the placement `spare`: no route to 192.0.2.7";
+        for error in [
+            format!("tenant_move_unreachable: {raw}"),
+            format!("tenancy.relocation_expired: it waited for: tenant_move_unreachable: {raw}"),
+        ] {
+            let mut dead = TenantRelocation { error: Some(error), ..relocation.clone() };
+            dead.plan.as_mut().unwrap().blocking = vec![super::super::RelocationBlocker {
+                code: "tenant_move_unreachable".to_owned(),
+                message: raw.to_owned(),
+            }];
+            let seen = for_tenant(dead, &[]);
+            assert_eq!(seen.error.as_deref(), Some(UNREACHABLE_WITHHELD));
+            assert_eq!(seen.plan.unwrap().blocking[0].message, UNREACHABLE_WITHHELD);
+        }
     }
 }

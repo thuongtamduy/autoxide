@@ -2,11 +2,14 @@
 //! giờ xoá dữ liệu của khách mới. Chạy trên cả SQLite và Postgres.
 
 use super::planned::{set, settle, split, status};
-use super::stalled::{stall, unless_blocked};
+use super::stalled::{postgres, stall, unless_blocked};
 use super::*;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
-use autoxide_kernel::unstable::tenancy::{BeforeTenantErased, TenantAdmin};
+use autoxide_kernel::unstable::security::{DataKeys, TenantKeyState};
+use autoxide_kernel::unstable::storage::Storage;
+use autoxide_kernel::unstable::tenancy::{BeforeTenantErased, TenantAdmin, TenantChanges};
+use autoxide_testkit::MemoryStorage;
 use std::sync::Arc;
 use tokio::sync::Notify;
 
@@ -166,6 +169,110 @@ async fn an_erasure_that_stalls_as_it_begins_leaves_the_later_tenant_alone() {
             assert_eq!(status(&app, "a-north").await, "active");
             let north = tenant(&app, "a-north").await;
             assert_eq!(count(&spare, "shop_items", north.id()).await, 2);
+        })
+        .await
+        .unwrap();
+    }
+}
+
+/// Thư mục kho khoá của một bài, tự xoá.
+struct KeyStore(std::path::PathBuf);
+
+impl Drop for KeyStore {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Lần xoá treo quanh lúc huỷ khoá, nhánh tách lại và có khoá mới: khoá của khách mới còn nguyên.
+#[tokio::test]
+async fn an_erasure_that_stalls_at_the_key_leaves_the_key_of_the_later_tenant() {
+    for more in 0..24 {
+        TestDatabase::run(async |test| {
+            let store = KeyStore(std::env::temp_dir().join(format!("keys-{}", Uuid::now_v7())));
+            let files = Arc::new(MemoryStorage::default());
+            let builder = TestApp::builder(test)
+                .setting("AUTOXIDE_SECRET_KEY", "q8Vt0m3nYc2Lw9Rk5Jx1Hb7Df4Gs6Pa0Ze2Ui8Oy")
+                .setting("AUTOXIDE_KEY_STORE", store.0.to_str().unwrap())
+                .provide::<dyn Storage>(files.clone());
+            let app = app_built(builder, Shop::default()).await;
+            let seeded = seed(&app).await;
+            let service = app.api::<TenantRelocations>().unwrap();
+            let input = split(seeded.north, "a-north");
+            service.start(Actor::system(), &input, None, false).await.unwrap();
+            sql(&app, "UPDATE kernel_relocations SET state = 'failed'").await;
+            settle(&app).await;
+            let left = tenant(&app, "a-north").await;
+            let (spare, north) = (left.database().clone(), left.id());
+            let keys = app.api::<DataKeys>().unwrap();
+            keys.init_tenant(&spare, north).await.unwrap();
+            let prefix = format!("tenants/{}/", north.as_uuid());
+            super::purging::put(&*files, &format!("{prefix}1.jpg")).await;
+            let admin = app.api::<TenantAdmin>().unwrap();
+            let mut erase = Box::pin(admin.erase(Actor::system(), "a-north", "Left over."));
+            while !files.keys_with_prefix(&prefix).await.unwrap().is_empty() {
+                assert!(!stall(erase.as_mut(), 1).await);
+            }
+            if stall(erase.as_mut(), more).await {
+                return;
+            }
+            let again = async {
+                sql(&app, "UPDATE kernel_tenants SET lease_until = 0").await;
+                let run = service.start(Actor::system(), &input, None, false).await.ok()?.id;
+                assert_eq!(service.run(run, "test").await.unwrap().state, "done");
+                keys.init_tenant(&spare, north).await.unwrap();
+                Some(())
+            };
+            let Some(Some(())) = unless_blocked(&app, &[&spare], again).await else {
+                // SQLite: kết nối ghi duy nhất chặn mọi lần xen vào từ đây tới hết lần xoá.
+                assert!(more > 0 || !postgres(&spare), "nothing was tried");
+                return;
+            };
+            erase.await.unwrap_err();
+            assert_eq!(status(&app, "a-north").await, "active");
+            let key = keys.tenant_key_state(&spare, north).await.unwrap();
+            assert_eq!(key, TenantKeyState::Ready, "{more}");
+        })
+        .await
+        .unwrap();
+    }
+}
+
+/// Khách đang bị xoá thì chưa mở lại được. Lần xoá đã treo quá hạn thì mở lại được, và nó mất khách: khách lại bị tạm khoá
+/// sau đó cũng không bị xoá tiếp.
+#[tokio::test]
+async fn a_tenant_reopened_during_its_erasure_is_not_erased_later() {
+    for stalled in [false, true] {
+        TestDatabase::run(async |test| {
+            let pause = Arc::new(Pause::default());
+            let builder = TestApp::builder(test).module(Slow(pause.clone()));
+            let app = app_built(builder, Shop::default()).await;
+            seed(&app).await;
+            settle(&app).await;
+            set(&app, "a", "suspended").await;
+            let a = tenant(&app, "a").await;
+            let admin = app.api::<TenantAdmin>().unwrap();
+            let items = count(a.database(), "shop_items", a.id()).await;
+            let meanwhile = async {
+                pause.entered.notified().await;
+                if stalled {
+                    sql(&app, "UPDATE kernel_tenants SET lease_until = 0").await;
+                    set(&app, "a", "active").await;
+                    set(&app, "a", "suspended").await;
+                } else {
+                    let mut change = TenantChanges::default();
+                    change.status = Some("active".to_owned());
+                    let id = a.id().as_uuid();
+                    let refused = admin.update(Actor::system(), id, change, None).await;
+                    assert_eq!(refused.unwrap_err().code(), "tenant_provisioning_busy");
+                }
+                pause.go.notify_one();
+            };
+            let erase = admin.erase(Actor::system(), "a", "Closed.");
+            let (erased, ()) = tokio::join!(erase, meanwhile);
+            assert_eq!(erased.is_err(), stalled, "{erased:?}");
+            let left = count(a.database(), "shop_items", a.id()).await;
+            assert_eq!(left, if stalled { items } else { 0 });
         })
         .await
         .unwrap();

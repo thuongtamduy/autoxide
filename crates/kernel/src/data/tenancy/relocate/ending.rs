@@ -13,7 +13,7 @@ use super::lease::Lease;
 use super::run::{Drain, TenantRelocations};
 use super::start::lock_tenants;
 use super::steps::{Failed, RelocationEvent};
-use super::store::{self, Column, Entity, Failing, Model, Options};
+use super::store::{self, Column, Entity, Model, Options};
 use super::{Policies, RelocationKind, TenantRelocation, errors};
 use crate::db::Queries as _;
 use crate::error::Error;
@@ -165,7 +165,8 @@ impl TenantRelocations {
     /// Records since when the step `tried` of run `row` fails, unless it did before; whether it has for too long.
     //
     // Theo BƯỚC hỏng, không theo trạng thái sau khi hỏng: bước kiểm hỏng thì lượt về `frozen` để chép lại, và lần hỏng của
-    // bước chép đã qua không được tính cho nó.
+    // bước chép đã qua không được tính cho nó. Mỗi bước một mốc, chỉ xoá khi bước kiểm đã qua: hai bước hỏng xen nhau
+    // không xoá mốc của nhau, nên lượt vẫn hết giờ.
     async fn failed_enough(
         &self,
         row: &Model,
@@ -178,16 +179,19 @@ impl TenantRelocations {
         }
         let mut options = Options::parse(&row.options)?;
         let now = Timestamp::now();
-        let long = |failing: &Failing| failing.since + FAILS_FOR <= now;
-        match (tried, &options.failing) {
-            (Tried::Out, failing) => Ok(failing.as_ref().is_none_or(long)),
-            (Tried::Step(step), Some(failing)) if failing.step == step => Ok(long(failing)),
-            (Tried::Step(step), _) => {
-                options.failing = Some(Failing { step: step.to_owned(), since: now });
-                self.save_options(self.control().write(), row, runner, &options).await?;
-                Ok(false)
+        let long = |since: &Timestamp| *since + FAILS_FOR <= now;
+        let step = match tried {
+            Tried::Out => {
+                return Ok(options.failing.is_empty() || options.failing.values().any(long));
             }
+            Tried::Step(step) => step,
+        };
+        if let Some(since) = options.failing.get(step) {
+            return Ok(long(since));
         }
+        options.failing.insert(step.to_owned(), now);
+        self.save_options(self.control().write(), row, runner, &options).await?;
+        Ok(false)
     }
 
     /// Writes `error` to run `id` while `runner` is the last party that took it. A failure is only logged.

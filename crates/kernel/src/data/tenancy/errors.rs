@@ -192,11 +192,11 @@ pub(crate) fn tenant_moving() -> Error {
     )
 }
 
-/// A provisioning (or reseeding) of the tenant, or the deletion of a copy of its data, holds it now.
+/// A provisioning (or reseeding) of the tenant, or the deletion of its data or of a copy of it, holds it now.
 pub(crate) fn tenant_provisioning_busy() -> Error {
     Error::conflict(
         "tenant_provisioning_busy",
-        "A provisioning of this tenant, or the deletion of a copy of its data, is running. Try again once it is over; \
+        "A provisioning of this tenant, or the deletion of its data or of a copy of it, is running. Try again once it is over; \
          one that stopped half-way gives the tenant up 10 minutes after it last made progress.",
     )
 }
@@ -220,6 +220,17 @@ pub(crate) fn tenant_status_final(status: &str) -> Error {
          tenant, or the tenant was set aside to be deleted), so the tenant cannot be changed, reopened or put \
          on a plan. Create a new tenant instead.",
     )
+    .with_param("status", status)
+}
+
+/// `tenant_parent_final` (409): the parent asked for a new tenant is deleted, merged or set aside to be deleted.
+pub(crate) fn tenant_parent_final(slug: &str, status: &str) -> Error {
+    Error::conflict(
+        "tenant_parent_final",
+        "The parent tenant `{slug}` is `{status}`: that status is final, so no tenant can be created below it. Choose \
+         another parent; the tenants below a merged tenant are now below the tenant that received it.",
+    )
+    .with_param("slug", slug)
     .with_param("status", status)
 }
 

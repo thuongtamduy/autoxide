@@ -74,7 +74,7 @@ async fn list_tenants(
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such placement or parent; code `tenant_placement_not_found` or `tenant_not_found`.", body = Problem),
-        (status = 409, description = "The slug is taken (`tenant_slug_taken`), the installation runs one tenant (`tenant_single_mode`), the placement has migrations to apply (`tenant_placement_behind`), or the parent is at the deepest level of the tenant tree (`tenant_too_deep`).", body = Problem),
+        (status = 409, description = "The slug is taken (`tenant_slug_taken`), the installation runs one tenant (`tenant_single_mode`), the placement has migrations to apply (`tenant_placement_behind`), the parent is merged, deleted or set aside to be deleted (`tenant_parent_final`), or the parent is at the deepest level of the tenant tree (`tenant_too_deep`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -137,7 +137,7 @@ async fn get_tenant(
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such tenant; code `tenant_not_found`.", body = Problem),
-        (status = 409, description = "The tenant cannot change now: it is being moved (`tenant_moving`); it is deleted, merged into another tenant or set aside to be deleted (`abandoned`), a final status (`tenant_status_final`); or its status is driven by provisioning or a split / merge (`tenant_status_locked`).", body = Problem),
+        (status = 409, description = "The tenant cannot change now: it is being moved (`tenant_moving`); it is deleted, merged into another tenant or set aside to be deleted (`abandoned`), a final status (`tenant_status_final`); its status is driven by provisioning or a split / merge (`tenant_status_locked`); or it cannot be made `active` while its data, or a copy of it, is being deleted (`tenant_provisioning_busy`).", body = Problem),
         (status = 412, description = "`If-Match` does not match, or another change of the tenant was saved while this one was being made; code `precondition_failed`. Read the tenant again and retry.", body = Problem),
         (status = 422, description = "A value is invalid; every problem is listed in `errors` (code `validation_failed`). Making the platform tenant read-only or suspending it is refused this way, on the field `read_only` or `status`.", body = Problem),
     )

@@ -392,6 +392,7 @@
   "tenant_moving": "Khách đang được dời sang vị trí dữ liệu khác. Hãy chờ việc dời xong, hoặc huỷ bằng `{program} tenant move <tenant> --abort`.",
   "tenant_not_found": "Không có khách hàng `{tenant}`.",
   "tenant_not_suspended": "Chỉ xoá được khách đang tạm khoá (hay khách đã gộp vào khách khác, khách chưa dựng xong): tạm khoá trước (`PATCH` khách với `status: suspended`), xuất dữ liệu nếu cần, rồi xoá.",
+  "tenant_parent_final": "Khách cha `{slug}` đang ở trạng thái cuối `{status}` nên không tạo được khách nào dưới nó. Hãy chọn khách cha khác; các khách con của khách đã gộp nay nằm dưới khách nhận.",
   "tenant_placement_behind": "Vị trí dữ liệu `{placement}` còn migration chưa áp dụng: chạy `{program} migrate up --all` trước.",
   "tenant_placement_not_found": "Không có vị trí dữ liệu `{placement}`.",
   "tenant_placement_storage_moving": "Lượt dời `{run}` của một khách tới hay từ vị trí dữ liệu `{placement}` chưa xong, và nó chép file vào nơi lưu mà vị trí này đang có. Hãy chạy cho xong hoặc huỷ nó trước, hoặc thêm `--force` khi nơi lưu mới đã có đúng các file đó (vd chỉ đổi khoá truy cập).",
@@ -558,7 +559,7 @@
   "text:The platform-wide default or rollout percentage of a feature flag changed (`before`, `after`).": "Mặc định toàn hệ thống hay phần trăm rollout của một feature flag đã đổi (`before`, `after`).",
   "text:Turn the feature flags of the installed modules on or off for your tenant.": "Bật hay tắt feature flag của các module đã cài cho khách của bạn.",
   "text:See the feature flags of the installed modules, their platform-wide rollout and your tenant's overrides.": "Xem feature flag của các module đã cài, rollout toàn hệ thống và ghi đè của khách bạn.",
-  "tenant_provisioning_busy": "Khách này đang được dựng (hay gieo lại), hoặc một bản sao dữ liệu của nó đang được xoá. Hãy thử lại khi việc đó xong; việc dừng giữa chừng trả khách sau 10 phút kể từ lần cuối nó có tiến triển.",
+  "tenant_provisioning_busy": "Khách này đang được dựng (hay gieo lại), hoặc dữ liệu của nó hay một bản sao đang được xoá. Hãy thử lại khi việc đó xong; việc dừng giữa chừng trả khách sau 10 phút kể từ lần cuối nó có tiến triển.",
   "tenant_provisioning_lost": "Lượt dựng không giữ được khách (không tới được database để gia hạn kịp) nên đã dừng. Hãy chạy lại: dựng khách chạy lại an toàn.",
   "text:Settings of the installation and its tenants, and commands passed on to other modules, which declare what they keep.": "Cài đặt của bản cài và của các khách, cùng lệnh chuyển tiếp cho module khác (module đó tự khai thứ nó giữ).",
   "text:Tokens and answers to challenges, which are not text people write.": "Token và lời giải thử thách, không phải chữ người dùng viết."

@@ -266,6 +266,28 @@ pub(crate) async fn lock_tree<A: crate::db::Access>(
     Ok(())
 }
 
+/// Holds tenant `id` as the parent of a new one until the end of `transaction`: refused once the tenant is merged,
+/// deleted or set aside to be deleted. Take it after the lock of the tenant tree.
+//
+// Gộp dời các khách con sang khách nhận ngay trong transaction đổi trạng thái: khách con ghi sau đó dưới khách đã gộp
+// thì không ai dời nữa. Khoá dòng vì xoá hẳn đổi trạng thái mà không khoá cây.
+async fn hold_parent<A: crate::db::Access>(
+    transaction: &crate::db::Tx<A>,
+    id: Uuid,
+) -> Result<(), Error> {
+    let row = transaction
+        .find::<TenantRow>()
+        .for_update()
+        .filter(TenantRow::ID.eq(id))
+        .one()
+        .await?
+        .ok_or_else(|| errors::tenant_not_found(&id.to_string()))?;
+    if TenantStatus::parse(&row.status).is_some_and(TenantStatus::is_final) {
+        return Err(errors::tenant_parent_final(&row.slug, &row.status));
+    }
+    Ok(())
+}
+
 /// Holds placement `id` as it is until the end of `transaction`, for a transaction that puts a tenant on it: whoever
 /// changes the placement only while it has no tenant (`Placements::set_storage`) locks the same row, counts, then
 /// writes, so the two run one after the other. Several tenants may be put on one placement at the same time (a
@@ -553,6 +575,7 @@ impl TenantAdmin {
             None => None,
             Some(parent) => {
                 lock_tree(&tx).await?;
+                hold_parent(&tx, parent).await?;
                 let path = path_of(&tx, parent)
                     .await?
                     .ok_or_else(|| errors::tenant_not_found(&parent.to_string()))?;
@@ -684,6 +707,7 @@ impl TenantAdmin {
         if expected.is_some() {
             update = update.filter(TenantRow::UPDATED_AT.eq(row.updated_at));
         }
+        let after_status = status.flatten();
         let updated = update.exec().await?;
         if updated == 0 {
             tx.rollback().await?;
@@ -693,6 +717,14 @@ impl TenantAdmin {
                 return Err(errors::tenant_status_final(&now.status));
             }
             return Err(crate::version::changed());
+        }
+        // Mở lại khách: lần xoá hẳn đang giữ khách thì phải chờ (dữ liệu có thể đã xoá dở); lần xoá đã treo quá hạn thì mất
+        // khách luôn, để nó không xoá tiếp khi khách lại bị tạm khoá sau này.
+        let reopened = row.status == TenantStatus::Suspended.as_str()
+            && after_status == Some(TenantStatus::Active);
+        if reopened && !super::lease::end_lapsed(&tx.transaction, id).await? {
+            tx.rollback().await?;
+            return Err(errors::tenant_provisioning_busy());
         }
         // Đọc qua chính transaction: kết quả và `after` của event là đúng bản vừa ghi.
         let after = tx

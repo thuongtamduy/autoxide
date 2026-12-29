@@ -73439,7 +73439,7 @@
                 }
               }
             },
-            "description": "The slug is taken (`tenant_slug_taken`), the installation runs one tenant (`tenant_single_mode`), the placement has migrations to apply (`tenant_placement_behind`), or the parent is at the deepest level of the tenant tree (`tenant_too_deep`)."
+            "description": "The slug is taken (`tenant_slug_taken`), the installation runs one tenant (`tenant_single_mode`), the placement has migrations to apply (`tenant_placement_behind`), the parent is merged, deleted or set aside to be deleted (`tenant_parent_final`), or the parent is at the deepest level of the tenant tree (`tenant_too_deep`)."
           },
           "422": {
             "content": {
@@ -73692,7 +73692,7 @@
                 }
               }
             },
-            "description": "The tenant cannot change now: it is being moved (`tenant_moving`); it is deleted, merged into another tenant or set aside to be deleted (`abandoned`), a final status (`tenant_status_final`); or its status is driven by provisioning or a split / merge (`tenant_status_locked`)."
+            "description": "The tenant cannot change now: it is being moved (`tenant_moving`); it is deleted, merged into another tenant or set aside to be deleted (`abandoned`), a final status (`tenant_status_final`); its status is driven by provisioning or a split / merge (`tenant_status_locked`); or it cannot be made `active` while its data, or a copy of it, is being deleted (`tenant_provisioning_busy`)."
           },
           "412": {
             "content": {

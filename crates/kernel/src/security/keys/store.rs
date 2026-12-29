@@ -441,16 +441,10 @@ impl DataKeys {
     }
 
     /// Destroys the key of `tenant` (crypto-shredding): data keys it wrapped cannot be opened any more, also
-    /// in backups of the database. Keys wrapped with the installation key (the audit chain) stay usable.
-    pub async fn destroy_tenant(&self, database: &Database, tenant: TenantId) -> Result<(), Error> {
+    /// in backups of the database. Keys wrapped with the installation key (the audit chain) stay usable. Writes nothing to
+    /// the database: the erasure of the tenant deletes the row of its key together with its other rows.
+    pub async fn destroy_tenant(&self, tenant: TenantId) -> Result<(), Error> {
         self.provider().await?.destroy_tenant_key(tenant).await?;
-        let update = Query::update()
-            .table(Alias::new(TENANT_KEYS))
-            .value(Alias::new("destroyed_at"), Timestamp::now())
-            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
-            .and_where(Expr::col(Alias::new("destroyed_at")).is_null())
-            .to_owned();
-        database.write().execute(&update).await?;
         lock(&self.0.verified).remove(&tenant);
         lock(&self.0.opened).clear();
         lock(&self.0.active).retain(|(owner, _, _), _| *owner != tenant);

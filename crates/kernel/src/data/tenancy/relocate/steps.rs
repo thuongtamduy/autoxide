@@ -389,7 +389,14 @@ impl TenantRelocations {
             self.set_state(self.control().write(), row, runner, store::FROZEN, Ok).await?;
             return Err(errors::files_missing(missing));
         }
-        self.set_state(self.control().write(), row, runner, store::VERIFIED, Ok).await
+        // Bước chép và bước kiểm đều đã xong thật: lần hỏng trước đây của chúng không còn tính nữa.
+        let mut options = Options::parse(&row.options)?;
+        options.failing.clear();
+        let json = options.json()?;
+        self.set_state(self.control().write(), row, runner, store::VERIFIED, |query| {
+            Ok(query.col_expr(Column::Options, Expr::value(json)))
+        })
+        .await
     }
 
     /// The root tenant of the tree that contains tenant `tenant`.

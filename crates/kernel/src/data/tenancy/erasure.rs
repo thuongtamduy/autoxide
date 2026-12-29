@@ -141,6 +141,17 @@ pub(crate) fn tenant_not_suspended() -> Error {
     )
 }
 
+/// How long one deletion outside the databases (a file, a key) may take: well under the lease of the tenant, so that it
+/// does not reach a later tenant with the same id.
+const ONE_DELETION: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// `deletion`, given up after [`ONE_DELETION`].
+async fn within(deletion: impl Future<Output = Result<(), Error>>) -> Result<(), Error> {
+    tokio::time::timeout(ONE_DELETION, deletion).await.unwrap_or_else(|_| {
+        Err(Error::internal("the file storage or key store did not answer a deletion in time"))
+    })
+}
+
 /// Deletes every file under `prefix` in `store` except the keys in `keep`; returns the file count. `held`: whom the
 /// deletion is for when another party may take that over, asked again along the way.
 pub(super) async fn delete_files(
@@ -156,7 +167,7 @@ pub(super) async fn delete_files(
             if let Some(held) = held {
                 check.ask(held).await?;
             }
-            store.delete(&key).await?;
+            within(store.delete(&key)).await?;
             deleted += 1;
         }
     }
@@ -373,7 +384,10 @@ impl TenantAdmin {
             .from_table(Alias::new("kernel_tenant_exports"))
             .and_where(Expr::col(Alias::new("tenant_id")).eq(row.id))
             .to_owned();
-        self.registry().control().write().execute(&exports).await?;
+        let tx = self.registry().control().begin_write().await?;
+        held.check(&tx).await?;
+        tx.execute(&exports).await?;
+        tx.commit().await?;
         let files = delete_tenant_files(
             self.registry(),
             row.id,
@@ -382,11 +396,15 @@ impl TenantAdmin {
             Some(held),
         )
         .await?;
-        held.still_held().await?;
         // Huỷ khoá của khách: dữ liệu mã hoá bằng nó trong mọi bản backup cũ không mở được nữa. Sau khi
         // xoá dòng: lỗi ở đây thì khách vẫn `suspended`, gọi xoá lần nữa làm tiếp.
         if let Some(keys) = self.data_keys() {
-            keys.destroy_tenant(&database, tenant_id).await?;
+            // Trong transaction giữ dòng của khách: lượt tách sau lấy lại ID này phải chờ, nên khoá bị huỷ không bao giờ là
+            // khoá của khách mới. Kho khoá có thể ở xa: có hạn, để không giữ dòng đó mãi.
+            let tx = self.registry().control().begin_write().await?;
+            held.check(&tx).await?;
+            within(keys.destroy_tenant(tenant_id)).await?;
+            tx.commit().await?;
         }
         // Mặt điều khiển: tên miền (trả cho người khác dùng), lượt xuất, gói và lượng dùng; khách thành bia mộ — một
         // transaction, kèm event ở khách nền tảng.

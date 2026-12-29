@@ -133,6 +133,23 @@ pub(crate) async fn release(
     Ok(())
 }
 
+/// Ends a lease of tenant `tenant` that lapsed: its holder, should it wake up, cannot renew it any more. `false`: someone
+/// holds the tenant now.
+pub(crate) async fn end_lapsed(
+    connection: &impl ConnectionTrait,
+    tenant: Uuid,
+) -> Result<bool, Error> {
+    let backend = connection.get_database_backend();
+    let update = Query::update()
+        .table(Alias::new(TABLE))
+        .value(Alias::new(HOLDER), Option::<Uuid>::None)
+        .value(Alias::new(UNTIL), Option::<i64>::None)
+        .and_where(Expr::col(Alias::new("id")).eq(tenant))
+        .cond_where(Condition::all().add(free(backend)?))
+        .to_owned();
+    Ok(connection.execute(&update).await?.rows_affected() > 0)
+}
+
 /// Whether someone holds the lease of tenant `tenant` now (by the database's clock).
 pub(crate) async fn is_held(
     connection: &impl ConnectionTrait,

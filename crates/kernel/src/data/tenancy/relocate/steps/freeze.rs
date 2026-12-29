@@ -195,7 +195,7 @@ impl TenantRelocations {
                 }
                 if drain == Drain::Yields && looked.elapsed() > DRAIN_LOOK {
                     // Bước đã qua chỗ từng hỏng: lần hỏng sau tính lại từ đầu, không cộng thời gian chờ hàng đợi.
-                    if options.failing.take().is_some() {
+                    if options.failing.remove(&row.state).is_some() {
                         self.save_options(self.control().write(), row, runner, &options).await?;
                     }
                     let until = Deferred::by(DRAIN_PAUSE);
