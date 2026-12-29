@@ -96,7 +96,7 @@ Create / use / revoke / rate limits: [`guides/api-keys.md`](guides/api-keys.md).
 - Setting `auth.api_keys.require_approval`: new keys stay `pending` (401 `auth.api_key_pending`) until a person with
   `auth.api_keys.approve` calls `POST /all-api-keys/{id}/approve`; a key cannot approve.
 - `kind` `human` (default) / `service` / `agent`. An `x-approval: agent` endpoint answers an agent key 202 with an
-  approval request ([flow](guides/mcp.md#commands-that-wait-for-a-person)). One approval = one run, valid 24 hours,
+  approval request ([flow](guides/mcp.md#commands-that-wait-for-a-person)). One approval = one run, valid until 24 hours after the request,
   that credential only (409 `kernel.approval_invalid`), never reaching further than the agent did when it asked or than
   the approver does, both as they decided and now (403 `kernel.approval_too_narrow`: the approval is used up, ask again;
   what the agent itself lacks keeps its own error), and,

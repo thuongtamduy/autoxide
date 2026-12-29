@@ -34,6 +34,10 @@ fn document() -> OpenApi {
             // Tên trường khai sai: miễn duyệt bị bỏ hẳn, thân nào cũng chờ.
             "/typo": {"put": {
                 "x-approval": "agent", "x-approval-unless": {"grantd": false},
+                "requestBody": body("application/json"), "responses": answers,
+            }},
+            "/charset": {"put": {
+                "x-approval": "agent", "x-approval-unless": {"granted": false},
                 "requestBody": body("application/json; charset=utf-8"), "responses": answers,
             }},
         },
@@ -61,6 +65,8 @@ fn doc_lenh_phai_cho_duyet_tu_tai_lieu() {
     let consent = find(Method::PUT, "/consent").unwrap();
     assert!(unless::spared(&consent.unless, br#"{"granted": false}"#));
     assert!(!consent.takes.version, "`if-match` trên query không phải header");
+    let charset = find(Method::PUT, "/charset").unwrap();
+    assert!(unless::spared(&charset.unless, br#"{"granted": false}"#));
     let typo = find(Method::PUT, "/typo").unwrap();
     assert!(!unless::spared(&typo.unless, br#"{"grantd": false}"#));
 

@@ -59,6 +59,7 @@ fn chi_nguoi_trong_phien_dang_nhap_quyet() {
 fn nguoi_quyet_giu_permission_cua_lenh() {
     let none = Principal::new(Uuid::from_u128(2), ["shop.things.read".to_owned()]);
     assert!(!may_decide(&none, &request(&[PERMISSION], None)));
+    // Cổng đầu: giữ một permission là được xét; phủ đủ mọi permission agent giữ là việc của `uncovered`.
     assert!(may_decide(&person(2), &request(&["shop.things.archive", PERMISSION], None)));
     // Lệnh không đòi permission: chỉ chính chủ của agent, dù người khác có toàn quyền.
     let bare = request(&[], None);

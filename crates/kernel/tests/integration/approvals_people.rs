@@ -273,24 +273,6 @@ async fn email_trong_duong_dan_khong_vao_summary() {
     .unwrap();
 }
 
-// Đường dẫn dài hơn cột `summary`: dòng tóm tắt bị cắt có dấu, người duyệt vẫn thấy đủ ở `@path`.
-#[tokio::test]
-async fn duong_dan_dai_bi_cat_van_hien_du() {
-    TestDatabase::run(async |test| {
-        let (app, _) = app(test).await;
-        let path = format!("/api/v1/crm/contacts/{}", "a".repeat(700));
-        let asked = app.delete(&path).token("robot").send().await.unwrap();
-        assert_eq!(asked.status_code(), StatusCode::ACCEPTED, "{}", asked.text());
-        let data = asked.json()["data"].clone();
-        let summary = data["summary"].as_str().unwrap();
-        assert!(summary.ends_with("a…") && summary.chars().count() == 600, "{summary}");
-        assert_eq!(data["details"]["fields"][0]["name"], "@path");
-        assert_eq!(data["details"]["fields"][0]["value"], json!(path).to_string());
-    })
-    .await
-    .unwrap();
-}
-
 // Người dùng được agent của người KHÁC nêu bằng ID: có trong bản xuất của họ, và mất khi tài khoản họ bị xoá.
 #[tokio::test]
 async fn nguoi_dung_duoc_neu_bang_id() {

@@ -1330,7 +1330,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   duyệt, mỗi người với quyền của riêng họ). Vì: phần chung không trả lời được loại luật này; agent tới file vì là chủ, người
   duyệt tới vì có `files.manage` thì cả hai đều được, dù không có quyền nào chung. `check_on` / `require_on` / `scope_on` /
   `access_on` của kernel tự hỏi cả hai. Dùng ở `auth` (`require_home_account`, rào khách con, `role::behind`) và `files`
-  (`visible`). Giới hạn: job do lệnh đó tạo ra mang phần chung và role chung; bản ghi chia sẻ thẳng cho chủ agent thì job vẫn
+  (`visible`). Giới hạn: job do lệnh đó tạo ra mang phần chung và role chung (trừ thư có file đính kèm: quyền của riêng agent, xem dưới); bản ghi chia sẻ thẳng cho chủ agent thì job vẫn
   tới được (chưa lệnh chờ duyệt nào trong repo đi đường này).
 - **Lệnh đã duyệt bị từ chối thì nói đúng ai thiếu:** luật vừa từ chối phần chung được hỏi lại với riêng agent lúc này
   (`Principal::alone`); agent qua được → 403 `kernel.approval_too_narrow` (agent có thêm quyền sau lúc xin, hay người duyệt
@@ -1348,7 +1348,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   còn đủ permission và phạm vi như lúc duyệt, hỏi qua `Authenticator::principal_of` (quyền thường trực: ngoài giờ làm việc
   thì lần duyệt vẫn đứng); không còn → 409 `kernel.approval_approver_revoked`, lượt duyệt thành
   `expired` hẳn, agent xin lại. Không để dành cho lúc người đó có lại quyền: agent đã xin lượt khác, lệnh sẽ chạy hai lần.
-  Bộ xác thực không trả lời được thì coi là không còn. Vì: lệnh chạy tới 24 giờ sau lúc duyệt; người bị khoá hay hạ quyền
+  Bộ xác thực không trả lời được thì coi là không còn. Vì: lệnh chạy được tới hạn của yêu cầu, có khi gần 24 giờ sau lúc duyệt; người bị khoá hay hạ quyền
   trong lúc đó không để lại lệnh chạy bằng thẩm quyền đã mất.
   Lệnh không đòi permission thì không hỏi: người duyệt là chính chủ agent, credential của họ vừa xác thực nên quyền lúc này đã nằm
   trong quyền của agent; chỉ xét thêm quyền họ có lúc duyệt. Lượt duyệt không có bản chụp người duyệt (duyệt bằng bản cũ hơn) cũng
@@ -1358,7 +1358,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   của họ. Lối vào của họ ghi ở `decider` lúc quyết. Hỏi xong mới đánh `used`, không chung transaction (dữ liệu tài khoản thuộc
   module khác): quyền mất đúng khe đó thì lệnh vẫn chạy, như khi mất ngay sau lúc lệnh bắt đầu.
   Lần xác nhận lại danh tính (step-up) tính theo chính sách của khách lúc duyệt: khách siết `auth.step_up` sau đó thì lượt đã
-  duyệt vẫn dùng được tới hạn (24 giờ), yêu cầu còn chờ thì theo chính sách mới. File đính kèm của thư: người duyệt được xét
+  duyệt vẫn dùng được tới hạn của yêu cầu (24 giờ từ lúc xin), yêu cầu còn chờ thì theo chính sách mới. File đính kèm của thư: người duyệt được xét
   lúc nhận lệnh, không xét lại lúc job gửi thư đọc file.
 - **Lệnh của agent đã duyệt mà quá hạn đọc là `expired`** (một yêu cầu, danh sách, bộ lọc): không dùng được nữa thì không hiện
   `approved`. Yêu cầu do module tạo giữ `approved`: quyết định đã có hiệu lực, hạn chỉ là hạn chờ quyết.

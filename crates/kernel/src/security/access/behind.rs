@@ -179,18 +179,23 @@ mod tests {
     }
 
     // Lệnh đã duyệt: agent lúc này có `now`, lúc xin có `asked`; người duyệt (người 2) có `approver`.
-    fn command(now: &[&str], asked: &[&str], approver: &[&str]) -> Principal {
+    fn command(
+        now: &[&'static str],
+        asked: &[&'static str],
+        approver: &[&'static str],
+    ) -> Principal {
         let approval = CommandApproval {
             id: Uuid::from_u128(5),
             approved_by: Uuid::from_u128(2),
             requested_at: Timestamp::now(),
         };
-        let both: Vec<&str> = now
-            .iter()
-            .filter(|name| asked.contains(name) && approver.contains(name))
-            .copied()
-            .collect();
-        robot(&both).approved_between(approval, robot(now), robot(asked), holding(2, approver))
+        // Như `within_approved`: agent chỉ còn phần có cả lúc này lẫn lúc xin.
+        let common = |one: &[&'static str], other: &[&'static str]| -> Vec<&'static str> {
+            one.iter().filter(|name| other.contains(name)).copied().collect()
+        };
+        let agent = common(now, asked);
+        let both = common(&agent, approver);
+        robot(&both).approved_between(approval, robot(now), robot(&agent), holding(2, approver))
     }
 
     fn needs_give(who: &Principal) -> Result<(), Error> {
@@ -203,12 +208,14 @@ mod tests {
     // Mỗi hàng: agent lúc này, agent lúc xin, người duyệt, câu trả lời — như nhau dù luật hỏi trên phần chung hay từng người.
     #[test]
     fn tu_choi_noi_dung_ai_thieu() {
-        let (yes, no): (&[&str], &[&str]) = (&[GIVE], &[]);
+        let (yes, no): (&[&'static str], &[&'static str]) = (&[GIVE], &[]);
         for (now, asked, approver, expected) in [
             (yes, yes, yes, None),
             (yes, yes, no, Some(TOO_NARROW)),
             (yes, no, yes, Some(TOO_NARROW)),
             (yes, no, no, Some(TOO_NARROW)),
+            (no, yes, yes, Some("demo.own_refusal")),
+            (no, yes, no, Some("demo.own_refusal")),
             (no, no, yes, Some("demo.own_refusal")),
             (no, no, no, Some("demo.own_refusal")),
         ] {
