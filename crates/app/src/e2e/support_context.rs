@@ -149,7 +149,7 @@ async fn nhan_su_nen_tang_lam_viec_o_mot_khach() {
         assert!(!audit(&platform).await.iter().any(|(_, details)| details.contains("cashier")));
 
         // Thu hồi có hiệu lực ngay request kế.
-        let path = format!("/support-grants/{grant}");
+        let path = format!("/support-grants/{grant}?tenant_id={}", shop.id().as_uuid());
         let (status, body) = call(&app, Method::DELETE, &path, Some(&boss), "default", None).await;
         assert!(status.is_success(), "{body}");
         let (status, _) =
