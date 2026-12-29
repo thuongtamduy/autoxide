@@ -105,7 +105,8 @@ impl DataKeys {
     ///
     /// `allowed` is asked, after the version of the key was read, whether it is still the caller's to destroy. Once
     /// another party may take the tenant over, that party gets the key with a new version
-    /// ([`KeyProvider::create_tenant_key`]), so however late the deletion runs it never destroys a key in use.
+    /// ([`KeyProvider::create_tenant_key`](super::KeyProvider::create_tenant_key)), so however late the deletion runs it never
+    /// destroys a key in use.
     pub async fn destroy_tenant<F: Future<Output = Result<(), Error>> + Send>(
         &self,
         tenant: TenantId,
