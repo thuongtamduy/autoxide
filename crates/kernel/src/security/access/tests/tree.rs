@@ -267,7 +267,7 @@ async fn own_ghi_ban_ghi_chia_se_duoc() {
     .unwrap();
 }
 
-/// Key gắn một nhánh, giới hạn theo người cũng gắn một nhánh: rào hẹp hơn của hai bên; hai nhánh rời nhau thì không còn gì.
+// Key gắn một nhánh, giới hạn theo người cũng gắn một nhánh: rào hẹp hơn của hai bên; hai nhánh rời nhau thì không còn gì.
 #[tokio::test]
 async fn gioi_han_giu_rao_hep_hon() {
     TestDatabase::run(async |test| {
@@ -300,7 +300,7 @@ async fn gioi_han_giu_rao_hep_hon() {
     .unwrap();
 }
 
-/// Đọc cả trang một lần trả lời y hệt hỏi từng bản ghi, với mọi độ sâu, rào và loại bản ghi (có chủ, chủ trống, không có chủ).
+// Đọc cả trang một lần trả lời y hệt hỏi từng bản ghi, với mọi độ sâu, rào và loại bản ghi (có chủ, chủ trống, không có chủ).
 #[tokio::test]
 async fn ca_trang_tra_loi_nhu_tung_ban_ghi() {
     TestDatabase::run(async |test| {

@@ -10,7 +10,7 @@ fn person(user: u128) -> Principal {
     Principal::new(Uuid::from_u128(user), [PERMISSION.to_owned()])
 }
 
-/// Yêu cầu của người 1; `kind`: do module tạo, không phải lệnh của agent.
+// Yêu cầu của người 1; `kind`: do module tạo, không phải lệnh của agent.
 fn request(permissions: &[&str], kind: Option<&str>) -> ApprovalView {
     ApprovalView {
         id: Uuid::from_u128(100),
@@ -31,7 +31,7 @@ fn request(permissions: &[&str], kind: Option<&str>) -> ApprovalView {
     }
 }
 
-/// Mỗi người gọi không phải một người đang trong phiên đăng nhập, giữ đủ permission của lệnh.
+// Mỗi người gọi không phải một người đang trong phiên đăng nhập, giữ đủ permission của lệnh.
 fn not_in_person(user: u128) -> Vec<(&'static str, Principal)> {
     let oauth = OAuthAccess::new(Uuid::from_u128(7), "client".to_owned(), String::new());
     vec![
@@ -72,7 +72,7 @@ fn nguoi_quyet_giu_permission_cua_lenh() {
     assert!(may_decide(&person(2), &raised));
 }
 
-/// Yêu cầu do module tạo chỉ do người của chính khách quyết; lệnh của agent thì người vào bằng đường khác cũng quyết được.
+// Yêu cầu do module tạo chỉ do người của chính khách quyết; lệnh của agent thì người vào bằng đường khác cũng quyết được.
 #[test]
 fn yeu_cau_cua_module_do_nguoi_cua_khach_quyet() {
     let raised = request(&[PERMISSION], Some("demo.two_people"));
@@ -91,7 +91,7 @@ fn yeu_cau_cua_module_do_nguoi_cua_khach_quyet() {
     assert!(!came_from_elsewhere(&person(2)));
 }
 
-/// Danh sách lọc trong database theo đúng luật thấy: chỉ người trong phiên được xét yêu cầu của người khác.
+// Danh sách lọc trong database theo đúng luật thấy: chỉ người trong phiên được xét yêu cầu của người khác.
 #[test]
 fn danh_sach_chi_mo_yeu_cau_cua_nguoi_khac_cho_nguoi_trong_phien() {
     let sql = |principal: &Principal| {

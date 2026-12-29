@@ -244,7 +244,7 @@ fn chu_the_cua_minh_gom_role_va_nut_ca_khi_chua_hieu_luc() {
     assert!(admin.is_own_subject(&ShareSubject::Org(root_of(tenant(7)))));
 }
 
-/// Giới hạn chia sẻ theo một người khác: chỉ role cả hai có, hạn sớm hơn, và "của mình" là hợp của hai bên.
+// Giới hạn chia sẻ theo một người khác: chỉ role cả hai có, hạn sớm hơn, và "của mình" là hợp của hai bên.
 #[test]
 fn chia_se_sau_khi_gioi_han_theo_phan_chat_hon() {
     let role = |n: u128| Uuid::from_u128(20 + n);

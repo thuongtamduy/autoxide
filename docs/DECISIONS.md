@@ -1357,6 +1357,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chỉ có qua lối vào của một request (`Authenticator::enter`, xét cả địa chỉ máy khách), không hỏi được khi không có request
   của họ. Lối vào của họ ghi ở `decider` lúc quyết. Hỏi xong mới đánh `used`, không chung transaction (dữ liệu tài khoản thuộc
   module khác): quyền mất đúng khe đó thì lệnh vẫn chạy, như khi mất ngay sau lúc lệnh bắt đầu.
+  Lần xác nhận lại danh tính (step-up) tính theo chính sách của khách lúc duyệt: khách siết `auth.step_up` sau đó thì lượt đã
+  duyệt vẫn dùng được tới hạn (24 giờ), yêu cầu còn chờ thì theo chính sách mới. File đính kèm của thư: người duyệt được xét
+  lúc nhận lệnh, không xét lại lúc job gửi thư đọc file.
 - **Lệnh của agent đã duyệt mà quá hạn đọc là `expired`** (một yêu cầu, danh sách, bộ lọc): không dùng được nữa thì không hiện
   `approved`. Yêu cầu do module tạo giữ `approved`: quyết định đã có hiệu lực, hạn chỉ là hạn chờ quyết.
 - **Thu hồi chia sẻ (`kernel.revoke_share`) không chờ duyệt,** như REST: chỉ thu hẹp quyền, và agent chỉ có MCP phải gỡ được chia
