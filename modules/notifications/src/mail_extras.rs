@@ -99,7 +99,10 @@ impl MailExtras {
                 unique.push(id);
             }
         }
-        let on_behalf_of = (!unique.is_empty()).then(|| principal.snapshot());
+        // Quyền của chính người gửi, kể cả khi là agent có người duyệt: người duyệt với tới file bằng quyền khác (`files.manage`)
+        // thì phần chung của hai người không đọc được nó. Người duyệt đã được xét ở `file_problems`, lúc nhận yêu cầu.
+        let on_behalf_of = (!unique.is_empty())
+            .then(|| principal.behind().first().copied().unwrap_or(principal).snapshot());
         MailExtras { cc, bcc, attachments: unique, on_behalf_of, content: None }
     }
 
@@ -119,6 +122,8 @@ impl MailExtras {
         for (index, id) in self.attachments.iter().enumerate() {
             match files.find(tenant, principal, *id).await {
                 Ok(_) => {}
+                // Agent xem được, người duyệt thì không: nói đúng là họ thiếu.
+                Err(error) if error.code() == "kernel.approval_too_narrow" => return Err(error),
                 // `files` không phân biệt "không có" với "không được xem"; lỗi quyền khác cũng giấu như vậy.
                 Err(error)
                     if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::Forbidden) =>

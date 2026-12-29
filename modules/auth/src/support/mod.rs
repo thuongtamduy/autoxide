@@ -216,11 +216,16 @@ impl SupportService {
             requests::check_role(&platform, principal, input.role_id, &mut problems).await?;
         // Không tự cấp cho mình: người cấp và người được vào là hai người.
         if crate::role::acts_for(principal, input.staff_user_id) {
-            problems.push(FieldError::new(
+            let own = FieldError::new(
                 "staff_user_id",
                 "self",
                 "must be another staff account than yours",
-            ));
+            );
+            if input.staff_user_id != principal.user_id() {
+                let error = Error::validation(vec![own]);
+                return Err(principal.refusal_about(input.staff_user_id, error));
+            }
+            problems.push(own);
         }
         let target_id = TenantId::from_uuid(input.tenant_id);
         if target_id == platform.id() {

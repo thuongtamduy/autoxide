@@ -369,11 +369,12 @@ impl RoleService {
             return Err(role_beyond_you(root_of(tenant.id()).as_uuid(), id));
         }
         if let Some(authority) = authority
-            && crate::role::conditions::restricted_holder(&transaction, &behind(authority), id)
-                .await?
+            && let Some(holder) =
+                crate::role::conditions::restricted_holder(&transaction, &behind(authority), id)
+                    .await?
         {
             transaction.rollback().await?;
-            return Err(crate::role::conditions::own_conditions());
+            return Err(authority.refusal_about(holder, crate::role::conditions::own_conditions()));
         }
         if let Some(authority) = authority {
             let mut rules = permissions_of(&transaction, [id]).await?;

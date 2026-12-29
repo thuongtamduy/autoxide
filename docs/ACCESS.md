@@ -98,7 +98,7 @@ Create / use / revoke / rate limits: [`guides/api-keys.md`](guides/api-keys.md).
 - `kind` `human` (default) / `service` / `agent`. An `x-approval: agent` endpoint answers an agent key 202 with an
   approval request ([flow](guides/mcp.md#commands-that-wait-for-a-person)). One approval = one run, valid 24 hours,
   that credential only (409 `kernel.approval_invalid`), never reaching further than the agent did when it asked or than
-  the approver does (403 `kernel.approval_beyond_approver`: the approval is used up, ask again), and,
+  the approver does, both as they decided and now (403 `kernel.approval_too_narrow`: the approval is used up, ask again), and,
   where the endpoint takes `If-Match`, for that version of the record, or for "no record yet" with `If-None-Match: *`
   where it takes that (412 `kernel.approval_outdated`). The approver must still be able to approve when the agent
   resends (409 `kernel.approval_approver_revoked`, the approval expires). MCP
@@ -266,8 +266,11 @@ Walk-through: [`MODULE_GUIDE.md`](MODULE_GUIDE.md); example: `modules/notes` (`s
 - **Risk**: `Permission::with_risk(Risk::…)` (`read`, `write`, `destructive`, `sensitive_data`, `money`); default from
   the name (`….read` → `read`, else `write`). For a `sensitive_data` action handing out access call
   `principal.require_fresh(&P)?`.
-- **Rules that are not permissions** ("the caller's own", "not for yourself"): an approved agent command also counts who
-  approved it (`principal.approval()`: `approved_by`, `from_outside`); permissions are already narrowed to theirs.
+- **Rules that are not permissions** ("the caller's own", "someone of this tenant", "not for yourself"): ask them of
+  everyone behind an approved agent command, `principal.each_behind(|who| …)?` (the caller alone otherwise); a rule about
+  one account wraps its error in `principal.refusal_about(user_id, error)`. Permissions are already narrowed to both, and
+  `require_on` / `scope_on` ask both. A 403 that means "you hold less than this needs" but names no `permission`
+  parameter carries `.with_reason(BEYOND_CALLER)`.
 - **Field classes**: `#[schema(extensions(("x-data-class" = json!("personal"))))]`; mask in the service (never the
   handler) unless `principal.sees_personal(&READ_PERSONAL)?` (`sees_personal_at` per unit), with
   `autoxide_kernel::privacy` (`mask_email`, `mask_phone`, `mask_url`, `mask_text`; `SensitiveReads::record` for the

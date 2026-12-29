@@ -1317,16 +1317,26 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Phần chung của hai lần xét quyền (`Principal::bounded_by`) cũng ở gốc chỉ khi cả hai bên ở gốc: quyền có thêm sau lúc xin
   không đưa lệnh đã duyệt lên gốc. Grant giữ nguyên là phần chung đúng về bản ghi, "không tính là ở gốc" ghi riêng
   (`Principal::off_root`): dời grant về nút khác thì có lúc rộng ra (`own`), có lúc mất nhánh (`subtree`).
-- **Lệnh đã duyệt chạy với phần chung của ba bên:** agent lúc này, agent lúc xin, người duyệt lúc này (người vào từ khách
-  khác: như lúc họ duyệt) (`within_approved`, `Principal::bounded_by`). Vì: lúc duyệt chỉ biết permission endpoint khai;
-  handler còn xét thêm (quyền của role được trao, địa chỉ ngoài, bản ghi của ai), nên xét trên phần chung thì không ai duyệt
-  được việc chính họ bị từ chối. Bị từ chối vì người duyệt thiếu: 403 `kernel.approval_beyond_approver`, lượt duyệt đã dùng,
-  agent xin lại. Không chọn khai trước ở permission "lệnh này xét cả người gọi": quên khai là hở, mà khai thì chặn cả người
-  duyệt được (tạo tài khoản dịch vụ không trao gì). Phần chung không viết được bằng grant thì bỏ (phía chặt), vd `own` của
-  agent với một nhánh của người duyệt. Luật "của mình", "không tự làm cho chính mình", "chỉ người của chính khách" không phải
-  permission nên phần chung không thấy: nơi có luật xét thêm người duyệt qua `Principal::approval` (`auth`: `role::behind`,
-  rào khách con; `files`: file của mình).
-  Yêu cầu và phạm vi của agent đọc cùng một câu, lúc quyết thì qua kết nối ghi: thiếu phạm vi nghĩa là "yêu cầu cũ, không so",
+- **Lệnh đã duyệt chạy với phần chung của ba bên:** agent lúc này, agent lúc xin, người duyệt (thứ họ có ở cả lúc duyệt lẫn lúc
+  này; người vào từ khách khác: như lúc họ duyệt) (`within_approved`, `Principal::bounded_by`). Vì: lúc duyệt chỉ biết permission
+  endpoint khai; handler còn xét thêm (quyền của role được trao, địa chỉ ngoài, bản ghi của ai), nên xét trên phần chung thì
+  không ai duyệt được việc chính họ bị từ chối. Cần cả bản chụp lúc duyệt: quyền thường trực gồm cả role mà điều kiện (giờ, địa
+  chỉ) lúc đó không cho dùng. Không chọn khai trước ở permission "lệnh này xét cả người gọi": quên khai là hở, mà khai thì
+  chặn cả người duyệt được (tạo tài khoản dịch vụ không trao gì). Phần chung không viết được bằng grant thì bỏ (phía chặt), vd
+  `own` của agent với một nhánh của người duyệt.
+- **Luật không phải permission thì hỏi riêng từng người đứng sau lệnh** ("của mình", "không tự làm cho chính mình", "chỉ người
+  của chính khách", bản ghi được chia sẻ cho ai): `Principal::behind` / `each_behind` / `refusal_about` (agent, rồi người
+  duyệt, mỗi người với quyền của riêng họ). Vì: phần chung không trả lời được loại luật này; agent tới file vì là chủ, người
+  duyệt tới vì có `files.manage` thì cả hai đều được, dù không có quyền nào chung. `check_on` / `require_on` / `scope_on` /
+  `access_on` của kernel tự hỏi cả hai. Dùng ở `auth` (`require_home_account`, rào khách con, `role::behind`) và `files`
+  (`visible`). Giới hạn: job do lệnh đó tạo ra mang phần chung và role chung; bản ghi chia sẻ thẳng cho chủ agent thì job vẫn
+  tới được (chưa lệnh chờ duyệt nào trong repo đi đường này).
+- **403 của lệnh đã duyệt nói đúng ai thiếu, và không giữ theo `Idempotency-Key`:** thứ agent có lúc này mà phần chung không có →
+  `kernel.approval_too_narrow` (agent có thêm quyền sau lúc xin, hay người duyệt thiếu); còn lại giữ câu của handler. Nhận ra
+  bằng tham số `permission` của lỗi (một hay nhiều tên), hay lý do `BEYOND_CALLER` khi lỗi không nêu permission. Lượt duyệt
+  đã dùng, agent xin lại được bằng cùng key. Vì: agent đọc "bạn thiếu quyền" trong khi nó có thì đi xin quyền vô ích; người khác
+  duyệt là được, nên lời từ chối không phải câu cuối.
+- **Xét duyệt đọc bản vừa commit:** yêu cầu và phạm vi của agent đọc cùng một câu, lúc quyết thì qua kết nối ghi: thiếu phạm vi nghĩa là "yêu cầu cũ, không so",
   nên đọc riêng trên bản sao trễ sẽ nới quyền người duyệt. Cây tổ chức lúc quyết, lúc dùng lượt duyệt và lúc
   cắt quyền của agent theo phạm vi lúc xin cũng đọc bản vừa commit.
 - **Lúc agent dùng lượt duyệt, người duyệt phải vẫn còn duyệt được lệnh đó** (điều phối, 28/12/2026): tài khoản còn hoạt động,

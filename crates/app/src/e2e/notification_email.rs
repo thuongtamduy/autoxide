@@ -119,6 +119,16 @@ async fn upload(app: &TestApp, token: &str, content: &[u8]) -> Uuid {
 }
 
 async fn send(app: &TestApp, token: &str, file: Uuid, key: &str) -> (StatusCode, Value) {
+    send_with(app, token, file, key, None).await
+}
+
+async fn send_with(
+    app: &TestApp,
+    token: &str,
+    file: Uuid,
+    key: &str,
+    approval: Option<&str>,
+) -> (StatusCode, Value) {
     let body = json!({
         "kind": INVOICE.key(),
         "recipient": {"email": "client@example.com"},
@@ -128,13 +138,11 @@ async fn send(app: &TestApp, token: &str, file: Uuid, key: &str) -> (StatusCode,
         "params": {"code": "HD-1"},
         "dedupe_key": key,
     });
-    let answer = app
-        .post("/api/v1/notifications/messages/email")
-        .token(token)
-        .json(body)
-        .send()
-        .await
-        .unwrap();
+    let mut request = app.post("/api/v1/notifications/messages/email").token(token).json(body);
+    if let Some(id) = approval {
+        request = request.header("Autoxide-Approval", id);
+    }
+    let answer = request.send().await.unwrap();
     (answer.status_code(), answer.json())
 }
 
@@ -249,6 +257,52 @@ async fn gioi_han_cua_mail_bao_ngay() {
         assert!(messages(&app, "ada").await.is_empty());
         drain(&app).await;
         assert!(dirs.written().is_empty());
+    })
+    .await
+    .unwrap();
+}
+
+/// Agent gửi kèm file của chủ nó: người duyệt với tới file bằng `files.manage` của họ thì thư đi kèm đúng file (kể cả khi họ không
+/// có `files.upload`); người không với tới file thì không, và câu trả lời nói là người duyệt thiếu.
+#[tokio::test]
+async fn agent_gui_kem_file_theo_quyen_cua_nguoi_duyet() {
+    use autoxide_kernel::access::ActorKind;
+    TestDatabase::run(async |test| {
+        let dirs = Dirs::new();
+        let app = app(test, &dirs).await;
+        let person = |id: u128, permissions: &[&str]| {
+            Principal::new(Uuid::from_u128(id), permissions.iter().map(|name| (*name).to_owned()))
+        };
+        const SEND: [&str; 2] = ["notifications.send", "notifications.send_external"];
+        app.users().set(
+            "robot",
+            person(ADA, &ADA_PERMISSIONS)
+                .via_api_key(Uuid::from_u128(0x70))
+                .with_actor_kind(ActorKind::Agent),
+        );
+        app.users().set("sender", person(0x51, &SEND));
+        app.users().set("keeper", person(0x52, &[&SEND[..], &["files.manage"]].concat()));
+        let file = upload(&app, "ada", b"noi dung hoa don").await;
+        for (approver, sent) in [("sender", 0), ("keeper", 3)] {
+            // Tự gửi được hay không, duyệt cho agent gửi cũng vậy.
+            let (alone, answer) = send(&app, approver, file, &format!("alone-{approver}")).await;
+            assert_eq!(alone.is_success(), sent > 0, "{answer}");
+            drain(&app).await;
+            let before = dirs.written().len();
+            let (status, asked) = send(&app, "robot", file, approver).await;
+            assert_eq!(status, StatusCode::ACCEPTED, "{asked}");
+            let id = asked["data"]["id"].as_str().unwrap();
+            let approve = format!("/api/v1/kernel/approvals/{id}/approve");
+            let decided = app.post(&approve).token(approver).send().await.unwrap();
+            assert_eq!(decided.status_code(), StatusCode::OK, "{}", decided.text());
+            let (status, ran) = send_with(&app, "robot", file, approver, Some(id)).await;
+            assert_eq!(status.is_success(), sent > 0, "{ran}");
+            if sent == 0 {
+                assert_eq!(ran["code"], "kernel.approval_too_narrow", "{ran}");
+            }
+            drain(&app).await;
+            assert_eq!(dirs.written().len() - before, sent, "{approver}");
+        }
     })
     .await
     .unwrap();

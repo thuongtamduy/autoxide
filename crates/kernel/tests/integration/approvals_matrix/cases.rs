@@ -352,7 +352,7 @@ async fn nguoi_duyet_thieu_thu_endpoint_khong_khai() {
         }
         for (answer, reason) in answers.iter().zip(["permission_denied", "org_out_of_scope"]) {
             assert_eq!(answer.0, StatusCode::FORBIDDEN);
-            assert_eq!(answer.1["code"], "kernel.approval_beyond_approver", "{}", answer.1);
+            assert_eq!(answer.1["code"], "kernel.approval_too_narrow", "{}", answer.1);
             assert!(answer.1["detail"].as_str().unwrap().contains(reason), "{}", answer.1);
         }
         assert_eq!(answers[2].0, StatusCode::OK, "{}", answers[2].1);

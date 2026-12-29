@@ -1,6 +1,7 @@
 //! Lệnh của agent đã duyệt không làm được việc mà chính người duyệt không tự làm được: `auth` xét mọi quyền của người gọi (trao
 //! quyền, đụng tài khoản người khác), và các luật "không tự làm cho mình" tính cả người duyệt. Cả SQLite và Postgres.
 
+mod home_account;
 mod own_account;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{OrgId, OrgTree};
@@ -124,11 +125,8 @@ impl Shop {
         ];
         let (through, _, answer) = call_with(&self.app, method, path, &headers, body).await;
         // Người duyệt hẹp hơn agent: nói rõ là họ thiếu, không bảo agent thiếu.
-        if through == StatusCode::FORBIDDEN
-            && !answer["code"].as_str().unwrap().starts_with("auth.")
-        {
-            assert_eq!(answer["code"], "kernel.approval_beyond_approver", "{answer}");
-            assert!(answer["detail"].as_str().unwrap().contains("`auth."), "{answer}");
+        if through == StatusCode::FORBIDDEN {
+            assert_eq!(answer["code"], "kernel.approval_too_narrow", "{answer}");
         }
         (alone, decided.status_code(), through)
     }

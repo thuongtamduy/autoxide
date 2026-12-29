@@ -249,7 +249,9 @@ impl Invitations {
             org_id,
             role_ids: serde_json::to_string(&roles).map_err(Error::internal)?,
             reference: input.reference,
-            invited_by: principal.map(Principal::user_id),
+            // Lúc nhận xét lại quyền của người mời, và người mời tự nhận thì như tự gán role: với lệnh của agent, người đó
+            // là người duyệt, không thì họ duyệt được lời mời cho chính mình bằng quyền tạm.
+            invited_by: principal.map(crate::role::answerable),
             status: "pending".to_owned(),
             expires_at: now + Duration::from_days(self.days),
             accepted_user_id: None,

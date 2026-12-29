@@ -388,6 +388,7 @@ pub(crate) fn target_has_more_permissions() -> Error {
         "This user has permissions that you do not have, so you cannot change their \
          account this way. Ask someone who has all of their permissions.",
     )
+    .with_reason(autoxide_kernel::unstable::access::BEYOND_CALLER)
 }
 
 /// Giá trị cờ "phiên còn sống" trong câu của [`RoleService::session_principal`].

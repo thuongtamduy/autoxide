@@ -15,14 +15,21 @@
   at the root (`require_at_root`) only when both sides do, and an `own` grant only when it is the caller's own; reach over
   the whole tree keeps the other side's `own`. An export or import set up by someone who has since moved
   from the root to a branch reports the narrower access.
-- An AI agent's approved command runs with no more than the person who approved it may do: every check it makes as it
-  runs (what a role it gives holds, a second permission) counts them too. When they hold less than it needs, it answers
-  403 `kernel.approval_beyond_approver`, does nothing, and the agent asks again (the same `Idempotency-Key` works). It
-  also runs with no permission the agent did not have when it asked, and stays inside the unit its API key was bound to
-  then.
-- `CommandApproval::from_outside`: the approver came in from another tenant (delegation, support, platform staff).
-- A tenant's guardrail for a child tenant set by an AI agent is approved by someone of that tenant. A file only its owner
-  may handle with `files.upload` is handled by an agent only when the owner, or someone with `files.manage`, approved.
+- An AI agent's approved command runs with no more than the person who approved it may do, both as they decided and now:
+  every check it makes as it runs (what a role it gives holds, a second permission, a record shared with one of them, "someone
+  of this tenant") is asked of them too. It also runs with no permission, role or shared record the agent did not have when it
+  asked, and stays inside the unit its API key was bound to then. When the agent holds now what falls outside, the answer is
+  403 `kernel.approval_too_narrow` and nothing is done. A 403 of an approved command is not kept for its
+  `Idempotency-Key`: the agent asks again with the same one.
+- Inviting people, vouching for a SCIM group member and setting a tenant's guardrail for a child tenant are approved by someone
+  of that tenant. A file is handled by an agent when its owner approved, or someone who may handle it with
+  `files.manage`.
+- `invited_by` of an invitation an AI agent sent is the person who approved it: their permissions count again when it is
+  accepted.
+- `Principal::behind`, `each_behind` and `refusal_about` (feature `unstable`): ask a rule that is not a permission of the
+  agent and of the person who approved its command. `BEYOND_CALLER`: the reason of a 403 that means "you hold less than
+  this needs" and names no permission; `auth.role_beyond_you` and `auth.target_has_more_permissions` carry it
+  (`reason`: `beyond_caller`).
 - The rules of module `auth` about one's own account (lasting roles from a temporary one, its activation rule, memberships with
   conditions, support access for oneself) also count the person who approved the agent's command.
 - A request of platform staff to enter a tenant (`auth.support_access`): someone who holds

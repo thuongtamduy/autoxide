@@ -316,7 +316,7 @@ pub(crate) async fn restricted_holder<H: Handle<Access = InTenant>>(
     connection: &H,
     users: &std::collections::BTreeSet<Uuid>,
     role_id: Uuid,
-) -> Result<bool, Error> {
+) -> Result<Option<Uuid>, Error> {
     for user_id in users {
         let holds = holds_conditions(connection, *user_id).await?
             && connection
@@ -326,10 +326,10 @@ pub(crate) async fn restricted_holder<H: Handle<Access = InTenant>>(
                 .exists()
                 .await?;
         if holds {
-            return Ok(true);
+            return Ok(Some(*user_id));
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 #[cfg(test)]
