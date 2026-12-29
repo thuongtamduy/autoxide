@@ -1328,7 +1328,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   bằng tham số `permission` của lỗi (một hay nhiều tên), hay lý do `BEYOND_CALLER` khi lỗi không nêu permission. Lượt duyệt
   đã dùng, agent xin lại được bằng cùng key. Vì: agent đọc "bạn thiếu quyền" trong khi nó có thì đi xin quyền vô ích; người khác
   duyệt là được, nên lời từ chối không phải câu cuối.
-  Yêu cầu và phạm vi của agent đọc cùng một câu, lúc quyết thì qua kết nối ghi: thiếu phạm vi nghĩa là "yêu cầu cũ, không so",
+- **Xét duyệt đọc bản vừa commit:** yêu cầu và phạm vi của agent đọc cùng một câu, lúc quyết thì qua kết nối ghi: thiếu phạm vi nghĩa là "yêu cầu cũ, không so",
   nên đọc riêng trên bản sao trễ sẽ nới quyền người duyệt. Cây tổ chức lúc quyết, lúc dùng lượt duyệt và lúc
   cắt quyền của agent theo phạm vi lúc xin cũng đọc bản vừa commit.
 - **Lúc agent dùng lượt duyệt, người duyệt phải vẫn còn duyệt được lệnh đó** (điều phối, 28/12/2026): tài khoản còn hoạt động,
