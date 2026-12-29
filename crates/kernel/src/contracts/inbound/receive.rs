@@ -55,7 +55,8 @@ pub(crate) fn hook_routes(
             documented(utoipa_axum::routes!(receive_webhook_get), &hook, &tail, "receive_get");
         routes = routes.merge(get);
     }
-    let mut routes = Routes::from_router(routes).body_limit(webhook.max_bytes).no_store();
+    let routes = Routes::from_router(routes).body_limit(webhook.max_bytes).no_store();
+    let mut routes = routes.tenant_in_address();
     if webhook.while_read_only {
         routes = routes.allowed_while_read_only();
     }
@@ -214,7 +215,7 @@ impl Hook {
         };
         self.count(&tenant, client).await?;
         exemption.iter_mut().for_each(Exemption::settle);
-        // Lớp chặn theo gói của route không biết khách (request không nêu): hỏi ở đây.
+        // Lớp chặn theo gói của route bỏ qua webhook (`Routes::tenant_in_address`): hỏi ở đây.
         let entitlements = self.webhooks.directory().entitlements();
         match entitlements.require_module(tenant.id(), self.module).await {
             Err(error) if error.kind() == ErrorKind::Forbidden => blocked = Some(error),

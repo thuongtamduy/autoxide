@@ -191,9 +191,12 @@ async fn send_from(
 }
 
 async fn send(app: &TestApp, path: &str, secret: &str, body: Value) -> (u16, String) {
-    let answer = send_from(app, "203.0.113.7", path, secret, body, &[]).await;
+    code_or_text(&send_from(app, "203.0.113.7", path, secret, body, &[]).await)
+}
+
+fn code_or_text(answer: &TestResponse) -> (u16, String) {
     if answer.header_all("content-type") == ["application/problem+json"] {
-        code(&answer)
+        code(answer)
     } else {
         (answer.status_code().as_u16(), answer.text())
     }
@@ -286,6 +289,39 @@ async fn moi_khach_mot_bo_dem() {
     .unwrap();
 }
 
+/// Một đợt thông báo thật gửi cùng lúc, khi máy chủ phải hỏi lại database khách nào: không cái nào bị trần chung chặn, dù nhà cung
+/// cấp gọi qua tên miền nào.
+#[tokio::test]
+async fn dot_thong_bao_that_cho_database_khong_bi_tran_chung_chan() {
+    TestDatabase::run(async |test| {
+        let (mart, plans) = (Mart::default(), FakePlans::default());
+        let builder = steady(builder(test, &mart)).plans(&plans).domain("a", "shop.test");
+        let app = builder.build().await.unwrap();
+        let a = app.tenant("a").await.unwrap();
+        mart.sign_for(&a, "s");
+        let sales = path_of(&app, &a, &SALES).await;
+        for host in ["", "api.platform.test", "shop.test"] {
+            let hosts: &[(&str, &str)] = if host.is_empty() { &[] } else { &[("host", host)] };
+            // Mỗi request tự xoá bản nhớ ngay trước khi chạy: request nào cũng phải chờ database. `join_all` chạy lượt đầu của mọi
+            // request rồi mới chạy tiếp cái đầu tiên, nên cả đợt cùng chờ, dù máy nhanh hay chậm.
+            let sent = (0..200).map(|index| {
+                let (app, a, sales) = (&app, &a, &sales);
+                async move {
+                    app.registry().invalidate(a.id());
+                    app.registry().invalidate_domain("shop.test");
+                    let body = json!({"id": format!("{host}-{index}")});
+                    code_or_text(&send_from(app, "203.0.113.7", sales, "s", body, hosts).await)
+                }
+            });
+            let answers = futures_util::future::join_all(sent).await;
+            let refused = answers.iter().filter(|answer| **answer != received()).count();
+            assert_eq!(refused, 0, "host `{host}`: {:?}", answers.last());
+        }
+    })
+    .await
+    .unwrap();
+}
+
 /// Ai có một địa chỉ thật cũng không gửi được không giới hạn: vượt trần của webhook, hay khách đang bảo trì, thì trần chung theo
 /// địa chỉ gọi lại áp dụng. Nhiều thông báo thật gửi cùng lúc thì không bị nó chặn.
 #[tokio::test]
@@ -296,8 +332,6 @@ async fn dia_chi_that_khong_phai_duong_vuot_tran() {
         let a = app.tenant("a").await.unwrap();
         mart.sign_for(&a, "s");
         let (sales, polite) = (path_of(&app, &a, &SALES).await, path_of(&app, &a, &POLITE).await);
-        // Bản nhớ của khách vừa hết hạn: cả đợt cùng chờ database mở khách, và lúc chờ vẫn không bị tính vào trần chung.
-        app.registry().invalidate(a.id());
         let sent = (0..200).map(|index| send(&app, &sales, "s", json!({"id": index.to_string()})));
         for answer in futures_util::future::join_all(sent).await {
             assert_eq!(answer, received());

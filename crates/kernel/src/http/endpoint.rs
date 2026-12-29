@@ -368,6 +368,13 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         self
     }
 
+    /// The address of these routes names their tenant and the handlers check its plan: the plan layer leaves them alone.
+    #[must_use]
+    pub(crate) fn tenant_in_address(mut self) -> Self {
+        self.record(RouteMarks { tenant_in_address: true, ..RouteMarks::default() });
+        self
+    }
+
     /// Every response of the routes added so far — errors included, also those raised before the handler (sign-in,
     /// permission, unknown query parameter, rate and size limits) and idempotent replays — carries
     /// `Cache-Control: no-store`: no proxy or browser keeps it, and the idempotency layer keeps no success or redirect

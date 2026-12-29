@@ -303,14 +303,14 @@ pub fn build(
         if let Some(marks) = marks.get(name) {
             let prefix = format!("{API_PREFIX}/{name}");
             marked.add(&prefix, &routes.get_openapi().paths, marks);
-            // Route chạy cả khi khách chỉ đọc, hay chỉ đọc dù là `POST`: gắn dấu lên request TRƯỚC mọi lớp hỏi khách (thêm sau cùng = chạy trước),
+            // Route chạy cả khi khách chỉ đọc, chỉ đọc dù là `POST`, hay có khách nằm trong địa chỉ: gắn dấu lên request TRƯỚC mọi lớp hỏi khách (thêm sau cùng = chạy trước),
             // vì lớp gói và chỗ giải khách của request đều đọc nó. Trước `clone` cho GraphQL và đồng bộ.
             let mut own = route_marks::Marked::default();
             own.add(&prefix, &routes.get_openapi().paths, marks);
-            if own.any_while_read_only() {
+            if own.any_on_requests() {
                 let own = Arc::new(own);
                 routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {
-                    route_marks::allow_while_read_only(own.clone(), request, next)
+                    route_marks::mark_request(own.clone(), request, next)
                 }));
             }
         }

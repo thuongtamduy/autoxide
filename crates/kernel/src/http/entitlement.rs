@@ -19,7 +19,8 @@
 //! a sync batch and each GraphQL field goes through these layers itself and counts as one request. The request's tenant
 //! for the plan checks is resolved with the same extractor the handlers use (the result is cached in the
 //! request, so handlers do not resolve it again). If it cannot be resolved (a public route without a
-//! tenant...), the request passes through: the handler returns its own error.
+//! tenant...), the request passes through: the handler returns its own error. So does a request to an inbound webhook, whose
+//! address names its tenant: its handler checks that tenant's plan.
 
 use axum::extract::Request;
 use axum::http::Method;
@@ -41,7 +42,10 @@ pub(crate) async fn gate(
     request: Request,
     next: Next,
 ) -> Response {
-    if !entitlements.is_enforced() {
+    // Webhook nhận vào: khách nằm trong địa chỉ, không phải khách theo `Host`, và handler tự hỏi gói của khách đó. Giải khách ở
+    // đây còn có thể chờ database, trong lúc request vẫn bị trần chung theo địa chỉ gọi đếm: một đợt thông báo thật bị 429.
+    let own_tenant = request.extensions().get::<super::route_marks::TenantInAddress>().is_some();
+    if own_tenant || !entitlements.is_enforced() {
         return next.run(request).await;
     }
     let (mut parts, body) = request.into_parts();
