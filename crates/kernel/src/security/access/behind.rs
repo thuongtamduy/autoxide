@@ -28,10 +28,15 @@ struct People {
 }
 
 impl Principal {
-    /// Marks an agent's command a person approved (the approval layer, after the approver re-confirmed): the
-    /// command's own [`require_fresh`](Self::require_fresh) lets the agent's credential through.
+    /// Marks an agent's command a person approved (the approval layer, after the approver re-confirmed): nothing asks the
+    /// agent's credential to re-confirm, neither [`require_fresh`](Self::require_fresh) nor a sensitive permission. Which
+    /// permissions the tenant marked as sensitive stays known.
+    //
+    // Client OAuth mang chính sách xác nhận lại của khách mà không bao giờ xác nhận được: còn hỏi thì lệnh đã duyệt vẫn bị từ
+    // chối, xin lại bao nhiêu lần cũng vậy.
     #[must_use]
     pub(crate) fn approved_by_person(mut self, approval: CommandApproval) -> Self {
+        self.step_up = self.step_up.map(super::StepUp::not_enforced);
         self.approved = Some(Arc::new(Approved { approval, people: None }));
         self
     }
@@ -40,7 +45,7 @@ impl Principal {
     /// agent resending the command, could already do when it asked) and `approver`.
     #[must_use]
     pub(crate) fn approved_between(
-        mut self,
+        self,
         approval: CommandApproval,
         now: Principal,
         agent: Principal,
@@ -48,9 +53,10 @@ impl Principal {
     ) -> Self {
         let [now, agent, approver] =
             [now, agent, approver].map(|who| who.approved_by_person(approval.clone()));
-        self.approved =
+        let mut both = self.approved_by_person(approval.clone());
+        both.approved =
             Some(Arc::new(Approved { approval, people: Some(People { now, agent, approver }) }));
-        self
+        both
     }
 
     /// For an approved command of an AI agent, the agent as it may act now, without the limits of the approval: a rule the

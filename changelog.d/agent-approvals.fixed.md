@@ -10,3 +10,7 @@
   they always refused.
 - OpenAPI: the `409` of every command that waits for a person names the codes of the approval step
   (`kernel.approval_invalid`, `kernel.approval_approver_revoked`), also where the command documents a `409` of its own.
+- An approved command of an OAuth client runs without asking the client to confirm who it is, like one of an API key: the
+  person who approved it confirmed when they did.
+- Deleting an infected file through an approved command answers 403 `kernel.approval_too_narrow` when the AI agent holds
+  `files.manage` now and did not when it asked, instead of 409 `files.quarantined`.

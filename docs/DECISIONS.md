@@ -1776,7 +1776,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Step-up ("sudo mode", RFC 9470):** permission `destructive` / `money` và permission khách đánh dấu
   (`auth.step_up_permissions`) chỉ dùng khi lần xác thực của phiên còn mới. `auth.step_up` = `true` | `multi_factor` |
   `false`. API key và job không bị hỏi khi DÙNG permission đó: key do người đã xác nhận tạo, việc nhạy cảm của agent
-  đi đường duyệt.
+  đi đường duyệt. Client OAuth bị hỏi (không bao giờ xác nhận được), trừ trong lệnh đã có người duyệt: người duyệt đã xác
+  nhận thay, nên lệnh đã duyệt chạy như nhau với API key và client OAuth.
 - **Việc service đòi xác nhận riêng (`Principal::require_fresh`) từ chối API key và client OAuth** (403
   `step_up_not_delegable`, kể cả job chúng bắt đầu và khi khách tắt step-up); lệnh agent đã có người duyệt
   (`x-approval`, người duyệt vừa step-up) thì qua. Job do một người bắt đầu qua khi lúc bắt đầu người đó vừa xác nhận

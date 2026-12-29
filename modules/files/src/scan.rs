@@ -564,13 +564,16 @@ pub(crate) fn ensure_removable(principal: &Principal, file: &FileRow) -> Result<
     if file.scan_status != SCAN_INFECTED {
         return Ok(());
     }
-    if !principal.has(&FILES_MANAGE) {
-        return Err(Error::conflict(
+    principal.ask(|who| {
+        if who.has(&FILES_MANAGE) {
+            return Ok(());
+        }
+        Err(Error::conflict(
             "files.quarantined",
             "File `{id}` contains a virus and is quarantined: only someone with `files.manage` can delete it.",
         )
-        .with_param("id", file.id));
-    }
+        .with_param("id", file.id))
+    })?;
     // Cả file của chính mình: xoá được là nhờ `files.manage`, nên cũng phải xác nhận lại khi quyền đó nhạy cảm.
     principal.require(&FILES_MANAGE)
 }

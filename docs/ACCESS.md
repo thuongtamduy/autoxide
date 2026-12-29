@@ -143,8 +143,8 @@ to give the role with lasting permissions, not an activated eligible role (403 `
 
 Tenant settings (`PUT /api/v1/kernel/settings/{name}`, `kernel.settings.manage` at the root): `auth.step_up` =
 `true` (default) / `multi_factor` (needs `acr = mfa`, TOTP or passkey) / `false` (nobody is asked;
-OAuth clients may then use the `destructive`, `money` and tenant-marked permissions, which they cannot while it is on,
-but still none of the actions the service asks for explicitly, above); `auth.step_up_permissions` = extra permissions. **API keys
+OAuth clients may then use the `destructive`, `money` and tenant-marked permissions, which they cannot while it is on
+except in a command a person approved, but still none of the actions the service asks for explicitly, above); `auth.step_up_permissions` = extra permissions. **API keys
 are never asked**: sensitive agent work goes through approval; keep `kernel.settings.manage` off keys. With
 `auth.api_keys.require_approval` on, a key made by a holder of `auth.api_keys.approve` works at once only if their
 session would pass step-up.
