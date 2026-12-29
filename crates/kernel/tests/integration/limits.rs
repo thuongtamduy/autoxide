@@ -444,11 +444,7 @@ async fn danh_sach_khach_khong_tang_cau_sql_theo_so_khach_co_muc() {
             expand_five, expand_two,
             "expand: {expand_two} câu cho 2 khách, {expand_five} cho 5"
         );
-        let expected = [
-            ("acme", json!(3), 3),
-            ("b1", json!(30), 3),
-            ("b2", json!(9), 8),
-        ];
+        let expected = [("acme", json!(3), 3), ("b1", json!(30), 3), ("b2", json!(9), 8)];
         for tenant in body["data"].as_array().unwrap() {
             let usage = &tenant["expanded"]["usage"];
             let Some((_, max, used)) = expected.iter().find(|(slug, ..)| tenant["slug"] == *slug)

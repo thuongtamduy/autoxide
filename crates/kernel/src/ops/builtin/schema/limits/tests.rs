@@ -1,5 +1,5 @@
 // Nâng cấp từ bản còn gói (0.9.x): từ chối khi gói đang áp cho khách giữ lại module hay tính năng (không đổi gì), đổi mức
-// của gói sang hạn mức mà khách nào chịu mức nào vẫn đúng như cũ, và lùi lại không gỡ hạn mức nào. Cả SQLite và Postgres.
+// của gói sang hạn mức mà khách nào chịu mức nào vẫn đúng như cũ (chỗ không biết mức cũ thì cũng từ chối), và lùi lại không gỡ hạn mức nào. Cả SQLite và Postgres.
 
 use super::*;
 use crate::database::Database;
@@ -147,12 +147,12 @@ async fn doi_muc_cua_goi_sang_han_muc() {
                 tenant(5, "deleted", None),
                 tenant(6, "merged", None),
                 tenant(7, "active", Some(6)),
-                old_plan(50, true, ALL, r#"{"a.x": 5, "a.y": 7}"#),
-                old_plan(51, false, ALL, r#"{"a.x": 3, "a.z": 0}"#),
+                old_plan(50, true, ALL, r#"{"auth.members": 5, "organizations.units.team": 7}"#),
+                old_plan(51, false, ALL, r#"{"auth.members": 3, "notes.notes": 0}"#),
                 // Không khách nào phục vụ được ở gói này: nó giữ lại module cũng không cản nâng cấp.
-                old_plan(52, false, ["[]", "[]"], r#"{"a.x": 1}"#),
-                assign(1, 51, r#"{"a.z": 9}"#),
-                assign(2, 50, r#"{"a.y": null}"#),
+                old_plan(52, false, ["[]", "[]"], r#"{"auth.members": 1}"#),
+                assign(1, 51, r#"{"notes.notes": 9}"#),
+                assign(2, 50, r#"{"organizations.units.team": null}"#),
                 assign(3, 50, "{}"),
                 assign(5, 52, "{}"),
                 assign(6, 51, "{}"),
@@ -162,12 +162,21 @@ async fn doi_muc_cua_goi_sang_han_muc() {
         migrator.up(&database).await.unwrap();
         let json = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
         let mut expected = vec![
-            (DEFAULT_TENANT.as_uuid(), json(r#"{"a.x": 5, "a.y": 7}"#)),
-            // Gói 51 thay hẳn gói mặc định: `a.y` không giới hạn, `a.z` theo mức riêng.
-            (id(1), json(r#"{"a.x": 3, "a.y": null, "a.z": 9}"#)),
-            (id(2), json(r#"{"a.y": null}"#)),
+            (
+                DEFAULT_TENANT.as_uuid(),
+                json(r#"{"auth.members": 5, "organizations.units.team": 7}"#),
+            ),
+            // Gói 51 thay hẳn gói mặc định: `organizations.units.team` không giới hạn, `notes.notes` theo mức riêng.
+            (
+                id(1),
+                json(r#"{"auth.members": 3, "organizations.units.team": null, "notes.notes": 9}"#),
+            ),
+            (id(2), json(r#"{"organizations.units.team": null}"#)),
             // Đã gộp, nhưng sandbox còn sống của nó (7) theo mức của nó.
-            (id(6), json(r#"{"a.x": 3, "a.y": null, "a.z": 0}"#)),
+            (
+                id(6),
+                json(r#"{"auth.members": 3, "organizations.units.team": null, "notes.notes": 0}"#),
+            ),
         ];
         expected.sort_by_key(|(id, _)| *id);
         assert_eq!(levels(&database).await, expected);
@@ -230,7 +239,7 @@ async fn tu_choi_khi_goi_giu_lai_module_hay_tinh_nang() {
                 tenant(2, "active", Some(1)),
                 tenant(3, "active", None),
                 old_plan(50, true, ["[\"*\"]", "[\"auth.scim\"]"], "{}"),
-                old_plan(51, false, ["[\"notes\"]", "[\"*\"]"], r#"{"a.x": 3}"#),
+                old_plan(51, false, ["[\"notes\"]", "[\"*\"]"], r#"{"auth.members": 3}"#),
                 assign(1, 51, "{}"),
             ],
         )
@@ -263,7 +272,7 @@ async fn tu_choi_khi_goi_giu_lai_module_hay_tinh_nang() {
         )
         .await;
         migrator.up(&database).await.unwrap();
-        assert_eq!(levels(&database).await, [(id(1), serde_json::json!({"a.x": 3}))]);
+        assert_eq!(levels(&database).await, [(id(1), serde_json::json!({"auth.members": 3}))]);
         database.close().await.unwrap();
     })
     .await
@@ -289,6 +298,148 @@ async fn don_job_bao_tri_ten_cu() {
         migrator.up(&database).await.unwrap();
         let left: Vec<(String,)> = rows(&database, "SELECT kind FROM kernel_jobs").await;
         assert_eq!(left, [("kernel.other".to_owned(),)]);
+        database.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+// Mức thật sự áp cho khách sau nâng cấp, đọc bằng đúng dịch vụ hạn mức của bản mới.
+async fn applied(database: &Database, tenant: u128) -> Levels {
+    crate::db::register_control_plane(["kernel_tenant_limits", "kernel_tenants"]);
+    let (catalog, _) = crate::entitlement::EntitlementCatalog::build(vec![]);
+    let service = crate::entitlement::provider::LimitService::new(
+        crate::tenancy::DatabaseRegistry::single(database.clone()),
+        catalog,
+        crate::event::Outbox::of_kernel(),
+        std::time::Duration::ZERO,
+        std::sync::Weak::new(),
+    );
+    let tenant = crate::tenancy::TenantId::from_uuid(id(tenant));
+    service.snapshot(tenant).await.unwrap().limits.clone().into_iter().collect()
+}
+
+fn wanted(levels: &[(&str, Option<i64>)]) -> Levels {
+    levels.iter().map(|(key, level)| ((*key).to_owned(), *level)).collect()
+}
+
+fn sandbox(n: u128) -> Write {
+    format!("UPDATE kernel_tenants SET kind = 'sandbox' WHERE slug = 't{n}'").as_str().into()
+}
+
+// Hạn mức có mặc định của máy chủ: "không đặt" khác "không giới hạn". Sandbox: ghi đúng mặc định cũ (1). Mức nằm ở cấu hình
+// hay của module ở repo riêng: migration không biết nên từ chối, nêu gói và khoá; đặt mức rõ ràng thì chạy.
+#[tokio::test]
+async fn khong_go_muc_mac_dinh_cua_may_chu() {
+    TestDatabase::run(async |test| {
+        let (database, migrator) = before(test).await;
+        let default = r#"{"kernel.sandboxes": 3, "kernel.api_rate_per_minute": 600, "mail.rate_per_hour": 500,
+                          "mail.rate_per_minute": 50, "shop.orders": 9, "auth.membership": 4, "files.storage_bytes": 7}"#;
+        sql(
+            &database,
+            [
+                tenant(1, "active", None),
+                tenant(2, "active", None),
+                old_plan(50, true, ALL, default),
+                old_plan(51, false, ALL, r#"{"auth.members": 5}"#),
+                // Gói không khách nào dùng: không cản.
+                old_plan(52, false, ALL, "{}"),
+                assign(1, 51, r#"{"mail.rate_per_minute": 20}"#),
+                assign(2, 50, "{}"),
+            ],
+        )
+        .await;
+        let text = format!("{:?}", migrator.up(&database).await.unwrap_err());
+        for key in ["kernel.api_rate_per_minute", "mail.rate_per_hour", "shop.orders", "auth.membership"] {
+            assert!(text.contains(&format!("plan51: {key}")), "{key}: {text}");
+        }
+        for key in ["kernel.sandboxes", "mail.rate_per_minute", "files.storage_bytes", "plan50", "plan52"] {
+            assert!(!text.contains(key), "{key}: {text}");
+        }
+        let plans: Vec<(i64,)> = rows(&database, "SELECT COUNT(*) FROM kernel_plans").await;
+        assert_eq!(plans, [(3,)]);
+
+        let explicit = r#"{"auth.members": 5, "kernel.api_rate_per_minute": 300, "mail.rate_per_hour": null,
+                           "shop.orders": 2, "auth.membership": 1}"#;
+        sql(
+            &database,
+            [Write {
+                sql: "UPDATE kernel_plans SET limits = :limits WHERE code = 'plan51'".to_owned(),
+                texts: vec![("limits", explicit.to_owned())],
+                ..Write::default()
+            }],
+        )
+        .await;
+        migrator.up(&database).await.unwrap();
+        let expected = wanted(&[
+            ("auth.members", Some(5)),
+            ("auth.membership", Some(1)),
+            ("files.storage_bytes", None),
+            ("kernel.api_rate_per_minute", Some(300)),
+            ("kernel.sandboxes", Some(1)),
+            ("mail.rate_per_hour", None),
+            ("mail.rate_per_minute", Some(20)),
+            ("shop.orders", Some(2)),
+        ]);
+        assert_eq!(applied(&database, 1).await, expected);
+        assert_eq!(applied(&database, 2).await, serde_json::from_str::<Levels>(default).unwrap());
+        database.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+// Sandbox có gói riêng giữ đúng mức của gói đó, không rơi về mức của khách gốc, kể cả khi không còn mức riêng nào để ghi.
+#[tokio::test]
+async fn sandbox_co_goi_rieng_khong_theo_khach_goc() {
+    TestDatabase::run(async |test| {
+        let (database, migrator) = before(test).await;
+        sql(
+            &database,
+            [
+                tenant(1, "active", None),
+                tenant(2, "active", Some(1)),
+                tenant(3, "active", Some(1)),
+                sandbox(2),
+                sandbox(3),
+                old_plan(50, true, ALL, r#"{"auth.members": 2}"#),
+                old_plan(51, false, ALL, r#"{"auth.members": 100}"#),
+                assign(1, 51, "{}"),
+                assign(2, 50, "{}"),
+            ],
+        )
+        .await;
+        migrator.up(&database).await.unwrap();
+        assert_eq!(applied(&database, 1).await, wanted(&[("auth.members", Some(100))]));
+        assert_eq!(applied(&database, 2).await, wanted(&[("auth.members", Some(2))]));
+        // Không có gói riêng: theo khách gốc.
+        assert_eq!(applied(&database, 3).await, wanted(&[("auth.members", Some(100))]));
+        database.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn sandbox_o_goi_khong_muc_khong_theo_khach_goc() {
+    TestDatabase::run(async |test| {
+        let (database, migrator) = before(test).await;
+        sql(
+            &database,
+            [
+                tenant(1, "active", None),
+                tenant(2, "active", Some(1)),
+                sandbox(2),
+                old_plan(51, false, ALL, r#"{"auth.members": 3}"#),
+                old_plan(52, false, ALL, "{}"),
+                assign(1, 51, "{}"),
+                assign(2, 52, "{}"),
+            ],
+        )
+        .await;
+        migrator.up(&database).await.unwrap();
+        assert_eq!(applied(&database, 1).await, wanted(&[("auth.members", Some(3))]));
+        assert_eq!(applied(&database, 2).await, wanted(&[]));
         database.close().await.unwrap();
     })
     .await

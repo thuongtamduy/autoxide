@@ -2994,9 +2994,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   dòng cùng bảng `kernel_tenant_limits`, nên không cần khái niệm nào ngoài "mức".
 - **Đặt hạn mức cần người duyệt khi agent gọi**, cả hai lệnh `PUT` (29/12/2026, do AI chọn): lệnh thay cả bộ mức, `{}` là gỡ hết.
 - **Nâng cấp từ 0.9.x không tự bật lại thứ gói đang tắt** (29/12/2026, do AI chọn): migration `kernel` gập gói thành mức theo
-  khách, nhưng dừng trước khi đổi gì nếu gói của một khách đang hoạt động thiếu module hay tính năng.
+  khách, nhưng dừng trước khi đổi gì nếu gói đang áp cho một khách (kể cả khách tạm khoá) thiếu module hay tính năng, hay
+  thiếu mức của một hạn mức mà gói mặc định có và mặc định thật nằm ngoài tầm biết của migration (cấu hình máy chủ, module
+  ở repo riêng).
   Vì: bật lại ngầm thì API key / token SCIM đã cấp dùng lại được và job của module tắt chạy, có khi vì khách chưa trả
-  tiền; máy không biết lý do, người vận hành phải chọn (tạm khoá khách hay mở gói) khi còn bản cũ.
+  tiền; máy không biết lý do, người vận hành phải chọn (tạm khoá khách hay mở gói) khi còn bản cũ. Ghi "không
+  giới hạn" vào chỗ thiếu mức thì gỡ trần gửi thư, trần gọi API của khách đó.
 - **Chỉ nhân sự khách nền tảng quản lý khách và hạn mức** (`require_platform`), vì admin khách nào cũng có mọi permission.
   `contribute::<dyn TenantSeed>` phải idempotent (tạo khách chạy lại được).
 - **`auth.user_deleted` luôn tới module đăng ký đúng tên đó**, kể cả khách chỉ đọc hay module bị máy chủ tắt, thử lại
@@ -3430,7 +3433,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
     khác vốn giữ file từ trước và lệnh vừa mất không nêu đích danh. Chỉ `show` mở lại. Audit: mỗi bản ghi đổi dấu ẩn
     một event, nêu file có bị giữ lại không.
   - Thùng rác của bản ghi là `hide` / `show`, không phải `Removed`: khôi phục thì file như cũ.
-  - Bên nghe `Removed` đánh dấu `allowed_while_read_only`: bản ghi đã xoá rồi, event bị bỏ qua thì không giao lại.
+  - Bên nghe `Removed` chạy cả khi khách chỉ đọc (event không bị chỉ đọc chặn).
   Giới hạn: event thôi công khai khi xoá tài khoản có tên file (như `files.file_deleted`). CDN giữ bản cũ tối đa
   `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` + 5 phút (core không gọi API xoá cache của nhà cung cấp nào); link tải ký sẵn
   chạy tới hết hạn (mặc định 300 giây), như nhau ở ổ đĩa và S3. `files` không biết bản ghi khác có đang công khai hay

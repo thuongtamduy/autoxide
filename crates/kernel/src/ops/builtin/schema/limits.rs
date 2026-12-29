@@ -13,7 +13,8 @@ use crate::tenancy::DEFAULT_TENANT;
 use crate::time::Timestamp;
 
 /// Replaces `kernel_plans` and `kernel_tenant_plans` with `kernel_tenant_limits` (a tenant's own levels; the platform
-/// tenant's row: the default levels). Refuses to run while a plan in use keeps a module or a feature from its tenants.
+/// tenant's row: the default levels). Refuses to run while a plan in use keeps a module or a feature from its tenants, or
+/// leaves a limit to a default this migration cannot see.
 pub(crate) struct TenantLimits;
 
 impl Migration for TenantLimits {
@@ -23,7 +24,7 @@ impl Migration for TenantLimits {
 
     fn up(&self, plan: &mut Plan) {
         // Kiểm trước, cùng transaction với phần còn lại: từ chối thì database còn nguyên, bản cũ chạy tiếp được.
-        plan.data(RefuseWithheld);
+        plan.data(RefuseUnclear);
         plan.create_table(
             Table::new("kernel_tenant_limits")
                 .column(schema::pk_uuid("id"))
@@ -48,6 +49,31 @@ impl Migration for TenantLimits {
 }
 
 type Levels = BTreeMap<String, Option<i64>>;
+
+/// Limits that do not limit a tenant without a level: `null` says the same. Any other limit may have a default of its own
+/// (server configuration, another module), which `null` would lift.
+const UNLIMITED_WITHOUT_LEVEL: [&str; 6] = [
+    "auth.members",
+    "files.storage_bytes",
+    "kernel.api_requests",
+    "notes.notes",
+    "organizations.units",
+    "webhooks.endpoints",
+];
+
+/// What a tenant on a plan without a level for `key` had, as a level: `None` when this migration cannot know it.
+fn without_level(key: &str) -> Option<Option<i64>> {
+    // Mặc định của máy chủ viết cứng trong bản 0.9.x: một sandbox.
+    if key == "kernel.sandboxes" {
+        return Some(Some(1));
+    }
+    // `organizations.units.<loại>` theo cùng luật với `organizations.units`.
+    UNLIMITED_WITHOUT_LEVEL
+        .iter()
+        .filter_map(|limit| key.strip_prefix(limit))
+        .any(|rest| rest.is_empty() || rest.starts_with('.'))
+        .then_some(None)
+}
 
 /// A plan as it was stored.
 struct OldPlan {
@@ -132,33 +158,104 @@ impl OldPlans {
     fn default(&self) -> Option<&OldPlan> {
         self.plans.iter().find(|plan| plan.is_default)
     }
-}
 
-/// Stops the upgrade while a plan that applies to a tenant leaves out a module or a feature: after it every module and
-/// feature is on for every tenant, which would run jobs, open pages and accept API keys the operator had switched off. The
-/// operator decides, on the version still installed.
-struct RefuseWithheld;
+    /// The assigned tenants whose levels are kept, each with the tenant it copies: the served ones, and the origin of a
+    /// live sandbox (even a merged one), which a sandbox without levels of its own follows.
+    fn kept(&self) -> BTreeMap<Uuid, Option<Uuid>> {
+        let mut kept: BTreeMap<Uuid, Option<Uuid>> =
+            self.served.iter().filter_map(|(_, origin)| Some(((*origin)?, None))).collect();
+        kept.extend(self.served.iter().copied());
+        kept.retain(|tenant, _| {
+            *tenant != DEFAULT_TENANT.as_uuid() && self.assigned(*tenant).is_some()
+        });
+        kept
+    }
 
-#[async_trait::async_trait]
-impl DataStep for RefuseWithheld {
-    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
-        let old = OldPlans::read(db).await?;
-        let withholding: BTreeSet<&str> = old
-            .served
+    /// The levels of its own that give a tenant on `plan` with `overrides` what it had, over the default levels; `Err`: the
+    /// limits it left to a default this migration does not know.
+    fn own_levels(&self, plan: &OldPlan, overrides: &Levels) -> Result<Levels, Vec<String>> {
+        // Đang ở gói mặc định: chỉ mức riêng là của khách, phần còn lại đi theo mức mặc định.
+        if plan.is_default {
+            return Ok(overrides.clone());
+        }
+        // Gói khác thay HẲN gói mặc định: khoá chỉ gói mặc định có phải ghi rõ, không thì mức mặc định bắt đầu áp cho khách.
+        let mut own = plan.limits.clone();
+        own.extend(overrides.clone());
+        let mut unknown = Vec::new();
+        for key in self.default().into_iter().flat_map(|default| default.limits.keys()) {
+            if own.contains_key(key) {
+                continue;
+            }
+            match without_level(key) {
+                Some(level) => {
+                    own.insert(key.clone(), level);
+                }
+                None => unknown.push(key.clone()),
+            }
+        }
+        if unknown.is_empty() { Ok(own) } else { Err(unknown) }
+    }
+
+    /// The plans that keep a module or a feature from a tenant they apply to.
+    fn withholding(&self) -> BTreeSet<&str> {
+        self.served
             .iter()
-            .filter_map(|(tenant, sandbox_of)| old.applied(*tenant, *sandbox_of))
+            .filter_map(|(tenant, sandbox_of)| self.applied(*tenant, *sandbox_of))
             .filter(|plan| !plan.everything)
             .map(|plan| plan.code.as_str())
-            .collect();
-        if withholding.is_empty() {
+            .collect()
+    }
+
+    /// `plan: limit` for each limit a plan in use leaves to a default this migration does not know.
+    fn unknown_defaults(&self) -> BTreeSet<String> {
+        let mut found = BTreeSet::new();
+        for tenant in self.kept().into_keys() {
+            let Some((plan, overrides)) = self.assigned(tenant) else { continue };
+            if let Err(keys) = self.own_levels(plan, overrides) {
+                found.extend(keys.into_iter().map(|key| format!("{}: {key}", plan.code)));
+            }
+        }
+        found
+    }
+}
+
+/// Stops the upgrade where it would silently give a tenant more than it had; the operator decides, on the version still
+/// installed:
+/// - a plan that applies to a tenant leaves out a module or a feature: after the upgrade every one is on for every tenant,
+///   which would run jobs, open pages and accept API keys the operator had switched off;
+/// - a plan has no level for a limit the default plan has, and the server's own default applied instead: this migration
+///   cannot see that default, and "unlimited" would lift it.
+struct RefuseUnclear;
+
+#[async_trait::async_trait]
+impl DataStep for RefuseUnclear {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        let old = OldPlans::read(db).await?;
+        let mut problems = Vec::new();
+        let withholding = old.withholding();
+        if !withholding.is_empty() {
+            problems.push(format!(
+                "The plans {} keep modules or features from tenants, and this version turns every module and feature on \
+                 for every tenant: suspend the tenants that must not get them (or revoke their API keys and SCIM tokens), \
+                 then set `modules` and `features` of these plans to [\"*\"].",
+                withholding.into_iter().collect::<Vec<_>>().join(", ")
+            ));
+        }
+        let unknown = old.unknown_defaults();
+        if !unknown.is_empty() {
+            problems.push(format!(
+                "These plans have no level for a limit the default plan has, so the server's own default applied to their \
+                 tenants ({}): add the level to `limits` of each plan (a number, or null for no limit).",
+                unknown.into_iter().collect::<Vec<_>>().join("; ")
+            ));
+        }
+        if problems.is_empty() {
             return Ok(());
         }
         Err(Error::internal(format!(
-            "the plans {} keep modules or features from tenants, and this version turns every module and feature on for \
-             every tenant. Nothing was changed: go back to the previous version, suspend the tenants that must not get \
-             them (or revoke their API keys and SCIM tokens), set `modules` and `features` of these plans to [\"*\"], then \
+            "plans cannot be turned into limits yet, and nothing was changed. {} Do this on the previous version, then \
              upgrade again. See \"Limits per tenant instead of plans\" in the upgrade notes",
-            withholding.into_iter().collect::<Vec<_>>().join(", ")
+            problems.join(" ")
         )))
     }
 }
@@ -172,34 +269,22 @@ impl DataStep for PlansToLevels {
     async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
         let old = OldPlans::read(db).await?;
         let mut rows: Vec<(Uuid, Levels)> = Vec::new();
-        let no_levels = Levels::new();
-        let default = old.default();
-        let default_levels = default.map_or(&no_levels, |plan| &plan.limits);
-        rows.push((DEFAULT_TENANT.as_uuid(), default_levels.clone()));
-        // Khách phục vụ được, và khách gốc của một sandbox còn sống (kể cả đã gộp): sandbox chưa có mức riêng theo mức của nó.
-        let kept: BTreeSet<Uuid> = old
-            .served
-            .iter()
-            .flat_map(|(tenant, sandbox_of)| std::iter::once(*tenant).chain(*sandbox_of))
-            .filter(|tenant| *tenant != DEFAULT_TENANT.as_uuid())
-            .collect();
-        for tenant in kept {
+        if let Some(default) = old.default().filter(|plan| !plan.limits.is_empty()) {
+            rows.push((DEFAULT_TENANT.as_uuid(), default.limits.clone()));
+        }
+        for (tenant, sandbox_of) in old.kept() {
             let Some((plan, overrides)) = old.assigned(tenant) else { continue };
-            // Đang ở gói mặc định: chỉ mức riêng là của khách, phần còn lại đi theo mức mặc định. Gói khác thay HẲN gói mặc
-            // định: khoá chỉ gói mặc định có thì ghi rõ "không giới hạn", không thì mức mặc định bắt đầu áp cho khách này.
-            let mut own = Levels::new();
-            if !plan.is_default {
-                own.extend(default_levels.keys().map(|key| (key.clone(), None)));
-                own.extend(plan.limits.clone());
+            // `RefuseUnclear` đã chặn trong cùng transaction; vẫn trả lỗi, không đoán mức.
+            let own = old.own_levels(plan, overrides).map_err(|keys| {
+                Error::internal(format!("no level known for {} of a plan", keys.join(", ")))
+            })?;
+            // Sandbox có gói riêng thì luôn có dòng, dù rỗng: không có dòng nghĩa là theo mức của khách gốc.
+            if !own.is_empty() || sandbox_of.is_some() {
+                rows.push((tenant, own));
             }
-            own.extend(overrides.clone());
-            rows.push((tenant, own));
         }
         let now = Timestamp::now();
         for (tenant, levels) in rows {
-            if levels.is_empty() {
-                continue;
-            }
             // tenant-scope: migration ghi mức của từng khách.
             db.sql(
                 "INSERT INTO kernel_tenant_limits (id, tenant_id, limits, created_at, updated_at) \

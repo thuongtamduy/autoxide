@@ -16,9 +16,8 @@ use crate::tenancy::{OrgId, TenantContext, UnitScope, root_of};
 /// At most this many sources are asked at the same time for one request (each holds a read connection).
 const PARALLEL_SOURCES: usize = 2;
 
-/// One contributed source: its module, its id (`<module>.<name>`), the source.
+/// One contributed source: its id (`<module>.<name>`), the source.
 pub(crate) struct Entry<S: ?Sized> {
-    pub module: &'static str,
     pub id: &'static str,
     pub source: Arc<S>,
 }
@@ -26,7 +25,7 @@ pub(crate) struct Entry<S: ?Sized> {
 // Viết tay thay vì `derive`: `derive(Clone)` đòi `S: Clone`, mà `S` ở đây là `dyn Trait`; clone `Arc` không cần.
 impl<S: ?Sized> Clone for Entry<S> {
     fn clone(&self) -> Self {
-        Entry { module: self.module, id: self.id, source: self.source.clone() }
+        Entry { id: self.id, source: self.source.clone() }
     }
 }
 
@@ -68,7 +67,7 @@ impl<S: ?Sized> Sources<S> {
         if entries.iter().any(|entry| entry.id == id) {
             return Err(Error::internal(format!("{what} `{id}` is registered twice")));
         }
-        entries.push(Entry { module, id, source });
+        entries.push(Entry { id, source });
         Ok(())
     }
 

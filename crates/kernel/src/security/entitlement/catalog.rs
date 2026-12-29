@@ -15,7 +15,6 @@ pub struct CatalogLimit {
 
 #[derive(Default)]
 struct CatalogData {
-    modules: Vec<&'static str>,
     limits: BTreeMap<&'static str, CatalogLimit>,
 }
 
@@ -43,7 +42,6 @@ impl EntitlementCatalog {
         let mut problems = Vec::new();
         let mut data = CatalogData::default();
         for (module, limits) in declared {
-            data.modules.push(module);
             for limit in limits {
                 problems.extend(key_problem(module, limit.key(), "limit"));
                 if data.limits.insert(limit.key(), CatalogLimit { module, limit }).is_some() {
@@ -60,11 +58,6 @@ impl EntitlementCatalog {
         counters: BTreeMap<&'static str, Arc<dyn UsageCounter>>,
     ) {
         let _ = self.late.set(Late { requires, counters });
-    }
-
-    /// Every registered module, in order.
-    pub fn modules(&self) -> &[&'static str] {
-        &self.data.modules
     }
 
     pub fn limits(&self) -> impl Iterator<Item = &CatalogLimit> {

@@ -1,13 +1,22 @@
 - **Limits per tenant instead of plans.** After the upgrade every module and feature is on for every tenant. A migration turns
   plans into limit levels: the default plan's levels become the default ones, and a tenant on another plan keeps exactly the
-  levels it had. When a plan that applies to an active tenant leaves out a module or a feature, the migration stops before it
-  changes anything and names the plans. Then, on the previous version:
+  levels it had. The migration stops before it changes anything, and names the plans, in two cases; fix them on the previous
+  version, then upgrade again.
+
+  **A plan leaves out a module or a feature** and applies to a tenant (a suspended one counts too; a deleted or merged one
+  does not):
   1. for each tenant that must not get what its plan left out (a customer who has not paid, say), suspend it
      (`autoxide tenant suspend <tenant>`), or, when only `auth.api_keys` or `auth.scim` was left out, revoke its API keys and
      SCIM tokens: those issued earlier would work again;
-  2. set `modules` and `features` of the named plans to `["*"]` (`PATCH /api/v1/kernel/plans/{plan}`) and upgrade again.
+  2. set `modules` and `features` of the named plans to `["*"]` (`PATCH /api/v1/kernel/plans/{plan}`).
+
+  **A plan has no level for a limit that the default plan has**, and "no level" does not mean "unlimited" there: the server's
+  configuration decided (`kernel.api_rate_per_minute`, `mail.rate_per_minute`, `mail.rate_per_hour`), or the limit belongs to
+  a module that is not in this repository. Add that level to `limits` of the named plan: a number, or `null` for no limit.
+
   No data of a module that was off is deleted. Its jobs run and its pages answer again; events it missed are not
-  delivered later. A suspended tenant gets every module when it is resumed.
+  delivered later. A suspended tenant gets every module when it is resumed. A default plan that no tenant is on yet does not
+  stop the upgrade: tenants created later get every module, whatever that plan left out.
 - An outside billing module (one that publishes `dyn Entitlements`) is not seen by that check: the modules and features it
   withheld, and the tenants it held read-only, are open after the upgrade. Suspend those tenants, or set them read-only
   (`autoxide tenant read-only <tenant>`), before upgrading.
