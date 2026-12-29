@@ -1835,8 +1835,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chặn (422) phá luồng gán đang có.
 - **Giải thích quyền** (`POST /me/can`) không nêu gói nào mở được việc: mã / tên gói là nội bộ của nền tảng.
 - **Guardrail cho khách con:** quyền thật = quyền theo role ∩ mọi rào từ gốc, áp mọi role kể cả `admin` và người vào từ
-  khách khác; chỉ tài khoản của chính khách đặt (không qua uỷ quyền / hỗ trợ). Tách khách: khách mới nhận bản sao rào
-  TRƯỚC khi mở. Áp cả cho thứ làm việc bằng quyền LÚC NÀY của một người (token SCIM, nhận lời mời, nhà cung cấp OIDC
+  khách khác; chỉ tài khoản của chính khách đặt (không qua uỷ quyền / hỗ trợ). Áp cả cho thứ làm việc bằng quyền LÚC NÀY của một người (token SCIM, nhận lời mời, nhà cung cấp OIDC
   tự liên kết, duyệt kích hoạt role), đọc rào trước transaction ghi.
   Giới hạn: cache 30 s — máy khác thấy rào mới trễ tới 30 s.
 - **Permission bị rào cắt khi xét "bao được"** (cấp, sửa, uỷ quyền role, bỏ cấm, tác động lên tài khoản khác —
@@ -2125,8 +2124,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Mỗi lần khởi tạo khoá cho khách mà kho đã có khoá thì giữ khoá, đổi phiên bản (`KeyVersion`; mặc định: bọc lại file);
   huỷ khoá phải nêu phiên bản, kho so rồi xoá trong một bước (29/12/2026, do AI chọn). Vì: lệnh huỷ chạy muộn (máy treo, kho
   bận) không được xoá khoá mà một lần khởi tạo sau đã nhận lại; so dấu vân tay không đủ vì lần sau nhận đúng khoá cũ. Chờ khoá của kho (`.lock`) tối đa 10 giây rồi báo lỗi.
-  Lượt tách nhận lại khoá ở đích trước khi chép: khoá đã ghi nhận ở đó đổi phiên bản, hay bị thay khi kho không còn nó
-  (khách mới chưa từng phục vụ, không mất dữ liệu). `keys init` giữ lease của khách trong lúc tạo, nên bị từ chối
+  `keys init` giữ lease của khách trong lúc tạo, nên bị từ chối
   (409 `tenant_provisioning_busy`) khi khách đang bị xoá hẳn. Tạo khoá dữ liệu luôn hỏi lại kho, vì khách có thể đã nhận
   khoá mới ở máy chủ khác. Huỷ khoá dọn cả file tạm mà tiến trình chết để lại.
   Giới hạn: máy chủ khác còn dùng khoá dữ liệu đã đọc tới `ACTIVE_TTL` (60 giây) sau khi khách bị xoá.

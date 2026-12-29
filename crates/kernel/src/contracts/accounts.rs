@@ -86,7 +86,7 @@ pub trait AccountPresence: Send + Sync {
     ) -> Result<Vec<Uuid>, Error>;
 
     /// Has every module of `tenant` delete what it keeps about `user_id`, who asked **this** tenant to and has no account
-    /// to delete here: the account stayed in the tenant this one was split off from, or is no more. Records
+    /// to delete here: the account stayed in the tenant a 0.9 release split this one off from, or is no more. Records
     /// [`USER_DELETED`](crate::privacy::USER_DELETED) in `tenant` with `actor`, whatever is known about the id, and touches
     /// no other tenant, then or later. It covers what the tenant holds now: only when the person has no account left in any
     /// tenant does it count for [`gone`](Self::gone) in `tenant` later, so that someone who comes back is not erased again.
