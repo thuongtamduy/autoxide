@@ -28,7 +28,7 @@ pub(crate) struct LimitsInput {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub(crate) struct DefaultLimits {
     /// Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a
-    /// server default, like `kernel.sandboxes`, keeps that default).
+    /// server default, like `kernel.api_rate_per_minute`, keeps that default).
     #[schema(value_type = BTreeMap<String, Option<i64>>, example = json!({"files.storage_bytes": 1_073_741_824_i64, "auth.members": 5}))]
     pub limits: Levels,
     /// Version of these levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: none set.

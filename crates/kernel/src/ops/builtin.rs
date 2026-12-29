@@ -362,7 +362,6 @@ impl Module for KernelModule {
         .limits([
             crate::entitlement::API_REQUESTS,
             crate::http::tenant_rate_limit::API_RATE,
-            crate::tenancy::SANDBOXES_LIMIT,
         ])
         .tenant_settings([crate::tenancy::PUBLIC_URL, crate::tenancy::sandbox::WEBHOOK_URLS])
         .navigation(navigation())

@@ -7,7 +7,7 @@
 //! - **No level set** (neither for every tenant nor for this one): no limits at all, so the single-tenant model (mode
 //!   `single`) is unchanged.
 //! - The **platform tenant** (the operator's tenant) is always unlimited: operators do not lock themselves out.
-//! - A limit without a level does not limit the tenant (a limit with a server default, like `kernel.sandboxes` or
+//! - A limit without a level does not limit the tenant (a limit with a server default, like
 //!   `kernel.api_rate_per_minute`, keeps that default).
 //! - Limits never decide which modules a tenant has: every registered module is on for every tenant.
 //!

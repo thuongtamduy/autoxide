@@ -3042,8 +3042,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `require_platform`.
 
 ### Sandbox, báo cáo gộp
-- **Sandbox là dòng `kernel_tenants` `kind = sandbox`**, cùng placement với khách gốc, ngoài cây; hạn mức
-  `kernel.sandboxes` mặc định 1; hết hạn thì xoá theo luồng xoá khách.
+- **Sandbox là dòng `kernel_tenants` `kind = sandbox`**, cùng placement với khách gốc, ngoài cây; mỗi khách
+  tối đa một sandbox; hết hạn thì xoá theo luồng xoá khách.
 - **Sandbox không gọi đối tác thật**: kernel bọc mọi hợp đồng đối tác bằng bộ giả, quyết theo khách tra sổ (không theo
   dạng mã đối tác); ở `multi` khách không có trong sổ bị từ chối. Mail thật chỉ tới nhân viên được uỷ quyền; webhook chỉ
   tới tiền tố `kernel.sandbox.webhook_urls`; response `noindex`. Kết quả giả không bao giờ là chứng từ pháp lý.

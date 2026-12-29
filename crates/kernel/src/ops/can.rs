@@ -32,7 +32,7 @@ pub(crate) struct CanCheck {
     /// The organization unit; omitted: the whole tenant.
     #[serde(default)]
     pub org_id: Option<Uuid>,
-    /// A counted limit the action uses one more of, e.g. `kernel.sandboxes`.
+    /// A counted limit the action uses one more of, e.g. `auth.members`.
     #[serde(default)]
     pub limit: Option<String>,
 }

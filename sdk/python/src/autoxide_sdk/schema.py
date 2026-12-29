@@ -885,7 +885,7 @@ class CanAnswer(TypedDict):
 class CanCheck(TypedDict):
     """One question: may I use `permission` at `org_id`?"""
 
-    #: A counted limit the action uses one more of, e.g. `kernel.sandboxes`.
+    #: A counted limit the action uses one more of, e.g. `auth.members`.
     limit: NotRequired[str | None]
 
     #: The organization unit; omitted: the whole tenant.
@@ -2941,7 +2941,7 @@ class DefaultLimits(TypedDict):
     """The levels of every tenant that has none of its own for the key."""
 
     #: Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a
-    #: server default, like `kernel.sandboxes`, keeps that default).
+    #: server default, like `kernel.api_rate_per_minute`, keeps that default).
     limits: dict[str, int | None]
 
     #: Version of these levels: send it as it is in `If-Match` (MCP: `version`) when changing them. `null`: none set.

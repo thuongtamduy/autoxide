@@ -104,7 +104,7 @@ pub(crate) use registry::{DatabaseRegistry, PLACEMENT_URL, WorkPlacement};
 pub(crate) use registry::{PLACEMENT_READ_URL, PLACEMENT_STORAGE};
 pub(crate) use relocate::{RELOCATIONS_REQUEST, RelocationCheck, SwitchHook, TENANTS_RELOCATE};
 pub(crate) use request::{SignedInTenant, TENANT_HEADER, TenantHint};
-pub(crate) use sandbox::{SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ, TenantKind};
+pub(crate) use sandbox::{SANDBOXES_MANAGE, SANDBOXES_READ, TenantKind};
 pub(crate) use settings::{PUBLIC_URL, SETTINGS_MANAGE, SettingSystem};
 pub(crate) use status::{
     DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, PlacementKind, TenancyMode,

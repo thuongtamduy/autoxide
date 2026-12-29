@@ -14,7 +14,7 @@
 //! - Download with a signed-in request, or with a time-limited link (24 hours) to open in a browser.
 //! - The file is kept `AUTOXIDE_TENANCY_EXPORT_RETENTION_DAYS` days (default 30), then a cleanup job deletes
 //!   it.
-//! - The `plans` module requests an export itself when a subscription is canceled.
+//! - A billing module can request an export itself, for example when a subscription is canceled.
 
 use crate::time::Timestamp;
 use jiff::SignedDuration;

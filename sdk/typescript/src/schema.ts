@@ -701,7 +701,7 @@ export type CanAnswer = {
 
 /** One question: may I use `permission` at `org_id`? */
 export type CanCheck = {
-  /** A counted limit the action uses one more of, e.g. `kernel.sandboxes`. */
+  /** A counted limit the action uses one more of, e.g. `auth.members`. */
   limit?: string | null;
   /** The organization unit; omitted: the whole tenant. */
   org_id?: string | null;
@@ -2103,7 +2103,7 @@ export type Data_DefaultLimits = {
   data: {
     /**
      * Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a
-     * server default, like `kernel.sandboxes`, keeps that default).
+     * server default, like `kernel.api_rate_per_minute`, keeps that default).
      */
     limits: {
       [key: string]: number | null;
@@ -4937,7 +4937,7 @@ export type DeadJobView = {
 export type DefaultLimits = {
   /**
    * Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a
-   * server default, like `kernel.sandboxes`, keeps that default).
+   * server default, like `kernel.api_rate_per_minute`, keeps that default).
    */
   limits: {
     [key: string]: number | null;

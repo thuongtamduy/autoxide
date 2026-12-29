@@ -1982,7 +1982,7 @@
         "description": "One question: may I use `permission` at `org_id`?",
         "properties": {
           "limit": {
-            "description": "A counted limit the action uses one more of, e.g. `kernel.sandboxes`.",
+            "description": "A counted limit the action uses one more of, e.g. `auth.members`.",
             "type": [
               "string",
               "null"
@@ -5448,7 +5448,7 @@
                     "null"
                   ]
                 },
-                "description": "Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a\nserver default, like `kernel.sandboxes`, keeps that default).",
+                "description": "Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a\nserver default, like `kernel.api_rate_per_minute`, keeps that default).",
                 "example": {
                   "auth.members": 5,
                   "files.storage_bytes": 1073741824
@@ -13194,7 +13194,7 @@
                 "null"
               ]
             },
-            "description": "Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a\nserver default, like `kernel.sandboxes`, keeps that default).",
+            "description": "Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a\nserver default, like `kernel.api_rate_per_minute`, keeps that default).",
             "example": {
               "auth.members": 5,
               "files.storage_bytes": 1073741824
@@ -74495,7 +74495,7 @@
                 }
               }
             },
-            "description": "Missing permission `kernel.sandboxes.manage` (`permission_denied`), the tenant already keeps as many sandboxes as its limit `kernel.sandboxes` allows (`limit_exceeded`; 1 when no level is set), the platform tenant (`tenancy.sandbox_forbidden`), or platform staff naming a tenant they have not entered (`tenancy.sandbox_needs_tenant_access`)."
+            "description": "Missing permission `kernel.sandboxes.manage` (`permission_denied`), the tenant already has a sandbox (`limit_exceeded`), the platform tenant (`tenancy.sandbox_forbidden`), or platform staff naming a tenant they have not entered (`tenancy.sandbox_needs_tenant_access`)."
           },
           "404": {
             "content": {

@@ -61,18 +61,13 @@ const UNLIMITED_WITHOUT_LEVEL: [&str; 6] = [
     "webhooks.endpoints",
 ];
 
-/// What a tenant on a plan without a level for `key` had, as a level: `None` when this migration cannot know it.
-fn without_level(key: &str) -> Option<Option<i64>> {
-    // Mặc định của máy chủ viết cứng trong bản 0.9.x: một sandbox.
-    if key == "kernel.sandboxes" {
-        return Some(Some(1));
-    }
+/// Whether a tenant without a level for `key` was not limited, as far as this migration can know.
+fn unlimited_without_level(key: &str) -> bool {
     // `organizations.units.<loại>` theo cùng luật với `organizations.units`.
     UNLIMITED_WITHOUT_LEVEL
         .iter()
         .filter_map(|limit| key.strip_prefix(limit))
         .any(|rest| rest.is_empty() || rest.starts_with('.'))
-        .then_some(None)
 }
 
 /// A plan as it was stored.
@@ -98,6 +93,13 @@ fn parse<T: serde::de::DeserializeOwned>(text: &str) -> Result<T, Error> {
     serde_json::from_str(text).map_err(|error| Error::internal(format!("stored plan: {error}")))
 }
 
+/// Stored levels, without those of a limit that no longer exists.
+fn parse_levels(text: &str) -> Result<Levels, Error> {
+    let mut levels: Levels = parse(text)?;
+    levels.remove("kernel.sandboxes");
+    Ok(levels)
+}
+
 fn encode(levels: &Levels) -> Result<String, Error> {
     serde_json::to_string(levels)
         .map_err(|error| Error::internal(format!("limit levels to JSON: {error}")))
@@ -117,7 +119,7 @@ impl OldPlans {
                 code,
                 is_default,
                 everything: every(parse(&modules)?) && every(parse(&features)?),
-                limits: parse(&limits)?,
+                limits: parse_levels(&limits)?,
             });
         }
         // Khách đã xoá, đã gộp hay dựng dở bị bỏ không bao giờ phục vụ lại: gói của họ không tính.
@@ -136,7 +138,7 @@ impl OldPlans {
             .await?;
         let mut assigned = BTreeMap::new();
         for (tenant, plan, limits) in rows {
-            assigned.insert(tenant, (plan, parse(&limits)?));
+            assigned.insert(tenant, (plan, parse_levels(&limits)?));
         }
         Ok(OldPlans { plans, assigned, served })
     }
@@ -159,11 +161,15 @@ impl OldPlans {
         self.plans.iter().find(|plan| plan.is_default)
     }
 
-    /// The assigned tenants whose levels are kept, each with the tenant it copies: the served ones, and the origin of a
-    /// live sandbox (even a merged one), which a sandbox without levels of its own follows.
+    /// The assigned tenants whose levels are kept, each with the tenant it copies: the served ones, and the origin (even a
+    /// merged one) of a live sandbox with no plan of its own, which follows it.
     fn kept(&self) -> BTreeMap<Uuid, Option<Uuid>> {
-        let mut kept: BTreeMap<Uuid, Option<Uuid>> =
-            self.served.iter().filter_map(|(_, origin)| Some(((*origin)?, None))).collect();
+        let mut kept: BTreeMap<Uuid, Option<Uuid>> = self
+            .served
+            .iter()
+            .filter(|(tenant, _)| self.assigned(*tenant).is_none())
+            .filter_map(|(_, origin)| Some(((*origin)?, None)))
+            .collect();
         kept.extend(self.served.iter().copied());
         kept.retain(|tenant, _| {
             *tenant != DEFAULT_TENANT.as_uuid() && self.assigned(*tenant).is_some()
@@ -186,11 +192,10 @@ impl OldPlans {
             if own.contains_key(key) {
                 continue;
             }
-            match without_level(key) {
-                Some(level) => {
-                    own.insert(key.clone(), level);
-                }
-                None => unknown.push(key.clone()),
+            if unlimited_without_level(key) {
+                own.insert(key.clone(), None);
+            } else {
+                unknown.push(key.clone());
             }
         }
         if unknown.is_empty() { Ok(own) } else { Err(unknown) }
@@ -231,32 +236,30 @@ struct RefuseUnclear;
 impl DataStep for RefuseUnclear {
     async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
         let old = OldPlans::read(db).await?;
-        let mut problems = Vec::new();
         let withholding = old.withholding();
         if !withholding.is_empty() {
-            problems.push(format!(
-                "The plans {} keep modules or features from tenants, and this version turns every module and feature on \
-                 for every tenant: suspend the tenants that must not get them (or revoke their API keys and SCIM tokens), \
-                 then set `modules` and `features` of these plans to [\"*\"].",
-                withholding.into_iter().collect::<Vec<_>>().join(", ")
-            ));
+            return Err(Error::conflict(
+                "kernel.plans_withhold_modules",
+                "plans keep modules or features from tenants ({plans}), and this version turns every module and feature \
+                 on for every tenant; nothing was changed. On the previous version, suspend the tenants that must not \
+                 get them, and their sandboxes (or revoke their API keys), then set `modules` and `features` of these \
+                 plans to [\"*\"] and upgrade again; see \"Limits per tenant instead of plans\" in the upgrade notes",
+            )
+            .with_param("plans", withholding.into_iter().collect::<Vec<_>>().join(", ")));
         }
         let unknown = old.unknown_defaults();
         if !unknown.is_empty() {
-            problems.push(format!(
-                "These plans have no level for a limit the default plan has, so the server's own default applied to their \
-                 tenants ({}): add the level to `limits` of each plan (a number, or null for no limit).",
-                unknown.into_iter().collect::<Vec<_>>().join("; ")
-            ));
+            return Err(Error::conflict(
+                "kernel.plan_limits_unclear",
+                "plans have no level for a limit the default plan has, so a default this version cannot see applied to \
+                 their tenants ({limits}); nothing was changed. On the previous version, add that level to each plan \
+                 (a number, or null for no limit; send its whole `limits`, which are replaced), or, when no installed \
+                 module declares the limit any more, take it out of the default plan, then upgrade again; see \"Limits \
+                 per tenant instead of plans\" in the upgrade notes",
+            )
+            .with_param("limits", unknown.into_iter().collect::<Vec<_>>().join("; ")));
         }
-        if problems.is_empty() {
-            return Ok(());
-        }
-        Err(Error::internal(format!(
-            "plans cannot be turned into limits yet, and nothing was changed. {} Do this on the previous version, then \
-             upgrade again. See \"Limits per tenant instead of plans\" in the upgrade notes",
-            problems.join(" ")
-        )))
+        Ok(())
     }
 }
 
@@ -310,6 +313,8 @@ struct LevelsToPlan;
 #[async_trait::async_trait]
 impl DataStep for LevelsToPlan {
     async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        // Như lúc nâng: job của bản mới không ai chạy ở bản cũ.
+        db.sql("DELETE FROM kernel_jobs WHERE kind = 'kernel.usage_upkeep'").execute().await?;
         // tenant-scope: lùi migration, đổi mức của mọi khách về gói.
         let rows = db
             .sql("SELECT tenant_id, limits FROM kernel_tenant_limits")

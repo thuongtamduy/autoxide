@@ -22072,7 +22072,7 @@
                     "null"
                   ]
                 },
-                "description": "Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a\nserver default, like `kernel.sandboxes`, keeps that default).",
+                "description": "Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a\nserver default, like `kernel.api_rate_per_minute`, keeps that default).",
                 "example": {
                   "auth.members": 5,
                   "files.storage_bytes": 1073741824
@@ -34072,7 +34072,7 @@
                     "null"
                   ]
                 },
-                "description": "Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a\nserver default, like `kernel.sandboxes`, keeps that default).",
+                "description": "Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a\nserver default, like `kernel.api_rate_per_minute`, keeps that default).",
                 "example": {
                   "auth.members": 5,
                   "files.storage_bytes": 1073741824

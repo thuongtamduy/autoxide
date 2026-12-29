@@ -24,7 +24,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::access::Permission;
 use crate::config::Setting;
-use crate::entitlement::Limit;
 use crate::error::{Error, ErrorKind};
 use crate::event::EventInfo;
 
@@ -80,11 +79,8 @@ pub const SANDBOXES_MANAGE: Permission = Permission::new(
 )
 .with_risk(crate::access::Risk::Destructive);
 
-/// Number of sandboxes a tenant holds at once. 1 when no level is set (each sandbox costs resources).
-pub const SANDBOXES_LIMIT: Limit = Limit::count(
-    "kernel.sandboxes",
-    "Sandboxes (test copies) a tenant can keep at the same time; 1 when no level is set.",
-);
+/// Number of sandboxes a tenant holds at once (each one costs resources).
+pub(crate) const MAX_SANDBOXES: i64 = 1;
 
 pub(crate) const SANDBOX_CREATED: EventInfo = EventInfo::of::<service::SandboxCreatedEvent>(
     "A sandbox of the tenant is ready (`sandbox_id`, `expires_at`, `role_id`).",

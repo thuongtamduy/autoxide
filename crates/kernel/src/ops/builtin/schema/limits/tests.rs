@@ -123,6 +123,20 @@ fn assign(tenant: u128, plan: u128, limits: &str) -> Write {
     }
 }
 
+// Một job đang chờ, của khách nền tảng.
+fn job(n: u128, kind: &str) -> Write {
+    Write {
+        // tenant-scope: test ghi thẳng một job của khách nền tảng.
+        sql: "INSERT INTO kernel_jobs \
+              (id, tenant_id, kind, payload, run_at, attempts, max_attempts, created_at) \
+              VALUES (:id, :owner, :kind, :payload, :at, 0, 3, :at)"
+            .to_owned(),
+        ids: vec![("id", Some(id(n))), ("owner", Some(DEFAULT_TENANT.as_uuid()))],
+        texts: vec![("kind", kind.to_owned()), ("payload", "{}".to_owned())],
+        flag: None,
+    }
+}
+
 const ALL: [&str; 2] = ["[\"*\"]", "[\"*\"]"];
 
 // Mức sau nâng cấp: (khách, JSON mức), theo id.
@@ -218,9 +232,13 @@ async fn khong_co_goi_thi_khong_co_muc() {
         sql(&database, [tenant(1, "active", None)]).await;
         migrator.up(&database).await.unwrap();
         assert_eq!(levels(&database).await, []);
+        sql(&database, [job(1, "kernel.usage_upkeep"), job(2, "kernel.other")]).await;
         migrator.down(&database, "kernel", 1).await.unwrap();
         let plans: Vec<(i64,)> = rows(&database, "SELECT COUNT(*) FROM kernel_plans").await;
         assert_eq!(plans, [(0,)]);
+        // Lùi cũng dọn job của bản mới, kể cả khi không có mức nào.
+        let left: Vec<(String,)> = rows(&database, "SELECT kind FROM kernel_jobs").await;
+        assert_eq!(left, [("kernel.other".to_owned(),)]);
         database.close().await.unwrap();
     })
     .await
@@ -246,7 +264,8 @@ async fn tu_choi_khi_goi_giu_lai_module_hay_tinh_nang() {
         .await;
         let refuse = async |codes: &[&str], not: &[&str]| {
             let error = migrator.up(&database).await.unwrap_err();
-            let text = format!("{error:?}");
+            let text = format!("{error}");
+            assert!(text.contains("kernel.plans_withhold_modules"), "{text}");
             for code in codes {
                 assert!(text.contains(code), "{text}");
             }
@@ -284,16 +303,6 @@ async fn tu_choi_khi_goi_giu_lai_module_hay_tinh_nang() {
 async fn don_job_bao_tri_ten_cu() {
     TestDatabase::run(async |test| {
         let (database, migrator) = before(test).await;
-        let job = |n: u128, kind: &str| Write {
-            // tenant-scope: test ghi thẳng một job của khách nền tảng.
-            sql: "INSERT INTO kernel_jobs \
-                  (id, tenant_id, kind, payload, run_at, attempts, max_attempts, created_at) \
-                  VALUES (:id, :owner, :kind, :payload, :at, 0, 3, :at)"
-                .to_owned(),
-            ids: vec![("id", Some(id(n))), ("owner", Some(DEFAULT_TENANT.as_uuid()))],
-            texts: vec![("kind", kind.to_owned()), ("payload", "{}".to_owned())],
-            flag: None,
-        };
         sql(&database, [job(1, "kernel.plan_upkeep"), job(2, "kernel.other")]).await;
         migrator.up(&database).await.unwrap();
         let left: Vec<(String,)> = rows(&database, "SELECT kind FROM kernel_jobs").await;
@@ -327,7 +336,7 @@ fn sandbox(n: u128) -> Write {
     format!("UPDATE kernel_tenants SET kind = 'sandbox' WHERE slug = 't{n}'").as_str().into()
 }
 
-// Hạn mức có mặc định của máy chủ: "không đặt" khác "không giới hạn". Sandbox: ghi đúng mặc định cũ (1). Mức nằm ở cấu hình
+// Hạn mức có mặc định của máy chủ: "không đặt" khác "không giới hạn". Mức nằm ở cấu hình
 // hay của module ở repo riêng: migration không biết nên từ chối, nêu gói và khoá; đặt mức rõ ràng thì chạy.
 #[tokio::test]
 async fn khong_go_muc_mac_dinh_cua_may_chu() {
@@ -349,7 +358,8 @@ async fn khong_go_muc_mac_dinh_cua_may_chu() {
             ],
         )
         .await;
-        let text = format!("{:?}", migrator.up(&database).await.unwrap_err());
+        let text = migrator.up(&database).await.unwrap_err().to_string();
+        assert!(text.contains("kernel.plan_limits_unclear"), "{text}");
         for key in ["kernel.api_rate_per_minute", "mail.rate_per_hour", "shop.orders", "auth.membership"] {
             assert!(text.contains(&format!("plan51: {key}")), "{key}: {text}");
         }
@@ -376,13 +386,15 @@ async fn khong_go_muc_mac_dinh_cua_may_chu() {
             ("auth.membership", Some(1)),
             ("files.storage_bytes", None),
             ("kernel.api_rate_per_minute", Some(300)),
-            ("kernel.sandboxes", Some(1)),
             ("mail.rate_per_hour", None),
             ("mail.rate_per_minute", Some(20)),
             ("shop.orders", Some(2)),
         ]);
         assert_eq!(applied(&database, 1).await, expected);
-        assert_eq!(applied(&database, 2).await, serde_json::from_str::<Levels>(default).unwrap());
+        // Hạn mức `kernel.sandboxes` không còn: mức đã đặt bị bỏ.
+        let mut default: Levels = serde_json::from_str(default).unwrap();
+        default.remove("kernel.sandboxes");
+        assert_eq!(applied(&database, 2).await, default);
         database.close().await.unwrap();
     })
     .await
@@ -440,6 +452,32 @@ async fn sandbox_o_goi_khong_muc_khong_theo_khach_goc() {
         migrator.up(&database).await.unwrap();
         assert_eq!(applied(&database, 1).await, wanted(&[("auth.members", Some(3))]));
         assert_eq!(applied(&database, 2).await, wanted(&[]));
+        database.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+// Khách gốc đã gộp mà sandbox còn sống có gói riêng: gói của khách gốc không áp cho ai, thiếu mức cũng không cản.
+#[tokio::test]
+async fn goi_cua_khach_goc_da_gop_khong_can_khi_sandbox_co_goi_rieng() {
+    TestDatabase::run(async |test| {
+        let (database, migrator) = before(test).await;
+        sql(
+            &database,
+            [
+                tenant(1, "merged", None),
+                tenant(2, "active", Some(1)),
+                sandbox(2),
+                old_plan(50, true, ALL, r#"{"mail.rate_per_hour": 5}"#),
+                old_plan(51, false, ALL, "{}"),
+                assign(1, 51, "{}"),
+                assign(2, 50, "{}"),
+            ],
+        )
+        .await;
+        migrator.up(&database).await.unwrap();
+        assert_eq!(applied(&database, 2).await, wanted(&[("mail.rate_per_hour", Some(5))]));
         database.close().await.unwrap();
     })
     .await

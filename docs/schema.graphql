@@ -1254,7 +1254,7 @@ One question: may I use `permission` at `org_id`?
 """
 input CanCheckInput {
 	"""
-	A counted limit the action uses one more of, e.g. `kernel.sandboxes`.
+	A counted limit the action uses one more of, e.g. `auth.members`.
 	"""
 	limit: String
 	"""
@@ -2400,7 +2400,7 @@ The levels of every tenant that has none of its own for the key.
 type DefaultLimits {
 	"""
 	Level of each limit by key; `null`: unlimited. A limit without a level does not limit the tenants (a limit with a
-	server default, like `kernel.sandboxes`, keeps that default).
+	server default, like `kernel.api_rate_per_minute`, keeps that default).
 	"""
 	limits: JSON
 	"""

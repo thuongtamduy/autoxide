@@ -7,7 +7,7 @@ up" answer.
 
 - **Every module is on for every tenant.** Limits say how much a tenant may use, never which modules it has; a module is
   turned off for the whole installation with `AUTOXIDE_MODULES`.
-- **No level, no limit.** Limits with a server default (`kernel.sandboxes`, `kernel.api_rate_per_minute`,
+- **No level, no limit.** Limits with a server default (`kernel.api_rate_per_minute`,
   `mail.rate_per_minute`, `mail.rate_per_hour`) keep it. The platform tenant is never limited
   (`409 limits_platform_tenant`).
 - **Permissions:** platform-tenant account with `kernel.limits.manage` (write) / `kernel.limits.read`; the `admin` role

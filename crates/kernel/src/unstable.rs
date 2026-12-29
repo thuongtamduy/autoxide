@@ -319,8 +319,7 @@ pub mod tenancy {
     };
     pub use crate::data::tenancy::request::{SignedInTenant, TenantHint};
     pub use crate::data::tenancy::sandbox::{
-        NewSandbox, SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ, Sandbox, TenantKind,
-        TenantSandboxes,
+        NewSandbox, SANDBOXES_MANAGE, SANDBOXES_READ, Sandbox, TenantKind, TenantSandboxes,
     };
     pub use crate::data::tenancy::settings::system::{
         OrgSettingStore, SettingRule, SettingSystem, SettingsView, StoredOrgSetting,

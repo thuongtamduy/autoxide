@@ -4,8 +4,7 @@ Read when: trying roles, templates, settings, notifications or webhooks on a tes
 
 ## Rules
 
-- Needs `AUTOXIDE_TENANCY_MODE=multi` and `kernel.sandboxes.manage`. One sandbox per tenant unless its
-  limit `kernel.sandboxes` is higher ([limits](limits.md)).
+- Needs `AUTOXIDE_TENANCY_MODE=multi` and `kernel.sandboxes.manage`. At most one sandbox per tenant.
 - **Create:** `POST /api/v1/kernel/tenants/{tenant}/sandboxes` → `201`, `status: "provisioning"` and a `job_id`
   (follow `GET /api/v1/kernel/jobs/{job_id}`; done = `active`).
 - **Copied:** non-secret settings, roles, notification templates in use, what your modules copy. **Never copied:**
