@@ -92,6 +92,8 @@ mod member_export;
 #[cfg(test)]
 mod member_export_tests;
 #[cfg(test)]
+mod member_limit_tests;
+#[cfg(test)]
 mod member_seat_tests;
 mod merge_access;
 mod merge_providers;

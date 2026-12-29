@@ -65,7 +65,7 @@ struct Guardrail {
     max_permissions: String,
 }
 
-/// Bỏ tên permission đã gỡ khỏi các rào. Mỗi khách con chỉ có vài rào, nên đọc hết một lượt.
+/// Bỏ tên permission đã gỡ khỏi các rào. Đọc rào của mọi khách trong một lượt: mỗi khách con chỉ có vài dòng ngắn.
 struct CleanGuardrails;
 
 #[autoxide_kernel::async_trait]
