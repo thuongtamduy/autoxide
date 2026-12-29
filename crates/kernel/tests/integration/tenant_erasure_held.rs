@@ -425,7 +425,7 @@ async fn stray_units_are_attached_with_one_event_and_only_to_a_ready_tenant() {
         )
         .await;
         let error = admin.attach_stray_units(a.id(), south, &tables).await.unwrap_err();
-        assert_eq!(error.code(), "tenant_maintenance");
+        assert_eq!(error.code(), "tenant_provisioning_busy");
         assert!(events().await.is_empty());
         sql(
             &app,

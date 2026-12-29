@@ -94,10 +94,12 @@ impl TenantAdmin {
     /// profile) that a bulk change must not move silently; a table that is not listed by
     /// [`stray_units`](Self::stray_units) is a validation error. A table whose rows cannot move (e.g. the unit is part
     /// of a unique key and `to` already has its row) stops the run with that table named; the tables before it stay
-    /// done, and running again picks up from there. Refused unless the tenant is active or
-    /// suspended — checked again inside each table's transaction — and each table's change records the event
-    /// `kernel.stray_units_attached` in the same transaction; and (403 `org_frozen`) when `to` is in a branch closed to
-    /// changes.
+    /// done, and running again picks up from there. Each table's change records the event `kernel.stray_units_attached`
+    /// in the same transaction.
+    ///
+    /// Refused, checked again inside each table's transaction: unless the tenant is active or suspended; while it is being
+    /// provisioned or its data deleted (409 `tenant_provisioning_busy`); and when `to` is in a branch closed to changes
+    /// (403 `org_frozen`).
     pub async fn attach_stray_units(
         &self,
         tenant: TenantId,
@@ -135,16 +137,9 @@ impl TenantAdmin {
             let transaction = database.begin_write().await?;
             // Khoá dòng khách và đòi không ai giữ lượt (`lease`) của nó: lần xoá hẳn khách giữ lượt trước khi xoá gì, nên hoặc nó đã
             // giữ và ta dừng ngay (không chờ nhau), hoặc nó phải chờ transaction này xong. Trạng thái không đủ: trong lúc xoá khách
-            // vẫn là `suspended`.
-            let lock = Query::select()
-                .column(Alias::new("id"))
-                .from(Alias::new("kernel_tenants"))
-                .and_where(Expr::col(Alias::new("id")).eq(tenant.as_uuid()))
-                .and_where(super::lease::free(transaction.get_database_backend())?)
-                .lock_exclusive()
-                .to_owned();
-            if transaction.query_one(&lock).await?.is_none() {
-                return Err(errors::tenant_maintenance(30));
+            // vẫn là `suspended`. Lượt treo quá hạn thì chấm dứt luôn, để bên giữ nó có tỉnh lại cũng không làm tiếp.
+            if !super::lease::end_lapsed(&transaction, tenant.as_uuid()).await? {
+                return Err(errors::tenant_provisioning_busy());
             }
             let context = self.active(tenant).await?;
             // Đích phải ghi được (không nằm trong nhánh đang khoá), kiểm trong cùng transaction với lệnh ghi.
