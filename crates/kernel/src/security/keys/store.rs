@@ -183,8 +183,8 @@ impl std::fmt::Debug for DataKeys {
 
 /// The keys of ONE tenant, on the database that tenant's data lives on: what a module uses (it never holds a raw
 /// database, and it never names another tenant to a handle it was given). Get one with [`DataKeys::for_tenant`]
-/// (the tenant a request or job works on), [`DataKeys::in_sweep`] (a tenant found while sweeping every tenant of a
-/// database), [`DataKeys::relocation_source`] / [`DataKeys::relocation_target`] (a split / merge).
+/// (the tenant a request or job works on) or [`DataKeys::in_sweep`] (a tenant found while sweeping every tenant of a
+/// database).
 #[derive(Clone, Debug)]
 pub struct DataKeysOn {
     pub(super) keys: DataKeys,
@@ -259,25 +259,9 @@ impl DataKeys {
 
     /// The keys of `tenant` on the database `sweep` reads: for a job, a check or a data upgrade that already
     /// sweeps every tenant of that database under a declared reason (`JobContext::sweep_all_tenants`,
-    /// `UpgradeContext::sweep_all_tenants`, `DatabaseSweep::all_tenants`) and found rows of `tenant` there.
+    /// `UpgradeContext::sweep_all_tenants`, `TenantDirectory::sweep_all_tenants`) and found rows of `tenant` there.
     pub fn in_sweep(&self, sweep: &crate::db::AllTenants<'_>, tenant: TenantId) -> DataKeysOn {
         DataKeysOn::bound(self, sweep.database, tenant)
-    }
-
-    /// The keys of the tenant whose data leaves in a split / merge, on its database.
-    pub fn relocation_source(
-        &self,
-        context: &crate::data::tenancy::relocate::RelocationContext,
-    ) -> DataKeysOn {
-        DataKeysOn::bound(self, context.source(), context.source_tenant())
-    }
-
-    /// The keys of the tenant that receives the data in a split / merge, on its database.
-    pub fn relocation_target(
-        &self,
-        context: &crate::data::tenancy::relocate::RelocationContext,
-    ) -> DataKeysOn {
-        DataKeysOn::bound(self, context.target(), context.target_tenant())
     }
 
     /// The key store directory of the default provider, if configured.

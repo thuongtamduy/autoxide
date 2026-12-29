@@ -149,7 +149,6 @@ async fn module_tat_van_don_theo_han() {
         let app = TestApp::builder(test)
             .module_turned_off(crate::module())
             // Database chưa từng có bảng của `notifications`: worker bỏ qua nó, không lỗi.
-            .placement("spare")
             .build()
             .await
             .unwrap();

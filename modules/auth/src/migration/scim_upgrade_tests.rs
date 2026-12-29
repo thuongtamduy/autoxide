@@ -1,5 +1,5 @@
-//! Nâng từ bản 0.9.1 (theo `crates/app/migration-releases.json`) qua `m0020_drop_scim` trên dữ liệu có SCIM: tài
-//! khoản và role SCIM đã cấp còn nguyên, sáu bảng mất, permission của SCIM rời role, API key và rào quyền mà không cho
+//! Nâng từ bản 0.9.1 (theo `crates/app/migration-releases.json`) qua `m0021_drop_scim` trên dữ liệu có SCIM: tài
+//! khoản và role SCIM đã cấp còn nguyên, sáu bảng mất, permission của SCIM rời role và API key mà không cho
 //! thêm permission nào; lùi về 0.9.1 rồi nâng lại cho cùng kết quả. Cả SQLite và Postgres.
 
 use autoxide_kernel::access::Permission;
@@ -125,18 +125,6 @@ async fn seed(database: &Database) -> Seeded {
         )
         .await;
     }
-    // Rào chỉ gồm tên SCIM thành rào rỗng (không cho gì), KHÔNG biến mất (thành không rào).
-    for rail in RAILS {
-        run(
-            &format!(
-                "INSERT INTO auth_tenant_guardrails (tenant_id, id, set_by_tenant_id, max_permissions, updated_by, \
-                 updated_at) VALUES (:tid, :id, :parent, '{}', :parent, :at)",
-                rail.0
-            ),
-            &[("id", Uuid::now_v7()), ("parent", Uuid::now_v7())],
-        )
-        .await;
-    }
     run(
         "INSERT INTO auth_scim_tokens (tenant_id, id, name, prefix, token_hash, created_by, created_at) \
          VALUES (:tid, :id, 'Entra', 'axscim1_1', 'hash', :user, :at)",
@@ -177,14 +165,6 @@ async fn seed(database: &Database) -> Seeded {
     seeded
 }
 
-/// (rào trước, rào sau).
-const RAILS: [(&str, &str); 4] = [
-    ("auth.scim.manage auth.scim.read", ""),
-    ("", ""),
-    ("auth.roles.read auth.scim.read auth.users.read", "auth.roles.read auth.users.read"),
-    ("auth.users.manage auth.users.read", "auth.users.manage auth.users.read"),
-];
-
 async fn check(database: &Database, seeded: &Seeded) {
     let read = all_tenants(database).read();
     let ids = async |sql: &str| read.sql(sql).all::<(Uuid,)>().await.unwrap();
@@ -206,12 +186,6 @@ async fn check(database: &Database, seeded: &Seeded) {
     let of_key: Vec<(String,)> =
         read.sql("SELECT permission FROM auth_api_key_permission").all().await.unwrap();
     assert_eq!(of_key, [("auth.users.read".to_owned(),)]);
-    let mut rails: Vec<(String,)> =
-        read.sql("SELECT max_permissions FROM auth_tenant_guardrails").all().await.unwrap();
-    rails.sort();
-    let mut expected = RAILS.map(|(_, after)| (after.to_owned(),));
-    expected.sort();
-    assert_eq!(rails, expected);
     for table in TABLES {
         let gone = read.sql(&format!("SELECT id FROM {table}")).all::<(Uuid,)>().await;
         assert!(gone.is_err(), "{table}");

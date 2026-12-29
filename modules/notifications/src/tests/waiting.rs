@@ -234,7 +234,6 @@ async fn thong_bao_nen_tang_gui_lai_rieng_cho_khach_loi_tam() {
         let app = TestApp::builder(test)
             .tenant("one")
             .tenant("two")
-            .tenant("three")
             .tenant("four")
             .user("staff", 3, &["notifications.platform_notices.send"])
             .provide::<dyn Users>(tenants.clone() as Arc<dyn Users>)
@@ -246,8 +245,7 @@ async fn thong_bao_nen_tang_gui_lai_rieng_cho_khach_loi_tam() {
         run_jobs(&app).await;
         let (one, two) = (app.tenant("one").await.unwrap(), app.tenant("two").await.unwrap());
         *tenants.broken.lock().unwrap() = Some(one.id());
-        // `three` đang bảo trì lúc phát: nhận sau; `four` tạm khoá: không nhận, không thử lại mãi.
-        let three = app.tenant("three").await.unwrap();
+        // `four` tạm khoá lúc phát: không nhận, không thử lại mãi.
         let four = app.tenant("four").await.unwrap();
         let set_status = async |tenant: &TenantContext, status: &str| {
             use autoxide_kernel::unstable::db::SqlQueries as _;
@@ -258,7 +256,6 @@ async fn thong_bao_nen_tang_gui_lai_rieng_cho_khach_loi_tam() {
             transaction.commit().await.unwrap();
             app.registry().invalidate(tenant.id());
         };
-        set_status(&three, "maintenance").await;
         set_status(&four, "suspended").await;
         let received = async |tenant: &TenantContext| {
             let read = tenant.db().read_latest();
@@ -281,16 +278,15 @@ async fn thong_bao_nen_tang_gui_lai_rieng_cho_khach_loi_tam() {
         run_jobs(&app).await;
         assert_eq!((received(&one).await, received(&two).await), (0, 2));
         // Khách hết lỗi: đúng một job của riêng nó gửi tới mọi quản trị viên.
-        assert_eq!((received(&three).await, received(&four).await), (0, 0));
+        assert_eq!(received(&four).await, 0);
         *tenants.broken.lock().unwrap() = None;
-        set_status(&three, "active").await;
         set_status(&four, "active").await;
         for _ in 0..2 {
             make_due(&app, "notifications.platform_notice_tenant").await;
             run_jobs(&app).await;
         }
         assert_eq!((received(&one).await, received(&two).await), (2, 2));
-        assert_eq!((received(&three).await, received(&four).await), (2, 0));
+        assert_eq!(received(&four).await, 0);
     })
     .await
     .unwrap();

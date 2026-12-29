@@ -1,26 +1,23 @@
-//! Lệnh `autoxide rollback --to X.Y.Z`: lùi database chính và mọi placement
-//! về đúng các migration của bản X.Y.Z, để binary X.Y.Z chạy lại được.
+//! Lệnh `autoxide rollback --to X.Y.Z`: lùi database về đúng các migration của bản X.Y.Z, để binary X.Y.Z chạy lại
+//! được.
 //!
 //! - Chạy bằng binary MỚI: chỉ nó có `down` của các migration mới.
 //! - Tập migration của bản X.Y.Z lấy từ bảng nhúng trong binary (`releases.rs`); mọi migration đã áp dụng mà không có
 //!   trong bản đó bị gỡ, mới nhất trước.
-//! - `--dry-run` chỉ in kế hoạch: từng database, migration sẽ gỡ, bảng / cột sẽ mất kèm số dòng. Chạy thật mà có dữ
-//!   liệu mất thì cần `--accept-data-loss`; luôn cần `--yes` (xác nhận mọi máy chủ bản hiện tại đã dừng: chưa có sổ
-//!   tiến trình để tự kiểm).
-//! - Giữ khoá chính rồi khoá placement; ghi một lượt `rollback` trong
-//!   `kernel_migration_runs`. Placement trước, database chính sau cùng (ngược thứ tự nâng); placement nào hỏng thì
-//!   database chính không bị lùi.
+//! - `--dry-run` chỉ in kế hoạch: migration sẽ gỡ, bảng / cột sẽ mất kèm số dòng. Chạy thật mà có dữ liệu mất thì cần
+//!   `--accept-data-loss`; luôn cần `--yes` (xác nhận mọi máy chủ bản hiện tại đã dừng: chưa có sổ tiến trình để tự
+//!   kiểm).
+//! - Giữ khoá migration suốt lượt, kiểm lại nó ngay trước khi lùi. Hỏng giữa chừng: phần đã lùi giữ nguyên, chạy lại
+//!   làm tiếp.
 
 use std::process::ExitCode;
-
-use autoxide_kernel::database::Database;
 use std::time::Duration;
 
-use autoxide_host::migration::MigrationLock;
-use autoxide_host::migration::{DryRunLimits, RollbackPlan, rollback, rollback_plan};
-use autoxide_host::tenancy::Placements;
+use autoxide_host::migration::{
+    DryRunLimits, MigrationLock, RollbackPlan, rollback, rollback_plan,
+};
+use autoxide_kernel::database::Database;
 use autoxide_kernel::unstable::migration::Migrator;
-use autoxide_kernel::unstable::tenancy::{DatabaseRegistry, MAIN_PLACEMENT, PlacementId};
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
 use crate::releases::{MigrationReleases, compare};
@@ -33,7 +30,7 @@ pub struct Arguments {
     /// knows how to revert its own migrations.
     #[arg(long)]
     to: String,
-    /// Only show what would be reverted, per database, and the tables and columns that would be dropped with
+    /// Only show what would be reverted, and the tables and columns that would be dropped with
     /// how many rows they hold. Changes nothing. On PostgreSQL it runs the reverts inside a transaction that is
     /// rolled back, holding locks on the tables it changes for that time (see `--lock-timeout-seconds`).
     #[arg(long)]
@@ -67,32 +64,16 @@ pub fn run(arguments: &Arguments) -> ExitCode {
     let outcome = run_with_observability(&config, async move {
         let releases = MigrationReleases::embedded()?;
         let migrator = settings.modules.migrator().map_err(|error| error.to_string())?;
-        let mut main_lock = MigrationLock::acquire(&settings.config.database, LOCK_WAIT)
+        let mut lock = MigrationLock::acquire(&settings.config.database, LOCK_WAIT)
             .await
             .map_err(|error| error.to_string())?;
         let database = Database::connect(&settings.config.database)
             .await
             .map_err(|error| error.to_string())?;
-        let registry = autoxide_host::tenancy::registry(
-            database.clone(),
-            settings.config.database.clone(),
-            settings.config.tenancy.clone(),
-        );
-        let outcome = match autoxide_host::tenancy::placements(&settings.modules, &registry) {
-            Ok(placements) => {
-                let migrator = migrator.keyed_on(&database);
-                let context = Context {
-                    releases: &releases,
-                    migrator: &migrator,
-                    registry: &registry,
-                    placements: &placements,
-                };
-                execute(&arguments, &context, &mut main_lock).await
-            }
-            Err(error) => Err(error.to_string()),
-        };
+        let context = Context { releases: &releases, migrator: &migrator, database: &database };
+        let outcome = execute(&arguments, &context, &mut lock).await;
         let closed = database.close().await.map_err(|error| format!("database: {error}"));
-        if let Err(error) = main_lock.release().await {
+        if let Err(error) = lock.release().await {
             tracing::warn!(error = %error, "cannot release the migration lock");
         }
         let outcome = outcome?;
@@ -108,7 +89,7 @@ pub fn run(arguments: &Arguments) -> ExitCode {
     }
 }
 
-/// Phần in ra stdout; `failed`: có database lùi hỏng (mã thoát 1).
+/// Phần in ra stdout; `failed`: lùi hỏng (mã thoát 1).
 pub(crate) struct Outcome {
     pub(crate) output: String,
     pub(crate) failed: bool,
@@ -118,15 +99,14 @@ pub(crate) struct Outcome {
 pub(crate) struct Context<'a> {
     pub(crate) releases: &'a MigrationReleases,
     pub(crate) migrator: &'a Migrator,
-    pub(crate) registry: &'a DatabaseRegistry,
-    pub(crate) placements: &'a Placements,
+    pub(crate) database: &'a Database,
 }
 
-/// Mọi việc sau khi đã giữ khoá chính (`main_lock`): kiểm bản đích, lấy khoá placement, lập kế hoạch, lùi.
+/// Mọi việc sau khi đã giữ khoá migration (`lock`): kiểm bản đích, lập kế hoạch, lùi.
 pub(crate) async fn execute(
     arguments: &Arguments,
     context: &Context<'_>,
-    main_lock: &mut MigrationLock,
+    lock: &mut MigrationLock,
 ) -> Result<Outcome, String> {
     let current = env!("CARGO_PKG_VERSION");
     let target = arguments.to.trim_start_matches('v');
@@ -141,42 +121,11 @@ pub(crate) async fn execute(
             "`{target}` is newer than this binary ({current}); run the binary of `{target}` instead"
         ));
     }
-    let describe = |error: autoxide_kernel::error::Error| super::describe_error(&error);
-    let mut lock = context.placements.lock(LOCK_WAIT).await.map_err(describe)?;
-    let outcome = rollback_locked(arguments, context, target, &mut lock, main_lock).await;
-    if let Err(error) = lock.release().await {
-        tracing::warn!(error = %error, "cannot release the migration lock");
-    }
-    outcome
-}
-
-async fn rollback_locked(
-    arguments: &Arguments,
-    context: &Context<'_>,
-    target: &str,
-    lock: &mut MigrationLock,
-    main_lock: &mut MigrationLock,
-) -> Result<Outcome, String> {
-    let describe = |error: autoxide_kernel::error::Error| super::describe_error(&error);
     let releases = context.releases;
     let keep = |module: &str, name: &str| {
         (!releases.tracks_module(module) && !arguments.revert_untracked)
             || releases.in_release(target, module, name)
     };
-    // Placement trước (theo tên), database chính sau cùng.
-    let mut placements: Vec<(String, Database)> = Vec::new();
-    for found in context.placements.list().await.map_err(describe)? {
-        if found.id == MAIN_PLACEMENT.as_uuid() {
-            continue;
-        }
-        let database = context
-            .registry
-            .placement_database(PlacementId::from_uuid(found.id))
-            .await
-            .map_err(describe)?;
-        placements.push((found.name, database));
-    }
-    let main = context.registry.control().clone();
     let mut limits = DryRunLimits::new(
         Duration::from_secs(arguments.lock_timeout_seconds),
         Duration::from_secs(arguments.statement_timeout_seconds),
@@ -186,16 +135,10 @@ async fn rollback_locked(
         limits = limits.with_servers_stopped();
     }
 
-    let mut plans: Vec<(String, RollbackPlan)> = Vec::new();
-    for (name, database) in
-        placements.iter().chain(std::iter::once(&("main".to_owned(), main.clone())))
-    {
-        let plan = rollback_plan(context.migrator, database, &keep, limits)
-            .await
-            .map_err(|error| format!("{name}: {error}"))?;
-        plans.push((name.clone(), plan));
-    }
-    let mut output = render_plans(target, &plans);
+    let plan = rollback_plan(context.migrator, context.database, &keep, limits)
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut output = render_plan(target, &plan);
     let untracked = untracked_modules(context.migrator, releases);
     if !untracked.is_empty() {
         let verb = if arguments.revert_untracked {
@@ -208,16 +151,15 @@ async fn rollback_locked(
             untracked.join(", ")
         ));
     }
-    if plans.iter().all(|(_, plan)| plan.steps.is_empty()) {
-        output
-            .push_str(&format!("Nothing to roll back: every database already matches {target}.\n"));
+    if plan.steps.is_empty() {
+        output.push_str(&format!("Nothing to roll back: the database already matches {target}.\n"));
         return Ok(Outcome { output, failed: false });
     }
     if arguments.dry_run {
         output.push_str("Dry run: nothing was changed.\n");
         return Ok(Outcome { output, failed: false });
     }
-    let lost: u64 = plans.iter().map(|(_, plan)| plan.lost_rows()).sum();
+    let lost = plan.lost_rows();
     if lost > 0 && !arguments.accept_data_loss {
         return Err(format!(
             "{output}The rollback drops data ({lost} row(s) or value(s) above). Take a backup first \
@@ -226,7 +168,7 @@ async fn rollback_locked(
         ));
     }
     // Bước không đo được: chưa biết mất gì, và chạy thử không xác minh được chúng chạy xong — cũng đòi xác nhận.
-    let unmeasured: usize = plans.iter().map(|(_, plan)| plan.unmeasured.len()).sum();
+    let unmeasured = plan.unmeasured.len();
     if unmeasured > 0 && !arguments.accept_data_loss {
         return Err(format!(
             "{output}The dry run could not check {unmeasured} step(s) marked \"Not measured\" above: how much \
@@ -241,49 +183,22 @@ async fn rollback_locked(
         ));
     }
 
-    let current = env!("CARGO_PKG_VERSION");
-    // Sổ lượt (`kernel_migration_runs`) có ở mọi bản phát hành: lượt lùi luôn được ghi.
-    let run =
-        context.placements.begin_rollback_run(lock, current, target).await.map_err(describe)?;
-    let finish = async |error: Option<String>| -> Result<(), String> {
-        context.placements.finish_run(run, error).await.map_err(describe)
-    };
-    let mut failures = Vec::new();
-    for (name, database) in &placements {
-        if let Err(error) = lock.verify().await {
-            failures.push(error.to_string());
-            break;
-        }
-        // `migrating` trong lúc lùi: khách nhận 503 thay vì lỗi SQL; tiến trình chết thì lượt sau đặt `behind`.
-        context.placements.mark_rollback(lock, name, false).await.map_err(describe)?;
-        let reverted = rollback(context.migrator, database, &keep).await;
-        context.placements.mark_rollback(lock, name, true).await.map_err(describe)?;
-        match reverted {
-            Ok(reverted) => output.push_str(&format!("{name}: reverted {}\n", reverted.len())),
-            Err(error) => failures.push(format!("{name}: {error}")),
-        }
-    }
-    if !failures.is_empty() {
-        let error = failures.join("\n");
-        finish(Some(error.clone())).await?;
-        output.push_str(&format!(
-            "{error}\nThe main database was NOT rolled back: fix the failure and run again (what is reverted \
-             stays reverted).\n"
-        ));
-        return Ok(Outcome { output, failed: true });
-    }
-    // Kết thúc lượt ghi SAU khi lùi database chính: mọi bản phát hành đều có bảng lượt (`kernel_migration_runs`) đủ
-    // cột, nên lỗi của database chính cũng vào lượt.
-    let main_outcome = match main_lock.verify().await {
-        Ok(()) => rollback(context.migrator, &main, &keep).await.map_err(|error| error.to_string()),
+    // Chạy thử có thể lâu: khoá mất giữa chừng (Postgres cắt kết nối giữ khoá) thì một máy chủ có thể đang migrate.
+    let reverted = match lock.verify().await {
+        Ok(()) => rollback(context.migrator, context.database, &keep)
+            .await
+            .map_err(|error| error.to_string()),
         Err(error) => Err(error.to_string()),
     };
-    let error = main_outcome.as_ref().err().map(|error| format!("main: {error}"));
-    finish(error).await?;
-    match main_outcome {
-        Ok(reverted) => output.push_str(&format!("main: reverted {}\n", reverted.len())),
+    match reverted {
+        Ok(reverted) => {
+            output.push_str(&format!("Reverted {} migration(s).\n", reverted.len()));
+        }
         Err(error) => {
-            output.push_str(&format!("main: {error}\n"));
+            output.push_str(&format!(
+                "{error}\nThe rollback is NOT finished: fix the failure and run again (what is reverted stays \
+                 reverted).\n"
+            ));
             return Ok(Outcome { output, failed: true });
         }
     }
@@ -303,35 +218,28 @@ fn untracked_modules(migrator: &Migrator, releases: &MigrationReleases) -> Vec<S
     modules
 }
 
-fn render_plans(target: &str, plans: &[(String, RollbackPlan)]) -> String {
+fn render_plan(target: &str, plan: &RollbackPlan) -> String {
     let mut output = format!("Rollback to {target}:\n");
-    for (name, plan) in plans {
-        output.push_str(&format!("== {name} ==\n"));
-        if plan.steps.is_empty() {
-            output.push_str("Nothing to revert.\n");
-            continue;
-        }
-        for step in &plan.steps {
-            let kind = if step.upgrade { " (data upgrade)" } else { "" };
-            output.push_str(&format!("Revert {}/{}{kind}\n", step.module, step.name));
-        }
-        for lost in &plan.data_loss {
-            let line = match (&lost.column, lost.dropped) {
-                (None, true) => format!("Drops table {} ({} row(s))\n", lost.table, lost.rows),
-                (None, false) => format!("Deletes {} row(s) of table {}\n", lost.rows, lost.table),
-                (Some(column), _) => {
-                    format!("Drops column {}.{column} ({} value(s))\n", lost.table, lost.rows)
-                }
-            };
-            output.push_str(&line);
-        }
-        for step in &plan.unmeasured {
-            output.push_str(&format!(
-                "Not measured: {}/{} (the dry run cannot check it: it needs a data upgrade of `{}` reverted \
-                 first, which only the real rollback runs; data it drops is unknown)\n",
-                step.module, step.name, step.module
-            ));
-        }
+    for step in &plan.steps {
+        let kind = if step.upgrade { " (data upgrade)" } else { "" };
+        output.push_str(&format!("Revert {}/{}{kind}\n", step.module, step.name));
+    }
+    for lost in &plan.data_loss {
+        let line = match (&lost.column, lost.dropped) {
+            (None, true) => format!("Drops table {} ({} row(s))\n", lost.table, lost.rows),
+            (None, false) => format!("Deletes {} row(s) of table {}\n", lost.rows, lost.table),
+            (Some(column), _) => {
+                format!("Drops column {}.{column} ({} value(s))\n", lost.table, lost.rows)
+            }
+        };
+        output.push_str(&line);
+    }
+    for step in &plan.unmeasured {
+        output.push_str(&format!(
+            "Not measured: {}/{} (the dry run cannot check it: it needs a data upgrade of `{}` reverted first, \
+             which only the real rollback runs; data it drops is unknown)\n",
+            step.module, step.name, step.module
+        ));
     }
     output
 }

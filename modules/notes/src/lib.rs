@@ -75,8 +75,6 @@ use autoxide_kernel::find::FinderSource;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, RetentionPolicy};
 use autoxide_kernel::tenancy::CrossTenant;
-// Nâng cao, hạng thử nghiệm (feature `unstable`): dời / tách dữ liệu khách theo đơn vị (docs/MODULE_GUIDE.md, "Experimental parts of the sample").
-use autoxide_kernel::tenancy::Relocation;
 use autoxide_kernel::unstable::content::ContentSource;
 
 use crate::service::NoteService;
@@ -137,17 +135,6 @@ impl Module for NotesModule {
         // Thùng rác: job dọn hằng ngày (kernel cài sẵn), với lý do xuyên khách của nó.
         .schedules([Trash::schedule(PURGE_TRASH)])
         .cross_tenant([PURGE_TRASH_REASON])
-        // Tách / gộp khách: mỗi bảng cấp khách của module khai cách nó đi theo khi một nhánh của cây tổ
-        // chức tách thành khách riêng, hay một khách gộp vào khách khác. Thiếu khai một bảng mà kernel không chắc (không
-        // có `org_id`) thì không khách nào tách / gộp được (`tenancy.relocation_table_undeclared`). Bảng con, bảng nối,
-        // bảng một dòng mỗi khách: xem `docs/MODULE_GUIDE.md`, "Splitting and merging tenants".
-        // - `notes_note`: ghi chú thuộc một nút (`org_id`): đi theo nhánh chứa nút đó; ghi chú ở nút ngoài nhánh ở lại.
-        // - `notes_changes` (luồng thay đổi cho app ngoại tuyến): mỗi dòng mang `org_id` của ghi chú lúc đổi, nên đi
-        //   cùng ghi chú, giữ nguyên ID. Khi tách, thiết bị của khách mới (chưa có con trỏ) đọc được lịch sử ghi chú
-        //   của mình. Tách / gộp ghi một mốc vào luồng của khách nguồn và
-        //   khách nhận: thiết bị có con trỏ cũ hơn mốc nhận 410 `sync_cursor_expired` và tải lại từ đầu.
-        // - `notes_events` (outbox) không cần khai: kernel nhận ra hàng đợi qua cột, chờ nó giao hết trước khi chép.
-        .relocation(Relocation::new().by_org(&["notes_note", "notes_changes"]))
         // Ghi chú đồng bộ được với app ngoại tuyến: luồng thay đổi ở `GET /api/v1/notes/changes`, ghi
         // qua lô `POST /api/v1/kernel/sync/batch`. Đồng bộ còn ở hạng thử nghiệm nên khai trong `unstable`.
         .unstable(|unstable| {

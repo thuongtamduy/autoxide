@@ -1,5 +1,5 @@
 //! Kết thúc một job hỏng hẳn (móc `gave_up`, dòng theo dõi, event báo người yêu cầu) khi có việc khác xảy ra cùng lúc: người
-//! vận hành chạy lại job, khách đang được dời. Chạy trên cả SQLite và Postgres.
+//! vận hành chạy lại job. Chạy trên cả SQLite và Postgres.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -8,14 +8,13 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
 };
 use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::tenancy::TenantMoves;
+use autoxide_kernel::unstable::tenancy::NO_TENANT;
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
@@ -86,7 +85,6 @@ async fn queued(test: &TestDatabase) -> (TestApp, Arc<Runner>, Uuid) {
     let app = TestApp::builder(test)
         .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
         .tenant("t")
-        .placement("spare")
         .module(Demo(queue.clone(), runner.clone()))
         .build()
         .await
@@ -152,71 +150,40 @@ async fn chay_lai_luc_moc_dang_chay_thi_giu_ket_qua_lan_sau() {
     .unwrap();
 }
 
-/// Tiến trình chết ở lần thử cuối, rồi khách được dời: job đợi tới khi khách phục vụ lại rồi mới kết thúc, ở chỗ mới — móc
-/// chạy đúng một lần, người yêu cầu được báo.
-#[tokio::test]
-async fn khach_dang_doi_thi_ket_thuc_job_sau() {
-    TestDatabase::run(async |test| {
-        let (app, runner, id) = queued(test).await;
-        let past = Timestamp::now() - jiff::SignedDuration::from_mins(10);
-        let crashed = Query::update()
-            .table(Alias::new("demo_jobs"))
-            .value(Alias::new("attempts"), 1)
-            .value(Alias::new("claimed_by"), "dead-worker")
-            .value(Alias::new("claimed_until"), past)
-            .to_owned();
-        let moves = app.api::<TenantMoves>().unwrap();
-        let moving = moves.start(Actor::system(), "t", "spare", false, false).await.unwrap().id;
-        app.skip_move_wait().await.unwrap();
-        app.database().write().execute(&crashed).await.unwrap();
-        for _ in 0..2 {
-            work(&app).await;
-            assert_eq!(outcome(app.database(), id).await, ("queued".to_owned(), 0));
-        }
-        assert_eq!(runner.gave_up.load(Ordering::SeqCst), 0);
-        // Dòng của job đã sang database đích mà khách chưa chuyển: lượt quét ở đích cũng để nó lại.
-        while moves.step(moving, "test").await.unwrap().state != "copied" {}
-        work(&app).await;
-        assert_eq!(runner.gave_up.load(Ordering::SeqCst), 0);
-        // Job không giữ chân lượt dời.
-        assert_eq!(moves.run(moving, "test").await.unwrap().state, "done");
-        let tenant = app.tenant("t").await.unwrap().id();
+/// Khách `slug` sang trạng thái `status`.
+async fn set_status(app: &TestApp, slug: &str, status: &str) {
+    let tenant = app.tenant(slug).await.map(|tenant| tenant.id());
+    let update = Query::update()
+        .table(Alias::new("kernel_tenants"))
+        .value(Alias::new("status"), status)
+        .and_where(Expr::col(Alias::new("slug")).eq(slug))
+        .to_owned();
+    app.database().write().execute(&update).await.unwrap();
+    if let Ok(tenant) = tenant {
         app.registry().invalidate(tenant);
-        let spare = app.tenant("t").await.unwrap().database().clone();
-        work(&app).await;
-        assert_eq!(outcome(&spare, id).await, ("failed".to_owned(), 1));
-        work(&app).await;
-        assert_eq!(outcome(&spare, id).await, ("failed".to_owned(), 1));
-        assert_eq!(runner.gave_up.load(Ordering::SeqCst), 1);
-    })
-    .await
-    .unwrap();
+    }
 }
 
-/// Nhiều job chưa kết thúc của một khách đang dời không chiếm chỗ của khách khác trong cùng bảng.
+/// Chưa tra được khách của các job hỏng hẳn (ở đây: trạng thái mà bản này không biết, như bản mới hơn vừa ghi): job của khách khác trong
+/// cùng bảng vẫn được kết thúc, còn job của khách đó đợi tới khi tra được rồi kết thúc đúng một lần.
 #[tokio::test]
-async fn khach_dang_doi_khong_giu_cho_cua_khach_khac() {
+async fn khach_chua_tra_duoc_khong_giu_cho_cua_khach_khac() {
     TestDatabase::run(async |test| {
         let queue = Arc::new(Mutex::new(None));
         let runner = Arc::new(Runner::default());
         let app = TestApp::builder(test)
             .tenant("t")
             .tenant("other")
-            .placement("spare")
             .module(Demo(queue.clone(), runner.clone()))
             .build()
             .await
             .unwrap();
         let jobs = queue.lock().unwrap().clone().unwrap();
-        let moves = app.api::<TenantMoves>().unwrap();
-        // Nhiều hơn số job một lượt quét xử lý (100).
-        for (slug, count) in [("t", 101), ("other", 1)] {
+        for slug in ["t", "t", "t", "other"] {
             let tenant = app.tenant(slug).await.unwrap();
             let tx = tenant.db().begin_write().await.unwrap();
-            for _ in 0..count {
-                let once = EnqueueOptions::default().max_attempts(1);
-                jobs.enqueue(&tx, &tenant, &Boom, once).await.unwrap().unwrap();
-            }
+            let once = EnqueueOptions::default().max_attempts(1);
+            jobs.enqueue(&tx, &tenant, &Boom, once).await.unwrap().unwrap();
             tx.commit().await.unwrap();
         }
         let past = Timestamp::now() - jiff::SignedDuration::from_mins(10);
@@ -227,49 +194,52 @@ async fn khach_dang_doi_khong_giu_cho_cua_khach_khac() {
             .value(Alias::new("claimed_by"), "dead-worker")
             .value(Alias::new("claimed_until"), past)
             .to_owned();
-        moves.start(Actor::system(), "t", "spare", false, false).await.unwrap();
-        app.registry().invalidate(app.tenant("t").await.unwrap().id());
+        set_status(&app, "t", "later").await;
         app.database().write().execute(&unended).await.unwrap();
-        for _ in 0..3 {
+        work(&app).await;
+        assert_eq!(runner.gave_up.load(Ordering::SeqCst), 1);
+        set_status(&app, "t", "active").await;
+        let free = Query::update()
+            .table(Alias::new("demo_jobs"))
+            .value(Alias::new("claimed_until"), past)
+            .and_where(Expr::col(Alias::new("claimed_by")).is_not_null())
+            .to_owned();
+        app.database().write().execute(&free).await.unwrap();
+        for _ in 0..2 {
             work(&app).await;
         }
-        assert_eq!(runner.gave_up.load(Ordering::SeqCst), 1);
+        assert_eq!(runner.gave_up.load(Ordering::SeqCst), 4);
     })
     .await
     .unwrap();
 }
 
-/// Job của cả database (lượt dời khách) hỏng hẳn: người vận hành chạy lại được như job của khách.
+/// Job của cả database hỏng hẳn: người vận hành chạy lại được như job của khách.
 #[tokio::test]
 async fn chay_lai_job_khong_thuoc_khach_nao() {
     TestDatabase::run(async |test| {
-        let (app, ..) = queued(test).await;
-        let moves = app.api::<TenantMoves>().unwrap();
-        let moving = moves.start(Actor::system(), "t", "spare", false, true).await.unwrap().id;
-        app.skip_move_wait().await.unwrap();
-        let jobs = || Expr::col(Alias::new("kind")).eq("kernel.move_tenant");
-        let select = Query::select()
-            .column(Alias::new("id"))
-            .from(Alias::new("kernel_jobs"))
-            .and_where(jobs())
-            .to_owned();
-        let control = app.database().write();
-        let job: Uuid =
-            control.query_one(&select).await.unwrap().unwrap().try_get("", "id").unwrap();
-        let dead = Query::update()
-            .table(Alias::new("kernel_jobs"))
+        let (app, runner, id) = queued(test).await;
+        let whole = Query::update()
+            .table(Alias::new("demo_jobs"))
+            .value(Alias::new("tenant_id"), NO_TENANT.as_uuid())
             .value(Alias::new("failed_at"), Timestamp::now())
             .value(Alias::new("attempts"), Expr::col(Alias::new("max_attempts")))
-            .and_where(jobs())
             .to_owned();
-        control.execute(&dead).await.unwrap();
+        let control = app.database().write();
+        control.execute(&whole).await.unwrap();
         work(&app).await;
-        assert_eq!(moves.get("t", moving).await.unwrap().state, "copying");
+        runner.fail.store(false, Ordering::SeqCst);
         let worker = app.modules().worker(1).unwrap();
-        worker.retry("kernel", job).await.unwrap();
+        worker.retry("demo", id).await.unwrap();
         while worker.run_once().await.unwrap() > 0 {}
-        assert_eq!(moves.get("t", moving).await.unwrap().state, "done");
-        assert_eq!(worker.retry("kernel", job).await.unwrap_err().code(), "job_not_found");
+        let select = Query::select()
+            .column(Alias::new("completed_at"))
+            .from(Alias::new("demo_jobs"))
+            .and_where(Expr::col(Alias::new("id")).eq(id))
+            .to_owned();
+        let row = control.query_one(&select).await.unwrap().unwrap();
+        assert!(row.try_get::<Option<Timestamp>>("", "completed_at").unwrap().is_some());
+        assert_eq!(worker.retry("demo", id).await.unwrap_err().code(), "job_not_found");
     })
     .await
     .unwrap();

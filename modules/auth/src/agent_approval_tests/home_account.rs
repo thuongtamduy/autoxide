@@ -1,9 +1,9 @@
-//! Việc chỉ người của CHÍNH khách này làm (như mời người): người vào bằng uỷ quyền không tự làm được thì
+//! Việc chỉ người của CHÍNH khách này làm (như mời người): nhân sự nền tảng vào bằng lần cấp hỗ trợ không tự làm được thì
 //! cũng không duyệt cho agent làm. Và quyền người duyệt chỉ có lúc khác, nơi khác thì lần duyệt không mở ra.
 
 use super::*;
-use crate::delegation_tests::{person, sign_in};
 use crate::role::RoleInput;
+use crate::testing::{person, sign_in};
 use autoxide_testkit::http::Method;
 
 async fn send(
@@ -25,10 +25,10 @@ async fn send(
     (answer.status_code(), if answer.body().is_empty() { Value::Null } else { answer.json() })
 }
 
-/// Agent của khách con xin `path`; người khách cha (`guest`) tự làm và duyệt đều bị từ chối, người của khách con (`boss`) duyệt
+/// Agent của khách `shop` xin `path`; nhân sự nền tảng (`guest`) tự làm và duyệt đều bị từ chối, người của `shop` (`boss`) duyệt
 /// thì chạy.
 async fn only_home(app: &TestApp, agent: &str, guest: &str, boss: &str, path: &str, body: Value) {
-    let inside = ("autoxide-tenant", "parent");
+    let inside = ("autoxide-tenant", "shop");
     let (alone, refused) = send(app, path, guest, &[inside], Some(body.clone())).await;
     assert_eq!(alone, StatusCode::FORBIDDEN, "{refused}");
     assert_eq!(refused["code"], "auth.home_account_required");
@@ -57,23 +57,22 @@ async fn nguoi_tu_khach_khac_khong_duyet_viec_cua_nguoi_trong_khach() {
         let services = crate::testing::services(test).await;
         let mailer: std::sync::Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
         let app = TestApp::builder(test)
-            .tenant("grand")
-            .child_tenant("parent", "grand", false)
+            .tenant("shop")
             .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
             .module(crate::module())
             .build()
             .await
             .unwrap();
-        let (grand, parent) =
-            (app.tenant("grand").await.unwrap(), app.tenant("parent").await.unwrap());
-        for (tenant, email) in [(&grand, "boss@grand.example"), (&parent, "boss@parent.example")] {
+        let (platform, shop) = (app.default_tenant(), app.tenant("shop").await.unwrap());
+        for (tenant, email) in [(&platform, "boss@platform.example"), (&shop, "boss@shop.example")]
+        {
             let id = person(&services, tenant, email).await;
             let write = tenant.db().begin_write().await.unwrap();
             crate::role::grant_admin(&write, tenant, id).await.unwrap();
             write.commit().await.unwrap();
             crate::testing::admin_without_mfa(tenant).await;
         }
-        let guest = person(&services, &grand, "guest@grand.example").await;
+        let guest_id = person(&services, &platform, "guest@platform.example").await;
         let role = RoleInput {
             denies: vec![],
             requires_mfa: false,
@@ -82,26 +81,29 @@ async fn nguoi_tu_khach_khac_khong_duyet_viec_cua_nguoi_trong_khach() {
             permissions: PERMISSIONS.map(str::to_owned).to_vec(),
             grants: vec![],
         };
-        let role = services.roles.create(&grand, Actor::system(), role).await.unwrap();
-        services.roles.set_user_roles(&grand, Actor::system(), guest, vec![role.id]).await.unwrap();
-        let grand_boss = sign_in(&app, "grand", "boss@grand.example").await;
-        let boss = sign_in(&app, "parent", "boss@parent.example").await;
-        let guest = sign_in(&app, "grand", "guest@grand.example").await;
-        let root = parent.id().as_uuid();
+        let role = services.roles.create(&platform, Actor::system(), role).await.unwrap();
+        services.roles.set_user_roles(&platform, Actor::system(), guest_id, vec![role.id]).await.unwrap();
+        let platform_boss = sign_in(&app, "default", "boss@platform.example").await;
+        let boss = sign_in(&app, "shop", "boss@shop.example").await;
+        let guest = sign_in(&app, "default", "guest@platform.example").await;
+        let root = shop.id().as_uuid();
         let post = async |path: &str, token: &str, body: Value| {
             let answer = send(&app, path, token, &[], Some(body)).await;
             assert_eq!(answer.0, StatusCode::CREATED, "{path}: {}", answer.1);
             answer.1["data"].clone()
         };
-        let entry = json!({"child_tenant_id": root, "role_id": role.id, "reason": "Help the parent"});
-        post("/api/v1/auth/delegations", &grand_boss, entry).await;
+        let mode = app.put("/api/v1/auth/support-access/mode").token(&boss);
+        let mode = mode.json(json!({"mode": "standing"})).send().await.unwrap();
+        assert_eq!(mode.status_code(), StatusCode::OK, "{}", mode.text());
+        let entry = json!({"tenant_id": root, "staff_user_id": guest_id, "role_id": role.id, "basis": "support", "reason": "Help the shop with its accounts", "hours": 2});
+        post("/api/v1/auth/support-grants", &platform_boss, entry).await;
         let key = json!({"name": "robot", "kind": "agent", "permissions": PERMISSIONS, "current_password": PASSWORD});
         let agent = post("/api/v1/auth/api-keys", &boss, key).await["key"].clone();
         let agent = agent.as_str().unwrap();
         let seer = json!({"name": "seer", "permissions": ["auth.users.read"]});
         let seer = post("/api/v1/auth/roles", &boss, seer).await["id"].clone();
 
-        let invite = json!({"email": "new@parent.example", "org_id": root, "role_ids": [seer]});
+        let invite = json!({"email": "new@shop.example", "org_id": root, "role_ids": [seer]});
         only_home(&app, agent, &guest, &boss, "/api/v1/auth/invitations", invite).await;
     })
     .await

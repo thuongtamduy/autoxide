@@ -350,8 +350,7 @@ impl RoleService {
             && !requires_mfa
         {
             let give = [(root_of(tenant.id()).as_uuid(), id)];
-            if let Err(error) =
-                require_grantable(&transaction, tenant, &self.catalog, authority, &give, &[]).await
+            if let Err(error) = require_grantable(&transaction, tenant, authority, &give, &[]).await
             {
                 transaction.rollback().await?;
                 return Err(error);
@@ -368,17 +367,14 @@ impl RoleService {
         if let Some(authority) = authority {
             let mut rules = permissions_of(&transaction, [id]).await?;
             let held = rules.remove(&id).unwrap_or_default();
-            let unrailed =
-                grants::unrailed_of(&transaction, tenant, &self.catalog, authority).await?;
-            let within = |covering: grants::Covering<'_>| {
-                grants::rules_within(covering, root_of(tenant.id()), &held, &permissions)
+            let within = |who: &Principal| {
+                grants::rules_within(who, root_of(tenant.id()), &held, &permissions)
             };
-            if let Err(refused) = within(grants::Covering::new(authority, unrailed.as_ref())) {
+            if let Err(refused) = within(authority) {
                 transaction.rollback().await?;
                 tracing::warn!(role_id = %id, "role change beyond the editor refused");
-                // Agent chỉ có API key hay grant OAuth nên không có phần "quyền lâu dài chưa qua rào" (`unrailed_of`).
                 let Some(alone) = authority.alone() else { return Err(refused) };
-                return Err(who_lacks(refused, within(grants::Covering::of(alone))));
+                return Err(who_lacks(refused, within(alone)));
             }
             let loosens_mfa = current.requires_mfa && !requires_mfa;
             if let Err(error) = self
@@ -502,8 +498,7 @@ impl RoleService {
         }
         if let Some(authority) = authority {
             let take = [(root_of(tenant.id()).as_uuid(), id)];
-            if let Err(error) =
-                require_grantable(&transaction, tenant, &self.catalog, authority, &[], &take).await
+            if let Err(error) = require_grantable(&transaction, tenant, authority, &[], &take).await
             {
                 transaction.rollback().await?;
                 return Err(error);

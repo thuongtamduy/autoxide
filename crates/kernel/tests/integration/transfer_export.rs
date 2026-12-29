@@ -101,7 +101,7 @@ async fn ban_xuat_giu_ngay_thoi_diem_va_null() {
         insert(&database, tenant, second, None, Some("visible")).await;
         insert(&database, Uuid::now_v7(), Uuid::now_v7(), None, None).await;
 
-        let tables = TenantTables::read(&database, &database, &["keep"], &[]).await.unwrap();
+        let tables = TenantTables::read(&database, &["keep"], &[]).await.unwrap();
         let (sink, mut receiver) = tokio::sync::mpsc::channel(8);
         let counted =
             tables.export(&database, TenantId::from_uuid(tenant), &sink, &[], &[]).await.unwrap();
@@ -151,7 +151,7 @@ async fn ban_xuat_bo_cot_khai_secret_va_gia_tri_niem_phong_long() {
         let tenant = Uuid::now_v7();
         let nested = r#"{"key":"sealed:v1:0011aabb:bm90LWEtcmVhbC1jaXBoZXJ0ZXh0","plain":["x"]}"#;
         insert(&database, tenant, Uuid::now_v7(), None, Some(nested)).await;
-        let tables = TenantTables::read(&database, &database, &["keep"], &[]).await.unwrap();
+        let tables = TenantTables::read(&database, &["keep"], &[]).await.unwrap();
         let (sink, mut receiver) = tokio::sync::mpsc::channel(8);
         tables
             .export(&database, TenantId::from_uuid(tenant), &sink, &[("keep_entry", "name")], &[])
@@ -178,7 +178,7 @@ async fn ban_xuat_bo_bang_khai_khong_xuat() {
         let database = connect(test.url()).await;
         let tenant = Uuid::now_v7();
         insert(&database, tenant, Uuid::now_v7(), None, Some("visible")).await;
-        let tables = TenantTables::read(&database, &database, &["keep"], &[]).await.unwrap();
+        let tables = TenantTables::read(&database, &["keep"], &[]).await.unwrap();
         let (sink, mut receiver) = tokio::sync::mpsc::channel(8);
         let counted = tables
             .export(&database, TenantId::from_uuid(tenant), &sink, &[], &["keep_entry"])

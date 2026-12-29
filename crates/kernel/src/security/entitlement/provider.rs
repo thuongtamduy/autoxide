@@ -10,12 +10,11 @@
 //!   ledger `kernel_usage`), confirmed after, released on failure; `metered` limits (`kernel.api_requests`) add
 //!   to the month's row. A tenant with no level writes no ledger; the upkeep job reconciles the ledger with the
 //!   modules' real counters (`UsageCounter`), and setting a tenant's levels reconciles that tenant at once.
-//! - **Sandboxes**: a sandbox without levels of its own gets those of the tenant it copies.
 //! - **Cache**: a tenant's levels are read from memory for `AUTOXIDE_TENANCY_CACHE_SECONDS` (the tenant cache's
 //!   lifetime): a change takes effect at once on the server that made it, on the others within that time. With no level
 //!   set at all a request costs no query for its tenant's levels.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -68,8 +67,7 @@ struct Found {
     own: Levels,
     /// Version of the tenant's own row; `None`: it has none.
     version: Option<Timestamp>,
-    /// What applies: the default levels, replaced by the tenant's own (of the tenant a sandbox copies, for a sandbox
-    /// without a row).
+    /// What applies: the default levels, replaced by the tenant's own.
     levels: Levels,
 }
 
@@ -132,7 +130,7 @@ impl Cache {
         }
     }
 
-    /// Forgets everything after a write: levels change rarely, and one tenant's levels also reach its sandboxes.
+    /// Forgets everything after a write: levels change rarely.
     fn clear(&self) {
         self.generation.fetch_add(1, Ordering::SeqCst);
         if let Ok(mut cached) = self.base.lock() {
@@ -242,33 +240,6 @@ impl LimitService {
             .collect())
     }
 
-    /// The tenant each sandbox among `tenants` copies (tenants that are not sandboxes are absent).
-    async fn sandboxes_of(
-        &self,
-        tenants: &[TenantId],
-    ) -> Result<BTreeMap<TenantId, TenantId>, Error> {
-        use crate::tenancy::sandbox::entity::SandboxRow;
-        let plane = self.plane();
-        let mut found = BTreeMap::new();
-        for chunk in tenants.chunks(IN_CHUNK) {
-            let rows = plane
-                .read_latest()
-                .find::<SandboxRow>()
-                .filter(SandboxRow::ID.is_in(chunk.iter().map(|tenant| tenant.as_uuid())))
-                .filter(
-                    SandboxRow::KIND.eq(crate::tenancy::TenantKind::Sandbox.as_str().to_owned()),
-                )
-                .all()
-                .await?;
-            for row in rows {
-                if let Some(origin) = row.sandbox_of {
-                    found.insert(TenantId::from_uuid(row.id), TenantId::from_uuid(origin));
-                }
-            }
-        }
-        Ok(found)
-    }
-
     /// The levels of each of `tenants`, and when the default levels they used were read (`fresh`: read now): a few
     /// queries for the whole list (one per 500 tenants), not a few per tenant.
     async fn levels(
@@ -287,13 +258,6 @@ impl LimitService {
             Vec::new()
         };
         let own = self.own_rows(&limited).await?;
-        // Sandbox chưa có mức riêng: chịu mức riêng của khách gốc (không lách hạn mức bằng bản thử).
-        let without: Vec<TenantId> =
-            limited.iter().copied().filter(|tenant| !own.contains_key(tenant)).collect();
-        let origins = self.sandboxes_of(&without).await?;
-        let copied: Vec<TenantId> =
-            origins.values().copied().collect::<BTreeSet<_>>().into_iter().collect();
-        let of_origins = self.own_rows(&copied).await?;
         for tenant in limited {
             let Some(entry) = found.get_mut(&tenant) else { continue };
             entry.levels = base.levels.clone();
@@ -301,12 +265,6 @@ impl LimitService {
                 entry.own = decode_levels(&row.limits)?;
                 entry.version = Some(row.updated_at);
                 entry.levels.extend(entry.own.clone());
-            } else if let Some(row) = origins
-                .get(&tenant)
-                .filter(|origin| **origin != DEFAULT_TENANT)
-                .and_then(|origin| of_origins.get(origin))
-            {
-                entry.levels.extend(decode_levels(&row.limits)?);
             }
         }
         Ok((read_at, found))
@@ -362,10 +320,6 @@ impl LimitService {
 impl Entitlements for LimitService {
     async fn snapshot(&self, tenant: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
         LimitService::snapshot(self, tenant).await
-    }
-
-    async fn recount(&self, tenant: TenantId) -> Result<(), Error> {
-        self.reconcile_tenant(tenant).await.map(|_| ())
     }
 
     async fn reserve(
@@ -460,7 +414,7 @@ struct UpkeepRunner(Arc<LimitService>);
 impl JobHandler for UpkeepRunner {
     async fn run(&self, _job: &JobContext) -> Result<(), Error> {
         let now = Timestamp::now();
-        // Khách đã đi (xoá, gộp) trước: đối soát và lọc `near_limit` không còn thấy họ.
+        // Khách đã đi (xoá, bỏ dở) trước: đối soát và lọc `near_limit` không còn thấy họ.
         let gone = self.0.forget_gone().await?;
         let expired = self.0.expire_holds(now).await?;
         let fixed = self.0.reconcile().await?;
@@ -513,13 +467,13 @@ impl Wiring {
         vec![JobRegistration::new(USAGE_UPKEEP, Arc::new(UpkeepRunner(service.clone())))]
     }
 
-    /// Every 10 minutes, on the control database only; `single` mode has only the platform tenant, never limited.
+    /// Every 10 minutes, `single` mode has only the platform tenant, never limited.
     pub(crate) fn schedules(&self, multi: bool) -> Vec<Schedule> {
         if !multi || self.service.is_none() {
             return Vec::new();
         }
         let every = Duration::from_secs(600);
-        vec![Schedule::new(USAGE_UPKEEP, USAGE_UPKEEP, every).on_control_only()]
+        vec![Schedule::new(USAGE_UPKEEP, USAGE_UPKEEP, every)]
     }
 }
 

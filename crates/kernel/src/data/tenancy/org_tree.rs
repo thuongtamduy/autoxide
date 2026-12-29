@@ -1,6 +1,6 @@
 //! The organization tree within a tenant: head office → region → store / warehouse / seller…
 //!
-//! The kernel keeps the **structure** of the tree: two tenant-level tables, present in every database of the fleet:
+//! The kernel keeps the **structure** of the tree: two tenant-level tables:
 //!
 //! - `kernel_org_units`: one row per node: parent node, depth (root = 0), and the `writable` flag (`false`
 //!   when the node is no longer active: pending approval, suspended, archived).

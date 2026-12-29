@@ -152,7 +152,7 @@ pub(super) fn may_decide(principal: &Principal, approval: &ApprovalView) -> bool
 /// The person who approved the agent's command `approval`, with what they could do both when they decided (`decider`) and now:
 /// the command runs with no more than that. `None` when they could no longer approve it, asked when the agent sends the
 /// command: an active account, still holding what [`may_decide`] and [`uncovered`] ask. Someone who came in from another
-/// tenant (delegation, support, platform staff) is as they were when they decided: they are not asked again.
+/// tenant (support, platform staff) is as they were when they decided: they are not asked again.
 //
 // Handler xét gì cũng xét trên phần chung của agent và người duyệt, nên không ai duyệt được việc chính họ bị từ chối, và module
 // không phải khai hay nhớ gì. Không chọn cách khai trước "lệnh này xét thêm quyền kia": quên khai là hở.
@@ -221,11 +221,10 @@ pub(super) async fn common(
     Ok(both)
 }
 
-/// Whether `principal` came into this tenant from another one: platform staff, delegation or support.
+/// Whether `principal` came into this tenant from another one: platform staff or support.
 fn came_from_elsewhere(principal: &Principal) -> bool {
     use crate::access::AccessPath;
-    principal.operator_from().is_some()
-        || matches!(principal.access(), AccessPath::Delegation(_) | AccessPath::Support(_))
+    principal.operator_from().is_some() || matches!(principal.access(), AccessPath::Support(_))
 }
 
 /// Whether the way `principal` came into this tenant lets them decide `approval`: a request a module raised is decided
@@ -233,7 +232,7 @@ fn came_from_elsewhere(principal: &Principal) -> bool {
 /// `decide` and the inbox ([`decidable`]).
 //
 // Yêu cầu do module tạo (lệnh hai người, kích hoạt role, nhân sự nền tảng xin vào) do người của chính khách quyết: nhân
-// sự nền tảng vào bằng lần cấp hỗ trợ hay người khách cha vào bằng uỷ quyền không làm "người thứ hai" cho nhân viên của
+// sự nền tảng vào bằng lần cấp hỗ trợ không làm "người thứ hai" cho nhân viên của
 // khách. Không nằm trong `may_decide`: `may_see` dùng hàm đó, người ấy vẫn được thấy yêu cầu và nhận 403 nói rõ lý do,
 // không phải 404.
 pub(super) fn decides_from_here(principal: &Principal, approval: &ApprovalView) -> bool {

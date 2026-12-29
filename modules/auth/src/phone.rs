@@ -1,7 +1,7 @@
 //! Số điện thoại đã xác minh của tài khoản (bảng `auth_user_phone`).
 //!
 //! - Chủ tài khoản thêm / đổi số: `start` chuẩn hoá về E.164, gửi mã 6 chữ số qua SMS (trait `SmsSender` của kernel —
-//!   bộ nối nhà cung cấp là module riêng; sandbox dùng bản giả do kernel bọc), lưu số đang chờ cùng bản băm HMAC của
+//!   bộ nối nhà cung cấp là module riêng), lưu số đang chờ cùng bản băm HMAC của
 //!   mã. Số cũ (nếu có) vẫn dùng tới khi số mới được xác nhận.
 //! - `confirm(code)`: mã đúng, chưa hết hạn thì số chờ thành số đã xác minh. Mã sai đếm vào hạn mức thử mã.
 //! - Quản trị viên (`auth.users.manage`, có mọi permission của người kia) đặt thẳng số đã xác minh (vd đã kiểm trực
@@ -447,10 +447,12 @@ impl PhoneService {
         user_id: Uuid,
         number: &PhoneNumber,
     ) -> Result<Vec<(Throttle, TenantContext, String)>, Error> {
-        // Bậc chung toàn máy chủ đếm ở khách nền tảng (một bộ đếm cho mọi khách, dù khách ở database nào): ai tạo được
-        // nhiều khách cũng không nhân được số SMS gửi tới một số (SMS pumping). Khoá là số, không mang khách. Sandbox
-        // không gửi SMS thật (kernel giả lập) nên không đếm ở bậc này: không ai dùng sandbox khoá được số thật.
-        let mut levels = vec![
+        // Bậc chung toàn máy chủ đếm ở khách nền tảng (một bộ đếm cho mọi khách): ai tạo được
+        // nhiều khách cũng không nhân được số SMS gửi tới một số (SMS pumping). Khoá là số, không mang khách.
+        // Đứng cuối: một tài khoản hay một khách đã hết hạn mức của mình không chạm được tới nó, nên không gửi dồn dập để khoá
+        // số của người khác với mọi khách.
+        let platform = self.tenants.platform_tenant(&crate::cross_tenant::PLATFORM)?;
+        let levels = [
             (SENDS_PER_HOUR, tenant.clone(), format!("phone-code:user:{user_id}")),
             (
                 SENDS_PER_NUMBER_PER_HOUR,
@@ -460,15 +462,12 @@ impl PhoneService {
             // Trần tổng của khách: nhiều tài khoản xin mã cho nhiều số khác nhau (mỗi số, mỗi tài khoản đều chưa chạm
             // trần) vẫn không đẩy được hoá đơn SMS của nhà vận hành lên quá mức này mỗi giờ.
             (self.tenant_per_hour, tenant.clone(), "phone-code:tenant".to_owned()),
-        ];
-        if !tenant.is_sandbox() {
-            let platform = self.tenants.platform_tenant(&crate::cross_tenant::PLATFORM)?;
-            levels.push((
+            (
                 self.server_per_number,
                 platform,
                 format!("phone-code:server-number:{}", number.as_str()),
-            ));
-        }
+            ),
+        ];
         let mut counted = Vec::new();
         for (limit, counted_in, key) in levels {
             let throttle = Throttle::new("auth", limit, HOUR)?;

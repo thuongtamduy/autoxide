@@ -11,9 +11,6 @@
 //! under a key of that tenant ([`SecretKey::derive_for`](crate::secret::SecretKey::derive_for)). The raw part of one
 //! tenant put behind the ID of another is looked up in the other tenant and finds nothing, like a wrong token. Expiry
 //! and single use are the module's to check, too.
-//!
-//! After a split or a merge the tenant a token names may no longer have the data: a link meant to outlive that
-//! (unsubscribe) goes through [`TenantDirectory::link_tenants`] instead.
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
@@ -24,7 +21,7 @@ use super::{DEFAULT_TENANT, DatabaseRegistry, TenantContext, TenantId, ensure_se
 use crate::error::{Error, ErrorKind};
 
 /// A token longer than this counts as wrong (nobody issues a token that long; nothing to look up).
-pub(super) const MAX_TOKEN_LEN: usize = 200;
+const MAX_TOKEN_LEN: usize = 200;
 
 /// The token to put in a link for tenant `tenant`, from the raw part `raw`: the default tenant keeps `raw` as is, other
 /// tenants become `t<tenant ID, 32 hex>.<raw>`.
@@ -205,7 +202,7 @@ impl<S: Send + Sync> FromRequestParts<S> for OptionalTenant {
 mod tests {
     use super::*;
     use crate::database::Database;
-    use crate::tenancy::{MAIN_PLACEMENT, TenantStatus};
+    use crate::tenancy::TenantStatus;
 
     fn other() -> TenantContext {
         TenantContext::new(
@@ -213,7 +210,6 @@ mod tests {
             "other",
             "Other",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             Database::detached(),
         )
     }

@@ -425,7 +425,7 @@
     },
     {
       "default": "24",
-      "description": "Back up every database automatically every this many hours (1 to 720) into the file storage (module `files`, a directory or S3) under `kernel/backups/`; `0` turns scheduled backups off. The `doctor` command warns when the newest backup is older than twice this.",
+      "description": "Back up the database automatically every this many hours (1 to 720) into the file storage (module `files`, a directory or S3) under `kernel/backups/`; `0` turns scheduled backups off. The `doctor` command warns when the newest backup is older than twice this.",
       "name": "AUTOXIDE_BACKUP_INTERVAL_HOURS",
       "old_names": [],
       "required": false,
@@ -965,7 +965,7 @@
     },
     {
       "default": "0",
-      "description": "Requests one tenant may make per minute, on average (REST and MCP, every user and API key of the tenant together), on top of the limits per client address and per API key; more are answered with 429 `tenant_rate_limited` and a `Retry-After` header, so one busy tenant cannot crowd out the others. The limit `kernel.api_rate_per_minute`, when set, replaces it (where `0` blocks every request of the tenant). Only signed-in callers are counted, against the tenant they act in (their own, or one that delegated work to them): requests without a valid credential (public pages, inbound webhooks), platform staff operating in a tenant and support access only meet the limit per address. `0` here turns it off (unless the limit sets a level). Counted like the limit per API key (AUTOXIDE_HTTP_RATE_LIMIT_STORE); with `database` and a small burst nearly every request writes to the database, so prefer `memory` for low levels on a single server.",
+      "description": "Requests one tenant may make per minute, on average (REST and MCP, every user and API key of the tenant together), on top of the limits per client address and per API key; more are answered with 429 `tenant_rate_limited` and a `Retry-After` header, so one busy tenant cannot crowd out the others. The limit `kernel.api_rate_per_minute`, when set, replaces it (where `0` blocks every request of the tenant). Only signed-in callers are counted, against the tenant they act in: requests without a valid credential (public pages, inbound webhooks), platform staff operating in a tenant and support access only meet the limit per address. `0` here turns it off (unless the limit sets a level). Counted like the limit per API key (AUTOXIDE_HTTP_RATE_LIMIT_STORE); with `database` and a small burst nearly every request writes to the database, so prefer `memory` for low levels on a single server.",
       "name": "AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE",
       "old_names": [],
       "required": false,
@@ -1252,17 +1252,8 @@
       "tier": "advanced"
     },
     {
-      "default": "50",
-      "description": "Most databases the backlog gauges name in their `database` label (1 to 10000); the others are added up under `database=\"other\"`, so tenants with their own database cannot make the metrics grow without end.",
-      "name": "AUTOXIDE_METRICS_MAX_DATABASE_LABELS",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
       "default": "false",
-      "description": "Apply the pending migrations when the `serve` command starts (`true` or `false`): the main database before the server opens its port, then every placement (tenant database) in the background, as a migration run (`GET /api/v1/kernel/placements/migrations` shows it); tenants of a placement not migrated yet get 503 until it is. Servers starting at the same time take turns (a lock), so only one applies them. Handy for one server or a first try; in production prefer running `migrate up --all` once per deployment, before starting the servers.",
+      "description": "Apply the pending migrations when the `serve` command starts, before the server opens its port (`true` or `false`). Servers starting at the same time take turns (a lock), so only one applies them. Handy for one server or a first try; in production prefer running `migrate up` once per deployment, before starting the servers.",
       "name": "AUTOXIDE_MIGRATE_ON_START",
       "old_names": [],
       "required": false,
@@ -1396,15 +1387,6 @@
       "tier": "advanced"
     },
     {
-      "default": "300",
-      "description": "Seconds a split or merge of tenants waits for the queued events and due jobs of the tenant (a merge: of both tenants) to run before it gives up (1 to 86400).",
-      "name": "AUTOXIDE_RELOCATION_DRAIN_SECONDS",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
       "default": "14",
       "description": "Days the per-tenant log of signed-in API and MCP calls is kept (0 to 365); expired rows are deleted at startup and every hour. `0` turns the log off and deletes the rows logged before at startup. No bodies, tokens or query strings are logged.",
       "name": "AUTOXIDE_REQUEST_LOG_DAYS",
@@ -1415,7 +1397,7 @@
     },
     {
       "default": "auto",
-      "description": "Which successful reads (`GET`, `HEAD`, `OPTIONS`) the request log keeps: `all`, `none` (only writes, errors and MCP tool calls — far fewer rows to write) or `auto` (`none` for a tenant whose database is SQLite, where every row waits for the one writer; `all` on PostgreSQL). Writes, errors, MCP tool calls and every call under a delegation, a support grant or a \"view as\" session are always logged.",
+      "description": "Which successful reads (`GET`, `HEAD`, `OPTIONS`) the request log keeps: `all`, `none` (only writes, errors and MCP tool calls — far fewer rows to write) or `auto` (`none` for a tenant whose database is SQLite, where every row waits for the one writer; `all` on PostgreSQL). Writes, errors, MCP tool calls and every call under a support grant or a \"view as\" session are always logged.",
       "name": "AUTOXIDE_REQUEST_LOG_READS",
       "old_names": [],
       "required": false,
@@ -1495,15 +1477,6 @@
       "tier": "advanced"
     },
     {
-      "default": "32",
-      "description": "Most tenant databases (placements) kept open at once (1 to 10000); the least used one is closed when more are needed.",
-      "name": "AUTOXIDE_TENANCY_MAX_OPEN_DATABASES",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
       "default": "single",
       "description": "`single` (one customer: the default, nothing else to set) or `multi` (many customers, told apart by domain, credentials or the `Autoxide-Tenant` header; needs `AUTOXIDE_SECRET_KEY`).",
       "name": "AUTOXIDE_TENANCY_MODE",
@@ -1513,63 +1486,9 @@
       "tier": "stable"
     },
     {
-      "default": "4",
-      "description": "Read connections of each tenant database other than DATABASE_URL (1 to 100).",
-      "name": "AUTOXIDE_TENANCY_READ_CONNECTIONS",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
-      "default": "30",
-      "description": "Days a sandbox (test copy of a tenant) lives unless extended (1 to 365); extending sets it again from now.",
-      "name": "AUTOXIDE_TENANCY_SANDBOX_DAYS",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
-      "default": "50",
-      "description": "Most products a new sandbox may copy from its tenant (0 to 1000); the `products` asked when creating it must not be more.",
-      "name": "AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
-      "default": null,
-      "description": "Directory of the SQLite file of each tenant with its own database. Default: `tenants/` next to the file of DATABASE_URL.",
-      "name": "AUTOXIDE_TENANCY_SQLITE_DIR",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "stable"
-    },
-    {
-      "default": "2",
-      "description": "Write connections of each tenant database other than DATABASE_URL (1 to 100). SQLite always uses one.",
-      "name": "AUTOXIDE_TENANCY_WRITE_CONNECTIONS",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
       "default": "30",
       "description": "Days a deleted record stays in the trash of its module (restorable) before a daily job deletes it for good (1 to 3650).",
       "name": "AUTOXIDE_TRASH_RETENTION_DAYS",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
-      "default": null,
-      "description": "Placements (tenant databases, by name) that the `serve` command may start without checking, when it cannot reach them, for data of modules that are not selected (see AUTOXIDE_MODULES). Without it, one unreachable placement stops the whole server, because a module turned off by mistake would silently hide its data from that placement's tenants. A listed placement that can be reached is still checked. Remove the name once the placement is back, and run `doctor` to check it. Comma-separated; empty: none.",
-      "name": "AUTOXIDE_UNCHECKED_PLACEMENTS",
       "old_names": [],
       "required": false,
       "secret": false,
@@ -1651,15 +1570,6 @@
       "default": "10",
       "description": "How long to wait for a webhook receiver to answer, in seconds (1 to 60). A slower answer counts as a failure and is retried.",
       "name": "AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS",
-      "old_names": [],
-      "required": false,
-      "secret": false,
-      "tier": "advanced"
-    },
-    {
-      "default": "all",
-      "description": "Placements whose jobs and events this server runs: `all`, or placement names separated by commas.",
-      "name": "AUTOXIDE_WORKER_PLACEMENTS",
       "old_names": [],
       "required": false,
       "secret": false,

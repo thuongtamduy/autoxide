@@ -12,8 +12,8 @@
 //! khoá mới mọi bằng chứng ký đúng bằng khoá chờ bàn giao (theo lô, mỗi lô một transaction ngắn khoá đầu chuỗi), rồi nối
 //! một dòng [`KEY_CHANGED`] ký bằng khoá mới — đẩy đầu chuỗi qua mốc nghỉ, từ đó khoá cũ không còn được nhận. Không có
 //! đường tự động nào ký lại: trạng thái "vừa xoay khoá" (đầu chuỗi ký bằng khoá cũ ở mốc nghỉ) thì kẻ có khoá cũ cộng
-//! quyền ghi database dựng lại được bất kỳ lúc nào, nên một bước tự ký lại sẽ "rửa" bằng chứng giả. Bộ ghi, job dọn,
-//! tách / gộp gặp lượt xoay chưa xong thì từ chối ([`rotation_unfinished`]); doctor báo. Chạy lại hay chạy đồng thời vô
+//! quyền ghi database dựng lại được bất kỳ lúc nào, nên một bước tự ký lại sẽ "rửa" bằng chứng giả. Bộ ghi và job dọn
+//! gặp lượt xoay chưa xong thì từ chối ([`rotation_unfinished`]); doctor báo. Chạy lại hay chạy đồng thời vô
 //! hại: mỗi lô đọc lại đầu chuỗi dưới khoá, bằng chứng đã ký lại không còn khớp khoá cũ, xong thì không còn khoá chờ.
 
 use std::collections::{HashMap, HashSet};
@@ -65,8 +65,7 @@ fn signed_by(key: &DataKey, tenant: TenantKey, proof: &ForgottenSubject) -> bool
 
 /// Ghi bằng chứng đã xoá tài khoản cho từng (subject, lúc bị xoá) trong `subjects`, ký bằng `key`; `created_at` là lúc bị
 /// xoá, bộ ghi so event với nó. Đã có thì ký lại và giữ lần xoá muộn hơn: tài khoản có lại rồi bị xoá lần nữa. Gọi trong
-/// transaction xoá dòng xoá tài khoản theo thời hạn lưu (`crate::retention`), chép dòng đã bỏ dữ liệu sang khách
-/// nhận khi tách / gộp (`crate::relocation`) và bỏ dữ liệu dòng băm kiểu cũ (`u0003_unkeyed_hashes`, với
+/// transaction xoá dòng xoá tài khoản theo thời hạn lưu (`crate::retention`) và bỏ dữ liệu dòng băm kiểu cũ (`u0003_unkeyed_hashes`, với
 /// [`entry_proof`]); `key` là khoá sẽ ký đầu chuỗi trong cùng transaction (khoá đang hoạt động).
 pub(crate) async fn remember<A: Access>(
     transaction: &Tx<A>,
@@ -185,7 +184,7 @@ impl Erasable for ChainedEntry {
 
 /// Dòng `row` đã bị bỏ dữ liệu: không còn `before` / `after` / `details` mà mã băm dữ liệu đã lưu không phải mã băm của
 /// dữ liệu rỗng (dòng vốn không có dữ liệu, hay chưa có mã băm — mã băm tính lại từ dữ liệu rỗng — thì không cần bằng
-/// chứng). Một điều kiện cho kiểm chuỗi, dọn theo thời hạn, tách / gộp.
+/// chứng). Một điều kiện cho kiểm chuỗi và dọn theo thời hạn.
 pub(crate) fn erased(row: &impl Erasable) -> bool {
     row.data() == (None, None, None)
         && row.payload_hash().is_some_and(|hash| hash != chain::payload_hash(None, None, None))
@@ -193,7 +192,7 @@ pub(crate) fn erased(row: &impl Erasable) -> bool {
 
 /// Bằng chứng cần tra cho các dòng `rows` đã bị bỏ dữ liệu ([`erased`]): subject của dòng (tài khoản — trừ subject mang
 /// tiền tố bằng chứng riêng dòng, không bao giờ là bằng chứng của dòng khác) và bằng chứng riêng của chính dòng; sắp,
-/// không trùng. Đầu vào của [`subjects`] cho kiểm chuỗi, dọn theo thời hạn, tách / gộp.
+/// không trùng. Đầu vào của [`subjects`] cho kiểm chuỗi và dọn theo thời hạn.
 pub(crate) fn needed<'a, R: Erasable + 'a>(rows: impl IntoIterator<Item = &'a R>) -> Vec<String> {
     let mut needed = Vec::new();
     for row in rows.into_iter().filter(|row| erased(*row)) {
@@ -211,7 +210,7 @@ pub(crate) fn needed<'a, R: Erasable + 'a>(rows: impl IntoIterator<Item = &'a R>
 /// `sequence` trống, không làm bằng chứng được), hay có bằng chứng ở `audit_forgotten` ký đúng bằng một khoá được nhận
 /// với đầu chuỗi `head` ([`trusted`]); bằng chứng khác bị bỏ qua: dòng đã bỏ dữ liệu dựa vào nó bị báo. Chỉ xét các
 /// subject `among` (subject và bằng chứng riêng dòng của các dòng đã bỏ dữ liệu trong một lô — kiểm chuỗi, dọn theo thời
-/// hạn, tách / gộp), theo index `(tenant_id, subject, action)` và khoá chính của `audit_forgotten`: bộ nhớ theo cỡ lô
+/// hạn), theo index `(tenant_id, subject, action)` và khoá chính của `audit_forgotten`: bộ nhớ theo cỡ lô
 /// (cùng số dòng xoá tài khoản của các subject đó — thường một mỗi tài khoản), không bao giờ nạp mọi bằng chứng của khách.
 /// Mỗi subject kèm lần xoá sau cùng.
 pub(crate) async fn subjects<H: Handle>(
@@ -263,7 +262,7 @@ where
 
 /// Còn bằng chứng ký bằng khoá đang chờ bàn giao ([`handing_over`]) ở khách `tenant` có đầu chuỗi `head`: lượt xoay
 /// khoá chưa xong. Nối dòng mới (đẩy đầu chuỗi qua mốc nghỉ) lúc này thì các bằng chứng đó không còn được nhận, nên bộ
-/// ghi, job dọn, tách / gộp từ chối ([`rotation_unfinished`]) — chỉ task xoay khoá ký lại. Chỉ tốn một câu ngay sau khi
+/// ghi và job dọn từ chối ([`rotation_unfinished`]) — chỉ task xoay khoá ký lại. Chỉ tốn một câu ngay sau khi
 /// xoay khoá (khi có khoá chờ bàn giao).
 pub(crate) async fn handover_pending<H: Handle>(
     handle: &H,

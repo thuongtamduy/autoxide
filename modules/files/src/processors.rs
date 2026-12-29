@@ -1,10 +1,9 @@
 //! Bên xử lý dữ liệu: file người dùng tải lên (ảnh, tài liệu, có thể chứa dữ liệu cá nhân) lưu ở dịch
 //! vụ lưu trữ (S3, dịch vụ S3-compatible) là gửi cho nhà cung cấp đó. Lưu trên ổ đĩa của máy chủ thì không có bên nhận.
 //!
-//! Khai theo nơi lưu THẬT của khách, đọc từ chính kho (`Storage::place`, không có khoá): khách trên placement có kho
-//! riêng (`autoxide placement storage`) chỉ ghi vào kho đó, nên khai kho đó; không thì kho chung. Tên bên nhận gồm nhà
+//! Khai theo nơi lưu THẬT, đọc từ chính kho (`Storage::place`, không có khoá). Tên bên nhận gồm nhà
 //! cung cấp và vùng: đổi kho (nhà cung cấp, tên máy, vùng) là đổi bên nhận, khai báo cũ của khách hết hiệu lực. Nước:
-//! người vận hành khai (`AUTOXIDE_FILES_S3_COUNTRY`, `--s3-country`), không khai thì Amazon S3 tính `US`, dịch vụ
+//! người vận hành khai (`AUTOXIDE_FILES_S3_COUNTRY`), không khai thì Amazon S3 tính `US`, dịch vụ
 //! khác chưa biết (`None`, tính như nước ngoài).
 
 use std::sync::Arc;
@@ -17,13 +16,12 @@ use autoxide_kernel::unstable::storage::{Storage, StoragePlace};
 const PURPOSE: &str = "Keeping the files people upload (pictures, documents)";
 
 pub(crate) struct FileProcessors {
-    /// Kho chung (khách không có kho riêng).
-    shared: Arc<dyn Storage>,
+    storage: Arc<dyn Storage>,
 }
 
 impl FileProcessors {
-    pub(crate) fn new(shared: Arc<dyn Storage>) -> Self {
-        FileProcessors { shared }
+    pub(crate) fn new(storage: Arc<dyn Storage>) -> Self {
+        FileProcessors { storage }
     }
 }
 
@@ -49,9 +47,8 @@ fn processor(place: Option<StoragePlace>) -> Option<Processor> {
 
 #[autoxide_kernel::async_trait]
 impl DataProcessors for FileProcessors {
-    async fn processors(&self, tenant: &TenantContext) -> Result<Vec<Processor>, Error> {
-        let store = tenant.own_storage().unwrap_or(&self.shared);
-        Ok(processor(store.place()).into_iter().collect())
+    async fn processors(&self, _: &TenantContext) -> Result<Vec<Processor>, Error> {
+        Ok(processor(self.storage.place()).into_iter().collect())
     }
 }
 

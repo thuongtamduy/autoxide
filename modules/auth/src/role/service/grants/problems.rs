@@ -11,16 +11,14 @@ use super::*;
 pub(crate) async fn grant_problems<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
     connection: &H,
     tenant: &TenantContext,
-    catalog: &PermissionCatalog,
     actor: &Principal,
     field: &str,
     org_id: Uuid,
     roles: &BTreeSet<Uuid>,
 ) -> Result<Vec<FieldError>, Error> {
-    let problems =
-        grant_problems_of(connection, tenant, catalog, actor, field, org_id, roles).await?;
+    let problems = grant_problems_of(connection, tenant, actor, field, org_id, roles).await?;
     let Some(alone) = actor.alone().filter(|_| !problems.is_empty()) else { return Ok(problems) };
-    let own = grant_problems_of(connection, tenant, catalog, alone, field, org_id, roles).await?;
+    let own = grant_problems_of(connection, tenant, alone, field, org_id, roles).await?;
     match refuse_grants(problems) {
         Err(refused) if own.is_empty() => Err(who_lacks(refused, Ok::<(), Error>(()))),
         _ => Ok(own),
@@ -28,33 +26,16 @@ pub(crate) async fn grant_problems<H: Handle<Access = InTenant> + autoxide_kerne
 }
 
 /// [`grant_problems`] của riêng `actor`.
-async fn grant_problems_of<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
+pub(super) async fn grant_problems_of<
+    H: Handle<Access = InTenant> + autoxide_kernel::db::Executor,
+>(
     connection: &H,
     tenant: &TenantContext,
-    catalog: &PermissionCatalog,
     actor: &Principal,
     field: &str,
     org_id: Uuid,
     roles: &BTreeSet<Uuid>,
 ) -> Result<Vec<FieldError>, Error> {
-    let unrailed = unrailed_of(connection, tenant, catalog, actor).await?;
-    let covering = Covering { actor, unrailed: unrailed.as_ref() };
-    grant_problems_in(connection, tenant, catalog, covering, field, org_id, roles).await
-}
-
-/// Thân của [`grant_problems_of`] với người làm đã nạp (`covering`).
-pub(super) async fn grant_problems_in<
-    H: Handle<Access = InTenant> + autoxide_kernel::db::Executor,
->(
-    connection: &H,
-    tenant: &TenantContext,
-    catalog: &PermissionCatalog,
-    covering: Covering<'_>,
-    field: &str,
-    org_id: Uuid,
-    roles: &BTreeSet<Uuid>,
-) -> Result<Vec<FieldError>, Error> {
-    let actor = covering.actor;
     let mut problems = Vec::new();
     let root = root_of(tenant.id());
     let org = OrgId::from_uuid(org_id);
@@ -96,15 +77,17 @@ pub(super) async fn grant_problems_in<
                 "the `admin` role can only be given at the root unit",
             ));
         }
-        let covers =
-            if row.all_permissions {
-                // Role `admin` phủ mọi thứ cho cả khách: chỉ người toàn quyền, không bị rào nút, cấp được.
-                covers_everything(catalog, covering)
-            } else {
-                grants.remove(&row.id).unwrap_or_default().grants.iter().all(
-                    |(permission, scope)| actor_covers(covering, org, &chain, permission, *scope),
-                )
-            };
+        let covers = if row.all_permissions {
+            // Role `admin` phủ mọi thứ cho cả khách: chỉ người toàn quyền, không bị rào nút, cấp được.
+            covers_everything(actor)
+        } else {
+            grants
+                .remove(&row.id)
+                .unwrap_or_default()
+                .grants
+                .iter()
+                .all(|(permission, scope)| actor_covers(actor, org, &chain, permission, *scope))
+        };
         if !covers {
             problems.push(
                 FieldError::new(

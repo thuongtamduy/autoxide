@@ -82,12 +82,12 @@ impl UserService {
         expected: Option<Timestamp>,
         abandoned_only: bool,
     ) -> Result<bool, Error> {
-        // Trước transaction: sổ tách / gộp ở database điều khiển. Không đọc được thì hỏi lại sau khi xoá, như người có thể còn tài khoản khác.
+        // Trước transaction: sổ khách ở database điều khiển. Không đọc được thì hỏi lại sau khi xoá, như người có thể còn tài khoản khác.
         let last_account = match &self.tenants {
             Some(tenants) => crate::deleted_accounts::is_only_account(tenants, tenant, id)
                 .await
                 .unwrap_or_else(|error| {
-                    tracing::warn!(user_id = %id, code = error.code(), "the splits and merges of a tenant cannot be read while an account is deleted");
+                    tracing::warn!(user_id = %id, code = error.code(), "the tenant register cannot be read while an account is deleted");
                     false
                 }),
             None => false,

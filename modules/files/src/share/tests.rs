@@ -24,7 +24,7 @@ async fn app_in(test: &TestDatabase, dir: &std::path::Path) -> TestApp {
         .setting("AUTOXIDE_FILES_DIR", dir.to_str().unwrap())
         .setting("AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS", "7")
         .tenant("a")
-        .tenant_dedicated("b")
+        .tenant("b")
         .user_in("a", "ada", 0xada, &["files.upload", "files.share"])
         .user_in("a", "eve", 0xe7e, &["files.upload", "files.share"])
         .user_in("a", "plain", 0x91a, &["files.upload"])

@@ -9,7 +9,6 @@
 //! - Xoá tài khoản người tải lên: liên kết đã giữ file (`service/privacy.rs`). Riêng liên kết tới bản ghi mang chính ID người
 //!   đó bị gỡ cả dấu: đó là dữ liệu về họ, quyền xoá của họ thắng (hợp đồng nói rõ cho module).
 //! - Module chủ gỡ liên kết hay bản ghi bị xoá: dấu mất cùng liên kết, theo ý module chủ.
-//! - Tách / gộp khách: dấu đi cùng liên kết, file đi (hay được chép) theo; gộp hai bản thì dấu của bên nào cũng còn.
 //! - Ẩn / thôi công khai / cách ly virus không xoá file: không liên quan.
 //!
 //! File chỉ MƯỢN (`AttachmentRow::is_borrowed`) thì không đánh dấu được: không ai giữ mãi file của người khác bằng cách

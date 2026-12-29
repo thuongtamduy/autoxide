@@ -173,17 +173,15 @@ pub(crate) struct MeResponse {
     time_zone: Option<String>,
     /// `true` when a role of yours **in this tenant** needs two-step sign-in and it is off: that
     /// role's permissions are left out of `permissions` until you turn on an authenticator app
-    /// (`POST /api/v1/auth/me/mfa/totp`) or add a passkey. Through a delegation it follows the
-    /// delegated roles and the `auth.require_mfa` setting of your own tenant or of this one.
+    /// (`POST /api/v1/auth/me/mfa/totp`) or add a passkey.
     mfa_required: bool,
     /// The tenant of this request. `permissions` and `all_permissions` are what you may do here.
     tenant_id: Uuid,
-    /// How you are in that tenant: `direct` (your own tenant), `delegation` (a parent tenant's
-    /// delegation, `GET /api/v1/auth/me/tenants`) or `support` (platform staff with a support
-    /// grant).
+    /// How you are in that tenant: `direct` (your own tenant) or `support` (platform staff with a
+    /// support grant, `GET /api/v1/auth/me/tenants`).
     #[schema(example = "direct")]
     access: String,
-    /// With `delegation` or `support`: the tenant your account belongs to (the profile fields
+    /// With `support`: the tenant your account belongs to (the profile fields
     /// above are of that account); `null` when `direct`.
     home_tenant_id: Option<Uuid>,
 }
@@ -206,7 +204,7 @@ impl MeResponse {
         tenant: &TenantContext,
         principal: &Principal,
     ) -> Result<Self, Error> {
-        // Đang vào khách khác (uỷ quyền, hỗ trợ): tài khoản nằm ở khách gốc; permission là của
+        // Đang vào khách khác (hỗ trợ): tài khoản nằm ở khách gốc; permission là của
         // khách đang vào (principal đã mang sẵn).
         let home = match principal.operator_from() {
             Some(home) => {
@@ -225,16 +223,9 @@ impl MeResponse {
             .ok_or_else(crate::token::invalid_token)?;
         let user = account.user;
         let pending = state.verifications.pending_change(&home, &user).await?;
-        // `mfa_required` nói về khách ĐANG VÀO, như `permissions`: ở khách nhà là role của chính khách đó; vào bằng uỷ
-        // quyền thì role được uỷ quyền, theo `auth.require_mfa` của khách nhà HAY khách đích; vào bằng hỗ trợ thì lần
-        // cấp đã mở được (bị giữ vì MFA thì đã không vào được).
+        // `mfa_required` nói về khách ĐANG VÀO, như `permissions`: ở khách nhà là role của chính khách đó; vào bằng hỗ
+        // trợ thì lần cấp đã mở được (bị giữ vì MFA thì đã không vào được).
         let mfa_required = match principal.access() {
-            autoxide_kernel::access::AccessPath::Delegation(_) => {
-                let delegations =
-                    state.delegations.usable(&home, user.id, Some(tenant.id()), None).await?;
-                let roles: Vec<Uuid> = delegations.iter().map(|row| row.role_id).collect();
-                !state.delegations.withheld_by_mfa(&home, user.id, tenant, &roles).await?.is_empty()
-            }
             autoxide_kernel::access::AccessPath::Support(_) => false,
             _ => account.mfa_pending,
         };
@@ -409,7 +400,7 @@ async fn logout(
 /// Get the signed-in user and their permissions.
 ///
 /// Answers for the caller of the access token, in the tenant of the request: their account, the
-/// permissions of their roles there and how they got in (their own tenant, a delegation or a support
+/// permissions of their roles there and how they got in (their own tenant or a support
 /// grant). A client reads it after signing in to know what to show; it needs no permission.
 #[endpoint(
     get,
@@ -417,7 +408,7 @@ async fn logout(
     signed_in,
     operation_id = "me",
     responses(
-        (status = 200, description = "The user the access token belongs to, with the permissions of their roles in the tenant of the request — also in a tenant entered through a delegation or a support grant (`access`, `home_tenant_id`).", body = Data<MeResponse>),
+        (status = 200, description = "The user the access token belongs to, with the permissions of their roles in the tenant of the request — also in a tenant entered through a support grant (`access`, `home_tenant_id`).", body = Data<MeResponse>),
         (status = 401, description = "The access token is missing (code `auth.missing_token`), invalid (`auth.invalid_token`) or expired (`auth.token_expired`; get a new one with `POST /api/v1/auth/refresh`), or its session was signed out or revoked (`auth.session_ended`). Without a usable refresh token, sign in with `POST /api/v1/auth/login`.", body = Problem),
         (status = 403, description = "The account is disabled; code `auth.user_disabled`.", body = Problem),
     )

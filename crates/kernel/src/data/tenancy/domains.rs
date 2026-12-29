@@ -22,7 +22,7 @@
 //! - `updated_at` is when the status last changed: a `pending` domain fails 7 days after it.
 //! - Event `kernel.domain_added` / `kernel.domain_verified` / `kernel.domain_revoked` /
 //!   `kernel.domain_failed` / `kernel.domain_updated` are recorded in the transaction that changes the row
-//!   (`control_events`): the tenant's own database may be another one, and may not answer.
+//!   (`control_events`).
 //! - A domain can be attached to a node of the tenant's organization tree (`org_id`): the node must belong to the tenant, asked through the trait [`OrgNodes`] (published by the
 //!   organization-tree module); if nobody publishes it, the domain can only be detached (`null`).
 //!   Attaching / detaching does not change the status or the 7-day deadline.

@@ -357,19 +357,6 @@ class Operations:
             self._call('post', '/api/v1/auth/me/passkeys', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
-    def auth_applied_guardrails(
-        self,
-    ) -> AppliedGuardrailsResponse:
-        """`GET /api/v1/auth/guardrails/applied`: See the guardrails that limit this tenant.
-
-        Requires `auth.roles.read`. Tenants above this one may set the most permissions anyone here can
-        use; this lists them and what they allow together.
-        """
-        return cast(
-            'AppliedGuardrailsResponse',
-            self._call('get', '/api/v1/auth/guardrails/applied'),
-        )
-
     def auth_approve_api_key(
         self,
         id: str,
@@ -1335,28 +1322,6 @@ class Operations:
             self._call('get', '/api/v1/auth/users/{id}/roles', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
-    def auth_grant_delegation(
-        self,
-        *,
-        body: DelegationRequest,
-        idempotency_key: str | None = None,
-    ) -> DelegationResponse | dict[str, Any]:
-        """`POST /api/v1/auth/delegations`: Let holders of a role work in a child tenant.
-
-        Requires `auth.delegations.manage` in the parent tenant, and every permission of the role at
-        least as widely as the role gives it (as for giving the role). People holding the role at this
-        tenant's root unit then call the API with their usual credentials and the header
-        `Autoxide-Tenant: <child id>`; they get the role's permissions at the given unit of the
-        child. Every change they make there is recorded with the delegation as the way in.
-        Revoking takes effect at their next request.
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'DelegationResponse | dict[str, Any]',
-            self._call('post', '/api/v1/auth/delegations', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
     def auth_grant_support_access(
         self,
         *,
@@ -1431,45 +1396,6 @@ class Operations:
             self._call('get', '/api/v1/auth/api-keys', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
-    def auth_list_child_tenants(
-        self,
-        *,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_ChildTenantResponse:
-        """`GET /api/v1/auth/delegations/tenants`: List the tenants below this one, to choose where a delegation goes.
-
-        Requires `auth.delegations.read` or `auth.delegations.manage`. In tree order: each tenant right
-        after its parent, the children of one parent by tenant id; `depth` says how far below
-        (`order=desc` reverses the whole list); paged with `limit` / `cursor`. Only names and states —
-        nothing of their data.
-        """
-        return cast(
-            'Page_ChildTenantResponse',
-            self._call('get', '/api/v1/auth/delegations/tenants', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
-    def auth_list_delegations(
-        self,
-        *,
-        direction: Literal["outgoing", "incoming"] | None = None,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_DelegationResponse:
-        """`GET /api/v1/auth/delegations`: List the delegations of this tenant.
-
-        Requires `auth.delegations.read`. `outgoing`: given to child tenants; `incoming`: received
-        from the tenants above. Newest first unless `order=asc`; paged with `limit` / `cursor`.
-        """
-        return cast(
-            'Page_DelegationResponse',
-            self._call('get', '/api/v1/auth/delegations', query={'direction': direction, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
     def auth_list_emergency_accounts(
         self,
         *,
@@ -1504,23 +1430,6 @@ class Operations:
         return cast(
             'Page_EndUserResponse',
             self._call('get', '/api/v1/auth/end-users', query={'q': q, 'status': status, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
-    def auth_list_guardrails(
-        self,
-        *,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_GuardrailResponse:
-        """`GET /api/v1/auth/guardrails`: List the guardrails this tenant set for tenants below it.
-
-        Requires `auth.guardrails.read` or `auth.guardrails.manage`. Newest first unless `order=asc`.
-        """
-        return cast(
-            'Page_GuardrailResponse',
-            self._call('get', '/api/v1/auth/guardrails', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def auth_list_invitations(
@@ -1627,9 +1536,9 @@ class Operations:
     ) -> Page_MyTenantResponse:
         """`GET /api/v1/auth/me/tenants`: List the tenants you can work in.
 
-        Any signed-in user. Your own tenant first, then the ones you may enter through a delegation,
-        then through a support grant (send the header `Autoxide-Tenant: <id>` with your usual
-        credentials); `order=desc` reverses the list; paged with `limit` / `cursor`.
+        Any signed-in user. Your own tenant first, then the ones platform staff may enter through a
+        support grant (send the header `Autoxide-Tenant: <id>` with your usual credentials);
+        `order=desc` reverses the list; paged with `limit` / `cursor`.
         """
         return cast(
             'Page_MyTenantResponse',
@@ -1998,7 +1907,7 @@ class Operations:
         """`GET /api/v1/auth/me`: Get the signed-in user and their permissions.
 
         Answers for the caller of the access token, in the tenant of the request: their account, the
-        permissions of their roles there and how they got in (their own tenant, a delegation or a support
+        permissions of their roles there and how they got in (their own tenant or a support
         grant). A client reads it after signing in to know what to show; it needs no permission.
         """
         return cast(
@@ -2167,24 +2076,6 @@ class Operations:
         return cast(
             'RecoveryCodesResponse',
             self._call('post', '/api/v1/auth/me/mfa/recovery-codes', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def auth_remove_guardrail(
-        self,
-        tenant_id: str,
-        *,
-        if_match: str | None = None,
-        idempotency_key: str | None = None,
-    ) -> dict[str, Any] | None:
-        """`DELETE /api/v1/auth/guardrails/{tenant_id}`: Remove the guardrail this tenant set for a tenant below it.
-
-        Requires `auth.guardrails.manage`. Guardrails set by other tenants above stay.
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'dict[str, Any] | None',
-            self._call('delete', '/api/v1/auth/guardrails/{tenant_id}', path_params={'tenant_id': tenant_id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}),
         )
 
     def auth_remove_phone(
@@ -2561,22 +2452,6 @@ class Operations:
             self._call('delete', '/api/v1/auth/api-keys/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
-    def auth_revoke_delegation(
-        self,
-        id: str,
-        *,
-        idempotency_key: str | None = None,
-    ) -> DelegationResponse:
-        """`DELETE /api/v1/auth/delegations/{id}`: Revoke a delegation.
-
-        Requires `auth.delegations.manage` in the parent tenant that granted it, or in the child tenant that received
-        it. The people it let in lose access at their next request. Revoking again changes nothing.
-        """
-        return cast(
-            'DelegationResponse',
-            self._call('delete', '/api/v1/auth/delegations/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
     def auth_revoke_invitation(
         self,
         id: str,
@@ -2689,32 +2564,6 @@ class Operations:
         return cast(
             'CreatedApiKeyResponse',
             self._call('post', '/api/v1/auth/api-keys/{id}/rotate', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def auth_set_guardrail(
-        self,
-        tenant_id: str,
-        *,
-        body: GuardrailRequest,
-        if_match: str | None = None,
-        if_none_match: str | None = None,
-        idempotency_key: str | None = None,
-    ) -> GuardrailResponse | dict[str, Any] | NotModified:
-        """`PUT /api/v1/auth/guardrails/{tenant_id}`: Set the most permissions a tenant below this one can use.
-
-        Requires `auth.guardrails.manage`, from this tenant's own accounts (not while working in another
-        tenant). The tenant must be below this one in the tenant tree. Takes effect for that tenant
-        and every tenant below it, for every role including administrators, within 30 seconds on every
-        server. Guardrails set by several tenants above all apply: a tenant cannot widen what a tenant
-        above it allowed. Widening a guardrail does not bring back a ban the tenant lifted while the
-        permission was outside it: anyone there could lift such a ban (it gave nobody anything), so
-        check that tenant's roles for bans you want back before widening.
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'GuardrailResponse | dict[str, Any] | NotModified',
-            self._call('put', '/api/v1/auth/guardrails/{tenant_id}', path_params={'tenant_id': tenant_id}, headers={'If-Match': if_match, 'If-None-Match': if_none_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def auth_set_role_activation_rule(
@@ -3648,25 +3497,6 @@ class Operations:
             self._call('post', '/api/v1/kernel/imports/{id}/cancel', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
-    def kernel_cancel_relocation(
-        self,
-        id: str,
-        *,
-        idempotency_key: str | None = None,
-    ) -> TenantRelocation | dict[str, Any]:
-        """`POST /api/v1/kernel/relocations/{id}/cancel`: Cancel a split or merge of tenants.
-
-        Requires `kernel.tenants.relocate` and an account of the platform tenant. Possible until the run switches the tenants (a merge: until
-        its rows are in the receiving tenant): what was already copied is deleted, the tenants work again as before, and the
-        run is `failed` with `tenancy.relocation_cancelled` in `error`. When the target could not be reached, `error` says that copied
-        rows may remain there: cancel the same run again to delete them; for any other run that already failed, nothing changes.
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'TenantRelocation | dict[str, Any]',
-            self._call('post', '/api/v1/kernel/relocations/{id}/cancel', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
     def kernel_cancel_tenant_export(
         self,
         id: str,
@@ -3831,30 +3661,6 @@ class Operations:
             self._call('post', '/api/v1/kernel/tenants/{id}/exports/{export_id}/link', path_params={'id': id, 'export_id': export_id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
-    def kernel_create_tenant_sandbox(
-        self,
-        id: str,
-        *,
-        body: NewSandbox,
-        idempotency_key: str | None = None,
-    ) -> SandboxCreated:
-        """`POST /api/v1/kernel/tenants/{id}/sandboxes`: Create a sandbox of a tenant.
-
-        Requires `kernel.sandboxes.manage`, called inside the tenant `{id}` (platform staff enter it
-        first under a support access grant in force). A sandbox is a test copy with the configuration of the
-        tenant and no personal data (no users, end users, business records, documents, notifications,
-        secrets or domains). Partners are always simulated in it, mail only reaches staff who may enter
-        it, and every response carries `Autoxide-Sandbox: true` and `X-Robots-Tag: noindex, nofollow`.
-        It is `provisioning` until the copy job (`job_id`) is done, then holders of `role_id` (the
-        `admin` role by default) enter it with the header `Autoxide-Tenant: <sandbox id>`. It is
-        deleted after `AUTOXIDE_TENANCY_SANDBOX_DAYS` days unless extended. Send an `Idempotency-Key`
-        to retry safely.
-        """
-        return cast(
-            'SandboxCreated',
-            self._call('post', '/api/v1/kernel/tenants/{id}/sandboxes', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
     def kernel_delete_export(
         self,
         id: str,
@@ -3869,24 +3675,6 @@ class Operations:
         return cast(
             'dict[str, Any] | None',
             self._call('delete', '/api/v1/kernel/exports/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
-    def kernel_delete_sandbox(
-        self,
-        id: str,
-        *,
-        idempotency_key: str | None = None,
-    ) -> dict[str, Any] | None:
-        """`DELETE /api/v1/kernel/sandboxes/{id}`: Delete a sandbox.
-
-        Requires `kernel.sandboxes.manage`, in the real tenant of the sandbox. Everything tried in it is
-        deleted now and cannot be recovered.
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'dict[str, Any] | None',
-            self._call('delete', '/api/v1/kernel/sandboxes/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def kernel_delete_setting_of_tenant(
@@ -4026,11 +3814,11 @@ class Operations:
         """`POST /api/v1/kernel/tenants/{id}/erase`: Delete a tenant and its data for good.
 
         Requires `kernel.tenants.delete` and an account of the platform tenant. Cannot be undone. The
-        tenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`; a tenant merged
-        into another or never provisioned can be deleted as it is); export its data
-        before if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant in its database
-        and every file of it is deleted, except the tables modules must keep (accounting records); the
-        copies earlier moves left at other placements are deleted too; its domains are released. The tenant stays listed with status `deleted`, and every request to it
+        tenant must be suspended first (`PATCH /tenants/{id}` with `status: suspended`; a tenant never
+        provisioned can be deleted as it is); export its data
+        before if it is wanted (`POST /tenants/{id}/exports`). Every row of the tenant
+        and every file of it is deleted, except the tables modules must keep (accounting records); its
+        domains are released. The tenant stays listed with status `deleted`, and every request to it
         answers `404 tenant_not_found`.
 
         An AI agent's call waits for a person's approval (202, see `x-approval`).
@@ -4038,22 +3826,6 @@ class Operations:
         return cast(
             'TenantErasure | dict[str, Any]',
             self._call('post', '/api/v1/kernel/tenants/{id}/erase', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def kernel_extend_sandbox(
-        self,
-        id: str,
-        *,
-        idempotency_key: str | None = None,
-    ) -> Sandbox:
-        """`POST /api/v1/kernel/sandboxes/{id}/extend`: Extend a sandbox.
-
-        Requires `kernel.sandboxes.manage`, in the real tenant of the sandbox. It is then deleted
-        `AUTOXIDE_TENANCY_SANDBOX_DAYS` days from now.
-        """
-        return cast(
-            'Sandbox',
-            self._call('post', '/api/v1/kernel/sandboxes/{id}/extend', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def kernel_find_records(
@@ -4224,29 +3996,16 @@ class Operations:
     def kernel_get_ops_backlog(
         self,
     ) -> OpsBacklog:
-        """`GET /api/v1/kernel/ops/backlog`: See the job and event backlogs of every database.
+        """`GET /api/v1/kernel/ops/backlog`: See the job and event backlogs.
 
         Requires `kernel.ops.read`, as staff of the platform tenant. Counts what waits in the job queue
         and the event outbox of each module, the dead-letter queue, the connections in use and the
-        newest scheduled backup of every database — the figures behind the alerts in
-        `deploy/prometheus/autoxide-alerts.yml`. Counts cover every tenant on a database.
+        newest scheduled backup — the figures behind the alerts in
+        `deploy/prometheus/autoxide-alerts.yml`. Counts cover every tenant.
         """
         return cast(
             'OpsBacklog',
             self._call('get', '/api/v1/kernel/ops/backlog'),
-        )
-
-    def kernel_get_placement_migration(
-        self,
-        id: str,
-    ) -> MigrationRun:
-        """`GET /api/v1/kernel/placements/migrations/{id}`: Get a migration run.
-
-        Platform staff with `kernel.tenants.operate`. Poll it until `done` or `failed`.
-        """
-        return cast(
-            'MigrationRun',
-            self._call('get', '/api/v1/kernel/placements/migrations/{id}', path_params={'id': id}),
         )
 
     def kernel_get_record_activity(
@@ -4268,37 +4027,6 @@ class Operations:
         return cast(
             'Page_ActivityItem',
             self._call('get', '/api/v1/kernel/records/{kind}/{id}/activity', path_params={'kind': kind, 'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
-    def kernel_get_relocation(
-        self,
-        id: str,
-    ) -> TenantRelocation:
-        """`GET /api/v1/kernel/relocations/{id}`: Get a split or merge of tenants.
-
-        Requires `kernel.tenants.read` and an account of the platform tenant. `state` goes `planned` →
-        `frozen` → `copied` → `verified` → `switched` → `cleaned` → `done` (or `failed`); `error` tells
-        why a run stopped (the job runs it again; once it is out of tries, a run that has not switched the tenants ends as
-        `failed` and they work again).
-        """
-        return cast(
-            'TenantRelocation',
-            self._call('get', '/api/v1/kernel/relocations/{id}', path_params={'id': id}),
-        )
-
-    def kernel_get_relocation_request(
-        self,
-        id: str,
-    ) -> TenantRelocation:
-        """`GET /api/v1/kernel/tenant/relocation-requests/{id}`: Get a request of your tenant.
-
-        Requires `kernel.relocations.request`. `state` is `requested` until the platform staff run it. Tables your
-        tenant may not see (those its data export leaves out and the tables that follow them) and the job / event
-        queues are left out (no row count, conflict or warning about them).
-        """
-        return cast(
-            'TenantRelocation',
-            self._call('get', '/api/v1/kernel/tenant/relocation-requests/{id}', path_params={'id': id}),
         )
 
     def kernel_get_tenant(
@@ -4340,21 +4068,6 @@ class Operations:
         return cast(
             'TenantLimits',
             self._call('get', '/api/v1/kernel/tenants/{id}/limits', path_params={'id': id}),
-        )
-
-    def kernel_get_tenant_move(
-        self,
-        id: str,
-        move_id: str,
-    ) -> TenantMove:
-        """`GET /api/v1/kernel/tenants/{id}/moves/{move_id}`: Get a move of a tenant.
-
-        Requires `kernel.tenants.read` and an account of the platform tenant. `state` goes `copying` →
-        `copied` → `switched` → `done` (or `aborted`); `error` tells why a run stopped.
-        """
-        return cast(
-            'TenantMove',
-            self._call('get', '/api/v1/kernel/tenants/{id}/moves/{move_id}', path_params={'id': id, 'move_id': move_id}),
         )
 
     def kernel_list_approvals(
@@ -4619,7 +4332,7 @@ class Operations:
 
         Requires `kernel.devtools.read`. Signed-in REST calls and MCP tool calls (path `mcp:<tool>`),
         newest first, kept `AUTOXIDE_REQUEST_LOG_DAYS` days (14 by default). `access_id` lists every
-        call made under one support grant or delegation, `view_session_id` every call of one "view as"
+        call made under one support grant, `view_session_id` every call of one "view as"
         session. Paths are route templates without real ids; bodies, tokens and query strings are
         never logged. Calls are written a moment after they finish.
         """
@@ -4665,43 +4378,6 @@ class Operations:
             self._call('get', '/api/v1/kernel/ops/alerts', query={'refresh': refresh}),
         )
 
-    def kernel_list_placement_migrations(
-        self,
-        *,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_MigrationRun:
-        """`GET /api/v1/kernel/placements/migrations`: List the recent migration runs.
-
-        Platform staff with `kernel.tenants.operate`. Newest first unless `order=asc`; paged with
-        `limit` / `cursor`.
-        """
-        return cast(
-            'Page_MigrationRun',
-            self._call('get', '/api/v1/kernel/placements/migrations', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
-    def kernel_list_placements(
-        self,
-        *,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_Placement:
-        """`GET /api/v1/kernel/placements`: List the placements.
-
-        Requires `kernel.placements.read` and an account of the platform tenant. Where tenants' data
-        is kept; connection URLs are never shown (placements are added with `autoxide placement add`).
-        By name (`order=desc` reverses it); paged with `limit` / `cursor`.
-        """
-        return cast(
-            'Page_Placement',
-            self._call('get', '/api/v1/kernel/placements', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
     def kernel_list_record_types(
         self,
         *,
@@ -4720,28 +4396,6 @@ class Operations:
         return cast(
             'Page_RecordType',
             self._call('get', '/api/v1/kernel/records/types', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
-    def kernel_list_sandbox_messages(
-        self,
-        *,
-        channel: str | None = None,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_SandboxMessage:
-        """`GET /api/v1/kernel/sandbox/messages`: List what this sandbox kept instead of sending out.
-
-        Requires `kernel.sandboxes.read`, called inside a sandbox (`Autoxide-Tenant: <sandbox id>`).
-        Partners are always simulated in a sandbox: SMS and push notifications get receipts starting
-        with `SANDBOX-` and are listed here instead of being sent. Mail to anyone but staff who may enter the sandbox, and
-        webhooks to URLs not listed in the tenant setting `kernel.sandbox.webhook_urls`, are listed
-        here too instead of being sent. Newest first unless `order=asc`.
-        """
-        return cast(
-            'Page_SandboxMessage',
-            self._call('get', '/api/v1/kernel/sandbox/messages', query={'channel': channel, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def kernel_list_settings_of_tenant(
@@ -4862,25 +4516,6 @@ class Operations:
             self._call('get', '/api/v1/kernel/tenants/{id}/exports', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
-    def kernel_list_tenant_sandboxes(
-        self,
-        id: str,
-        *,
-        limit: int | None = None,
-        cursor: str | None = None,
-        order: Literal["asc", "desc"] | None = None,
-        count: bool | None = None,
-    ) -> Page_Sandbox:
-        """`GET /api/v1/kernel/tenants/{id}/sandboxes`: List the sandboxes of a tenant.
-
-        Requires `kernel.sandboxes.read`. `{id}` is your own tenant (platform staff with
-        `kernel.tenants.manage` may name any tenant). Newest first unless `order=asc`.
-        """
-        return cast(
-            'Page_Sandbox',
-            self._call('get', '/api/v1/kernel/tenants/{id}/sandboxes', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
-        )
-
     def kernel_list_tenant_settings(
         self,
         *,
@@ -4911,10 +4546,7 @@ class Operations:
         order: Literal["asc", "desc"] | None = None,
         count: bool | None = None,
         status: str | None = None,
-        parent_id: str | None = None,
         read_only: bool | None = None,
-        placement_kind: str | None = None,
-        schema_state: str | None = None,
         near_limit: bool | None = None,
         expand: str | None = None,
     ) -> Page_Tenant:
@@ -4925,7 +4557,7 @@ class Operations:
         """
         return cast(
             'Page_Tenant',
-            self._call('get', '/api/v1/kernel/tenants', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'status': status, 'parent_id': parent_id, 'read_only': read_only, 'placement_kind': placement_kind, 'schema_state': schema_state, 'near_limit': near_limit, 'expand': expand}),
+            self._call('get', '/api/v1/kernel/tenants', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count, 'status': status, 'read_only': read_only, 'near_limit': near_limit, 'expand': expand}),
         )
 
     def kernel_list_work(
@@ -4946,29 +4578,6 @@ class Operations:
             self._call('get', '/api/v1/kernel/work', query={'org_id': org_id, 'limit': limit}),
         )
 
-    def kernel_move_tenant(
-        self,
-        id: str,
-        *,
-        body: TenantMoveRequest,
-        idempotency_key: str | None = None,
-    ) -> TenantMovePlan | TenantMove | dict[str, Any]:
-        """`POST /api/v1/kernel/tenants/{id}/move`: Move a tenant to another placement.
-
-        Requires `kernel.tenants.move` and an account of the platform tenant (not one entered with
-        `Autoxide-Tenant`). With `dry_run` (the default) nothing changes: the answer lists what blocks
-        the move and the rows of the tenant that would be copied. With `"dry_run": false` the tenant
-        answers `503 tenant_maintenance` while a background job copies its data, switches it to the new
-        placement and deletes the old copy; follow it at the `Location` of the answer. Sending the same
-        move again resumes one that stopped half-way.
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'TenantMovePlan | TenantMove | dict[str, Any]',
-            self._call('post', '/api/v1/kernel/tenants/{id}/move', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
     def kernel_reject_request(
         self,
         id: str,
@@ -4985,28 +4594,6 @@ class Operations:
         return cast(
             'ApprovalRequest',
             self._call('post', '/api/v1/kernel/approvals/{id}/reject', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
-    def kernel_relocate_tenant(
-        self,
-        *,
-        body: RelocationRequest,
-        idempotency_key: str | None = None,
-    ) -> RelocationPlan | TenantRelocation | dict[str, Any]:
-        """`POST /api/v1/kernel/relocations`: Split a tenant or merge tenants.
-
-        Requires `kernel.tenants.relocate` and an account of the platform tenant. With `dry_run` (the
-        default) nothing changes: the answer lists what blocks, the conflicts (rows pointing across the
-        boundary, unique values the target already has) and the rows of every table. With
-        `"dry_run": false` the tenants answer `503 tenant_maintenance` while a background job copies the
-        rows (keeping their ids), checks them, switches the tenants and cleans the source; follow it at
-        the `Location` of the answer. Source and target must be two databases.
-
-        An AI agent's call waits for a person's approval (202, see `x-approval`).
-        """
-        return cast(
-            'RelocationPlan | TenantRelocation | dict[str, Any]',
-            self._call('post', '/api/v1/kernel/relocations', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def kernel_remove_tenant_domain(
@@ -5042,22 +4629,6 @@ class Operations:
         return cast(
             'FeatureFlag',
             self._call('delete', '/api/v1/kernel/flags/{key}/tenant', path_params={'key': key}, headers={'Idempotency-Key': idempotency_key}),
-        )
-
-    def kernel_request_relocation(
-        self,
-        *,
-        body: RelocationAsk,
-        idempotency_key: str | None = None,
-    ) -> TenantRelocation:
-        """`POST /api/v1/kernel/tenant/relocation-requests`: Ask for a split or merge of your tenant.
-
-        Requires `kernel.relocations.request`. Nothing changes: the request goes to the work inbox of
-        the platform staff, who check it and run it (or not). Follow it at the `Location` of the answer.
-        """
-        return cast(
-            'TenantRelocation',
-            self._call('post', '/api/v1/kernel/tenant/relocation-requests', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def kernel_request_tenant_export(
@@ -5250,25 +4821,6 @@ class Operations:
             self._call('put', '/api/v1/kernel/settings/{name}', path_params={'name': name}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
-    def kernel_start_placement_migrations(
-        self,
-        *,
-        body: MigrationRunRequest,
-        idempotency_key: str | None = None,
-    ) -> MigrationDryRun | MigrationRun:
-        """`POST /api/v1/kernel/placements/migrations`: Migrate the tenant databases (placements), or see what would run.
-
-        Platform staff with `kernel.tenants.operate`. With `dry_run: true` the answer (200) lists the
-        pending migrations of each placement and nothing changes. Otherwise a run starts in the
-        background (201, `Location` is its status): placements by name, each `migrating` then `ready`;
-        the first failure marks that placement `behind` and stops the run — fix it and start again,
-        what is already applied is skipped. One run at a time.
-        """
-        return cast(
-            'MigrationDryRun | MigrationRun',
-            self._call('post', '/api/v1/kernel/placements/migrations', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
-        )
-
     def kernel_stream_events(
         self,
         *,
@@ -5368,7 +4920,7 @@ class Operations:
 
         Requires `kernel.tenants.manage` and an account of the platform tenant. A suspended tenant
         answers every request with `403 tenant_suspended` (other servers see the change within
-        `AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted or merged
+        `AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted
         tenant cannot be changed (final status); only an `active` or `suspended` tenant changes status by
         hand (a provisioning tenant becomes active only once provisioned, or can be deleted as it is).
         """
@@ -6338,10 +5890,9 @@ class Operations:
         `List-Unsubscribe: <…/public/unsubscribe/{token}>` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click`, and the
         mailbox POSTs here (body `List-Unsubscribe=One-Click`, ignored). It turns email off for that kind and that
         recipient, like `PUT /me/preferences` with `kind:<key>` / `email` / `false`; calling again changes nothing. Needs
-        no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. After a split or a
-        merge of that tenant it applies at every tenant that has the account. Works while the
-        tenant is read-only: a person may refuse mail at any time. Only POST: a link
-        scanner that GETs the address unsubscribes nobody.
+        no sign-in and no tenant header: the token names its tenant and is signed with that tenant's key. Works while the
+        tenant is read-only: a person may refuse mail at any time. Only POST: a link scanner that GETs the address
+        unsubscribes nobody.
         """
         return cast(
             'None',

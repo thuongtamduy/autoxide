@@ -71,7 +71,7 @@ async fn sao_luu_bi_ngat_thi_khong_thanh_ban_sao_luu() {
 
         // Bản đầy đủ: `backup.json` ghi sau cùng — không file nào mới hơn nó.
         let full = scratch.join("full");
-        run_backup(settings(test.url(), &files), full.clone(), false).await.unwrap();
+        run_backup(settings(test.url(), &files), full.clone()).await.unwrap();
         let manifest = std::fs::metadata(full.join("backup.json")).unwrap().modified().unwrap();
         for file in files_under(&full) {
             let modified = std::fs::metadata(&file).unwrap().modified().unwrap();
@@ -87,7 +87,7 @@ async fn sao_luu_bi_ngat_thi_khong_thanh_ban_sao_luu() {
 
         // Cắt trước khi lệnh kịp chạy (task bị huỷ trước lần chạy đầu tiên): không có bản sao lưu nào.
         let early = scratch.join("cut-at-start");
-        let run = tokio::spawn(run_backup(settings(test.url(), &files), early.clone(), false));
+        let run = tokio::spawn(run_backup(settings(test.url(), &files), early.clone()));
         run.abort();
         assert!(run.await.unwrap_err().is_cancelled());
         let error = restore_into_new_sqlite(&scratch, "early", early).await.unwrap_err();
@@ -96,7 +96,7 @@ async fn sao_luu_bi_ngat_thi_khong_thanh_ban_sao_luu() {
         // Bản đầy đủ restore được, và lần sao lưu sau sự cố vẫn làm được và đọc lại được.
         restore_into_new_sqlite(&scratch, "full", full).await.unwrap();
         let after = scratch.join("after");
-        run_backup(settings(test.url(), &files), after.clone(), false).await.unwrap();
+        run_backup(settings(test.url(), &files), after.clone()).await.unwrap();
         restore_into_new_sqlite(&scratch, "after", after).await.unwrap();
         let _ = std::fs::remove_dir_all(&scratch);
     })

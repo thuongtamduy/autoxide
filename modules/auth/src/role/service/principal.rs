@@ -192,7 +192,7 @@ impl RoleService {
     }
 }
 
-/// Thân của [`RoleService::lasting_principal_on`], cho service không giữ `RoleService` (uỷ quyền). `all_staff`: khách
+/// Thân của [`RoleService::lasting_principal_on`], cho service không giữ `RoleService`. `all_staff`: khách
 /// bắt mọi nhân sự bật MFA (`MfaPolicy::all_staff`).
 pub(crate) async fn lasting_principal_on<H: Handle<Access = InTenant>>(
     connection: &H,
@@ -358,7 +358,7 @@ impl RoleService {
             {
                 return Ok(false);
             }
-            super::grants::covers_all(&read, tenant, &self.catalog, who, &held).await
+            super::grants::covers_all(&read, tenant, who, &held).await
         };
         if covers(actor).await? {
             return Ok(());
@@ -453,7 +453,7 @@ pub(crate) async fn role_grants(
     if ids.is_empty() {
         return Ok(std::collections::HashMap::new());
     }
-    // Bản vừa commit: kết quả quyết quyền (vào khách con, hỗ trợ, sandbox), bản sao trễ có thể còn luật cũ của role.
+    // Bản vừa commit: kết quả quyết quyền (vào khách bằng hỗ trợ), bản sao trễ có thể còn luật cũ của role.
     let read = tenant.db().read_latest();
     let rows = read.find::<RoleRow>().filter(RoleRow::ID.is_in(ids.iter().copied())).all().await?;
     let mut permissions = permissions_of(&read, rows.iter().map(|row| row.id)).await?;
@@ -464,21 +464,6 @@ pub(crate) async fn role_grants(
             (row.id, (row.all_permissions, granted))
         })
         .collect())
-}
-
-/// Như [`role_grants`] cho một role, đọc trong `transaction` sau khi khoá dòng role (`FOR UPDATE`): lần sửa role chạy
-/// song song nối đuôi, nên bên gọi quyết theo đúng luật sẽ được commit. `None`: không có role này.
-pub(crate) async fn locked_role_grants(
-    transaction: &TenantTx,
-    id: Uuid,
-) -> Result<Option<(bool, RoleRules)>, Error> {
-    let Some(row) =
-        transaction.find::<RoleRow>().filter(RoleRow::ID.eq(id)).for_update().one().await?
-    else {
-        return Ok(None);
-    };
-    let granted = permissions_of(transaction, [id]).await?.remove(&id).unwrap_or_default();
-    Ok(Some((row.all_permissions, granted)))
 }
 
 /// Một dòng (role, permission) của một người dùng, như câu đọc quyền trả: `all_permissions`, `requires_mfa` của role

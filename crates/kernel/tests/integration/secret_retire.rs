@@ -197,7 +197,7 @@ async fn tu_choi_go_khi_con_du_lieu_can_khoa_cu() {
         put(&server.database, "row-1", &format!("{{\"token\":\"{sealed}\"}}")).await;
         let error = retire().await.unwrap_err();
         assert_eq!(error.code(), "kernel.stored_root_key_in_use");
-        assert!(error.message().contains("main: vault_items.secret (1)"), "{}", error.message());
+        assert!(error.message().contains("vault_items.secret (1)"), "{}", error.message());
         assert!(error.message().contains("autoxide secrets reseal"), "{}", error.message());
         let resealed = rotated.seal(DEFAULT_TENANT, "vault.secret", "row-1", b"before").unwrap();
         put(&server.database, "row-1", &resealed).await;
@@ -212,11 +212,7 @@ async fn tu_choi_go_khi_con_du_lieu_can_khoa_cu() {
             .await
             .unwrap();
         let error = retire().await.unwrap_err();
-        assert!(
-            error.message().contains("main: kernel_data_keys.sealed_key (1)"),
-            "{}",
-            error.message()
-        );
+        assert!(error.message().contains("kernel_data_keys.sealed_key (1)"), "{}", error.message());
         assert_eq!(stored_rows(&server.database, "signing_key").await, 1);
         assert_eq!(stored_rows(&server.database, "signing_key_retired").await, 0);
 
@@ -369,126 +365,6 @@ async fn khoa_env_trung_khoa_luu_thi_go_ngay() {
         let opened =
             sealer.sealer().await.unwrap().open(DEFAULT_TENANT, "v", "r", &sealed).unwrap();
         assert_eq!(opened.as_bytes(), b"x");
-    })
-    .await
-    .unwrap();
-}
-
-/// Giá trị cần khoá cũ nằm ở database của một placement riêng cũng chặn việc gỡ; đang có lượt chuyển khách thì từ
-/// chối (dòng đi giữa các database trong lúc quét).
-#[tokio::test]
-async fn quet_ca_placement_va_tu_choi_khi_dang_chuyen_khach() {
-    use autoxide_kernel::time::Timestamp;
-    use sea_orm::sea_query::{Alias, Query};
-
-    TestDatabase::run(async |test| {
-        let app = autoxide_testkit::TestApp::builder(test)
-            .setting("AUTOXIDE_SECRET_KEY", KEY)
-            .placement("eu")
-            .build()
-            .await
-            .unwrap();
-        let key = app.api::<SecretKey>().unwrap();
-        let registry = app.registry();
-        // Khoá tự sinh từ một lần chạy trước khi đặt biến môi trường.
-        let generated = SecretKey::new(app.database().clone(), None);
-        let sealed =
-            generated.sealer().await.unwrap().seal(DEFAULT_TENANT, "v", "r", b"x").unwrap();
-
-        let connection = app.database().write();
-        let backend = connection.get_database_backend();
-        let id: uuid::Uuid = connection
-            .query_one_raw(autoxide_kernel::database::statement(
-                backend,
-                "SELECT id FROM kernel_placements WHERE name = 'eu'",
-                [],
-            ))
-            .await
-            .unwrap()
-            .unwrap()
-            .try_get_by_index(0)
-            .unwrap();
-        let eu = registry
-            .placement_database(autoxide_kernel::unstable::tenancy::PlacementId::from_uuid(id))
-            .await
-            .unwrap();
-        vault(&eu).await;
-        put(&eu, "r", &sealed).await;
-        let error = key.retire_stored_key(registry, None).await.unwrap_err();
-        assert_eq!(error.code(), "kernel.stored_root_key_in_use");
-        assert!(error.message().contains("eu: vault_items.secret (1)"), "{}", error.message());
-        execute(&eu, "DELETE FROM vault_items").await;
-
-        let now = Timestamp::now();
-        let insert = Query::insert()
-            .into_table(Alias::new("kernel_tenant_moves"))
-            .columns(
-                [
-                    "id",
-                    "tenant_id",
-                    "from_placement_id",
-                    "to_placement_id",
-                    "keep_source",
-                    "state",
-                    "tables",
-                    "moving_since",
-                    "created_at",
-                    "updated_at",
-                ]
-                .map(Alias::new),
-            )
-            .values_panic([
-                uuid::Uuid::now_v7().into(),
-                uuid::Uuid::now_v7().into(),
-                uuid::Uuid::now_v7().into(),
-                id.into(),
-                false.into(),
-                "copying".into(),
-                "[]".into(),
-                now.into(),
-                now.into(),
-                now.into(),
-            ])
-            .to_owned();
-        connection.execute(&insert).await.unwrap();
-        let error = key.retire_stored_key(registry, None).await.unwrap_err();
-        assert_eq!(error.code(), "kernel.stored_root_key_busy");
-        execute(app.database(), "DELETE FROM kernel_tenant_moves").await;
-
-        // Tách / gộp mới chỉ là yêu cầu (chưa lập kế hoạch): không dòng nào đang đi, không chặn.
-        let requested = Query::insert()
-            .into_table(Alias::new("kernel_relocations"))
-            .columns(
-                [
-                    "id",
-                    "kind",
-                    "state",
-                    "source_tenant_id",
-                    "options",
-                    "tables",
-                    "created_at",
-                    "updated_at",
-                ]
-                .map(Alias::new),
-            )
-            .values_panic([
-                uuid::Uuid::now_v7().into(),
-                "split".into(),
-                "requested".into(),
-                uuid::Uuid::now_v7().into(),
-                "{}".into(),
-                "[]".into(),
-                now.into(),
-                now.into(),
-            ])
-            .to_owned();
-        connection.execute(&requested).await.unwrap();
-        // Đã đóng băng khách (dòng sắp đi giữa các database): chặn.
-        execute(app.database(), "UPDATE kernel_relocations SET state = 'frozen'").await;
-        let error = key.retire_stored_key(registry, None).await.unwrap_err();
-        assert_eq!(error.code(), "kernel.stored_root_key_busy");
-        execute(app.database(), "UPDATE kernel_relocations SET state = 'requested'").await;
-        assert!(key.retire_stored_key(registry, None).await.unwrap());
     })
     .await
     .unwrap();

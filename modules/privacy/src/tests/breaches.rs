@@ -195,7 +195,7 @@ async fn cach_ly_giua_khach() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .tenant("one")
-            .tenant_dedicated("two")
+            .tenant("two")
             .user_in("one", "dpo-one", 0xd1, &ALL)
             .user_in("two", "dpo-two", 0xd2, &ALL)
             .user_in("one", "ada-one", 0xada, &[])

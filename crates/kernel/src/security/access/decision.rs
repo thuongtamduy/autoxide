@@ -497,7 +497,7 @@ impl Principal {
     /// Whether a grant at `org` is one at the tenant's root node.
     fn is_root(&self, org: OrgId) -> bool {
         // Nhân sự nền tảng vào khách bằng `kernel.tenants.operate` giữ grant ở nút gốc của khách nền
-        // tảng (`operating`); uỷ quyền và hỗ trợ dựng grant ở nút của khách đích — không trùng gốc nhà.
+        // tảng (`operating`); hỗ trợ dựng grant ở nút của khách đích — không trùng gốc nhà.
         // Grant ở gốc khách mặc định của `Principal::new` đã được `in_tenant` dời sang gốc của khách đang vào, nên chỉ
         // so với gốc của chính khách.
         org == root_of(self.tenant_id()) || self.operator_from().map(root_of) == Some(org)
@@ -598,28 +598,7 @@ mod tests {
     }
 
     #[test]
-    fn ly_do_ngoai_rao_chi_khi_khong_bi_role_cam() {
-        const READ: Permission = Permission::new("notes.read", "Read notes.");
-        const WRITE: Permission = Permission::new("notes.write", "Write notes.");
-        let catalog =
-            super::super::PermissionCatalog::new(vec![("notes", vec![READ, WRITE])]).unwrap();
-        let allowed: std::collections::BTreeSet<String> = [READ.name.to_owned()].into();
-        let admin = Principal::with_all_permissions(Uuid::from_u128(1))
-            .in_tenant(tenant(7))
-            .within(Some(&allowed), &catalog);
-        assert!(admin.outside_guardrail(WRITE.name));
-        assert!(!admin.outside_guardrail(READ.name));
-        // Role cấm thắng: lý do là `denied_by_role`, không phải ngoài rào.
-        let banned = Principal::with_all_permissions(Uuid::from_u128(1))
-            .in_tenant(tenant(7))
-            .without([WRITE.name.to_owned()], &catalog)
-            .within(Some(&allowed), &catalog);
-        assert!(banned.is_denied(WRITE.name));
-        assert!(!banned.outside_guardrail(WRITE.name));
-    }
-
-    #[test]
-    fn quyen_cho_mfa_bao_loi_rieng_cam_va_rao_van_thang() {
+    fn quyen_cho_mfa_bao_loi_rieng_cam_van_thang() {
         const READ: Permission = Permission::new("notes.read", "Read notes.");
         const WRITE: Permission = Permission::new("notes.write", "Write notes.");
         let catalog =
@@ -638,8 +617,6 @@ mod tests {
             .without([WRITE.name.to_owned()], &catalog)
             .awaiting_mfa([WRITE.name.to_owned()]);
         assert_eq!(banned.require(&WRITE).unwrap_err().code(), "permission_denied");
-        let fenced = waiting.within(Some(&[READ.name.to_owned()].into()), &catalog);
-        assert_eq!(fenced.require(&WRITE).unwrap_err().code(), "permission_denied");
     }
 
     #[test]

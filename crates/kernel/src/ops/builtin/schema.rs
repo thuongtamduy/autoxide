@@ -1,24 +1,26 @@
-//! The kernel module's migrations: the first creates every table of the kernel, the placement `main` (the control
-//! database) and the default tenant; later ones change that shape.
+//! The kernel module's migrations: the first creates every table of the kernel and
+//! the default tenant; later ones change that shape.
 //!
-//! Tables live next to each other by plane: [`control`] (describe the tenants and their databases, data only in the
-//! control database) and [`tenant`] (tenant level, on every database of data). The helper tables (`kernel_events`,
+//! Tables live next to each other by plane: [`control`] (describe the tenants) and [`tenant`] (tenant level). The helper tables (`kernel_events`,
 //! `kernel_jobs`, `kernel_throttle`) come from the same functions modules use.
 
 mod bulk;
 mod control;
+mod dropped;
 mod limits;
+mod refuse;
 mod tenant;
 
 use crate::db::{MigrationDb, SqlQueries as _};
 use crate::error::Error;
-use crate::migration::{Alter, DataStep, HelperTable, Index, Migration, Plan, Table, schema};
-use crate::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT};
+use crate::migration::{Alter, DataStep, HelperTable, Index, Migration, Plan, schema};
+use crate::tenancy::DEFAULT_TENANT;
 use crate::time::Timestamp;
 
 use super::NAME;
 
 pub(crate) use bulk::{ImportErrorParams, RowExportFilters, RowExports};
+pub(crate) use dropped::FlatTenants;
 pub(crate) use limits::TenantLimits;
 
 /// Helper tables of the kernel module itself: `kernel.setting_changed` and the other kernel events, the kernel's jobs
@@ -248,8 +250,8 @@ impl Migration for RetainedDataKeys {
     }
 }
 
-/// The marks of merges whose copy is committed (`tenancy::relocate::combine`), with the rows per table (`tables`, JSON):
-/// written in the transaction that copies them, deleted when the merge ends.
+/// The marks of merges whose copy is committed, with the rows per table (`tables`, JSON). Dropped again by
+/// [`FlatTenants`].
 pub(crate) struct RelocationMerges;
 
 impl Migration for RelocationMerges {
@@ -258,14 +260,7 @@ impl Migration for RelocationMerges {
     }
 
     fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new("kernel_relocation_merges")
-                .column(schema::uuid("tenant_id"))
-                .column(schema::uuid("relocation_id"))
-                .column(schema::text("tables"))
-                .column(schema::timestamp_with_time_zone("created_at"))
-                .primary_key(["tenant_id", "relocation_id"]),
-        );
+        dropped::moves::merges(plan);
     }
 
     fn down(&self, plan: &mut Plan) {
@@ -401,7 +396,7 @@ impl DataStep for FillTenantPaths {
                 chain.push(*parent);
                 current = *parent;
             }
-            // Trần độ sâu cây khách (`MAX_TENANT_DEPTH`, 32): chuỗi cũ sâu hơn cắt thành từng khúc 32 tầng — khách ở tầng
+            // Trần độ sâu cây khách (32): chuỗi cũ sâu hơn cắt thành từng khúc 32 tầng — khách ở tầng
             // 33, 65… thành gốc của khúc mới. Mọi khách trong một khúc cùng tiền tố nên con cháu vẫn liền một khoảng, và
             // index không gặp đường dẫn quá kích thước khoá B-tree của Postgres.
             let keep = (chain.len() - 1) % MAX_DEPTH + 1;
@@ -450,6 +445,9 @@ impl DataStep for ExpireDuplicatePending {
     }
 }
 
+/// The placement `main` (the installation's own database) of version 0.9: gone since [`FlatTenants`].
+const MAIN_PLACEMENT: uuid::Uuid = uuid::Uuid::from_u128(0x0000_0000_0000_7000_8000_0000_0000_0002);
+
 /// Seeds the placement `main` and the default tenant (fixed IDs).
 struct SeedMain;
 
@@ -457,31 +455,36 @@ struct SeedMain;
 #[async_trait::async_trait]
 impl DataStep for SeedMain {
     async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
-        let now = Timestamp::now();
-        let backend = match db.backend() {
-            crate::config::DatabaseBackend::Postgres => "postgres",
-            crate::config::DatabaseBackend::Sqlite => "sqlite",
-        };
-        db.sql(
-            "INSERT INTO kernel_placements (id, name, kind, backend, schema_state, created_at, updated_at) \
-             VALUES (:id, 'main', 'shared', :backend, 'ready', :now, :now)",
-        )
-        .bind("id", MAIN_PLACEMENT.as_uuid())
-        .bind("backend", backend.to_owned())
-        .bind("now", now)
-        .execute()
-        .await?;
+        seed_main_placement(db).await?;
         db.sql(
             "INSERT INTO kernel_tenants (id, slug, name, status, placement_id, created_at, updated_at) \
              VALUES (:id, 'default', 'Default', 'active', :placement, :now, :now)",
         )
         .bind("id", DEFAULT_TENANT.as_uuid())
-        .bind("placement", MAIN_PLACEMENT.as_uuid())
-        .bind("now", now)
+        .bind("placement", MAIN_PLACEMENT)
+        .bind("now", Timestamp::now())
         .execute()
         .await?;
         Ok(())
     }
+}
+
+/// The row of the placement `main`.
+async fn seed_main_placement(db: &MigrationDb<'_>) -> Result<(), Error> {
+    let backend = match db.backend() {
+        crate::config::DatabaseBackend::Postgres => "postgres",
+        crate::config::DatabaseBackend::Sqlite => "sqlite",
+    };
+    db.sql(
+        "INSERT INTO kernel_placements (id, name, kind, backend, schema_state, created_at, updated_at) \
+         VALUES (:id, 'main', 'shared', :backend, 'ready', :now, :now)",
+    )
+    .bind("id", MAIN_PLACEMENT)
+    .bind("backend", backend.to_owned())
+    .bind("now", Timestamp::now())
+    .execute()
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -610,14 +613,16 @@ mod tests {
             let config = Config::read(&mut reader);
             let (config, _) = reader.finish(config).unwrap();
             let database = Database::connect(&config.database).await.unwrap();
-            let migrator = Migrator::new(vec![ModuleMigrations::new(
-                "kernel",
-                crate::ops::builtin::migrations(),
-            )])
-            .unwrap();
+            // Như bản 0.9: `m0015` bỏ cây khách.
+            let of_0_9 = || {
+                let mut all = crate::ops::builtin::migrations();
+                all.truncate(all.iter().position(|m| m.name() == "m0014_tenant_limits").unwrap());
+                all
+            };
+            let migrator = Migrator::new(vec![ModuleMigrations::new("kernel", of_0_9())]).unwrap();
             migrator.up(&database).await.unwrap();
             // Lùi tới trước m0005 (mọi migration sau nó lùi theo).
-            let steps = crate::ops::builtin::migrations()
+            let steps = of_0_9()
                 .iter()
                 .rev()
                 .position(|migration| migration.name() == "m0005_tenant_path")
@@ -672,7 +677,7 @@ mod tests {
                         slug.into(),
                         "active".into(),
                         parent.into(),
-                        MAIN_PLACEMENT.as_uuid().into(),
+                        MAIN_PLACEMENT.into(),
                         Timestamp::now().into(),
                         Timestamp::now().into(),
                     ])

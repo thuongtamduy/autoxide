@@ -8,8 +8,7 @@
 //! - A share widens **which records** a permission reaches; it never adds a permission. The receiver must hold
 //!   the permission somewhere (any depth, even `own`) — like Salesforce, where the profile gives the object
 //!   permission and sharing gives the records. So `permission_denied` stays the answer to a caller without the
-//!   permission, and a share cannot hand out a permission a role bans (deny wins) or the tenant's guardrail
-//!   forbids.
+//!   permission, and a share cannot hand out a permission a role bans (deny wins).
 //! - An API key created "for selected records only" ([`Principal::with_record_fence`]) reaches, for every kind
 //!   that declares shares, only the records shared with the key (subject `api_key`) — and only those its owner
 //!   still reaches. A key with a unit fence keeps that fence on shared records too.

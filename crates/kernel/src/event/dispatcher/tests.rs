@@ -26,8 +26,7 @@ async fn het_thoi_gian_luot_ben_sau_chua_toi_luot() {
         let config = DatabaseConfig::read(&mut reader);
         let config = reader.finish(config).unwrap().0;
         let database = Database::connect(&config).await.unwrap();
-        let registry =
-            crate::host::tenancy::registry(database.clone(), config, TenancyConfig::default());
+        let registry = crate::host::tenancy::registry(database.clone(), TenancyConfig::default());
         let quick: Arc<dyn EventHandler> = Arc::new(Sleeper(Duration::ZERO));
         let stuck: Arc<dyn EventHandler> = Arc::new(Sleeper(Duration::from_secs(30)));
         let subscriptions = vec![
@@ -55,4 +54,11 @@ async fn het_thoi_gian_luot_ben_sau_chua_toi_luot() {
     })
     .await
     .unwrap();
+}
+
+// Event bản 0.9 ghi bằng uỷ quyền, chưa giao lúc nâng cấp, không được đọc thành "vào thẳng".
+#[test]
+fn event_cu_vao_bang_uy_quyen_khong_thanh_vao_thang() {
+    let access = access_of(Some("delegation"), Some(Uuid::from_u128(1)));
+    assert_ne!(access, crate::access::AccessPath::Direct);
 }

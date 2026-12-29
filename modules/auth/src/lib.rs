@@ -42,11 +42,6 @@ mod config;
 #[cfg(test)]
 mod credential_key_tests;
 mod cross_tenant;
-mod delegation;
-#[cfg(test)]
-mod delegation_mfa_tests;
-#[cfg(test)]
-mod delegation_tests;
 mod deleted_accounts;
 #[cfg(test)]
 mod deleted_accounts_tests;
@@ -59,13 +54,6 @@ mod find;
 mod first_confirmation_tests;
 #[cfg(test)]
 mod grant_step_up_tests;
-mod guardrail;
-#[cfg(test)]
-mod guardrail_account_tests;
-#[cfg(test)]
-mod guardrail_cache_tests;
-#[cfg(test)]
-mod guardrail_tests;
 #[cfg(test)]
 mod hardening_tests;
 mod holders;
@@ -95,8 +83,6 @@ mod member_export_tests;
 mod member_limit_tests;
 #[cfg(test)]
 mod member_seat_tests;
-mod merge_access;
-mod merge_providers;
 mod mfa;
 mod migration;
 mod navigation;
@@ -117,8 +103,6 @@ mod permissions;
 #[cfg(test)]
 mod personal_fields_tests;
 mod phone;
-#[cfg(test)]
-mod phone_placement_tests;
 #[cfg(test)]
 mod phone_refund_tests;
 #[cfg(test)]
@@ -142,16 +126,12 @@ mod recovery;
 #[cfg(test)]
 pub(crate) mod registration_tests;
 mod registrations;
-mod relocation;
 mod reset;
 mod resource;
 mod retention;
 #[cfg(test)]
 mod revocation_reads_tests;
 mod role;
-mod sandbox;
-#[cfg(test)]
-mod sandbox_recipients_tests;
 mod security_mail;
 #[cfg(test)]
 mod security_mail_tests;
@@ -166,7 +146,6 @@ mod session;
 #[cfg(test)]
 mod session_lifetime_tests;
 mod settings;
-mod split_access;
 #[cfg(test)]
 mod sso_only_tests;
 mod step_up;
@@ -226,7 +205,7 @@ struct AuthModule {
 }
 
 // Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
-// gì cần service (endpoint, tool MCP, job, event nghe, kiểm tra của `doctor`, hook tách khách, trait cho module khác).
+// gì cần service (endpoint, tool MCP, job, event nghe, kiểm tra của `doctor`, trait cho module khác).
 impl Module for AuthModule {
     fn manifest(&self) -> Manifest {
         Manifest::new(
@@ -272,8 +251,15 @@ impl Module for AuthModule {
             )
         })
         .navigation(navigation::navigation())
-        // Tách / gộp khách: chính sách ở `relocation.rs`; hook chép rào quyền đóng góp trong `start`.
-        .relocation(relocation::relocation())
+        // Nút của các bảng này quyết định ai được làm gì: lệnh gắn lại bản ghi ngoài cây không bao giờ đụng tới chúng.
+        .access_scoped([
+            "auth_api_key",
+            "auth_user_role",
+            "auth_invitation",
+            "auth_role_activations",
+        ])
+        .sealed("auth_totp", "secret", "auth.totp_secret", "id")
+        .sealed("auth_oidc_provider", "client_secret", "auth.oidc_client_secret", "id")
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -442,12 +428,6 @@ impl Module for AuthModule {
             tenants: tenants.clone(),
             forms: forms.clone(),
         });
-        let delegations = Arc::new(delegation::DelegationService {
-            tenants: tenants.clone(),
-            outbox: outbox.clone(),
-            catalog: context.permissions().clone(),
-            mfa_policy: mfa_policy.clone(),
-        });
         let support = Arc::new(support::SupportService {
             tenants: tenants.clone(),
             outbox: outbox.clone(),
@@ -460,23 +440,8 @@ impl Module for AuthModule {
         context.provide::<dyn autoxide_kernel::unstable::accounts::AccountPresence>(Arc::new(
             presence::Presence {
                 tenants: tenants.clone(),
-                delegations: delegations.clone(),
                 support: support.clone(),
                 outbox: outbox.clone(),
-            },
-        ))?;
-        let guardrails = Arc::new(guardrail::GuardrailService::new(
-            tenants.clone(),
-            context.kernel::<autoxide_kernel::db::ControlPlane>()?,
-            context.permissions().clone(),
-            outbox.clone(),
-        ));
-        // Gộp khách không mở rộng quyền hay cách đăng nhập của khách nhận, không đưa nó vượt trần tài khoản dịch vụ.
-        context.contribute::<dyn autoxide_kernel::unstable::tenancy::RelocationCheck>(Arc::new(
-            merge_access::MergeAccess {
-                catalog: context.permissions().clone(),
-                guardrails: guardrails.clone(),
-                policy: policy.clone(),
             },
         ))?;
         // Máy chủ uỷ quyền OAuth cho client MCP: bật khi có public URL và trang
@@ -497,7 +462,6 @@ impl Module for AuthModule {
             public_url.as_deref(),
             tenants.clone(),
             roles.clone(),
-            guardrails.clone(),
             context.permissions().clone(),
             outbox.clone(),
         )?
@@ -513,19 +477,16 @@ impl Module for AuthModule {
             roles: roles.clone(),
             sessions: sessions.clone(),
             support: support.clone(),
-            guardrails: guardrails.clone(),
             outbox: outbox.clone(),
         });
         let authenticator = RequestAuthenticator {
             view_as: view_as.clone(),
             oauth: oauth.clone(),
-            guardrails: guardrails.clone(),
             support: support.clone(),
             sessions: sessions.clone(),
             roles: roles.clone(),
             api_keys: api_keys.clone(),
             tenants: tenants.clone(),
-            delegations: delegations.clone(),
             step_up: step_up::StepUpPolicy {
                 window: autoxide_kernel::time::Duration::from_mins(config.step_up_minutes),
                 settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok(),
@@ -534,14 +495,10 @@ impl Module for AuthModule {
         // `Arc<X>` tự đổi thành `Arc<dyn Trait>`: bên dùng chỉ thấy trait.
         context.provide::<dyn Authenticator>(Arc::new(authenticator))?;
         context.provide::<dyn api::Users>(users.clone())?;
-        // Mail của sandbox chỉ tới nhân viên khách gốc vào được sandbox.
-        context.provide::<dyn autoxide_kernel::unstable::tenancy::sandbox::SandboxRecipients>(
-            Arc::new(sandbox::StaffRecipients { tenants: tenants.clone() }),
-        )?;
         context.provide::<dyn api::TenantAdmins>(users.clone())?;
         // Ai giữ một permission ở một nút, cho module gửi thông báo / giao việc theo quyền mà không phụ thuộc module này.
         context.provide::<dyn autoxide_kernel::unstable::access::PermissionHolders>(Arc::new(
-            holders::Holders { roles: roles.clone(), guardrails: guardrails.clone() },
+            holders::Holders { roles: roles.clone() },
         ))?;
         // Tên hiển thị của người dùng cho module khác (vd tên người làm trong audit log).
         context.resource_type(resource::USER, Arc::new(resource::UserResolver))?;
@@ -591,12 +548,10 @@ impl Module for AuthModule {
             providers: oidc::ProviderService {
                 secrets: secrets.as_ref().clone(),
                 outbox: outbox.clone(),
-                catalog: context.permissions().clone(),
             },
             client: oidc::OidcClient::new(config.oidc_allow_private_networks)?,
             users: users.clone(),
             roles: roles.clone(),
-            guardrails: guardrails.clone(),
             sessions: sessions.clone(),
             outbox: outbox.clone(),
             secrets: secrets.as_ref().clone(),
@@ -608,7 +563,6 @@ impl Module for AuthModule {
         let invitations = Arc::new(invitation::Invitations {
             users: users.clone(),
             roles: roles.clone(),
-            guardrails: guardrails.clone(),
             sessions: sessions.clone(),
             jobs: jobs.clone(),
             mailer: mailer.clone(),
@@ -629,8 +583,6 @@ impl Module for AuthModule {
             support,
             invitations: invitations.clone(),
             login_links: login_links.clone(),
-            delegations,
-            guardrails,
             orgs: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
             reauth,
             personal_data: context.kernel()?,

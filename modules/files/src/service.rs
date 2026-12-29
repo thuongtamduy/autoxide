@@ -317,7 +317,7 @@ impl FileService {
             let held = transaction
                 .find::<AttachmentRow>()
                 .filter(AttachmentRow::FILE_ID.eq(id))
-                // Bản ghi chỉ mượn không giữ file: cả bản chép của file mà người tải lên đã rút lại (`relocation.rs`).
+                // Bản ghi chỉ mượn không giữ file.
                 .filter(AttachmentRow::BORROWED.is_null())
                 .exists()
                 .await?;

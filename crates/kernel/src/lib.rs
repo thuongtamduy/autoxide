@@ -41,13 +41,13 @@ mod security;
 mod untrusted;
 mod values;
 
-pub(crate) use contracts::{accounts, provider, push, resource, sms, storage};
+pub(crate) use contracts::{accounts, provider, resource, storage};
 pub use contracts::{inbound, mail, privacy};
 pub(crate) use data::sync;
 pub use data::{database, db, migration, pagination, search, tenancy, version};
 // Hạng thử nghiệm: `unstable::version`.
 pub(crate) use data::precondition;
-// Hạng nội bộ: chính kernel chạy `backup` (backup theo lịch) và `transfer` (dời / tách / xuất khách) nên code ở đây,
+// Hạng nội bộ: chính kernel chạy `backup` (backup theo lịch) và `transfer` (chép database, xuất và xoá dữ liệu khách) nên code ở đây,
 // nhưng chỉ binary dùng — bên ngoài đi qua `autoxide_kernel::host::…` khi bật feature `host` (chỉ `autoxide-host`
 // bật).
 pub(crate) use data::{backup, transfer};
@@ -56,7 +56,6 @@ pub(crate) use data::rows;
 // `telemetry`: nối trace W3C. `propagate` ở hạng thử nghiệm (`unstable::telemetry`), `trust_caller_trace` ở hạng nội
 // bộ (`host::telemetry`); trong kernel vẫn viết `crate::telemetry::…`.
 pub(crate) use ops::telemetry;
-pub(crate) use ops::work;
 pub(crate) use ops::{builtin, module_catalog, user_flags};
 pub(crate) use ops::{doctor, task};
 pub use ops::{figures, find};

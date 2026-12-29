@@ -16,7 +16,7 @@ const SAMPLE_UUID: &str = "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11";
 const SAMPLE_TIME: &str = "2026-01-15T09:30:00Z";
 
 impl WebhookService {
-    /// Thân webhook mẫu của loại event `name` (đúng dạng bên nhận sẽ nhận: `type`, `timestamp`, `sandbox`, `data`),
+    /// Thân webhook mẫu của loại event `name` (đúng dạng bên nhận sẽ nhận: `type`, `timestamp`, `data`),
     /// payload dựng từ schema của nó; `None` khi không có loại event này.
     pub(crate) fn event_example(
         &self,

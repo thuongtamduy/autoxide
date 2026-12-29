@@ -26,15 +26,13 @@ Who may do what. Limits of what exists: [Known limits](#6-known-limits). Every e
    and of an *eligible* role not activated. The built-in `admin` role requires MFA by default; the tenant setting
    `auth.require_mfa` = `true` treats every role of a staff account as `requires_mfa` (end users and service accounts
    excepted).
-3. Subtract role **denies** (beat every allow, `admin` included). Entering another tenant (delegation, support grant),
-   a person keeps the denies of every role they hold at home.
+3. Subtract role **denies** (beat every allow, `admin` included). Platform staff who enter a tenant (support grant)
+   keep the denies of every role they hold in the platform tenant.
 4. API key: intersect with the key's permissions; apply its unit fence, record fence and IP list.
-5. Subtract what is outside the parent tenants' **guardrail**.
 
-Results: missing → 403 `permission_denied` with `reason` `missing` / `denied_by_role` / `outside_guardrail` /
-`read_only` / `outside_grant_scope`; held back only by `requires_mfa` → 403 `mfa_enrollment_required` (not for
-delegation into a child tenant); record or unit outside scope → 403 `org_out_of_scope` (a module may answer 404 to
-hide existence, as `notes` does). A `POST` to an endpoint with permissions needs `Idempotency-Key` (400
+Results: missing → 403 `permission_denied` with `reason` `missing` / `denied_by_role` / `read_only` /
+`outside_grant_scope`; held back only by `requires_mfa` → 403 `mfa_enrollment_required`; record or unit outside scope →
+403 `org_out_of_scope` (a module may answer 404 to hide existence, as `notes` does). A `POST` to an endpoint with permissions needs `Idempotency-Key` (400
 `idempotency_key_required`).
 
 ## 2. For operators
@@ -59,27 +57,6 @@ membership's grants (`reason: missing`); an unknown client IP fails. An automati
 `hours` at run time, not `allowed_ips`. Checks *about* a user (an inviter) count conditions as
 met. Platform staff on a support grant must meet their own platform memberships' conditions. A user with conditional
 memberships cannot give themselves roles or change their conditions (403 `auth.own_conditions`).
-
-### Guardrails (parent tenant limits, like an AWS SCP)
-
-A parent with `auth.guardrails.manage` sets a child's `max_permissions`: `PUT` / `DELETE
-/api/v1/auth/guardrails/{tenant_id}`, `GET /guardrails`, `GET /guardrails/applied` (what applies to you). The
-effective guardrail is the intersection along the path from the root; nothing outside it can be used in the child,
-`admin` included (`reason: outside_guardrail`). Applies to sessions, API keys, OAuth clients, delegation, support
-access, a view-as viewer, background jobs and automations, and to whatever acts with a person's current permissions: an
-invitation being accepted (its inviter), a sign-in provider linking accounts (its
-configurer) — re-checked on each use (a change applies from the next request; other servers see it within 30 s). When
-checking whether someone may give a role, delegate it, edit it, or act on another account (disable, delete, set a
-first password, change email, take a role away…), a permission the guardrail cuts from them counts as theirs only if
-their own lasting roles (eligible roles left out) hold it that widely: a real administrator of a guardrailed tenant
-still manages other administrators, but a role that holds everything inside a narrow guardrail is not an
-administrator, and nobody gives a permission they do not hold to have it wake up when the guardrail is lifted. Callers
-with an API key, an OAuth client, a view-as session, conditional memberships (IP ranges, hours), or who entered
-through a delegation or support access, get no such allowance. Single-tenant installs have none. Granting a delegation
-needs the right to give its role (403 `auth.role_beyond_you`); delegating `admin` needs all permissions (it also
-covers permissions added later). The platform tenant never delegates (422, field code
-`auth.delegation_from_platform`): its staff enter through §3. A child tenant may revoke a delegation it received with
-the same `DELETE /api/v1/auth/delegations/{id}` (`auth.delegations.manage` in the child); events go to both tenants.
 
 ### API keys and scope
 
@@ -137,9 +114,8 @@ step-up in its own new session). Asked when a person gives such a role (`PUT /us
 widens such a permission in a role or lifts a ban on one (`PUT /roles/{id}`, even if nobody holds it: an OIDC
 provider may point at it); drops `requires_mfa` of such a role; deletes or removes a role banning such a permission; sets
 its activation rule; shares a record with a relation carrying such a permission; changes a per-unit setting a module
-declares as loosening a control, or moves a unit while such settings exist. OIDC providers,
-delegations, platform support grants and guardrails need a `destructive` permission, so always ask; OIDC sign-ins then
-follow saved rules.
+declares as loosening a control, or moves a unit while such settings exist. OIDC providers and platform support grants
+need a `destructive` permission, so always ask; OIDC sign-ins then follow saved rules.
 
 Tenant settings (`PUT /api/v1/kernel/settings/{name}`, `kernel.settings.manage` at the root): `auth.step_up` =
 `true` (default) / `multi_factor` (needs `acr = mfa`, TOTP or passkey) / `false` (nobody is asked;
@@ -164,7 +140,7 @@ in a delivery says why); they are never streamed.
 ### Sharing a record (with an expiry)
 
 A shareable kind lets people share one record with a user, role, unit (or a key at creation). A share widens *which
-records* a permission reaches, never adds a permission; deny and guardrail still win; you share only what you hold on
+records* a permission reaches, never adds a permission; deny still wins; you share only what you hold on
 the record (403 `kernel.share_escalation`). Under `/api/v1/kernel`: `GET /shares/kinds`, `GET` / `POST /shares`,
 `DELETE /shares/{id}` (MCP `list_share_kinds`, `list_shares`, `share_record`, `revoke_share`). `expires_at` must be
 in the future; expired shares stop at once. Sharing with yourself, a role you hold or your unit is cut to your
@@ -198,12 +174,13 @@ the command checks as it runs (what a role it gives holds, a second permission) 
 both hold, and the rules about one's own account count the approver too. Module-raised
 requests (role activation, support access) need a person of the same tenant, entered directly, with step-up, not the
 requester (403 `kernel.approval_self`), checked against the approver's permissions at decision time (that request's
-guardrail and membership conditions applied).
+membership conditions applied).
 
 ## 3. Platform staff entering a tenant's data
 
-Only through a **support grant** (never a delegation, see §2 Guardrails): `basis = support`, or `legal_request` for an authority's order. Mode per tenant
-(table `auth_support_policy`):
+Tenants are equals: an account works in its own tenant only. The one way into another tenant is a **support grant** for
+platform staff: `basis = support`, or `legal_request` for an authority's order. Mode per tenant (table
+`auth_support_policy`):
 
 | Mode | Meaning |
 |---|---|
@@ -244,7 +221,7 @@ For debugging; **never acts for the user**. `POST /api/v1/auth/view-as` `{target
 | End user | their consent code (`POST /api/v1/auth/me/view-as-consent`: 6 digits, 30 minutes, single use, hashed, dead after 5 wrong tries; `DELETE /me/view-as-consent` withdraws it and ends open sessions; 403 `auth.view_as_consent_required` / `_invalid`) |
 | Any, by platform staff | only inside a live `support` grant, not `legal_request` (403 `auth.view_as_legal_request`) |
 
-Refused from an API key, another view-as session, a read-only grant or a delegation (403 `auth.view_as_not_allowed`),
+Refused from an API key, another view-as session or a read-only grant (403 `auth.view_as_not_allowed`),
 and for yourself (403 `auth.view_as_self`). Read-only at the kernel (REST and MCP, 403 `read_only_access`) except
 ending the session. Events `auth.view_as_started`, `auth.view_as_ended`, `auth.view_as_consent_issued`.
 

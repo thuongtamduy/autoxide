@@ -11,10 +11,7 @@
 //! module that failed (or was not reached in time) gets its own retry row in `kernel_event_deliveries` and is
 //! retried alone, with its own backoff and dead-letter.
 //!
-//! Multiple databases: each pass walks every assigned database (`DatabaseRegistry::databases`,
-//! filtered by `AUTOXIDE_WORKER_PLACEMENTS`); a placement whose own database fails is skipped for a while and the
-//! others go on; an event carries its tenant (`tenant_id`) and the subscriber
-//! gets that tenant's context in [`Delivered::tenant`].
+//! An event carries its tenant (`tenant_id`) and the subscriber gets that tenant's context in [`Delivered::tenant`].
 //!
 //! A module that is off does not get the event later. If it asked for it (`Manifest::after_missed_events`), marking the
 //! event delivered also queues one job for the module to catch up when it is on again (`job/catch_up.rs`).
@@ -37,7 +34,7 @@ use super::{Actor, Delivered, Subscription, table_name};
 use crate::database::Database;
 use crate::error::Error;
 use crate::job::backoff::retry_delay;
-use crate::tenancy::{DatabaseRegistry, PlacementId, TenantId, TenantStatus};
+use crate::tenancy::{DatabaseRegistry, TenantId};
 
 /// The maximum number of delivery attempts of an event to ONE subscribing module; beyond it that module's
 /// delivery goes to the dead-letter queue (`failed_at` of its `kernel_event_deliveries` row), except account
@@ -139,38 +136,28 @@ impl Dispatcher {
     /// Delivers one pass of every pending event and every due per-subscriber retry; returns the number of
     /// events and retries processed (delivered or rescheduled).
     pub async fn run_once(&self) -> Result<usize, Error> {
-        let databases = self.databases.work_databases().await?;
-        self.cleanup(&databases).await?;
+        let database = self.databases.control();
+        self.cleanup(database).await?;
         let mut handled = 0;
         let mut tables: Vec<String> =
             self.modules.iter().map(|module| table_name(module)).collect();
         tables.push(deliveries::TABLE.to_owned());
-        for target in &databases {
-            let (placement, _, database) = target;
-            // Khối `async` mượn `handled`: lỗi ở database riêng của placement này chỉ dừng khối (placement bị bỏ qua
-            // một lúc), các placement khác vẫn được giao.
-            let work = async {
-                // Một câu hỏi bảng nào có event chờ, rồi chỉ đọc các bảng đó: lượt rảnh là một câu mỗi database thay
-                // vì một câu mỗi module (PT nền). Bảng thử lại theo bên nhận cùng điều kiện "chờ".
-                let busy =
-                    crate::data::busy::tables_with(database, &tables, &pending(Timestamp::now()))
-                        .await?;
-                if !busy.contains(&true) {
-                    return Ok(());
-                }
-                // Hỏi lại mỗi lượt có việc (không nhớ qua lượt): bảng của module tắt có thể vừa được tạo hay vừa bị gỡ.
-                let off = self.catch_ups.off_on(database).await?;
-                for (module, busy) in self.modules.iter().zip(&busy) {
-                    if *busy {
-                        handled += self.run_table(*placement, database, module, &off).await?;
-                    }
-                }
-                if busy.last() == Some(&true) {
-                    handled += self.run_retries(*placement, database, &off).await?;
-                }
-                Ok(())
-            };
-            self.databases.isolate(target, work).await?;
+        // Một câu hỏi bảng nào có event chờ, rồi chỉ đọc các bảng đó: lượt rảnh là một câu thay vì một câu mỗi
+        // module. Bảng thử lại theo bên nhận cùng điều kiện "chờ".
+        let busy =
+            crate::data::busy::tables_with(database, &tables, &pending(Timestamp::now())).await?;
+        if !busy.contains(&true) {
+            return Ok(0);
+        }
+        // Hỏi lại mỗi lượt có việc (không nhớ qua lượt): bảng của module tắt có thể vừa được tạo hay vừa bị gỡ.
+        let off = self.catch_ups.off_on(database).await?;
+        for (module, busy) in self.modules.iter().zip(&busy) {
+            if *busy {
+                handled += self.run_table(database, module, &off).await?;
+            }
+        }
+        if busy.last() == Some(&true) {
+            handled += self.run_retries(database, &off).await?;
         }
         Ok(handled)
     }
@@ -205,7 +192,7 @@ impl Dispatcher {
 
     /// Deletes events delivered more than [`KEEP_DELIVERED`] ago, once an hour, except those a subscriber still
     /// has to receive. Permanently failed events and retries are kept [`KEEP_FAILED`] for operators to inspect.
-    async fn cleanup(&self, databases: &[crate::tenancy::WorkPlacement]) -> Result<(), Error> {
+    async fn cleanup(&self, database: &Database) -> Result<(), Error> {
         {
             let mut last = self.last_cleanup.lock().map_err(|_| Error::internal("cleanup lock"))?;
             if last.is_some_and(|at| at.elapsed() < CLEANUP_EVERY) {
@@ -215,28 +202,16 @@ impl Dispatcher {
         }
         let before = Timestamp::now() - KEEP_DELIVERED;
         let failed_before = Timestamp::now() - KEEP_FAILED;
-        for target in databases {
-            let database = &target.2;
-            let work = async {
-                for module in &self.modules {
-                    let table = table_name(module);
-                    deliveries::cleanup(database, &table, module, before, failed_before).await?;
-                }
-                deliveries::cleanup_retries(database, before, failed_before).await
-            };
-            self.databases.isolate(target, work).await?;
+        for module in &self.modules {
+            let table = table_name(module);
+            deliveries::cleanup(database, &table, module, before, failed_before).await?;
         }
-        Ok(())
+        deliveries::cleanup_retries(database, before, failed_before).await
     }
 
-    /// Delivers pending events in the event table of `module` on `database` (placement `placement`).
-    ///
-    /// Tenant being moved (`moving`): the event is rescheduled for later without counting as an attempt,
-    /// since it travels with the data to the destination. Tenant already on another placement: this row is
-    /// a leftover copy at the source and is not delivered. `off`: the turned-off modules to catch up on this database.
+    /// Delivers pending events in the event table of `module`. `off`: the turned-off modules to catch up.
     async fn run_table(
         &self,
-        placement: PlacementId,
         database: &Database,
         module: &'static str,
         off: &[Owed],
@@ -262,7 +237,7 @@ impl Dispatcher {
                     continue;
                 }
                 Err(Unreadable::NotNow(error)) => {
-                    // Chưa tra được khách (database điều khiển chập chờn, placement chưa mở được hay hỏng): hoãn, không bỏ
+                    // Chưa tra được khách (database chập chờn): hoãn, không bỏ
                     // — đánh dấu hỏng hẳn ở đây là mất event vì một lỗi có thể sửa được. Chờ tăng dần (2, 4, 8… giây, tối
                     // đa một giờ) và đếm số lần, nên lỗi kéo dài không ghi log mỗi 30 giây; tồn đọng hiện ở
                     // `events_oldest_pending_seconds`.
@@ -273,19 +248,6 @@ impl Dispatcher {
                     continue;
                 }
             };
-            if event.tenant.status() == TenantStatus::Moving {
-                postpone(database, &table, event.id).await?;
-                continue;
-            }
-            if event.tenant.placement() != placement {
-                let error = Error::internal(format!(
-                    "the tenant's data moved to placement {}; this event is a left-over copy at \
-                     the old placement and is not delivered",
-                    event.tenant.placement()
-                ));
-                mark_unreadable(database, &table, id, &error).await?;
-                continue;
-            }
             // Giờ mới cho mỗi lần nhận: giao các event trước có thể đã mất thời gian.
             if !claim(database, &table, event.id, Timestamp::now()).await? {
                 continue; // tiến trình khác vừa nhận việc giao event này
@@ -298,14 +260,9 @@ impl Dispatcher {
         Ok(handled)
     }
 
-    /// Delivers the due per-subscriber retries on `database` (placement `placement`): each row is one module that
+    /// Delivers the due per-subscriber retries: each row is one module that
     /// still has to receive one event; only that module is called.
-    async fn run_retries(
-        &self,
-        placement: PlacementId,
-        database: &Database,
-        off: &[Owed],
-    ) -> Result<usize, Error> {
+    async fn run_retries(&self, database: &Database, off: &[Owed]) -> Result<usize, Error> {
         let mut handled = 0;
         for retry in deliveries::due(database, BATCH).await? {
             if !claim(database, &deliveries::table(), retry.id, Timestamp::now()).await? {
@@ -345,16 +302,6 @@ impl Dispatcher {
                     continue;
                 }
             };
-            if event.tenant.status() == TenantStatus::Moving {
-                deliveries::postpone(database, retry.id, SignedDuration::from_secs(30)).await?;
-                continue;
-            }
-            if event.tenant.placement() != placement {
-                let error =
-                    "the tenant's data moved to another placement; this retry is a left-over copy";
-                deliveries::mark_dead(database, retry.id, error).await?;
-                continue;
-            }
             // Module nhận đang tắt: không giao bù, nhưng nợ nó một lần tự đối chiếu nếu nó khai.
             let off: Vec<Owed> =
                 off.iter().copied().filter(|(module, _)| *module == retry.subscriber).collect();
@@ -491,7 +438,7 @@ impl Dispatcher {
     }
 
     /// Reads one event row, with its tenant context. A row that cannot be decoded or whose tenant does not exist is
-    /// [`Unreadable::Never`]; a tenant that cannot be read now (database error, placement not opened) is
+    /// [`Unreadable::Never`]; a tenant that cannot be read now (database error) is
     /// [`Unreadable::NotNow`].
     async fn read_event(
         &self,
@@ -569,11 +516,11 @@ fn decode(
     })
 }
 
-/// The entry path read from the outbox's two columns; an old row (with no value) is direct.
+/// The entry path read from the outbox's two columns; an old row (with no value) is direct. `delegation`, written by 0.9
+/// for someone of a parent tenant, reads as support: a person from outside the tenant, never one of its own.
 fn access_of(kind: Option<&str>, id: Option<Uuid>) -> crate::access::AccessPath {
     match (kind, id) {
-        (Some("delegation"), Some(id)) => crate::access::AccessPath::Delegation(id),
-        (Some("support"), Some(id)) => crate::access::AccessPath::Support(id),
+        (Some("support" | "delegation"), Some(id)) => crate::access::AccessPath::Support(id),
         (Some("automation"), Some(id)) => crate::access::AccessPath::Automation(id),
         (Some("oauth_grant"), Some(id)) => crate::access::AccessPath::OAuthGrant(id),
         _ => crate::access::AccessPath::Direct,
@@ -593,18 +540,6 @@ async fn claim(
         .value(Alias::new("claimed_until"), now + SignedDuration::from_secs(CLAIM_SECONDS))
         .cond_where(Condition::all().add(Expr::col(Alias::new("id")).eq(id)).add(pending(now)));
     Ok(database.write().execute(&update).await?.rows_affected() == 1)
-}
-
-/// The tenant of event `id` is being moved: retry later, without counting an attempt.
-async fn postpone(database: &Database, table: &Alias, id: Uuid) -> Result<(), Error> {
-    let now = Timestamp::now();
-    let mut update = Query::update();
-    update
-        .table(table.clone())
-        .value(Alias::new("next_attempt_at"), now + SignedDuration::from_secs(30))
-        .cond_where(Condition::all().add(Expr::col(Alias::new("id")).eq(id)).add(pending(now)));
-    database.write().execute(&update).await?;
-    Ok(())
 }
 
 /// The tenant of event `id` cannot be read now: retry after [`retry_delay`] of `attempts` (the new count, stored), with

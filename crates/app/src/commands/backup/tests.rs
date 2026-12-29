@@ -1,6 +1,7 @@
 //! Test của `autoxide backup` / `restore` trên cả SQLite và Postgres.
 use super::*;
 use autoxide_auth::api::{Accounts, NewAccount};
+use autoxide_host::backup::MANIFEST;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::config::ConfigSource;
 use autoxide_testkit::TestDatabase;
@@ -112,7 +113,6 @@ async fn check(database_url: &str, files: &Path) {
     runtime.database.close().await.unwrap();
 }
 
-/// Nguồn là database gate đang chọn; khôi phục vào một file SQLite mới.
 /// Thư mục backup chỉ chủ của nó mở được.
 #[cfg(unix)]
 #[test]
@@ -125,174 +125,32 @@ fn thu_muc_backup_chi_chu_mo_duoc() {
     std::fs::remove_dir_all(&path).unwrap();
 }
 
-/// Chế độ `multi` có placement riêng: không `--all` thì backup nói rõ database của placement không được chép;
-/// `--all` chép nó vào `placements/<tên>/` (manifest chính ghi sau cùng, nêu tên nó). Phục hồi sau sự cố: database của
-/// placement trống lại ở đúng URL, restore vào đúng tên. Bản backup không đúng database thì bị từ chối.
+/// Bản backup database riêng của một khách (bản 0.9 làm, `placement` trong `backup.json`): từ chối, nêu tên và cách
+/// khôi phục, trước khi chạm vào đích.
 #[tokio::test]
-async fn multi_backup_all_roi_restore_placement() {
-    use autoxide_host::tenancy::NewPlacement;
-    use autoxide_kernel::unstable::tenancy::{
-        PlacementId, PlacementKind, TenancyConfig, TenancyMode,
-    };
+async fn restore_tu_choi_ban_backup_cua_database_rieng() {
     TestDatabase::run(async |test| {
         let scratch = Scratch::new();
-        let files = scratch.0.join("files");
-        // `modules`: giá trị `AUTOXIDE_MODULES` (`all`: mọi module, như mặc định của test crate này; `OFF`:
-        // `webhooks` tắt).
-        let with_modules = |url: &str, modules: &str| {
-            let files = files.display().to_string();
-            let source = ConfigSource::from_pairs([
-                ("DATABASE_URL", url),
-                ("AUTOXIDE_FILES_DIR", files.as_str()),
-                ("AUTOXIDE_TENANCY_MODE", "multi"),
-                ("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123"),
-                ("AUTOXIDE_MODULES", modules),
-            ]);
-            crate::settings::read(&source).unwrap()
-        };
-        let multi = |url: &str| with_modules(url, "all");
-        // Pool của chính test (database chính, sổ placement) cũng cỡ lệnh: bản này chạy song song với test khác
-        // trên một Postgres bận (từng đỏ vì "pool timed out" khi Postgres hết chỗ).
-        let settings = crate::commands::command_pools(multi(test.url()));
-        let database = Database::connect(&settings.config.database).await.unwrap();
-        let single = autoxide_host::tenancy::registry(
-            database.clone(),
-            settings.config.database.clone(),
-            autoxide_kernel::unstable::tenancy::TenancyConfig::default(),
-        );
-        assert_eq!(skipped_placements(Some(&single)).await.unwrap(), "");
-        let registry = autoxide_host::tenancy::registry(
-            database.clone(),
-            settings.config.database.clone(),
-            TenancyConfig::with_mode(TenancyMode::Multi),
-        );
-        let placements = autoxide_host::tenancy::placements(&settings.modules, &registry).unwrap();
-        placements.up_all().await.unwrap();
-        for name in ["eu-1", "eu-2"] {
-            let url = test.extra_database().await.unwrap();
-            let new = NewPlacement::new(name, PlacementKind::Dedicated, url.parse().unwrap());
-            placements.add(new).await.unwrap();
-        }
-        placements.up_all().await.unwrap();
-        let warning = skipped_placements(Some(&registry)).await.unwrap();
-        assert!(warning.contains("`autoxide backup --all`"), "{warning}");
-
+        let files_a = scratch.0.join("files-a");
+        seed(test.url(), &files_a).await;
         let backup = scratch.0.join("backup");
-        let report = run_backup(multi(test.url()), backup.clone(), true).await.unwrap();
-        assert!(report.contains("Backed up placement eu-1: "), "{report}");
-        let read = |path: &std::path::Path| -> Value {
-            serde_json::from_str(&std::fs::read_to_string(path.join(MANIFEST)).unwrap()).unwrap()
-        };
-        let main = read(&backup);
-        assert_eq!(main["placements"], serde_json::json!(["eu-1", "eu-2"]), "{main}");
-        assert!(main["placement"].is_null(), "{main}");
-        let eu1 = backup.join("placements/eu-1");
-        let manifest = read(&eu1);
-        assert_eq!(manifest["placement"]["name"], "eu-1", "{manifest}");
-        assert!(!manifest["migrations"].as_array().unwrap().is_empty(), "{manifest}");
-        // `backup verify` đi vào từng placement của bản `--all`.
-        let verified = run_verify(backup.clone()).await.unwrap();
-        for what in ["The backup (", "Placement `eu-1` (", "Placement `eu-2` ("] {
-            assert!(verified.contains(what), "{verified}");
+        run_backup(settings(test.url(), &files_a), backup.clone()).await.unwrap();
+        let path = backup.join(MANIFEST);
+        let mut manifest: Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(manifest.get("placement").is_none_or(Value::is_null), "{manifest}");
+        manifest["placement"] = serde_json::json!({"name": "eu-1", "kind": "dedicated"});
+        std::fs::write(&path, manifest.to_string()).unwrap();
+
+        let target = scratch.0.join("target.sqlite");
+        let target_url = format!("sqlite://{}?mode=rwc", target.display());
+        let refused = run_restore(settings(&target_url, &scratch.0.join("files-b")), backup)
+            .await
+            .unwrap_err();
+        for part in ["placement `eu-1`", "0.9.1", "--placement"] {
+            assert!(refused.contains(part), "{refused}");
         }
-        assert_eq!(verified.matches(" is intact: ").count(), 3, "{verified}");
-
-        // Database của eu-1 "mất": trống lại (mọi migration được gỡ), cùng URL.
-        let id =
-            placements.list().await.unwrap().into_iter().find(|p| p.name == "eu-1").unwrap().id;
-        let eu1_database = registry.placement_database(PlacementId::from_uuid(id)).await.unwrap();
-        let migrator = settings.modules.migrator().unwrap().keyed_on(&database);
-        autoxide_host::migration::rollback(&migrator, &eu1_database, &|_, _| false).await.unwrap();
-
-        let restore = |directory: PathBuf, name: &str| {
-            crate::commands::backup_placements::restore_placement(
-                multi(test.url()),
-                directory,
-                name.to_owned(),
-            )
-        };
-        // Bản của eu-1 vào eu-2, bản chính vào một placement, bản của placement vào database chính: từ chối.
-        let wrong = restore(eu1.clone(), "eu-2").await.unwrap_err();
-        assert!(
-            wrong.contains("the backup of placement `eu-1`, not of placement `eu-2`"),
-            "{wrong}"
-        );
-        let wrong = run_restore(multi(test.url()), eu1.clone()).await.unwrap_err();
-        assert!(wrong.contains("--placement eu-1"), "{wrong}");
-        // Bản backup không chứa placement được hỏi: từ chối, nêu những placement nó có.
-        let wrong = restore(backup.clone(), "eu-9").await.unwrap_err();
-        assert!(
-            wrong.contains("only these placements: eu-1, eu-2, not placement `eu-9`"),
-            "{wrong}"
-        );
-
-        // Chép lỗi SAU khi đích đã được migrate (bản sao thiếu một bảng): đích được đưa về trống, placement giữ
-        // `behind` — không bao giờ phục vụ lại một database dở.
-        let broken = scratch.0.join("broken");
-        std::fs::create_dir_all(&broken).unwrap();
-        for file in [MANIFEST, "database.sqlite"] {
-            std::fs::copy(eu1.join(file), broken.join(file)).unwrap();
-        }
-        forget_checksums(&broken);
-        let manifest = read(&broken);
-        let first = manifest["tables"][0]["table"].as_str().unwrap().to_owned();
-        let broken_url = format!("sqlite://{}?mode=rw", broken.join("database.sqlite").display());
-        sql(&broken_url, &[format!("DROP TABLE {first}").as_str()]).await;
-        let failed = restore(broken, "eu-1").await.unwrap_err();
-        assert!(failed.contains("was emptied again"), "{failed}");
-        let states = migrator.status(&eu1_database).await.unwrap();
-        assert!(states.iter().all(|state| !state.applied), "eu-1 must be empty again");
-        placements.check().await.unwrap();
-        let state =
-            placements.list().await.unwrap().into_iter().find(|p| p.name == "eu-1").unwrap();
-        assert_eq!(state.schema_state, "behind");
-
-        let eu2_id =
-            placements.list().await.unwrap().into_iter().find(|p| p.name == "eu-2").unwrap().id;
-        let eu2 = registry.placement_database(PlacementId::from_uuid(eu2_id)).await.unwrap();
-        let backend = sea_orm::ConnectionTrait::get_database_backend(eu2.write());
-        let run = async |text: &str| {
-            let statement = autoxide_kernel::database::statement(backend, text, []);
-            sea_orm::ConnectionTrait::execute_raw(eu2.write(), statement).await.unwrap();
-        };
-
-        // Thư mục của bản backup chính (`--all`) cũng được: lấy `placements/eu-1/` của nó. `webhooks` tắt mà bản
-        // backup có bảng của nó (chế độ "nghỉ"): bảng đó cũng được restore.
-        let restored = crate::commands::backup_placements::restore_placement(
-            with_modules(test.url(), OFF),
-            backup.clone(),
-            "eu-1".to_owned(),
-        )
-        .await
-        .unwrap();
-        assert!(restored.starts_with("Restored placement eu-1:"), "{restored}");
-        let official = with_modules(test.url(), OFF);
-        let dormant = official.modules.dormant_installed(&eu1_database).await.unwrap();
-        assert!(dormant.contains(&"webhooks"), "{dormant:?}");
-        let state =
-            placements.list().await.unwrap().into_iter().find(|p| p.name == "eu-1").unwrap();
-        assert_eq!(state.schema_state, "ready");
-        // Placement đã có bảng: từ chối.
-        let again = restore(eu1, "eu-1").await.unwrap_err();
-        assert!(again.contains("already has Autoxide tables"), "{again}");
-
-        // `--all` khi `webhooks` tắt mà các placement có bảng của nó: bản backup của từng placement mang theo bảng đó.
-        let dormant_backup = scratch.0.join("dormant");
-        run_backup(official, dormant_backup.clone(), true).await.unwrap();
-        let manifest = read(&dormant_backup.join("placements/eu-2"));
-        assert!(manifest.to_string().contains("\"webhooks_endpoint\""), "{manifest}");
-
-        // Một placement lỗi giữa chừng (database của nó do bản mới hơn migrate): lỗi, nêu placement, và thư mục
-        // không có `backup.json` chính — restore không nhận nó là bản backup.
-        run("INSERT INTO auth_migrations (version, applied_at) VALUES ('m9999_future', 0)").await;
-        let partial = scratch.0.join("partial");
-        let failed = run_backup(multi(test.url()), partial.clone(), true).await.unwrap_err();
-        assert!(failed.contains("placement `eu-2`") && failed.contains("incomplete"), "{failed}");
-        assert!(!partial.join(MANIFEST).exists());
-        let refused = run_restore(multi(test.url()), partial).await.unwrap_err();
-        assert!(refused.contains("is not a backup made by `autoxide backup`"), "{refused}");
-        autoxide_host::tenancy::close_placements(&registry).await;
-        database.close().await.unwrap();
+        assert!(!target.exists(), "the target database was touched");
     })
     .await
     .unwrap();
@@ -314,8 +172,7 @@ async fn backup_database_chua_migrate_giu_schema_nguon() {
         database.close().await.unwrap();
 
         let backup = scratch.0.join("backup");
-        let report =
-            run_backup(settings(test.url(), &files_a), backup.clone(), false).await.unwrap();
+        let report = run_backup(settings(test.url(), &files_a), backup.clone()).await.unwrap();
         assert!(report.contains("1 migration(s) behind this program"), "{report}");
         let manifest: Value =
             serde_json::from_str(&std::fs::read_to_string(backup.join(MANIFEST)).unwrap()).unwrap();
@@ -371,10 +228,11 @@ async fn backup_database_chua_migrate_giu_schema_nguon() {
         );
         sea_orm::ConnectionTrait::execute_raw(database.write(), future).await.unwrap();
         database.close().await.unwrap();
-        let newer = run_backup(settings(test.url(), &files_a), scratch.0.join("newer"), false)
-            .await
-            .unwrap_err();
+        let newer =
+            run_backup(settings(test.url(), &files_a), scratch.0.join("newer")).await.unwrap_err();
         assert!(newer.contains("migrated by a newer Autoxide"), "{newer}");
+        // Lệnh backup hỏng không để lại thứ trông như một bản backup.
+        assert!(!scratch.0.join("newer").join(MANIFEST).exists());
 
         // Restore một bản backup do bản mới hơn làm: từ chối trước khi chạm database đích.
         let mut manifest: Value =
@@ -415,9 +273,8 @@ async fn backup_database_chua_migrate_giu_schema_nguon() {
         target.close().await.unwrap();
 
         // Nguồn không có bảng nào của Autoxide (vd `DATABASE_URL` sai): không có bản backup "0 dòng".
-        let nothing = run_backup(settings(&empty, &files_b), scratch.0.join("nothing"), false)
-            .await
-            .unwrap_err();
+        let nothing =
+            run_backup(settings(&empty, &files_b), scratch.0.join("nothing")).await.unwrap_err();
         assert!(nothing.contains("no Autoxide tables"), "{nothing}");
     })
     .await
@@ -452,10 +309,9 @@ async fn backup_roi_restore_vao_sqlite() {
         seed(test.url(), &scratch.0.join("files-a")).await;
         let backup = scratch.0.join("backup");
 
-        let report =
-            run_backup(settings(test.url(), &scratch.0.join("files-a")), backup.clone(), false)
-                .await
-                .unwrap();
+        let report = run_backup(settings(test.url(), &scratch.0.join("files-a")), backup.clone())
+            .await
+            .unwrap();
         assert!(report.starts_with("Backed up "), "{report}");
         assert!(report.contains(" and 2 files"), "{report}");
 
@@ -468,9 +324,8 @@ async fn backup_roi_restore_vao_sqlite() {
         // Database đích đã có dữ liệu, hay thư mục backup đã có gì: từ chối.
         let again = run_restore(settings(&restored, &files), backup.clone()).await.unwrap_err();
         assert!(again.contains("restore into a new, empty database"), "{again}");
-        let full = run_backup(settings(test.url(), &scratch.0.join("files-a")), backup, false)
-            .await
-            .unwrap_err();
+        let full =
+            run_backup(settings(test.url(), &scratch.0.join("files-a")), backup).await.unwrap_err();
         assert!(full.contains("is not empty"), "{full}");
     })
     .await
@@ -486,9 +341,7 @@ async fn backup_tu_sqlite_restore_vao_database_cua_gate() {
         let source = format!("sqlite://{}?mode=rwc", scratch.0.join("source.sqlite").display());
         seed(&source, &scratch.0.join("files-a")).await;
         let backup = scratch.0.join("backup");
-        run_backup(settings(&source, &scratch.0.join("files-a")), backup.clone(), false)
-            .await
-            .unwrap();
+        run_backup(settings(&source, &scratch.0.join("files-a")), backup.clone()).await.unwrap();
 
         let files = scratch.0.join("files-b");
         run_restore(settings(test.url(), &files), backup.clone()).await.unwrap();
@@ -585,9 +438,7 @@ async fn restore_hong_giua_chung_dua_dich_ve_trong_chay_lai_duoc() {
         let source = format!("sqlite://{}?mode=rwc", scratch.0.join("source.sqlite").display());
         seed(&source, &scratch.0.join("files-a")).await;
         let backup = scratch.0.join("backup");
-        run_backup(settings(&source, &scratch.0.join("files-a")), backup.clone(), false)
-            .await
-            .unwrap();
+        run_backup(settings(&source, &scratch.0.join("files-a")), backup.clone()).await.unwrap();
 
         let broken = scratch.0.join("broken");
         std::fs::create_dir_all(&broken).unwrap();
@@ -631,9 +482,7 @@ async fn dua_file_hong_giua_chung_khong_de_file_mo_coi() {
         let source = format!("sqlite://{}?mode=rwc", scratch.0.join("source.sqlite").display());
         seed(&source, &scratch.0.join("files-a")).await;
         let backup = scratch.0.join("backup");
-        run_backup(settings(&source, &scratch.0.join("files-a")), backup.clone(), false)
-            .await
-            .unwrap();
+        run_backup(settings(&source, &scratch.0.join("files-a")), backup.clone()).await.unwrap();
         // Kho đích: `files/b` là một file thường, nên `files/b/c` (đưa sau `files/a`) không ghi được.
         let files = scratch.0.join("files-b");
         std::fs::create_dir_all(files.join("files")).unwrap();
@@ -663,9 +512,7 @@ async fn ban_backup_chua_cho_cua_backup_theo_lich_bi_tu_choi() {
         let source = format!("sqlite://{}?mode=rwc", scratch.0.join("source.sqlite").display());
         seed(&source, &scratch.0.join("files-a")).await;
         let backup = scratch.0.join("backup");
-        run_backup(settings(&source, &scratch.0.join("files-a")), backup.clone(), false)
-            .await
-            .unwrap();
+        run_backup(settings(&source, &scratch.0.join("files-a")), backup.clone()).await.unwrap();
         let tampered = scratch.0.join("tampered");
         std::fs::create_dir_all(&tampered).unwrap();
         for file in [MANIFEST, "database.sqlite"] {

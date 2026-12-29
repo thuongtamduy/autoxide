@@ -42,19 +42,16 @@ impl TaskRun for ClearUnkeyedHashes {
                 "removing the data of audit entries with SHA-256 hashes needs `confirm=true`",
             ));
         }
-        let (mut rows, mut skipped, mut pending) = (0, Vec::new(), Vec::new());
-        for sweep in self.tenants.every_database(&SIGN_CHAIN_HEADS).await? {
-            let cleared = clear(&sweep.all_tenants(), &self.keys, BATCH).await?;
-            rows += cleared.rows;
-            pending.extend(cleared.pending.into_iter().map(|tenant| format!("tenant {tenant}")));
-            skipped.extend(
-                cleared
-                    .skipped
-                    .into_iter()
-                    .map(|(tenant, reason)| format!("tenant {tenant}: {reason}")),
-            );
-        }
-        report(rows, &skipped, &pending)
+        let all = self.tenants.sweep_all_tenants(&SIGN_CHAIN_HEADS)?;
+        let cleared = clear(&all, &self.keys, BATCH).await?;
+        let pending: Vec<String> =
+            cleared.pending.into_iter().map(|tenant| format!("tenant {tenant}")).collect();
+        let skipped: Vec<String> = cleared
+            .skipped
+            .into_iter()
+            .map(|(tenant, reason)| format!("tenant {tenant}: {reason}"))
+            .collect();
+        report(cleared.rows, &skipped, &pending)
     }
 }
 
@@ -81,7 +78,7 @@ fn report(rows: u64, skipped: &[String], pending: &[String]) -> Result<String, E
     Ok(report)
 }
 
-/// Bước kiểm doctor `audit.unkeyed_hashes`: dòng còn giá trị băm kiểu cũ trên mọi database. Chỉ đọc.
+/// Bước kiểm doctor `audit.unkeyed_hashes`: dòng còn giá trị băm kiểu cũ. Chỉ đọc.
 pub(crate) struct UnkeyedProbe {
     pub tenants: TenantDirectory,
 }
@@ -89,33 +86,26 @@ pub(crate) struct UnkeyedProbe {
 #[autoxide_kernel::async_trait]
 impl Probe for UnkeyedProbe {
     async fn probe(&self) -> Finding {
-        let databases = match self.tenants.every_database(&VERIFY_CHAINS).await {
-            Ok(databases) => databases,
-            Err(error) => return Finding::failed(format!("cannot list the databases: {error}")),
+        let total = match self.tenants.sweep_all_tenants(&VERIFY_CHAINS) {
+            Ok(all) => remaining(&all, BATCH).await,
+            Err(error) => Err(error),
         };
-        let mut total = 0;
-        for sweep in databases {
-            match remaining(&sweep.all_tenants(), BATCH).await {
-                Ok(count) => total += count,
-                Err(error) => {
-                    return Finding::failed(format!(
-                        "cannot read the audit log on placement `{}`: {error}",
-                        sweep.name()
-                    ));
-                }
+        let total = match total {
+            Ok(total) => total,
+            Err(error) => {
+                return Finding::failed(format!("cannot read the audit log: {error}"));
             }
-        }
+        };
         if total == 0 {
             return Finding::ok("No audit entry holds a SHA-256 hash written by an older version.");
         }
         Finding::warning(format!(
             "{total} audit entries still hold SHA-256 hashes written by an older version (their tenant's audit chain \
              or chain key did not verify when the data upgrade ran, its chain keys kept changing while the task \
-             ran, or the tenant was deleted or merged and its entries are not cleared yet)."
+             ran, or the tenant was deleted and its entries are not cleared yet)."
         ))
         .with_hint(format!(
-            "For a deleted tenant, the daily `audit.purge` job clears them; for a merged tenant whose merge stopped \
-             while cleaning, run that merge again. If the task reported the tenant as not finished (its chain keys \
+            "For a deleted tenant, the daily `audit.purge` job clears them. If the task reported the tenant as not finished (its chain keys \
              kept changing), just run it again. Otherwise repair that audit chain (see the `audit.chain` check), then \
              stop every server and run `{program} task audit.clear_unkeyed_hashes confirm=true`.", program = autoxide_kernel::program::name(),
         ))

@@ -112,11 +112,7 @@ pub fn run(workspace: &Workspace) -> Result<Vec<Violation>, String> {
 
 /// Item khai trong mô-đun thử nghiệm nhưng cố ý có đường ổn định (đường khai báo đầy đủ). Thêm vào đây là đưa item
 /// lên hạng ổn định: cần một quyết định trong `docs/DECISIONS.md`.
-const STABLE_FROM_UNSTABLE: [&str; 3] = [
-    "autoxide_kernel::contracts::sms::PhoneNumber",
-    "autoxide_kernel::data::tenancy::sandbox::TenantKind",
-    "autoxide_kernel::data::tenancy::moves::TenantTableRows",
-];
+const STABLE_FROM_UNSTABLE: [&str; 1] = ["autoxide_kernel::contracts::sms::PhoneNumber"];
 
 /// Nơi mở hạng thử nghiệm của kernel.
 const UNSTABLE_FILE: &str = "crates/kernel/src/unstable.rs";
@@ -126,7 +122,7 @@ const HOST_FILE: &str = "crates/kernel/src/host.rs";
 
 /// Đường khai báo của các mô-đun (hay item) thử nghiệm, từ các dòng `pub use crate::…` của [`UNSTABLE_FILE`]:
 /// `pub use crate::contracts::{sms, push};` → `autoxide_kernel::contracts::sms`, `…::push`; `pub use crate::data::sync;`
-/// → `autoxide_kernel::data::sync`; `pub use crate::data::tenancy::sandbox::*;` → `autoxide_kernel::data::tenancy::sandbox`.
+/// → `autoxide_kernel::data::sync`; `pub use crate::data::tenancy::site::*;` → `autoxide_kernel::data::tenancy::site`.
 fn unstable_modules(text: &str) -> Vec<String> {
     let code: String = text
         .lines()
@@ -633,7 +629,7 @@ mod tests {
     fn doc_danh_sach_mo_dun_thu_nghiem() {
         let text = "// chú thích\npub use crate::contracts::{einvoice, payment};\npub use crate::data::sync;\n\
                     pub mod tenancy {\n    pub use crate::data::tenancy::site::{Site, SiteQuery};\n    \
-                    pub mod sandbox {\n        pub use crate::data::tenancy::sandbox::*;\n    }\n}\n";
+                    pub mod site {\n        pub use crate::data::tenancy::site::*;\n    }\n}\n";
         assert_eq!(
             unstable_modules(text),
             [
@@ -642,7 +638,7 @@ mod tests {
                 "autoxide_kernel::data::sync",
                 "autoxide_kernel::data::tenancy::site::Site",
                 "autoxide_kernel::data::tenancy::site::SiteQuery",
-                "autoxide_kernel::data::tenancy::sandbox",
+                "autoxide_kernel::data::tenancy::site",
             ]
         );
     }

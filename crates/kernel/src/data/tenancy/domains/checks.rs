@@ -344,10 +344,10 @@ where
             async move {
                 match checked.await {
                     Ok(()) => None,
-                    // Dòng biến mất khỏi khách đã đọc nó giữa lúc quét (dời sang khách khác khi tách / gộp, hay bị xoá):
-                    // lần quét sau xét lại dưới khách mới.
+                    // Dòng biến mất khỏi khách đã đọc nó giữa lúc quét (bị xoá): không còn gì
+                    // để xét.
                     Err(error) if error.kind() == ErrorKind::NotFound => {
-                        tracing::info!(domain_id = %id, code = error.code(), "tenant domain moved or removed during the check; skipped");
+                        tracing::info!(domain_id = %id, code = error.code(), "tenant domain removed during the check; skipped");
                         None
                     }
                     Err(error) => {
@@ -372,12 +372,12 @@ where
 /// Schedule of the job `kernel.verify_domains`: every 10 minutes, only on the control database (the only place
 /// that has domains).
 pub(crate) fn schedule() -> Schedule {
-    Schedule::new(VERIFY_DOMAINS, VERIFY_DOMAINS, SWEEP_EVERY).on_control_only()
+    Schedule::new(VERIFY_DOMAINS, VERIFY_DOMAINS, SWEEP_EVERY)
 }
 
 /// Schedule of the job `kernel.recheck_domains`, like [`schedule`].
 pub(crate) fn recheck_schedule() -> Schedule {
-    Schedule::new(RECHECK_DOMAINS, RECHECK_DOMAINS, SWEEP_EVERY).on_control_only()
+    Schedule::new(RECHECK_DOMAINS, RECHECK_DOMAINS, SWEEP_EVERY)
 }
 
 /// Runner of the job `kernel.verify_domains` (a job of the whole control database).

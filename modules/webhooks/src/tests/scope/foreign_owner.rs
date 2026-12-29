@@ -1,5 +1,5 @@
 //! Chủ endpoint nhánh được kiểm lại bằng cơ chế chung của kernel (`PrincipalSnapshot::recheck`): bản chụp của người
-//! vào từ khách khác (nhân sự nền tảng, uỷ quyền, hỗ trợ) không còn đứng sau endpoint, dù cùng ID với một người của
+//! vào từ khách khác (nhân sự nền tảng, hỗ trợ) không còn đứng sau endpoint, dù cùng ID với một người của
 //! khách này còn đủ quyền. `Owner::of` đã từ chối họ lúc tạo; đây là chốt thứ hai cho dòng cũ / ghi thẳng database.
 
 use super::*;

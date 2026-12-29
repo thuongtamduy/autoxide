@@ -12,9 +12,7 @@ use crate::error::Error;
 use crate::tenancy::{TenantContext, TenantId};
 
 /// An event ready to be written: checked against its declaration, its id, time and origin taken when it happened.
-/// The kernel carries one in a job when the tenant's event table is in another database than the change
-/// (`tenancy::control_events`); everyone else goes through [`Outbox::record`].
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone)]
 pub(crate) struct PreparedEvent {
     pub(crate) tenant_id: Uuid,
     id: Uuid,

@@ -33,13 +33,13 @@ pub trait Authenticator: Send + Sync {
     ) -> Result<Principal, Error>;
 
     /// A user authenticated in the home tenant (`principal.tenant_id()`) asks to enter tenant `target` (header
-    /// `Autoxide-Tenant`): delegation from the parent tenant, or time-limited support access. Returns
+    /// `Autoxide-Tenant`): time-limited support access. Returns
     /// a new `Principal` in tenant `target` (permissions by route of entry, [`Principal::with_access`]) or
     /// `None` when there is no route in. Recomputed on every request: revocation and expiry take effect
     /// on the next request. `hint` is the request's own hint (its caller address decides conditions on the
     /// route in). Default: no route in.
     ///
-    /// When the caller has no grant or delegation naming `target`, read only the home or platform tenant, never
+    /// When the caller has no grant naming `target`, read only the home or platform tenant, never
     /// `target`'s data: the kernel also calls this for a tenant that does not exist (with a fresh ID), and the
     /// result or error must not tell the two apart.
     async fn enter(
@@ -123,7 +123,7 @@ pub trait Authenticator: Send + Sync {
     }
 
     /// Whether `role` is a role of tenant `tenant` (not a made-up id, nor another tenant's role): checked before
-    /// something names a role to grant access with, such as a new sandbox's `role_id`, so a wrong id is refused
+    /// something names a role to grant access with, such as an invitation's `role_id`, so a wrong id is refused
     /// with a clear error instead of granting nothing in silence. `None`: the authenticator does not keep roles,
     /// and the caller accepts the id as before. Default: `None`.
     async fn role_exists(&self, tenant: &TenantContext, role: Uuid) -> Result<Option<bool>, Error> {

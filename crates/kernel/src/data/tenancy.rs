@@ -6,19 +6,15 @@
 //! - [`TenantContext`]: the tenant of a request / job / event, with the database that holds the tenant's data.
 //!   Every service function that touches tenant-level data takes it and gets the database through
 //!   [`TenantContext::database`], so forgetting the tenant leaves no database to query.
-//! - [`DatabaseRegistry`]: the database registry: the control database (`DATABASE_URL`) and the placements
-//!   (data locations: `shared` or `dedicated`), opened lazily, with a limit.
+//! - [`DatabaseRegistry`]: the register of tenants, and the one database (`DATABASE_URL`) that holds every tenant's data.
 //! - Mode ([`TenancyMode`], `AUTOXIDE_TENANCY_MODE`): `single` (the default: one tenant, no extra query
 //!   per request) or `multi`.
 //! - A tenant's own domains ([`TenantDomains`], `domains.rs`): verified with a TXT record; a request
 //!   to a verified domain goes straight to the tenant.
-//! - Moving a tenant between placements ([`TenantMoves`], `moves.rs`): `shared` ↔ `dedicated`, safe to rerun
-//!   after a failure midway.
 //! - The token in an email link that carries the tenant ([`link_token`], [`TenantDirectory::resolve_link_token`],
 //!   [`OptionalTenant`]): clicking a link on the main domain still reaches the right tenant.
 //!
-//! The control-plane tables (`kernel_tenants`, `kernel_placements`, `kernel_tenant_domains`) are created by the
-//! internal `kernel` module (`schema.rs`); they hold data only in the control database.
+//! The control-plane tables (`kernel_tenants`, `kernel_tenant_domains`) are created by the internal `kernel` module.
 
 pub(crate) mod admin;
 mod caller_scope;
@@ -32,22 +28,18 @@ pub(crate) mod dormant_seeds;
 pub(crate) mod erasure;
 pub(crate) mod errors;
 pub(crate) mod exports;
+mod hold;
 pub(crate) mod lease;
 pub(crate) mod link_token;
-pub(crate) mod migration_runs;
-mod moved_links;
-pub(crate) mod moves;
 pub(crate) mod org_settings;
 pub(crate) mod org_tree;
-mod placement_health;
-pub(crate) mod placements;
 pub(crate) mod registry;
-pub(crate) mod relocate;
 pub(crate) mod request;
 mod request_domain;
-pub(crate) mod sandbox;
 pub(crate) mod settings;
+pub(crate) mod setup;
 pub(crate) mod status;
+pub(crate) mod stray_units;
 mod verified_domains;
 
 use crate::time::Timestamp;
@@ -66,9 +58,7 @@ pub use admin::TenantSeed;
 pub use caller_scope::{CallerScope, UnitScope};
 pub use directory::{CrossTenant, TenantDirectory};
 pub use link_token::{OptionalTenant, link_token, split_link_token};
-pub use moved_links::LinkTenants;
 pub use org_tree::{OrgTree, root_of};
-pub use relocate::{CombineRow, OnSplit, Relocation};
 pub use request_domain::RequestDomain;
 pub use settings::{
     ProposedSetting, SettingChanged, SettingGuard, SettingValue, SiteLinks, TenantSetting,
@@ -77,50 +67,29 @@ pub use settings::{
 
 // Phần thử nghiệm (mở ra ngoài ở `crate::unstable::tenancy`) và nội bộ (`crate::host::tenancy`, chỉ binary dùng);
 // ở đây chỉ những tên mã trong kernel gọi `tenancy::X`.
-pub(crate) use admin::{
-    PLACEMENTS_READ, Placement, TENANTS_MANAGE, TENANTS_READ, TenantAdmin, TenantChanges,
-    require_platform,
-};
+pub(crate) use admin::{TENANTS_MANAGE, TENANTS_READ, TenantAdmin, require_platform};
 pub(crate) use config::TenancyConfig;
 pub(crate) use current::CurrentTenant;
 pub(crate) use domains::{DOMAINS_MANAGE, DnsTxtLookup, TenantDomains, normalize_domain};
 pub(crate) use erasure::{BeforeTenantErased, TENANTS_DELETE};
 pub(crate) use exports::{DATA_EXPORT, TenantExports};
-pub(crate) use migration_runs::PlacementMigrationQueue;
-
-/// The `kernel.placements` check of `autoxide doctor`.
-pub(crate) fn placement_health(
-    registry: DatabaseRegistry,
-) -> std::sync::Arc<dyn crate::doctor::Probe> {
-    std::sync::Arc::new(placement_health::PlacementHealth { registry })
-}
-pub(crate) use moves::{TENANTS_MOVE, TenantMoves};
-// Dùng chung với xoá, xuất và tách/gộp khách, dù khai ở `moves`.
-pub(crate) use moves::TenantTableRows;
 pub(crate) use org_settings::{OrgSetting, OrgSettingCatalog};
 pub(crate) use org_tree::{OrgNodes, nearest};
-pub(crate) use placements::{Placements, SchemaState};
-pub(crate) use registry::{DatabaseRegistry, PLACEMENT_URL, WorkPlacement};
-pub(crate) use registry::{PLACEMENT_READ_URL, PLACEMENT_STORAGE};
-pub(crate) use relocate::{RELOCATIONS_REQUEST, RelocationCheck, SwitchHook, TENANTS_RELOCATE};
+pub(crate) use registry::DatabaseRegistry;
 pub(crate) use request::{SignedInTenant, TENANT_HEADER, TenantHint};
-pub(crate) use sandbox::{SANDBOXES_MANAGE, SANDBOXES_READ, TenantKind};
 pub(crate) use settings::{PUBLIC_URL, SETTINGS_MANAGE, SettingSystem};
-pub(crate) use status::{
-    DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, PlacementKind, TenancyMode,
-    TenantStatus, ensure_serving,
-};
+pub(crate) use status::{DEFAULT_TENANT, NO_TENANT, TenancyMode, TenantStatus, ensure_serving};
 
 pub(crate) use config::read_setting;
 
 /// Where the `kernel` module receives what every module provides once they have started (filled by
-/// `Modules::start_in`): the seeders for new tenants, the DNS lookup, the organization tree, and what
-/// moving a tenant needs.
+/// `Modules::start_in`): the seeders for new tenants, the DNS lookup, the organization tree, and what erasing, exporting
+/// and backing up a tenant need.
 pub(crate) struct Slots {
     pub(crate) seeds: admin::Seeds,
     pub(crate) dns: domains::DnsSlot,
     pub(crate) orgs: domains::OrgSlot,
-    pub(crate) moves: moves::MoveSetup,
+    pub(crate) setup: setup::TenantSetup,
 }
 
 /// The ID of a tenant.
@@ -188,17 +157,11 @@ struct Inner {
     slug: String,
     name: String,
     status: TenantStatus,
-    placement: PlacementId,
     database: Database,
-    /// Whether the placement has applied all migrations (`schema_state = ready`); if not, the tenant gets
-    /// `tenant_maintenance`.
-    schema_ready: bool,
-    /// The placement's own file store (`autoxide placement storage`); `None`: the shared store.
-    storage: Option<Arc<dyn crate::storage::Storage>>,
     /// Read-only (`kernel_tenants.read_only`): writes are blocked where the request's tenant is resolved.
     read_only: bool,
-    /// Sandbox: the original tenant and the expiry; `None` for a real tenant.
-    sandbox: Option<(TenantId, Option<Timestamp>)>,
+    /// Until when version 0.9 let the tenant hold rows in common with another one (`kernel_tenants.data_shared_until`).
+    data_shared_until: Option<Timestamp>,
     /// The request came from a page on this tenant's own verified domain (CORS).
     from_page_origin: bool,
     /// The server's root key, shared with the database registry that built the context (it fills the cell when the
@@ -207,7 +170,7 @@ struct Inner {
 }
 
 impl TenantContext {
-    // Hàm nhận / trả kiểu thử nghiệm (trạng thái khách, placement, kho file riêng, loại khách): công khai khi bật
+    // Hàm nhận / trả kiểu thử nghiệm (trạng thái khách): công khai khi bật
     // `unstable` (`#[autoxide_macros::unstable_pub]`).
     /// Context of tenant `id` on `database` (built by the database registry and testkit; modules do not build
     /// it themselves). Kernel and test kit only: a module receives its tenant context, it never builds one.
@@ -217,7 +180,6 @@ impl TenantContext {
         slug: impl Into<String>,
         name: impl Into<String>,
         status: TenantStatus,
-        placement: PlacementId,
         database: Database,
     ) -> Self {
         TenantContext(Arc::new(Inner {
@@ -225,40 +187,12 @@ impl TenantContext {
             slug: slug.into(),
             name: name.into(),
             status,
-            placement,
             database,
-            schema_ready: true,
-            storage: None,
             read_only: false,
-            sandbox: None,
+            data_shared_until: None,
             from_page_origin: false,
             secret: None,
         }))
-    }
-
-    /// Same tenant, with files stored at `storage` (the placement's own store) instead of the shared store.
-    /// Built by the database registry; tests build it to try a placement with its own store. Kernel and test kit
-    /// only: a module never moves a tenant's files to another store.
-    #[must_use]
-    #[autoxide_macros::unstable_pub(feature = "testing")]
-    pub fn with_storage(self, storage: Arc<dyn crate::storage::Storage>) -> Self {
-        let inner = Arc::unwrap_or_clone(self.0);
-        TenantContext(Arc::new(Inner { storage: Some(storage), ..inner }))
-    }
-
-    /// The own file store of the tenant's placement; `None`: the tenant uses the shared store.
-    /// [`TenantStorage::new`](crate::storage::TenantStorage::new) chooses it automatically.
-    #[autoxide_macros::unstable_pub]
-    pub fn own_storage(&self) -> Option<&Arc<dyn crate::storage::Storage>> {
-        self.0.storage.as_ref()
-    }
-
-    /// The placement with its own store that the tenant uses; `None`: the tenant uses the shared store. The
-    /// job that cleans up orphan files compares against `FileStore::placement` so it only considers
-    /// tenants of the store being scanned.
-    #[autoxide_macros::unstable_pub]
-    pub fn storage_placement(&self) -> Option<PlacementId> {
-        self.0.storage.as_ref().map(|_| self.0.placement)
     }
 
     /// Same tenant, with the server's root key cell of the database registry (filled at startup).
@@ -289,21 +223,6 @@ impl TenantContext {
         self.0.from_page_origin
     }
 
-    /// Same tenant, marked as having a placement that has not applied all migrations (built by the database
-    /// registry when the placement's `schema_state` is not `ready`). Kernel and test kit only: a module never changes
-    /// what the registry read for the tenant.
-    #[must_use]
-    #[autoxide_macros::unstable_pub(feature = "testing")]
-    pub fn with_schema_ready(self, ready: bool) -> Self {
-        let inner = Arc::unwrap_or_clone(self.0);
-        TenantContext(Arc::new(Inner { schema_ready: ready, ..inner }))
-    }
-
-    /// Whether the tenant's placement has applied all migrations.
-    pub fn schema_ready(&self) -> bool {
-        self.0.schema_ready
-    }
-
     /// Same tenant, marked read-only (built by the database registry from `kernel_tenants.read_only`; tests
     /// build it). Kernel and test kit only: a module cannot lift the write block of a read-only tenant.
     #[must_use]
@@ -319,34 +238,18 @@ impl TenantContext {
         self.0.read_only
     }
 
-    /// Same tenant, as a sandbox of tenant `of`, expiring at `expires_at` (built by the database registry from
-    /// `kernel_tenants`; tests build it). Kernel and test kit only.
+    /// Same tenant, whose rows 0.9 last brought in from or handed to another tenant at `until` (built by the database
+    /// registry; tests build it). Kernel and test kit only.
     #[must_use]
     #[autoxide_macros::unstable_pub(feature = "testing")]
-    pub fn with_sandbox_of(self, of: TenantId, expires_at: Option<Timestamp>) -> Self {
+    pub fn with_data_shared_until(self, until: Option<Timestamp>) -> Self {
         let inner = Arc::unwrap_or_clone(self.0);
-        TenantContext(Arc::new(Inner { sandbox: Some((of, expires_at)), ..inner }))
+        TenantContext(Arc::new(Inner { data_shared_until: until, ..inner }))
     }
 
-    /// A test tenant (sandbox): partners are always simulated, mail and webhooks do not leave.
-    pub fn is_sandbox(&self) -> bool {
-        self.0.sandbox.is_some()
-    }
-
-    /// The original tenant of the sandbox; `None` for a real tenant.
-    pub fn sandbox_of(&self) -> Option<TenantId> {
-        self.0.sandbox.map(|(of, _)| of)
-    }
-
-    /// Expiry of the sandbox; `None` for a real tenant.
-    pub fn sandbox_expires_at(&self) -> Option<Timestamp> {
-        self.0.sandbox.and_then(|(_, at)| at)
-    }
-
-    /// Kind of tenant.
-    #[autoxide_macros::unstable_pub]
-    pub fn kind(&self) -> TenantKind {
-        if self.is_sandbox() { TenantKind::Sandbox } else { TenantKind::Production }
+    /// When 0.9 last brought rows into or out of this tenant (a split or a merge); `None`: never.
+    pub(crate) fn data_shared_until(&self) -> Option<Timestamp> {
+        self.0.data_shared_until
     }
 
     /// The default tenant on `database`: `single` mode, and the transition path for code that has not yet
@@ -354,14 +257,7 @@ impl TenantContext {
     /// one (the default tenant is also the platform tenant).
     #[autoxide_macros::unstable_pub(feature = "testing")]
     pub fn default_on(database: Database) -> Self {
-        Self::new(
-            DEFAULT_TENANT,
-            "default",
-            "Default",
-            TenantStatus::Active,
-            MAIN_PLACEMENT,
-            database,
-        )
+        Self::new(DEFAULT_TENANT, "default", "Default", TenantStatus::Active, database)
     }
 
     pub fn id(&self) -> TenantId {
@@ -377,17 +273,11 @@ impl TenantContext {
         &self.0.name
     }
 
-    /// The tenant's status (suspended, in maintenance…); a request to a tenant that is not serving never
+    /// The tenant's status (suspended, being provisioned…); a request to a tenant that is not serving never
     /// reaches a module.
     #[autoxide_macros::unstable_pub]
     pub fn status(&self) -> TenantStatus {
         self.0.status
-    }
-
-    /// The placement (database) that holds the tenant's data.
-    #[autoxide_macros::unstable_pub]
-    pub fn placement(&self) -> PlacementId {
-        self.0.placement
     }
 
     /// The tenant's database handles (`crate::db`): every tenant record is filtered by this tenant.
@@ -443,7 +333,6 @@ impl fmt::Debug for TenantContext {
             .field("slug", &self.0.slug)
             .field("status", &self.0.status)
             .field("read_only", &self.0.read_only)
-            .field("placement", &self.0.placement)
             .finish_non_exhaustive()
     }
 }
@@ -489,7 +378,6 @@ mod tests {
     fn id_co_dinh_dung_dang_uuid_v7() {
         assert_eq!(DEFAULT_TENANT.to_string(), "00000000-0000-7000-8000-000000000001");
         assert_eq!(DEFAULT_TENANT.as_uuid().get_version_num(), 7);
-        assert_eq!(MAIN_PLACEMENT.as_uuid().get_version_num(), 7);
         assert!(NO_TENANT.as_uuid().is_nil());
     }
 
@@ -499,17 +387,11 @@ mod tests {
             TenantStatus::Provisioning,
             TenantStatus::Active,
             TenantStatus::Suspended,
-            TenantStatus::Maintenance,
-            TenantStatus::Moving,
             TenantStatus::Deleted,
-            TenantStatus::Merged,
             TenantStatus::Abandoned,
         ] {
             assert_eq!(TenantStatus::parse(status.as_str()), Some(status));
         }
         assert_eq!(TenantStatus::parse("gone"), None);
-        for kind in [PlacementKind::Shared, PlacementKind::Dedicated] {
-            assert_eq!(PlacementKind::parse(kind.as_str()), Some(kind));
-        }
     }
 }

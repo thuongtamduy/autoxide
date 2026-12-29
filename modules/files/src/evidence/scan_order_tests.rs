@@ -2,10 +2,8 @@
 //! máy chủ đã gỡ máy quét.
 
 use super::*;
-use autoxide_kernel::unstable::storage::Storage as _;
 
-use crate::entity::{FileRow, SCAN_UNSCANNED};
-use crate::scan::merge::{Known, agree};
+use crate::entity::FileRow;
 use crate::service::FileService;
 
 const WAITS: &str = "files.scan_pending";
@@ -62,18 +60,14 @@ impl Rig {
         write.commit().await.unwrap();
     }
 
-    /// Gộp vào khách này một khách biết `status` về file.
-    async fn merge_known(&self, status: &str) {
+    /// File và mọi bản giữ chờ quét mà không biết lần quét nào sẽ tới: dòng do bản 0.9 để lại.
+    async fn forget_scans(&self) {
+        self.set(SCAN_PENDING, SCAN_PENDING).await;
         let write = self.fx.tenant.db().begin_write().await.unwrap();
-        let known = Known {
-            file: self.file,
-            status: status.to_owned(),
-            scan: Some(Uuid::now_v7()),
-            threat: None,
-            scanned_at: None,
-        };
-        agree(&write, vec![known]).await.unwrap();
-        crate::evidence::await_new_scans(&write).await.unwrap();
+        let held = write.update::<EvidenceRow>().set(EvidenceRow::SCAN_ID, None::<Uuid>);
+        held.exec().await.unwrap();
+        let file = write.update::<FileRow>().with_deleted().set(FileRow::SCAN_ID, None::<Uuid>);
+        file.exec().await.unwrap();
         write.commit().await.unwrap();
     }
 
@@ -226,24 +220,23 @@ async fn sach_va_nhiem_ghi_cung_luc_thi_nhiem_thang() {
     .unwrap();
 }
 
-/// Gộp khách đóng file khi hai bên biết khác nhau, mà máy chủ đã gỡ máy quét: file được xếp quét như file thường nên thành `scan_failed`, dù
-/// job bỏ cuộc hay mất; có lại máy quét thì quét lại được.
+/// File chờ quét mà không ai xếp job (dòng từ bản 0.9), máy chủ đã gỡ máy quét: file được xếp quét như file thường nên thành
+/// `scan_failed`, dù job bỏ cuộc hay mất; có lại máy quét thì quét lại được.
 #[tokio::test]
-async fn khong_co_may_quet_thi_file_dong_luc_gop_khong_cho_mai() {
-    for (here, job_lost) in [(SCAN_FAILED, false), (SCAN_FAILED, true), (SCAN_CLEAN, false)] {
+async fn khong_co_may_quet_thi_file_chua_ai_xep_job_khong_cho_mai() {
+    for job_lost in [false, true] {
         TestDatabase::run(async |test| {
             let rig = Rig::new(test, Some(ScanVerdict::Clean)).await;
             rig.hold("1").await;
-            rig.set(here, here).await;
             rig.finish_jobs().await;
-            rig.merge_known(SCAN_PENDING).await;
+            rig.forget_scans().await;
             assert_eq!(rig.file_status().await.as_deref(), Some(SCAN_PENDING));
 
             let bare = rig.without_scanner(test).await;
             let now = Timestamp::now();
             rig.sweep(&bare, now).await;
             let queued = rig.queued().await;
-            assert_eq!(queued.len(), 1, "{here}: the sweep asks for a scan");
+            assert_eq!(queued.len(), 1, "the sweep asks for a scan");
             if job_lost {
                 rig.finish_jobs().await;
                 rig.sweep(&bare, now + Duration::from_hours(48)).await;
@@ -253,7 +246,7 @@ async fn khong_co_may_quet_thi_file_dong_luc_gop_khong_cho_mai() {
                 assert!(handler.run(&context).await.is_err());
                 handler.gave_up(&context, "no scanner").await;
             }
-            assert_eq!(rig.file_status().await.as_deref(), Some(SCAN_FAILED), "{here}");
+            assert_eq!(rig.file_status().await.as_deref(), Some(SCAN_FAILED));
             assert_eq!(rig.open("1").await, "files.scan_failed");
 
             rig.finish_jobs().await;
@@ -289,96 +282,6 @@ async fn khong_co_may_quet_thi_ban_giu_khong_cho_mai_va_khong_dong_file() {
     })
     .await
     .unwrap();
-}
-
-/// Kết quả sạch của lần quét xin trước lượt gộp, về sau lượt gộp: không mở bản chờ quét hay quét hỏng, vì khách kia có thể đã biết nhiễm rồi
-/// mới yêu cầu quét lại.
-#[tokio::test]
-async fn sach_cua_lan_quet_truoc_luot_gop_khong_mo_ban_nao() {
-    for (held, known) in [(SCAN_PENDING, SCAN_FAILED), (SCAN_FAILED, SCAN_FAILED)] {
-        TestDatabase::run(async |test| {
-            let (rig, before) = Rig::two_copies(test).await;
-            rig.set(held, held).await;
-            rig.merge_known(known).await;
-            rig.run(before).await.unwrap();
-            for row in rig.evidence().await {
-                assert_eq!(row.scan_status, held, "{held} and {known}");
-            }
-        })
-        .await
-        .unwrap();
-    }
-}
-
-const ALL: [&str; 5] = [SCAN_CLEAN, SCAN_INFECTED, SCAN_PENDING, SCAN_FAILED, SCAN_UNSCANNED];
-
-/// Gộp khách, mọi tổ hợp của dòng file ở khách nhận (kể cả đã mất), bản giữ và điều khách kia biết: có bên báo nhiễm thì mọi bản đóng hẳn; có
-/// bên chưa rõ thì không bản nào mở trước một lần quét mới, và lần đó tới ngay ở lượt dọn kế; mọi bên đều quét hỏng thì để người quản lý.
-#[tokio::test]
-async fn moi_to_hop_luc_gop() {
-    for there in [true, false] {
-        TestDatabase::run(async |test| {
-            let rig = Rig::new(test, Some(ScanVerdict::Clean)).await;
-            rig.hold("1").await;
-            if !there {
-                rig.lose().await;
-            }
-            let files = if there { &ALL[..] } else { &[""][..] };
-            let every = files.iter().flat_map(|file| ALL.map(|held| (*file, held)));
-            for (file, held, known) in
-                every.flat_map(|(file, held)| ALL.map(|known| (file, held, known)))
-            {
-                rig.finish_jobs().await;
-                rig.set(held, file).await;
-                if file == SCAN_PENDING {
-                    // File đang chờ thì có job của lần quét đó.
-                    let (files, tenant) = (&rig.fx.files, &rig.fx.tenant);
-                    let write = tenant.db().begin_write().await.unwrap();
-                    files.scan_again(&write, tenant, rig.file).await.unwrap().unwrap();
-                    write.commit().await.unwrap();
-                }
-                rig.merge_known(known).await;
-                let mut states = vec![held, known];
-                states.extend(there.then_some(file));
-                let any = |wanted: &[&str]| states.iter().any(|state| wanted.contains(state));
-                let now = async || {
-                    let mut now = vec![rig.evidence().await[0].scan_status.clone()];
-                    now.extend(rig.file_status().await);
-                    now
-                };
-                let all = |now: &[String], wanted: &[&str]| {
-                    now.iter().all(|state| wanted.contains(&state.as_str()))
-                };
-                let (open, unresolved) =
-                    ([SCAN_CLEAN, SCAN_UNSCANNED], [SCAN_PENDING, SCAN_FAILED]);
-                let context = format!("file {file:?}, held {held}, known {known}");
-                let merged = now().await;
-                let expected = if any(&[SCAN_INFECTED]) {
-                    &[SCAN_INFECTED][..]
-                } else if any(&unresolved) {
-                    &unresolved[..]
-                } else {
-                    &open[..]
-                };
-                assert!(all(&merged, expected), "{context}, just merged: {merged:?}");
-                rig.sweep(&rig.fx.files, Timestamp::now()).await;
-                for scan in rig.queued().await {
-                    rig.run(scan).await.unwrap();
-                }
-                let end = now().await;
-                let expected = if any(&[SCAN_INFECTED]) {
-                    &[SCAN_INFECTED][..]
-                } else if states.iter().all(|state| *state == SCAN_FAILED) {
-                    &[SCAN_FAILED][..]
-                } else {
-                    &open[..]
-                };
-                assert!(all(&end, expected), "{context}, after the sweep: {end:?}");
-            }
-        })
-        .await
-        .unwrap();
-    }
 }
 
 /// File bị báo nhiễm rồi xoá hẳn trong lúc `hold` đang chép nó: bản mới cũng bị chặn như bản cũ, kể cả khi máy chủ ghi nó không có máy quét.
@@ -464,66 +367,6 @@ async fn quet_lai_hang_loat_dua_voi_bo_giu() {
     .unwrap();
 }
 
-/// Hai bên cùng chờ quét, mỗi bên một lần khác nhau: kết quả sạch của lần nào đang chờ cũng không mở file, vì bên kia có thể đã báo nhiễm rồi mới
-/// xin quét lại. Job của lần cũ xếp một lần quét mới, và lần đó mới tính.
-#[tokio::test]
-async fn hai_ben_cho_hai_lan_quet_thi_quet_lai() {
-    TestDatabase::run(async |test| {
-        let rig = Rig::new(test, Some(ScanVerdict::Clean)).await;
-        rig.hold("old").await;
-        let first = rig.queued().await[0];
-        rig.merge_known(SCAN_PENDING).await;
-        rig.run(first).await.unwrap();
-        assert_eq!(rig.open("old").await, WAITS);
-        assert_eq!(rig.file_status().await.as_deref(), Some(SCAN_PENDING));
-        assert!(*rig.queued().await.last().unwrap() > first);
-        rig.run_last().await;
-        assert_eq!(rig.open("old").await, "open");
-        assert_eq!(rig.file_status().await.as_deref(), Some(SCAN_CLEAN));
-    })
-    .await
-    .unwrap();
-}
-
-/// Khách bị gộp mang tới file còn chờ một lần quét xin từ trước, khách nhận chỉ còn bản giữ chưa rõ kết quả: kết quả sạch của lần cũ không mở
-/// gì, vì bản giữ có thể đã bị báo nhiễm sau khi lần đó được xin. Job của lần cũ xếp một lần quét mới, và lần đó mới tính.
-#[tokio::test]
-async fn lan_quet_cu_cua_file_vua_gop_khong_mo_ban_giu_chua_ro() {
-    TestDatabase::run(async |test| {
-        let rig = Rig::new(test, Some(ScanVerdict::Clean)).await;
-        rig.hold("old").await;
-        let first = rig.queued().await[0];
-        let read = rig.fx.tenant.db().read_latest();
-        let came = read.find::<FileRow>().one().await.unwrap().unwrap();
-        assert_eq!((came.scan_status.as_str(), came.scan_id), (SCAN_PENDING, Some(first)));
-        rig.answer(Some(infected()));
-        rig.run(first).await.unwrap();
-        rig.lose().await;
-        for unclear in [SCAN_PENDING, SCAN_FAILED] {
-            let write = rig.fx.tenant.db().begin_write().await.unwrap();
-            let held = write.update::<EvidenceRow>();
-            let held = held.set(EvidenceRow::SCAN_STATUS, unclear.to_owned());
-            held.set(EvidenceRow::SCAN_ID, Some(Uuid::now_v7())).exec().await.unwrap();
-            write.delete::<FileRow>().filter(FileRow::ID.eq(rig.file)).exec().await.unwrap();
-            write.insert(came.clone()).exec().await.unwrap();
-            agree(&write, vec![Known::of_file(&came)]).await.unwrap();
-            crate::evidence::await_new_scans(&write).await.unwrap();
-            write.commit().await.unwrap();
-            let content = futures_util::stream::iter([Ok(bytes::Bytes::from_static(b"x"))]);
-            let store = rig.fx.files.store(&rig.fx.tenant);
-            store.put(&came.storage_key(), Box::pin(content)).await.unwrap();
-            rig.answer(Some(ScanVerdict::Clean));
-            rig.run(first).await.unwrap();
-            assert_eq!(rig.open("old").await, WAITS, "{unclear}");
-            assert_eq!(rig.file_status().await.as_deref(), Some(SCAN_PENDING), "{unclear}");
-            rig.run_last().await;
-            assert_eq!(rig.open("old").await, "open", "{unclear}");
-        }
-    })
-    .await
-    .unwrap();
-}
-
 /// Mọi lệnh sửa nhiều bản giữ của một file, trong lúc lệnh khác đang khoá chính các bản đó theo ID: lệnh tới sau chờ ở bản đầu tiên chứ không cầm sẵn
 /// bản khác, nên không khoá chéo nhau.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -599,34 +442,7 @@ async fn locks_in_order(test: &TestDatabase, command: &'static str) {
     assert!(left.iter().all(changed), "{command}: {left:?}");
 }
 
-/// Gộp khách: bản giữ hai bên cùng có theo ngày giữ lâu hơn, dù ngày đó ở bên nào; một bên giữ không thời hạn thì không thời hạn.
-#[tokio::test]
-async fn gop_giu_theo_ngay_lau_hon() {
-    TestDatabase::run(async |test| {
-        let rig = Rig::new(test, Some(ScanVerdict::Clean)).await;
-        rig.hold("x").await;
-        let day = |day: i64| Some(Timestamp::from_unix_seconds(day * 86_400).unwrap());
-        for (mine, theirs, kept) in [
-            (day(40_000), day(50_000), day(50_000)),
-            (day(50_000), day(40_000), day(50_000)),
-            (None, day(40_000), None),
-            (day(40_000), None, None),
-        ] {
-            let write = rig.fx.tenant.db().begin_write().await.unwrap();
-            let held = write.update::<EvidenceRow>().set(EvidenceRow::HELD_UNTIL, mine);
-            held.exec().await.unwrap();
-            let row = write.find::<EvidenceRow>().one().await.unwrap().unwrap();
-            let came = EvidenceRow { held_until: theirs, ..row };
-            crate::evidence::merge(&write, &[came]).await.unwrap();
-            write.commit().await.unwrap();
-            assert_eq!(rig.evidence().await[0].held_until, kept, "{mine:?} {theirs:?}");
-        }
-    })
-    .await
-    .unwrap();
-}
-
-/// Hai khách tách ra, mỗi bên giữ cùng file cho cùng hồ sơ, rồi gộp lại: có hai dòng. Module đặt lại ngày giữ bằng đúng ngày của một dòng thì dòng kia vẫn
+/// Một hồ sơ có nhiều dòng của cùng file (dữ liệu từ bản 0.9). Module đặt lại ngày giữ bằng đúng ngày của một dòng thì dòng kia vẫn
 /// phải theo.
 #[tokio::test]
 async fn dat_lai_ngay_giu_toi_moi_dong_cua_ho_so() {

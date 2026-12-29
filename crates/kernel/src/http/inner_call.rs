@@ -7,7 +7,7 @@ use axum::http::Extensions;
 
 /// The extensions of the outer request an inner call keeps — an ALLOW LIST of what the outer layers attach and the
 /// REST handlers need: database registry, authenticator, client address, host, origin decision, OAuth resources,
-/// sandbox slot, connection. The authentication result, the resolved tenant and the matched path do not travel: each inner call authenticates and resolves its tenant again,
+/// connection. The authentication result, the resolved tenant and the matched path do not travel: each inner call authenticates and resolves its tenant again,
 /// and the limits per address, per API key and per tenant count it as one request.
 pub(crate) fn kept_extensions(from: &Extensions) -> Extensions {
     let mut kept = Extensions::new();
@@ -17,7 +17,6 @@ pub(crate) fn kept_extensions(from: &Extensions) -> Extensions {
     copy::<super::ForwardedHost>(from, &mut kept);
     copy::<super::OriginGrant>(from, &mut kept);
     copy::<super::OAuthResources>(from, &mut kept);
-    copy::<crate::tenancy::sandbox::headers::SandboxSlot>(from, &mut kept);
     copy::<axum::extract::ConnectInfo<std::net::SocketAddr>>(from, &mut kept);
     // Lệnh bên trong một lệnh đã giữ chỗ chạy tách ra (lô đồng bộ có `Idempotency-Key`): không lấy thêm chỗ.
     copy::<super::detached::SlotHeld>(from, &mut kept);
@@ -34,10 +33,9 @@ fn copy<T: Clone + Send + Sync + 'static>(from: &Extensions, to: &mut Extensions
 mod tests {
     use super::*;
     use crate::http::{ClientIp, ForwardedHost, OAuthResources, OriginGrant};
-    use crate::tenancy::sandbox::headers::SandboxSlot;
 
     // Mỗi thứ lớp ngoài gắn mà lời gọi bên trong cần: mất một cái thì lệnh trong lô đồng bộ tra sai khách (host sau
-    // proxy), mất quyết định về origin, không báo sandbox hay tự chờ chỗ chính lô đang giữ.
+    // proxy), mất quyết định về origin hay tự chờ chỗ chính lô đang giữ.
     #[test]
     fn giu_phan_cua_lop_ngoai_va_bo_thu_khong_khai() {
         #[derive(Clone)]
@@ -52,7 +50,6 @@ mod tests {
             None,
             Vec::new(),
         ))));
-        outer.insert(SandboxSlot::default());
         outer.insert(crate::http::detached::SlotHeld);
         outer.insert(axum::extract::ConnectInfo(address));
         outer.insert(ClientIp(Some(address.ip())));
@@ -63,7 +60,6 @@ mod tests {
         assert_eq!(kept.get::<ForwardedHost>().unwrap().0, "shop.example");
         assert!(matches!(kept.get::<OriginGrant>(), Some(OriginGrant::Listed)));
         assert!(kept.get::<OAuthResources>().is_some());
-        assert!(kept.get::<SandboxSlot>().is_some());
         assert!(kept.get::<crate::http::detached::SlotHeld>().is_some());
         let connection = kept.get::<axum::extract::ConnectInfo<std::net::SocketAddr>>();
         assert_eq!(connection.unwrap().0, address);

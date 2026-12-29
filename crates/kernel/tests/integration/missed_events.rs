@@ -1,7 +1,6 @@
 //! Event lỡ trong lúc module bị tắt trên máy chủ (`Manifest::after_missed_events`): module bật lại thì mỗi khách có
 //! event lỡ chạy đúng loại job đối chiếu, dù event đã bị dọn khỏi outbox; event lỡ đúng lúc job đang chạy thì có job nữa;
-//! mấy bộ phát cùng chạy vẫn một job chờ; job đi theo khách khi tách / gộp. Chạy trên cả SQLite và Postgres, bằng đồng hồ
-//! giả.
+//! mấy bộ phát cùng chạy vẫn một job chờ. Chạy trên cả SQLite và Postgres, bằng đồng hồ giả.
 
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -19,16 +18,11 @@ use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables}
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::{Duration as Span, Timestamp};
-use autoxide_kernel::unstable::tenancy::{
-    DEFAULT_TENANT, RelocationInput, RelocationKind, TenantRelocations,
-};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Order, Query};
 use serde::Serialize;
-
-use super::dormant::placement;
-use super::dormant_relocation::{org_tree, split};
 
 const RECONCILE: &str = "engage.reconcile";
 
@@ -160,24 +154,21 @@ async fn server(test: &TestDatabase, engage: Engage, on: bool) -> Server {
     let outbox = Arc::new(Mutex::new(None));
     let builder = TestApp::builder(test)
         .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
-        .setting("AUTOXIDE_RELOCATION_DRAIN_SECONDS", "5")
         .module(Posts(outbox.clone()))
         .multi_tenant();
     let builder = if on { builder.module(engage) } else { builder.module_turned_off(engage) };
     let app = builder.build().await.unwrap();
-    app.skip_relocation_wait().unwrap();
     let outbox = outbox.lock().unwrap().clone().unwrap();
     Server { app, outbox }
 }
 
-/// Khách `a`, `b` và placement `spare`, dựng trên database trống bằng một app riêng (các máy chủ của bài mở sau).
+/// Khách `a`, `b`, dựng trên database trống bằng một app riêng (các máy chủ của bài mở sau).
 async fn tenants(test: &TestDatabase, installed: bool) -> (TenantId, TenantId) {
     let builder = TestApp::builder(test)
         .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "1")
         .module(Posts(Arc::default()))
         .tenant("a")
-        .tenant("b")
-        .placement("spare");
+        .tenant("b");
     let builder = if installed { builder.module(Engage::new(&Seen::default())) } else { builder };
     let app = builder.build().await.unwrap();
     // Event của kernel về các khách vừa tạo: giao hết ở đây, bài test chỉ còn thấy event của nó.
@@ -211,7 +202,7 @@ async fn count(database: &Database, table: &str) -> usize {
     database.write().query_all(&select).await.unwrap().len()
 }
 
-/// Khách của các job đối chiếu còn chờ ở `database`, trừ khách nền tảng (lượt tách / gộp ghi event của kernel ở đó).
+/// Khách của các job đối chiếu còn chờ ở `database`, trừ khách nền tảng.
 async fn waiting(database: &Database) -> Vec<TenantId> {
     let select = Query::select()
         .column(Alias::new("tenant_id"))
@@ -381,47 +372,6 @@ async fn module_chua_tung_cai_thi_khong_no_gi() {
         assert_eq!(off.app.modules().dispatcher().unwrap().run_once().await.unwrap(), 0);
         let tables = autoxide_testkit::schema_snapshot(off.app.database()).await.unwrap();
         assert!(!tables.table_names().contains(&"engage_jobs"));
-    })
-    .await
-    .unwrap();
-}
-
-/// Tách: hai khách đều cần đối chiếu phần của mình. Gộp: một job ở khách nhận.
-#[tokio::test]
-async fn job_doi_chieu_di_theo_khach_khi_tach_va_gop() {
-    TestDatabase::run(async |test| {
-        let (a, _) = tenants(test, true).await;
-        let seen = Seen::default();
-        let off = server(test, Engage::new(&seen), false).await;
-        let (root, north) = org_tree(&off.app).await;
-        off.delete_post("a", 1).await;
-        off.deliver().await;
-        assert_eq!(waiting(off.app.database()).await, [a]);
-
-        let service = off.app.api::<TenantRelocations>().unwrap();
-        let run = async |input: &RelocationInput| {
-            off.deliver().await;
-            let started = service.start(Actor::system(), input, None, false).await.unwrap();
-            let done = service.run(started.id, "test").await.unwrap();
-            assert_eq!(done.state, "done", "{done:?}");
-        };
-        run(&split(north)).await;
-        let spare = placement(&off.app, "spare").await;
-        let branch = off.app.tenant("a-north").await.unwrap().id();
-        assert_eq!(waiting(off.app.database()).await, [a]);
-        assert_eq!(waiting(&spare).await, [branch]);
-
-        let back = "North comes back.".to_owned();
-        let merge = RelocationInput::new(RelocationKind::Merge, "a-north".to_owned(), back)
-            .into(Some("a".to_owned()))
-            .under_org(Some(root.as_uuid()));
-        run(&merge).await;
-        assert_eq!(waiting(off.app.database()).await, [a], "the same work, once");
-        assert!(waiting(&spare).await.is_empty());
-
-        let on = server(test, Engage::new(&seen), true).await;
-        on.work().await;
-        assert_eq!(seen.reconciled(), [a]);
     })
     .await
     .unwrap();

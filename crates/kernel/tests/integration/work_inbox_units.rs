@@ -261,8 +261,8 @@ async fn nguoi_mot_nhanh_thay_dung_viec_cua_nhanh_minh() {
     .unwrap();
 }
 
-// Yêu cầu do module tạo chỉ người của chính khách, vào trực tiếp, quyết được: người vào bằng uỷ quyền, lần cấp hỗ trợ hay
-// từ khách khác không thấy và không đếm nó trong hộp việc — nhưng vẫn mở được yêu cầu, và bấm duyệt thì nhận 403 nói rõ lý
+// Yêu cầu do module tạo chỉ người của chính khách, vào trực tiếp, quyết được: người vào bằng lần cấp hỗ trợ hay từ
+// khách khác không thấy và không đếm nó trong hộp việc — nhưng vẫn mở được yêu cầu, và bấm duyệt thì nhận 403 nói rõ lý
 // do (không phải 404). Lệnh của agent thì họ quyết được nên vẫn thấy.
 #[tokio::test]
 async fn yeu_cau_cua_module_khong_vao_hop_viec_cua_nguoi_ngoai_khach() {
@@ -271,7 +271,6 @@ async fn yeu_cau_cua_module_khong_vao_hop_viec_cua_nguoi_ngoai_khach() {
         let app = TestApp::builder(test)
             .module(Desk)
             .principal("member", person(1))
-            .principal("delegate", person(2).with_access(AccessPath::Delegation(Uuid::now_v7())))
             .principal("support", person(3).with_access(AccessPath::Support(Uuid::now_v7())))
             .build()
             .await
@@ -306,7 +305,7 @@ async fn yeu_cau_cua_module_khong_vao_hop_viec_cua_nguoi_ngoai_khach() {
         let (ids, count) = mine("member").await;
         assert_eq!(count, 2);
         assert!(ids.contains(&id) && ids.contains(&command), "{ids:?}");
-        for outsider in ["delegate", "support"] {
+        for outsider in ["support"] {
             assert_eq!(mine(outsider).await, (vec![command.clone()], 1), "{outsider}");
             let path = format!("/api/v1/kernel/approvals/{id}");
             let seen = app.get(&path).token(outsider).send().await.unwrap();

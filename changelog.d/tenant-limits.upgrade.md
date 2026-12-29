@@ -1,12 +1,12 @@
 - **Limits per tenant instead of plans.** After the upgrade every module and feature is on for every tenant. A migration turns
   plans into limit levels: the default plan's levels become the default ones, and a tenant on another plan keeps exactly the
-  levels it had. The migration stops before it changes anything, and names the plans, in two cases; fix them on the previous
-  version, then upgrade again.
+  levels it had. The upgrade stops before it changes anything, and names the plans (in one list with what other removed features left), in two
+  cases; fix them on the previous version, then upgrade again.
 
   **A plan leaves out a module or a feature** and applies to a tenant (a suspended one counts too; a deleted or merged one
   does not):
   1. for each tenant that must not get what its plan left out (a customer who has not paid, say), suspend it
-     and its sandboxes (`autoxide tenant suspend <tenant>`), or, when only `auth.api_keys` was left out, revoke its API keys: those issued
+     (`autoxide tenant suspend <tenant>`), or, when only `auth.api_keys` was left out, revoke its API keys: those issued
      earlier would work again (it can create new ones after the upgrade);
   2. set `modules` and `features` of the named plans to `["*"]` (`PATCH /api/v1/kernel/plans/{plan}`).
 
@@ -21,8 +21,7 @@
   stop the upgrade: tenants created later get every module, whatever that plan left out.
 - **Stop every 0.9 server and worker before upgrading; no rolling update to this release.** The migration drops the plan tables,
   and a 0.9 server still running answers `500` to tenants within `AUTOXIDE_TENANCY_CACHE_SECONDS` (default 10).
-- Levels of `kernel.sandboxes` are dropped: every tenant may have one sandbox, also one whose level was 0. A tenant with more
-  keeps them, and creates a new one only when none is left.
+- Levels of `kernel.sandboxes` are dropped: there are no sandboxes any more.
 - An outside billing module (one that publishes `dyn Entitlements`) is not seen by that check: the modules and features it
   withheld, and the tenants it held read-only, are open after the upgrade. Suspend those tenants, or set them read-only
   (`autoxide tenant read-only <tenant>`), before upgrading. Plans left in the

@@ -6,7 +6,6 @@ pub(crate) fn all() -> Vec<autoxide_kernel::db::RecordInfo> {
         autoxide_kernel::db::RecordInfo::of::<crate::api_key::entity::KeyPermissionRow>(),
         autoxide_kernel::db::RecordInfo::of::<crate::user::entity::UserRow>(),
         autoxide_kernel::db::RecordInfo::of::<crate::deleted_accounts::DeletedAccountRow>(),
-        autoxide_kernel::db::RecordInfo::of::<crate::deleted_accounts::ReceivedRow>(),
         autoxide_kernel::db::RecordInfo::of::<crate::pending_registration::PendingRegistrationRow>(
         ),
         autoxide_kernel::db::RecordInfo::of::<crate::phone::PhoneRow>(),
@@ -31,9 +30,7 @@ pub(crate) fn all() -> Vec<autoxide_kernel::db::RecordInfo> {
         ),
         autoxide_kernel::db::RecordInfo::of::<crate::role::service::activation::ActivationRow>(),
         autoxide_kernel::db::RecordInfo::of::<crate::role::service::emergency::EmergencyRow>(),
-        autoxide_kernel::db::RecordInfo::of::<crate::delegation::DelegationRow>(),
         autoxide_kernel::db::RecordInfo::of::<crate::invitation::InvitationRow>(),
-        autoxide_kernel::db::RecordInfo::of::<crate::guardrail::entity::GuardrailRow>(),
         autoxide_kernel::db::RecordInfo::of::<crate::session::entity::RefreshTokenRow>(),
         autoxide_kernel::db::RecordInfo::of::<crate::session::challenge::ChallengeRow>(),
         autoxide_kernel::db::RecordInfo::of::<crate::role::entity::RoleRow>(),

@@ -168,7 +168,7 @@ impl PrivacyService {
     }
 
     /// Chủ thể đã đăng ký với giá trị này, chưa xoá, nếu có (đọc bản vừa commit: dẫn tới quyết định xử lý). Người dùng
-    /// tra theo ID (mã băm theo khoá của khách nguồn không còn đúng sau khi gộp khách).
+    /// tra theo ID (mã băm có thể theo khoá không còn giữ).
     pub(crate) async fn find_subject(
         &self,
         tenant: &TenantContext,

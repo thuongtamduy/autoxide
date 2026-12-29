@@ -1,6 +1,5 @@
 //! Xuất dữ liệu khách — độ bền của lượt xuất: hai lần xin cùng lúc thành một lượt, job hỏng hẳn (kể cả worker chết ở
-//! lượt thử cuối) thì lượt thành `failed`, khách đang dời thì lượt chờ và không ghi event vào nguồn cũ. Chạy trên cả
-//! SQLite và Postgres.
+//! lượt thử cuối) thì lượt thành `failed`. Chạy trên cả SQLite và Postgres.
 
 use std::sync::Arc;
 
@@ -15,7 +14,7 @@ use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use uuid::Uuid;
 
-use super::tenant_exports::{actors, app_with, call};
+use super::tenant_exports::{app_with, call};
 
 /// Số lượt chưa xong (`pending` / `running`) của khách `tenant`.
 async fn unfinished(app: &TestApp, tenant: TenantId) -> usize {
@@ -26,17 +25,6 @@ async fn unfinished(app: &TestApp, tenant: TenantId) -> usize {
         .and_where(Expr::col(Alias::new("status")).is_in(["pending", "running"]))
         .to_owned();
     app.database().write().query_all(&select).await.unwrap().len()
-}
-
-/// Đặt trạng thái của khách `tenant` trong sổ điều khiển rồi bỏ bản cache.
-async fn set_tenant_status(app: &TestApp, tenant: TenantId, status: &str) {
-    let update = Query::update()
-        .table(Alias::new("kernel_tenants"))
-        .value(Alias::new("status"), status)
-        .and_where(Expr::col(Alias::new("id")).eq(tenant.as_uuid()))
-        .to_owned();
-    app.database().write().execute(&update).await.unwrap();
-    app.registry().invalidate(tenant);
 }
 
 /// Nhiều lần xin cùng lúc (Postgres chạy song song thật) chỉ tạo một lượt; mọi lần xin nhận cùng lượt đó. Trước bản vá,
@@ -121,57 +109,6 @@ async fn worker_chet_o_luot_thu_cuoi_thi_luot_xuat_that_bai() {
         // Không còn lượt kẹt: lần xin mới tạo lượt mới.
         let (_, again) = call(&app, Method::POST, &base, "owner", None).await;
         assert_ne!(again["data"]["id"], id.as_str(), "{again}");
-    })
-    .await
-    .unwrap();
-}
-
-/// Khách đang dời: job xuất không chạy (hàng đợi trả về, không tính lượt thử), không ghi event xin xuất vào nguồn cũ
-/// (event ghi lúc đó sẽ mất sau khi dữ liệu đã chép), không tạo link tải; dời xong thì lượt chạy và ghi bù event.
-#[tokio::test]
-async fn khach_dang_doi_thi_luot_xuat_cho_va_khong_ghi_event_vao_nguon_cu() {
-    TestDatabase::run(async |test| {
-        let app = app_with(test, Arc::new(MemoryStorage::new())).await;
-        let acme = app.tenant("acme").await.unwrap();
-        let exports = app.api::<TenantExports>().unwrap();
-        let worker = app.modules().worker(4).unwrap();
-        while worker.run_once().await.unwrap() > 0 {}
-        let ready = exports.request(Actor::system(), acme.id(), "manual").await.unwrap();
-        while worker.run_once().await.unwrap() > 0 {}
-        assert_eq!(exports.get(acme.id(), ready.id).await.unwrap().status, "ready");
-
-        set_tenant_status(&app, acme.id(), "moving").await;
-        // Lần xin vẫn tạo lượt (bản ghi ở database điều khiển), nhưng event không ghi vào khách đang dời.
-        let export = exports.request(Actor::system(), acme.id(), "manual").await.unwrap();
-        assert_eq!(actors(&acme, "kernel.tenant_export_requested").await.len(), 1);
-        let link = exports.link(Actor::system(), acme.id(), ready.id).await.unwrap_err();
-        assert_eq!(link.code(), "tenant_moving");
-
-        // Job tới hạn nhưng khách đang dời: trả về hàng đợi, không tính lượt thử, lượt vẫn `pending`.
-        let due_now = Query::update()
-            .table(Alias::new("kernel_jobs"))
-            .value(Alias::new("run_at"), Timestamp::now())
-            .and_where(Expr::col(Alias::new("kind")).eq("kernel.export_tenant"))
-            .and_where(Expr::col(Alias::new("completed_at")).is_null())
-            .to_owned();
-        assert!(worker.run_once().await.unwrap() > 0);
-        let attempts = Query::select()
-            .column(Alias::new("attempts"))
-            .from(Alias::new("kernel_jobs"))
-            .and_where(Expr::col(Alias::new("kind")).eq("kernel.export_tenant"))
-            .and_where(Expr::col(Alias::new("completed_at")).is_null())
-            .to_owned();
-        let row = app.database().write().query_one(&attempts).await.unwrap().unwrap();
-        assert_eq!(row.try_get::<i32>("", "attempts").unwrap(), 0);
-        assert_eq!(exports.get(acme.id(), export.id).await.unwrap().status, "pending");
-        assert_eq!(actors(&acme, "kernel.tenant_export_requested").await.len(), 1);
-
-        // Dời xong: lượt chạy, event được ghi bù đúng một lần.
-        set_tenant_status(&app, acme.id(), "active").await;
-        app.database().write().execute(&due_now).await.unwrap();
-        while worker.run_once().await.unwrap() > 0 {}
-        assert_eq!(exports.get(acme.id(), export.id).await.unwrap().status, "ready");
-        assert_eq!(actors(&acme, "kernel.tenant_export_requested").await.len(), 2);
     })
     .await
     .unwrap();

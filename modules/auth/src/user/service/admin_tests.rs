@@ -8,7 +8,7 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
@@ -229,7 +229,6 @@ async fn xoa_nguoi_dung_cuoi() {
             "shop-b",
             "Shop B",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             services.database.clone(),
         );
         let theirs = end_user(&elsewhere, "ann@example.com").await;

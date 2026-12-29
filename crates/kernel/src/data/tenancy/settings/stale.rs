@@ -31,7 +31,7 @@ pub struct StaleSetting {
 pub struct StaleReport {
     /// The stale settings, by tenant then name.
     pub settings: Vec<StaleSetting>,
-    /// Tenants that could not be opened (a placement out of reach…) and were NOT looked at: run again once they
+    /// Tenants that could not be opened and were NOT looked at: run again once they
     /// can be.
     pub skipped_tenants: u64,
 }
@@ -126,7 +126,7 @@ impl StaleTenantSettings {
             .from(sea_orm::sea_query::Alias::new("kernel_tenants"))
             .and_where(
                 sea_orm::sea_query::Expr::col(sea_orm::sea_query::Alias::new("status"))
-                    .is_not_in(["deleted", "merged"]),
+                    .ne("deleted"),
             )
             .to_owned();
         let row =

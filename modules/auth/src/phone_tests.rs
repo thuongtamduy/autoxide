@@ -706,9 +706,9 @@ async fn sms_loi_tam_chi_hoan_luot_tai_khoan() {
 }
 
 #[tokio::test]
-async fn tran_chung_dem_chung_giua_cac_khach_va_bo_qua_sandbox() {
+async fn tran_chung_dem_chung_giua_cac_khach() {
     use autoxide_kernel::tenancy::{TenantContext, TenantId};
-    use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+    use autoxide_kernel::unstable::tenancy::TenantStatus;
     TestDatabase::run(async |test| {
         let services = crate::testing::services(test).await;
         let sms = Arc::new(FakeSmsSender::new());
@@ -720,7 +720,6 @@ async fn tran_chung_dem_chung_giua_cac_khach_va_bo_qua_sandbox() {
                 slug,
                 slug,
                 TenantStatus::Active,
-                MAIN_PLACEMENT,
                 services.database.clone(),
             )
         };
@@ -733,12 +732,6 @@ async fn tran_chung_dem_chung_giua_cac_khach_va_bo_qua_sandbox() {
             };
             services.users.create(tenant, Actor::system(), input).await.unwrap().id
         };
-        // Sandbox (kernel giả lập SMS): không đếm ở bậc toàn máy chủ, nên không khoá được số thật.
-        let sandbox = other("sandbox").with_sandbox_of(services.tenant.id(), None);
-        let tester = in_tenant(&sandbox, "tester@example.com").await;
-        for _ in 0..3 {
-            phones.start(&sandbox, tester, NUMBER, Language::En).await.unwrap();
-        }
         let ada = in_tenant(&b, "ada@b.example").await;
         let bob = in_tenant(&c, "bob@c.example").await;
         phones.start(&b, ada, NUMBER, Language::En).await.unwrap();
@@ -762,7 +755,7 @@ async fn tran_chung_dem_chung_giua_cac_khach_va_bo_qua_sandbox() {
 #[tokio::test]
 async fn tran_tong_cua_khach_chan_nhieu_tai_khoan_nhieu_so() {
     use autoxide_kernel::tenancy::{TenantContext, TenantId};
-    use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+    use autoxide_kernel::unstable::tenancy::TenantStatus;
     TestDatabase::run(async |test| {
         let services = crate::testing::services(test).await;
         let sms = Arc::new(FakeSmsSender::new());
@@ -783,7 +776,6 @@ async fn tran_tong_cua_khach_chan_nhieu_tai_khoan_nhieu_so() {
             "other",
             "Other",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             services.database.clone(),
         );
         let input = NewUser {

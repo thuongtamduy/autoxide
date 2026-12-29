@@ -33,45 +33,6 @@ async fn bang_module_ten_ket_thuc_text_van_duoc_chep() {
     .unwrap();
 }
 
-// Unique index có cột biểu thức (`lower(email)`) bị bỏ cả index trên cả hai database, không thành "unique trên các
-// cột còn lại" (SQLite từng giữ phần sau biểu thức: `(lower(email), tenant_id)` thành unique trên `tenant_id`).
-#[tokio::test]
-async fn unique_index_co_bieu_thuc_bi_bo_ca_index() {
-    autoxide_testkit::TestDatabase::run(async |test| {
-        let source = crate::config::ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
-        let mut reader = crate::config::ConfigReader::new(&source);
-        let config = crate::config::DatabaseConfig::read(&mut reader);
-        let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
-        let backend = database.write().get_database_backend();
-        for sql in [
-            "CREATE TABLE tmod_people (id INTEGER PRIMARY KEY, tenant_id INTEGER, email TEXT, code TEXT, \
-             nick TEXT, deleted_at TEXT)",
-            "CREATE UNIQUE INDEX tmod_people_email ON tmod_people (lower(email), tenant_id)",
-            "CREATE UNIQUE INDEX tmod_people_code ON tmod_people (tenant_id, code)",
-            // Điều kiện "dòng sống" của thùng rác: nhận, đánh dấu `live_only`; điều kiện khác: bỏ.
-            "CREATE UNIQUE INDEX tmod_people_nick ON tmod_people (tenant_id, nick) WHERE \"deleted_at\" IS NULL",
-            "CREATE UNIQUE INDEX tmod_people_other ON tmod_people (tenant_id, email) WHERE code IS NOT NULL",
-        ] {
-            database
-                .write()
-                .execute_raw(crate::database::statement(backend, sql, []))
-                .await
-                .unwrap();
-        }
-        let indexes = unique_indexes(database.write(), "tmod_people").await.unwrap();
-        let mut indexes: Vec<(Vec<String>, bool)> =
-            indexes.into_iter().map(|index| (index.columns, index.live_only)).collect();
-        indexes.sort();
-        let columns = |names: [&str; 2]| names.map(str::to_owned).to_vec();
-        assert_eq!(
-            indexes,
-            vec![(columns(["tenant_id", "code"]), false), (columns(["tenant_id", "nick"]), true)]
-        );
-    })
-    .await
-    .unwrap();
-}
-
 #[test]
 fn nhan_kieu_cot_cua_hai_database() {
     assert_eq!(kind_of("uuid_text"), Some(Kind::Uuid));

@@ -29,7 +29,6 @@ the secret shown when it was turned on, and `oathtool --totp -b "$TOTP_SECRET"` 
 | [bulk-import.md](bulk-import.md) | you import CSV or Excel files |
 | [bulk-export.md](bulk-export.md) | you export records to a CSV file |
 | [trash.md](trash.md) | you restore deleted records, or add a trash to a module |
-| [sandbox.md](sandbox.md) | you try changes on a test copy of a tenant |
 | [limits.md](limits.md) | you limit how much a tenant may use |
 | [feature-flags.md](feature-flags.md) | you roll out a feature to some tenants or users first |
 

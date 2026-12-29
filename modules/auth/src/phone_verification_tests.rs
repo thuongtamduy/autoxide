@@ -8,7 +8,7 @@ use autoxide_kernel::access::{AccountVerification, PhoneVerification};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_testkit::{FakeSmsSender, TestApp, TestDatabase};
 use uuid::Uuid;
 
@@ -183,7 +183,6 @@ async fn khach_khac_khong_thay_xac_thuc() {
             "other",
             "Other",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             services.database.clone(),
         );
         let sms = Arc::new(FakeSmsSender::new());

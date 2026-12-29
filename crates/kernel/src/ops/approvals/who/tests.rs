@@ -80,7 +80,6 @@ fn yeu_cau_cua_module_do_nguoi_cua_khach_quyet() {
     let command = request(&[PERMISSION], None);
     assert!(decides_from_here(&person(2), &raised));
     let outsiders = [
-        person(2).with_access(AccessPath::Delegation(Uuid::from_u128(3))),
         person(2).with_access(AccessPath::Support(Uuid::from_u128(3))),
         person(2).operating(TenantId::from_uuid(Uuid::from_u128(4))),
     ];

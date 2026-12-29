@@ -13,12 +13,12 @@ contracts themselves. The core keeps the general ones (mail, SMS, push, file sto
 | Area | What | Details |
 | --- | --- | --- |
 | Data | SQLite and PostgreSQL from one code base; migrations per module; copy between the two (`autoxide copy`) | [`DEPLOY.md`](DEPLOY.md) |
-| Tenancy | Tenants, settings per tenant and per unit, placements (a tenant on its own database), split and merge, custom domains, limits and feature flags | [`OPERATIONS.md`](OPERATIONS.md#settings-and-state-of-each-tenant), [limits](guides/limits.md), [feature flags](guides/feature-flags.md) |
+| Tenancy | Tenants, settings per tenant and per unit, custom domains, limits and feature flags | [`OPERATIONS.md`](OPERATIONS.md#settings-and-state-of-each-tenant), [limits](guides/limits.md), [feature flags](guides/feature-flags.md) |
 | API | REST under `/api/v1` with OpenAPI, one envelope, keyset pagination, `ETag` / `If-Match`, `Idempotency-Key`, errors as RFC 9457 with stable `code` (English or Vietnamese by `Accept-Language`), rate limits | [guides](guides/README.md), [errors](guides/errors.md), [`error-codes.md`](error-codes.md) |
 | Agents | MCP endpoint at `/mcp` (tools, resources, prompts, OAuth sign-in), `/llms.txt`; real-time events (SSE) | [MCP](guides/mcp.md), [events](guides/realtime-events.md) |
 | Background | Job queue and schedules in the database (no Redis), retries with backoff, failed jobs kept (`autoxide jobs`); events through an outbox; API and worker processes (`AUTOXIDE_PROCESS_ROLE`) | [`RUNBOOK.md`](RUNBOOK.md) |
 | Operations | Health checks, logs, metrics, OTLP traces, `autoxide doctor`, backup and restore (scheduled, encrypted, point-in-time), `autoxide upgrade` | [`DEPLOY.md`](DEPLOY.md), [`OPERATIONS.md`](OPERATIONS.md), [`RUNBOOK.md`](RUNBOOK.md) |
-| Tools | Sandbox tenants, bulk import (CSV, Excel), bulk export (CSV), trash (soft delete) | [sandbox](guides/sandbox.md), [import](guides/bulk-import.md), [export](guides/bulk-export.md), [trash](guides/trash.md) |
+| Tools | Bulk import (CSV, Excel), bulk export (CSV), trash (soft delete) | [import](guides/bulk-import.md), [export](guides/bulk-export.md), [trash](guides/trash.md) |
 
 ## Modules
 
@@ -150,14 +150,12 @@ the module is used, so while off it still:
 
 - includes its part in a person's data export (`GET /api/v1/auth/me/export`, subject access requests) and deletes or
   anonymizes that person's data when an account is deleted;
-- on tenant erasure deletes the tenant's rows (except tables kept by law); includes them in a tenant export; moves them
-  with a tenant on move, split or merge (its migrations are applied to its tables on both databases first, only where it
-  already has tables);
+- on tenant erasure deletes the tenant's rows (except tables kept by law); includes them in a tenant export;
 - `files` reads its configuration and opens its storage, so deleting an account deletes stored content; if the storage
   cannot be opened the deletion is retried (nothing is reported done while content remains);
 - before tenant erasure, deletes what it keeps outside the tenant's database and storage (`BeforeTenantErased`); if that
   fails, erasure stops before deleting anything and the tenant stays suspended, so it can run again;
-- may keep its retention clean-up on its usual schedule, only on databases with its tables: `notifications` (recipient
+- may keep its retention clean-up on its usual schedule, while its tables exist: `notifications` (recipient
   addresses, inbox rows), `mail` (bounce records), `webhooks` (delivery history).
 
 While off it does not: run other retention clean-up; give tenants created meanwhile its starting data; receive events
@@ -166,17 +164,16 @@ published meanwhile later. A module may instead run a job for each tenant that h
 
 Safeguards:
 
-- When the database (main or any placement) holds rows of a module that is not selected, `autoxide serve` **refuses to
+- When the database holds rows of a module that is not selected, `autoxide serve` **refuses to
   start** and `autoxide doctor` fails `modules_turned_off`, printing the `AUTOXIDE_MODULES=…` line that turns it back on
   and the one that turns it off on purpose (e.g. after an upgrade made the module experimental). `official` or `core`
   does not count as turning it off: name it with a minus (`official,-webhooks`); then the server starts and the module is
-  dormant. If `serve` cannot look (database error, unreachable placement), it does not start either: name every
+  dormant. If `serve` cannot look (database error), it does not start either: name every
   unselected module with a minus to start without looking.
 - `autoxide copy`, `backup` (scheduled too) and `restore` carry turned-off modules' tables wherever the source has them; a
   restore applies their migrations first.
 - To remove a module's data for good: `autoxide migrate down <module> --steps 1000` (drops its tables; back up first;
-  works while off). It acts on the main database only (no `--all`): placement databases keep the tables, and
-  `migrate up --all` keeps updating them, until you run it there too.
+  works while off).
 
 ## For module authors
 

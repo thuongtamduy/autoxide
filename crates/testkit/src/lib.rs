@@ -84,7 +84,6 @@ mod upgrade;
 mod verification;
 
 pub use app::FakeUsers;
-pub use app::relocation_violations;
 pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, TestStream, tool};
 pub use clock::TestClock;
 pub use instants::edge_instants;
@@ -124,7 +123,7 @@ pub use schema::{
 #[cfg(feature = "unstable")]
 pub use sms::FakeSmsSender;
 #[cfg(feature = "unstable")]
-pub use storage::{MemoryStorage, MemoryStorageOpener};
+pub use storage::MemoryStorage;
 #[cfg(feature = "unstable")]
 pub use subscriber::thread_subscriber;
 #[cfg(feature = "unstable")]
@@ -401,8 +400,7 @@ impl TestDatabase {
         self.backend
     }
 
-    /// Adds one more empty database of the same kind (e.g. a tenant's dedicated placement in multi-tenant
-    /// mode); returns its URL. Extra databases are deleted together with the main one.
+    /// Adds one more empty database of the same kind (e.g. to restore a backup into); returns its URL. Extra databases are deleted together with the main one.
     pub async fn extra_database(&self) -> Result<String, TestDatabaseError> {
         let target = match &self.cleanup {
             Cleanup::SqliteDirectory(_) => Target::Sqlite,

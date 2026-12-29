@@ -81,7 +81,7 @@ impl JobHandler for Reminders {
             .select((Dossier::ID, Dossier::TENANT_ID))
             .all()
             .await?;
-        // Mỗi dòng xử lý riêng: một dòng lỗi (khách đang dời, database tạm lỗi) chỉ ghi cảnh báo và để lượt sau, không
+        // Mỗi dòng xử lý riêng: một dòng lỗi (database tạm lỗi) chỉ ghi cảnh báo và để lượt sau, không
         // chặn lời nhắc của mọi khách khác.
         let (mut sent, mut failed) = (0, 0);
         for (id, tenant) in requests {
@@ -207,7 +207,7 @@ impl Reminders {
                 Action::Later => return None,
                 Action::Forget => {
                     if let Err(error) = forget(sweep, id, kind).await {
-                        tracing::warn!(%id, %error, "cannot stop reminders of a merged or deleted tenant's row");
+                        tracing::warn!(%id, %error, "cannot stop reminders of a deleted tenant's row");
                     }
                     return None;
                 }
@@ -238,14 +238,10 @@ enum Action {
 
 fn action(status: TenantStatus) -> Action {
     match status {
-        // Khách đang dời / đang tách gộp (đóng băng là bảo trì), hay đang khởi tạo: không ghi gì vào khách đó lúc này
-        // (event ghi trong lúc chép sẽ ở lại khách nguồn), để lượt sau.
-        TenantStatus::Moving | TenantStatus::Provisioning | TenantStatus::Maintenance => {
-            Action::Later
-        }
-        // Khách đã gộp vào khách khác hay đã xoá hẳn: dòng ở đây không còn là của khách nào đang chạy (bản ở khách nhận
-        // có lịch nhắc riêng) — bỏ lịch nhắc của dòng. Khách dựng dở bị bỏ (`abandoned`) chỉ còn chờ xoá hẳn.
-        TenantStatus::Merged | TenantStatus::Deleted | TenantStatus::Abandoned => Action::Forget,
+        // Khách đang khởi tạo: để lượt sau.
+        TenantStatus::Provisioning => Action::Later,
+        // Khách đã xoá hẳn, hay chỉ còn chờ xoá hẳn: bỏ lịch nhắc của dòng.
+        TenantStatus::Deleted | TenantStatus::Abandoned => Action::Forget,
         // Đang chạy hay bị tạm khoá: hạn luật định vẫn chạy, vẫn nhắc.
         _ => Action::Remind,
     }
@@ -380,11 +376,8 @@ mod tests {
     fn viec_theo_trang_thai_khach() {
         assert_eq!(action(TenantStatus::Active), Action::Remind);
         assert_eq!(action(TenantStatus::Suspended), Action::Remind);
-        for status in [TenantStatus::Moving, TenantStatus::Provisioning, TenantStatus::Maintenance]
-        {
-            assert_eq!(action(status), Action::Later, "{status:?}");
-        }
-        for status in [TenantStatus::Merged, TenantStatus::Deleted] {
+        assert_eq!(action(TenantStatus::Provisioning), Action::Later);
+        for status in [TenantStatus::Abandoned, TenantStatus::Deleted] {
             assert_eq!(action(status), Action::Forget, "{status:?}");
         }
     }

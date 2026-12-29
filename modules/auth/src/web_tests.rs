@@ -130,9 +130,7 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
             [
                 "auth.roles.manage",
                 "auth.invitations.manage",
-                "auth.delegations.manage",
                 "auth.support.grant",
-                "auth.guardrails.manage",
                 "auth.users.manage",
                 "auth.end_users.manage",
                 "auth.service_accounts.manage",
@@ -153,15 +151,13 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
             .unwrap();
         let user = Uuid::now_v7();
         let id = Uuid::now_v7();
-        // Mọi lệnh cấp quyền (role, trần quyền, nhà cung cấp đăng nhập, mật khẩu đầu tiên): agent nhận 202 trước khi
+        // Mọi lệnh cấp quyền (role, nhà cung cấp đăng nhập, mật khẩu đầu tiên): agent nhận 202 trước khi
         // handler chạy, nên thân chỉ cần là JSON.
         for (method, path) in [
             ("PUT", format!("/api/v1/auth/users/{user}/memberships")),
             ("PUT", format!("/api/v1/auth/roles/{id}")),
             ("POST", "/api/v1/auth/invitations".to_owned()),
-            ("POST", "/api/v1/auth/delegations".to_owned()),
             ("POST", "/api/v1/auth/support-grants".to_owned()),
-            ("PUT", format!("/api/v1/auth/guardrails/{id}")),
             ("PUT", format!("/api/v1/auth/users/{user}/password")),
             ("DELETE", format!("/api/v1/auth/end-users/{user}")),
         ] {
@@ -204,7 +200,6 @@ async fn agent_doi_quyen_nguoi_khac_phai_cho_duyet() {
             ("auth.delete_user", json!({"id": user})),
             ("auth.delete_end_user", json!({"id": user})),
             ("auth.delete_service_account", json!({"id": id})),
-            ("auth.set_guardrail", json!({"tenant_id": id, "max_permissions": []})),
         ] {
             let refused = agent.call_tool(autoxide_testkit::tool(tool, arguments)).await.unwrap();
             assert_eq!(refused.structured_content.unwrap()["code"], "approval_required", "{tool}");

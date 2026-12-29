@@ -8,7 +8,7 @@ use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::sync::Arc;
 
-use autoxide_kernel::host::backup::scheduled::{BackupOutcome, ScheduledBackups, latest_successes};
+use autoxide_kernel::host::backup::scheduled::{BackupOutcome, ScheduledBackups, latest_success};
 use autoxide_kernel::host::backup::{BACKUP_PREFIX, MANIFEST};
 use autoxide_kernel::unstable::doctor::Status;
 use autoxide_kernel::unstable::storage::Storage;
@@ -58,20 +58,17 @@ async fn backup_theo_lich_ghi_vao_storage_va_giu_n_ban() {
         // Chưa có bản nào: doctor cảnh báo.
         let (status, message) = doctor_status(&app).await;
         assert_eq!(status, Status::Warning, "{message}");
-        assert!(message.contains("main (none yet)"), "{message}");
+        assert!(message.contains("(none yet)"), "{message}");
 
         let backups = app.api::<ScheduledBackups>().unwrap();
         let mut ids = Vec::new();
         for _ in 0..3 {
-            let outcomes = backups.run().await.unwrap();
-            assert_eq!(outcomes.len(), 1);
-            let (name, outcome) = &outcomes[0];
-            assert_eq!(name, "main");
+            let outcome = backups.run().await.unwrap();
             let BackupOutcome::Succeeded { id, size_bytes } = outcome else {
                 panic!("{outcome:?}")
             };
-            assert!(*size_bytes > 0);
-            ids.push(*id);
+            assert!(size_bytes > 0);
+            ids.push(id);
         }
         // Còn đúng hai bản mới nhất, cả dòng lẫn file.
         let kept = rows(&app).await;
@@ -85,8 +82,7 @@ async fn backup_theo_lich_ghi_vao_storage_va_giu_n_ban() {
         // Bản backup không chép file của bản trước (mặc định không chép file nào).
         assert!(keys.iter().all(|key| !key.contains("/files/")), "{keys:?}");
 
-        let latest = latest_successes(app.database()).await.unwrap();
-        assert_eq!(latest.len(), 1);
+        assert!(latest_success(app.database()).await.unwrap().is_some());
         let (status, message) = doctor_status(&app).await;
         assert_eq!(status, Status::Ok, "{message}");
     })
@@ -100,8 +96,7 @@ async fn hai_lan_chay_cung_luc_chi_mot_ban_backup() {
         let (app, _storage) = app(test, &[]).await;
         let backups = app.api::<ScheduledBackups>().unwrap();
         let (first, second) = tokio::join!(backups.run(), backups.run());
-        let outcomes: Vec<BackupOutcome> =
-            first.unwrap().into_iter().chain(second.unwrap()).map(|(_, outcome)| outcome).collect();
+        let outcomes = [first.unwrap(), second.unwrap()];
         let succeeded =
             outcomes.iter().filter(|o| matches!(o, BackupOutcome::Succeeded { .. })).count();
         assert!(succeeded >= 1, "{outcomes:?}");
@@ -139,8 +134,8 @@ async fn backup_dang_running_ma_tien_trinh_chet_thi_danh_failed() {
             .to_owned();
         app.database().write().execute(&old).await.unwrap();
 
-        let outcomes = backups.run().await.unwrap();
-        assert!(matches!(outcomes[0].1, BackupOutcome::Succeeded { .. }), "{outcomes:?}");
+        let outcome = backups.run().await.unwrap();
+        assert!(matches!(outcome, BackupOutcome::Succeeded { .. }), "{outcome:?}");
         let statuses: Vec<String> =
             rows(&app).await.into_iter().map(|(status, _)| status).collect();
         assert_eq!(statuses, ["failed", "succeeded"]);
@@ -168,14 +163,12 @@ async fn ban_ghim_khong_bi_xoay_vong_xoa() {
     TestDatabase::run(async |test| {
         let (app, storage) = app(test, &[("AUTOXIDE_BACKUP_KEEP", "1")]).await;
         let backups = app.api::<ScheduledBackups>().unwrap();
-        let first = match &backups.run().await.unwrap()[0].1 {
-            BackupOutcome::Succeeded { id, .. } => *id,
+        let first = match backups.run().await.unwrap() {
+            BackupOutcome::Succeeded { id, .. } => id,
             other => panic!("{other:?}"),
         };
         let until = Timestamp::now() + SignedDuration::from_hours(24);
-        autoxide_kernel::host::backup::scheduled::pin(app.database(), &[first], until)
-            .await
-            .unwrap();
+        autoxide_kernel::host::backup::scheduled::pin(app.database(), first, until).await.unwrap();
         for _ in 0..2 {
             backups.run().await.unwrap();
         }
@@ -184,13 +177,11 @@ async fn ban_ghim_khong_bi_xoay_vong_xoa() {
         assert_eq!(rows(&app).await.len(), 2, "bản ghim + bản mới nhất");
         let good =
             autoxide_kernel::host::backup::scheduled::newest_good(app.database()).await.unwrap();
-        assert_ne!(good[0].id, first, "bản mới nhất vẫn là bản mới");
+        assert_ne!(good.unwrap().id, first, "bản mới nhất vẫn là bản mới");
 
         // Hết hạn ghim: lượt sau xoá nó.
         let past = Timestamp::now() - SignedDuration::from_hours(1);
-        autoxide_kernel::host::backup::scheduled::pin(app.database(), &[first], past)
-            .await
-            .unwrap();
+        autoxide_kernel::host::backup::scheduled::pin(app.database(), first, past).await.unwrap();
         backups.run().await.unwrap();
         assert!(!storage.keys().await.unwrap().contains(&manifest), "hết hạn thì xoay vòng");
         assert_eq!(rows(&app).await.len(), 1);
@@ -224,10 +215,10 @@ async fn backup_theo_lich_bo_bang_khong_chu_thi_ghi_so_va_bao() {
         }
 
         let backups = app.api::<ScheduledBackups>().unwrap();
-        let outcomes = backups.run().await.unwrap();
-        assert!(matches!(outcomes[0].1, BackupOutcome::Succeeded { .. }), "{outcomes:?}");
-        let latest = latest_successes(app.database()).await.unwrap();
-        assert_eq!(latest[0].left_out, ["retired_order"]);
+        let outcome = backups.run().await.unwrap();
+        assert!(matches!(outcome, BackupOutcome::Succeeded { .. }), "{outcome:?}");
+        let latest = latest_success(app.database()).await.unwrap().unwrap();
+        assert_eq!(latest.left_out, ["retired_order"]);
         let sql = "SELECT left_out FROM kernel_backups";
         let stored: Option<String> = app
             .database()
@@ -242,7 +233,7 @@ async fn backup_theo_lich_bo_bang_khong_chu_thi_ghi_so_va_bao() {
 
         let (status, message) = doctor_status(&app).await;
         assert_eq!(status, Status::Warning, "{message}");
-        assert!(message.contains("main (retired_order)"), "{message}");
+        assert!(message.contains("no module: retired_order."), "{message}");
 
         let answer = app.get("/api/v1/kernel/ops/backlog").token("ops").send().await.unwrap();
         assert_eq!(answer.status_code(), autoxide_testkit::http::StatusCode::OK);
@@ -257,8 +248,8 @@ async fn backup_theo_lich_bo_bang_khong_chu_thi_ghi_so_va_bao() {
             .await
             .unwrap();
         backups.run().await.unwrap();
-        let latest = latest_successes(app.database()).await.unwrap();
-        assert!(latest[0].left_out.is_empty(), "{latest:?}");
+        let latest = latest_success(app.database()).await.unwrap().unwrap();
+        assert!(latest.left_out.is_empty(), "{latest:?}");
         let (status, message) = doctor_status(&app).await;
         assert_eq!(status, Status::Ok, "{message}");
     })

@@ -172,8 +172,8 @@ impl ActorKind {
     }
 }
 
-/// The route by which the caller enters the current tenant: direct membership, delegation from the
-/// parent tenant, or a support access grant of platform staff. Recorded in events (`Actor::access`) so the
+/// The route by which the caller enters the current tenant: direct membership, or a support access
+/// grant of platform staff. Recorded in events (`Actor::access`) so the
 /// audit can see it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "id", rename_all = "snake_case")]
@@ -181,9 +181,10 @@ impl ActorKind {
 pub enum AccessPath {
     #[default]
     Direct,
-    /// Through the delegation with this ID.
-    Delegation(Uuid),
     /// Through the support access grant with this ID.
+    // Bản chụp (`PrincipalSnapshot`) bản 0.9 đã lưu có thể ghi `delegation` (người của khách khác): đọc thành đường vào từ
+    // khách khác nên `recheck` đóng, thay vì không đọc được và việc đó lỗi mãi.
+    #[serde(alias = "delegation")]
     Support(Uuid),
     /// Action of an automation rule, in the run with this ID: the rule runs with the permissions of
     /// its creator, and the events it produces carry the run so the `automations` module can prevent loops
@@ -195,25 +196,23 @@ pub enum AccessPath {
 }
 
 impl AccessPath {
-    /// Stable name: `direct`, `delegation`, `support`, `automation`, `oauth_grant`.
+    /// Stable name: `direct`, `support`, `automation`, `oauth_grant`.
     pub const fn as_str(self) -> &'static str {
         match self {
             AccessPath::Direct => "direct",
-            AccessPath::Delegation(_) => "delegation",
             AccessPath::Support(_) => "support",
             AccessPath::Automation(_) => "automation",
             AccessPath::OAuthGrant(_) => "oauth_grant",
         }
     }
 
-    /// ID of the delegation / support grant; `None` when direct.
+    /// ID of the support grant, rule run or OAuth grant; `None` when direct.
     pub const fn id(self) -> Option<Uuid> {
         match self {
             AccessPath::Direct => None,
-            AccessPath::Delegation(id)
-            | AccessPath::Support(id)
-            | AccessPath::Automation(id)
-            | AccessPath::OAuthGrant(id) => Some(id),
+            AccessPath::Support(id) | AccessPath::Automation(id) | AccessPath::OAuthGrant(id) => {
+                Some(id)
+            }
         }
     }
 }

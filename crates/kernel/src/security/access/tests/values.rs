@@ -42,7 +42,6 @@ fn duong_vao_khach_co_ten_va_id() {
     let id = Uuid::from_u128(42);
     for (path, name, expected) in [
         (AccessPath::Direct, "direct", None),
-        (AccessPath::Delegation(id), "delegation", Some(id)),
         (AccessPath::Support(id), "support", Some(id)),
         (AccessPath::Automation(id), "automation", Some(id)),
         (AccessPath::OAuthGrant(id), "oauth_grant", Some(id)),

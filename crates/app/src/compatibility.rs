@@ -8,10 +8,9 @@ use std::cmp::Ordering;
 
 use crate::releases::{Installed, compare};
 
-/// Bản cũ nhất `upgrade` nâng thẳng lên được: bản đầu tiên có trong bảng phát hành (`migration-releases.json`) và có
-/// image Docker để CI kiểm. Cũ hơn thì nâng qua bản này trước. Dự án đánh số lại từ 0.0.1 (bản đầu tiên): không hỗ
-/// trợ nâng từ các bản 0.x đánh số cũ.
-pub(crate) const OLDEST_UPGRADE_FROM: &str = "0.0.1";
+/// Bản cũ nhất `upgrade` nâng thẳng lên được; cũ hơn thì nâng qua bản này trước. Bản 0.10 kiểm những gì chỉ bản 0.9 xử lý
+/// được (phần kiểm nằm ở `kernel/m0014_tenant_limits` và `auth/m0019_flat_tenants`) trên đúng các bảng của 0.9.
+pub(crate) const OLDEST_UPGRADE_FROM: &str = "0.9.0";
 
 /// Một việc người vận hành phải tự làm khi nâng qua bản `since`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,7 +48,9 @@ pub(crate) fn check(
     if compare(newest, OLDEST_UPGRADE_FROM) == Ordering::Less {
         return Err(format!(
             "the database is at {newest}, older than {OLDEST_UPGRADE_FROM}, the oldest release this binary \
-             ({current}) upgrades from: upgrade to {OLDEST_UPGRADE_FROM} first"
+             ({current}) upgrades from: upgrade to {OLDEST_UPGRADE_FROM} first (a new installation that was \
+             interrupted looks the same: finish it with `{program} migrate up`)",
+            program = autoxide_kernel::program::name()
         ));
     }
     // Bước tay tính từ bản mà database có ĐỦ migration (hỏi thừa còn hơn bỏ sót); thiếu cả bản cũ nhất: hỏi mọi bước.

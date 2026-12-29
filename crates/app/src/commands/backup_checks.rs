@@ -1,5 +1,4 @@
-//! Kiểm một bản backup TRƯỚC khi restore chạm database đích (dùng chung cho database chính và placement): mọi lỗi có
-//! thể biết trước (bản backup của bản Autoxide mới hơn, dữ liệu của module không có trong bản này, thiếu
+//! Kiểm một bản backup TRƯỚC khi restore chạm database đích: mọi lỗi có thể biết trước (bản backup của bản Autoxide mới hơn, dữ liệu của module không có trong bản này, thiếu
 //! file) báo khi đích còn nguyên — chạy lại sau khi sửa cấu hình không vướng "đích đã có bảng".
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -46,7 +45,7 @@ pub(crate) async fn open_checked(
     let source = open_sqlite_where(&copy, migrator, &|_, _| false).await.map_err(describe)?;
     let checked = check_rows(&manifest_rows(manifest), &source).await;
     let completed = match checked {
-        Ok(()) => migrator.up(&source).await.map(|_| ()).map_err(|error| error.to_string()),
+        Ok(()) => migrator.up_scratch(&source).await.map(|_| ()).map_err(|error| error.to_string()),
         Err(error) => Err(error),
     };
     if let Err(error) = completed {
@@ -74,8 +73,8 @@ pub(crate) struct Verified {
 
 /// Kiểm một bản backup trong `directory` với `backup.json` của nó (`manifest`), không mở database nào: không symlink,
 /// chỉ file thường; số file và tổng byte của `files/` khớp; và SHA-256 của `database.sqlite` cùng từng file khớp mã ghi
-/// trong manifest (thiếu, thừa hay lệch đều là hỏng). Lệnh `autoxide backup verify` và mọi lần restore (database chính,
-/// placement) cùng gọi hàm này, trước khi chạm database đích.
+/// trong manifest (thiếu, thừa hay lệch đều là hỏng). Lệnh `autoxide backup verify` và mọi lần restore cùng gọi hàm này,
+/// trước khi chạm database đích.
 pub(crate) async fn verify(directory: &Path, manifest: &Value) -> Result<Verified, String> {
     verify_with(directory, manifest, None).await
 }
@@ -201,6 +200,21 @@ async fn check_sha256(
 /// thoát, nên mã ANSI không làm giả được kết quả hiển thị.
 pub(crate) fn shown(text: &str) -> String {
     format!("`{}`", text.escape_debug())
+}
+
+/// Bản backup database riêng của một khách (chỉ bản 0.9 làm, `placement` trong `backup.json`): từ chối. Nó không có sổ
+/// khách, nên restore như một bản cài thì mọi dòng thuộc về một khách không tồn tại.
+pub(crate) fn refuse_tenant_database(manifest: &Value) -> Result<(), String> {
+    let tenant_database = &manifest["placement"];
+    if tenant_database.is_null() {
+        return Ok(());
+    }
+    let name = shown(tenant_database["name"].as_str().unwrap_or("(unknown name)"));
+    Err(format!(
+        "this is the backup of one tenant's own database (placement {name}), made by Autoxide 0.9; this version \
+         keeps every tenant in the installation's one database and cannot restore it. Restore it with the binary \
+         of release 0.9.1 (`restore <directory> --placement <name>`)"
+    ))
 }
 
 /// Bản backup do một bản Autoxide MỚI hơn làm (module chương trình này biết — bật hay tắt — mà có migration nó không
@@ -415,20 +429,6 @@ pub(crate) fn count_files(directory: &Path) -> Result<Inventory, String> {
         }
     }
     Ok(inventory)
-}
-
-/// Bản backup làm bằng `--all`: nhắc restore từng placement nó chứa.
-pub(crate) fn placements_to_restore(manifest: &Value) -> String {
-    let names: Vec<&str> = listed(manifest, "placements").collect();
-    if names.is_empty() {
-        return String::new();
-    }
-    format!(
-        "The backup also holds these placements: {}. Restore each one into its own empty database with \
-         `{program} restore <directory> --placement <name>`.\n",
-        names.join(", "),
-        program = autoxide_kernel::program::name()
-    )
 }
 
 /// Các chuỗi trong mảng `field` của manifest.

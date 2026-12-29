@@ -19,9 +19,6 @@ use crate::subjects::{USER, subject_not_found};
 /// Module tài khoản, có thể khởi động sau module này. `None`: test dựng service bằng tay.
 pub(crate) type Accounts = Option<Later<dyn AccountPresence>>;
 
-/// `AccountPresence::gone` chưa trả lời được vì có khách đang dời, tách hay gộp.
-pub(crate) const TENANTS_MOVING: &str = "kernel.tenants_moving";
-
 impl PrivacyService {
     pub(crate) fn accounts(&self) -> Result<Option<Arc<dyn AccountPresence>>, Error> {
         Ok(self.accounts.as_ref().map(Later::get).transpose()?.flatten())
@@ -29,7 +26,7 @@ impl PrivacyService {
 
     /// Nhân sự ghi được gì đó về `subject_id`: chủ thể không tài khoản đã đăng ký; người dùng thuộc về khách này lúc này (có tài khoản ở đây,
     /// hay đang có quyền vào bằng tài khoản ở khách khác); hay người mà khách này đang giữ dữ liệu, ở bất kỳ module nào, dù tài khoản của họ ở
-    /// khách khác hay không ai biết ở đâu (khách này tách ra từ khách khác): họ vẫn có quyền yêu cầu về dữ liệu của mình. Còn lại 404, cả
+    /// khách khác hay không ai biết ở đâu (bản 0.9 tách khách này ra từ khách khác): họ vẫn có quyền yêu cầu về dữ liệu của mình. Còn lại 404, cả
     /// người đã xoá tài khoản: ghi thêm cho ID ấy là lưu tên và giấy tờ không có hạn.
     pub(crate) async fn require_someone(
         &self,
@@ -42,14 +39,10 @@ impl PrivacyService {
         {
             return Ok(());
         }
-        if self.holds_data(tenant, subject_id).await? {
-            match accounts.gone(tenant, &[subject_id]).await {
-                Ok(gone) if gone.is_empty() => return Ok(()),
-                Ok(_) => {}
-                // Một khách nào đó đang dời nên chưa biết: ghi. Mọi đường gọi hàm này đều xếp `settle_later`, job hỏi lại khi dời xong.
-                Err(error) if error.code() == TENANTS_MOVING => return Ok(()),
-                Err(error) => return Err(error),
-            }
+        if self.holds_data(tenant, subject_id).await?
+            && accounts.gone(tenant, &[subject_id]).await?.is_empty()
+        {
+            return Ok(());
         }
         Err(subject_not_found(subject_id))
     }

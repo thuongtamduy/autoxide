@@ -407,7 +407,6 @@ async fn khoa_gan_voi_mot_khach() {
             "third".to_owned(),
             "Third".to_owned(),
             autoxide_kernel::unstable::tenancy::TenantStatus::Active,
-            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
             database.clone(),
         );
         let bound = keys.for_tenant(&context);

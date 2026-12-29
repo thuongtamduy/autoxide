@@ -124,14 +124,6 @@ impl KernelModule {
         if let Some(domains) = &self.domains {
             routes = routes.merge(crate::tenancy::domains::routes(domains.clone()));
         }
-        if let Some(moves) = &self.moves {
-            routes = routes.merge(crate::tenancy::moves::routes(moves.clone()));
-        }
-        if let Some(runs) = &self.migration_runs {
-            routes = routes.merge(crate::tenancy::migration_runs::routes(runs.clone()));
-        }
-        routes = routes.merge(self.relocations.routes());
-        routes = routes.merge(self.sandboxes.routes());
         if let Some(flags) = &self.feature_flags {
             routes = routes.merge(crate::ops::flags::routes(flags.clone()));
         }
@@ -179,17 +171,9 @@ impl KernelModule {
         if let Some(domains) = &self.domains {
             tools.extend(crate::tenancy::domains::tools(domains.clone()));
         }
-        if let Some(moves) = &self.moves {
-            tools.extend(crate::tenancy::moves::tools(moves.clone()));
-        }
         // Tool xuất dữ liệu của khách chen vào đúng chỗ này khi đã biết kho file (`register`).
         let exports_at = tools.len();
-        if let Some(runs) = &self.migration_runs {
-            tools.extend(crate::tenancy::migration_runs::tools(runs.clone()));
-        }
         tools.extend(crate::ops::request_log::tools());
-        tools.extend(self.relocations.tools());
-        tools.extend(self.sandboxes.tools());
         if let Some(flags) = &self.feature_flags {
             tools.extend(crate::ops::flags::tools(flags.clone()));
         }
@@ -269,27 +253,8 @@ impl KernelModule {
                 Arc::new(crate::tenancy::domains::VerifyDomains(domains.clone())),
             ));
         }
-        if let Some(moves) = &self.moves {
-            jobs.push(
-                crate::job::JobRegistration::new(
-                    crate::tenancy::moves::MOVE_TENANT,
-                    Arc::new(crate::tenancy::moves::MoveTenantRunner(moves.clone())),
-                )
-                .timeout(crate::tenancy::moves::JOB_LIMIT),
-            );
-        }
         // Job xuất dữ liệu của khách chen vào đúng chỗ này khi đã biết kho file (`register`).
         let exports_at = jobs.len();
-        if let Some(runs) = &self.migration_runs {
-            jobs.push(
-                crate::job::JobRegistration::new(
-                    crate::tenancy::migration_runs::MIGRATE_PLACEMENTS,
-                    Arc::new(crate::tenancy::migration_runs::MigrateRunner(runs.clone())),
-                )
-                .timeout(crate::tenancy::moves::JOB_LIMIT),
-            );
-        }
-        jobs.extend(self.relocations.jobs());
         if let Some(backups) = &self.backups {
             jobs.push(
                 crate::job::JobRegistration::new(
@@ -299,7 +264,6 @@ impl KernelModule {
                 .timeout(backups.timeout()),
             );
         }
-        jobs.extend(self.sandboxes.jobs());
         jobs.extend(self.limits.jobs());
         jobs.extend(self.imports.jobs());
         jobs.extend(self.row_exports.jobs());
@@ -339,7 +303,7 @@ impl KernelModule {
         if let (Some(registry), Some(keys)) = (&self.registry, &self.data_keys) {
             checks.push(crate::doctor::Check::new(
                 "keys",
-                "Every tenant key the databases recorded is in the key store, unchanged; the key \
+                "Every tenant key the database records is in the key store, unchanged; the key \
                  store is private.",
                 Arc::new(crate::security::keys::KeysProbe {
                     keys: keys.clone(),
@@ -349,21 +313,14 @@ impl KernelModule {
             ));
         }
         checks.extend(match &self.registry {
-            Some(registry) => vec![
-                crate::doctor::Check::new(
-                    "backup_age",
-                    "Every database has a recent scheduled backup.",
-                    Arc::new(crate::backup::scheduled::BackupAge {
-                        registry: registry.clone(),
-                        config: self.backup_config,
-                    }),
-                ),
-                crate::doctor::Check::new(
-                    "placements",
-                    "Every placement (tenant database) has its migrations applied.",
-                    crate::tenancy::placement_health(registry.clone()),
-                ),
-            ],
+            Some(registry) => vec![crate::doctor::Check::new(
+                "backup_age",
+                "There is a recent scheduled backup.",
+                Arc::new(crate::backup::scheduled::BackupAge {
+                    registry: registry.clone(),
+                    config: self.backup_config,
+                }),
+            )],
             None => Vec::new(),
         });
         checks
@@ -389,7 +346,6 @@ impl KernelModule {
         if multi {
             schedules.push(crate::tenancy::dormant_seeds::schedule());
         }
-        schedules.extend(self.sandboxes.schedules(multi));
         schedules.extend(self.limits.schedules(multi));
         schedules
     }

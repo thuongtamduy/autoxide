@@ -1,10 +1,10 @@
-//! Lần xoá tài khoản nào tính cho dữ liệu của khách nào (`deleted_accounts.rs`): nhân sự của khách cha, nền tảng; người dùng cuối; người chưa
-//! từng có tài khoản; khách mới tách từ khách cũ; sau một lượt tách, gộp; và người xin xoá ở khách không giữ tài khoản của họ. Cả SQLite và Postgres.
+//! Lần xoá tài khoản nào tính cho dữ liệu của khách nào (`deleted_accounts.rs`): nhân sự nền tảng; người dùng cuối; người chưa
+//! từng có tài khoản; hai khách từng có dữ liệu ở chung một chỗ (bản 0.9 tách, gộp được khách); và người xin xoá ở khách không giữ tài khoản của họ. Cả SQLite và Postgres.
 
 use autoxide_kernel::access::Realm;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::accounts::AccountPresence;
 use autoxide_kernel::unstable::db::SqlQueries as _;
@@ -12,8 +12,8 @@ use autoxide_kernel::unstable::tenancy::{NewTenant, TenantAdmin, TenantChanges};
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 
-use crate::delegation_tests::{call, chain, person};
-use crate::deleted_accounts::{DeletedAccountRow, Deletion, after_merge};
+use crate::deleted_accounts::{DeletedAccountRow, Deletion};
+use crate::testing::{installation, person};
 use crate::user::entity::{UserRow, realm_str};
 
 mod restored_tests;
@@ -70,212 +70,99 @@ async fn told(tenant: &TenantContext) -> Vec<(String, Option<Uuid>)> {
     tenant.db().read_latest().sql(sql).all().await.unwrap()
 }
 
-/// Một lượt `kind` (`split`, `merge`) đã xong lúc này, đưa dữ liệu của `from` sang `to`, ghi thẳng vào sổ của kernel.
-async fn moved(app: &TestApp, kind: &str, from: Uuid, to: Uuid) {
-    let now = Timestamp::now();
-    let sql = "INSERT INTO kernel_relocations (id, kind, state, source_tenant_id, target_tenant_id, org_id, options, tables, \
-               created_at, updated_at, finished_at) \
-               VALUES (:id, :kind, 'done', :source, :target, :target, '{}', '[]', :now, :now, :now)";
-    let everyone = autoxide_testkit::all_tenants(app.database());
-    let write = everyone.begin_write().await.unwrap();
-    write
-        .sql(sql)
-        .bind("id", Uuid::now_v7())
-        .bind("kind", kind.to_owned())
-        .bind("source", from)
-        .bind("target", to)
-        .bind("now", now)
-        .execute()
-        .await
-        .unwrap();
+/// Các khách `tenants` có dữ liệu ở chung một chỗ tới lúc này, ghi thẳng vào sổ khách như bản nâng cấp từ 0.9 ghi (bản đó tách và gộp được khách).
+async fn shared(app: &TestApp, tenants: &[&TenantContext]) {
+    let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    for tenant in tenants {
+        let sql = "UPDATE kernel_tenants SET data_shared_until = :now WHERE id = :id";
+        let update = write.sql(sql).bind("now", Timestamp::now()).bind("id", uuid(tenant));
+        assert_eq!(update.execute().await.unwrap(), 1);
+    }
     write.commit().await.unwrap();
 }
 
 #[tokio::test]
 async fn lan_xoa_tinh_cho_khach_nao() {
     TestDatabase::run(async |test| {
-        let (chain, services) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let (parent, child) = (&chain.parent, &chain.child);
-        let platform = chain.app.default_tenant();
-        let stranger = chain.app.tenant("stranger").await.unwrap();
-        let staff = person(&services, parent, "staff@parent.example").await;
-        let buyer = person(&services, parent, "buyer@parent.example").await;
-        make_end_user(parent, buyer).await;
-        let local = person(&services, child, "local@child.example").await;
-        let support = person(&services, &platform, "support@platform.example").await;
+        let (site, services) = installation(test).await;
+        let presence = site.app.api::<dyn AccountPresence>().unwrap();
+        let (platform, shop) = (&site.platform, &site.shop);
+        let stranger = site.app.tenant("stranger").await.unwrap();
+        let staff = person(&services, platform, "staff@platform.example").await;
+        let buyer = person(&services, platform, "buyer@platform.example").await;
+        make_end_user(platform, buyer).await;
+        let local = person(&services, shop, "local@shop.example").await;
+        let far = person(&services, &stranger, "far@stranger.example").await;
         let typed = Uuid::now_v7();
-        let all = [staff, buyer, local, support, typed];
-        for tenant in [parent, child, &stranger, &platform] {
+        let all = [staff, buyer, local, far, typed];
+        for tenant in [platform, shop, &stranger] {
             assert!(presence.gone(tenant, &all).await.unwrap().is_empty());
         }
-        for (tenant, id) in [(parent, staff), (parent, buyer), (child, local), (&platform, support)]
+        for (tenant, id) in [(platform, staff), (platform, buyer), (shop, local), (&stranger, far)]
         {
             services.users.delete(tenant, Actor::system(), id).await.unwrap();
         }
-        // Khách nhận lệnh xoá: mọi người của nó. Khách con: thêm nhân sự của khách cha, không phải người mua của khách cha. Mọi khách: nhân sự
-        // nền tảng. Khách cha không theo khách con. ID gõ vào không bao giờ.
-        assert_eq!(presence.gone(parent, &all).await.unwrap(), [staff, buyer, support]);
-        assert_eq!(presence.gone(child, &all).await.unwrap(), [staff, local, support]);
-        assert_eq!(presence.gone(&stranger, &all).await.unwrap(), [support]);
-        assert_eq!(presence.gone(&platform, &all).await.unwrap(), [support]);
-        test.freeze_reads(chain.app.database()).await.unwrap();
-        assert_eq!(presence.gone(child, &all).await.unwrap(), [staff, local, support]);
+        // Khách nhận lệnh xoá: mọi người của nó. Khách khác: chỉ thêm nhân sự nền tảng, không phải người mua của nền tảng, không phải
+        // người của khách không liên quan. ID gõ vào không bao giờ.
+        assert_eq!(presence.gone(platform, &all).await.unwrap(), [staff, buyer]);
+        assert_eq!(presence.gone(shop, &all).await.unwrap(), [staff, local]);
+        assert_eq!(presence.gone(&stranger, &all).await.unwrap(), [staff, far]);
+        test.freeze_reads(site.app.database()).await.unwrap();
+        assert_eq!(presence.gone(shop, &all).await.unwrap(), [staff, local]);
     })
     .await
     .unwrap();
 }
 
-/// Khách con sinh ra từ một lượt tách của khách cha: hai bên là hai bên kiểm soát. Tài khoản có từ trước lượt đó thì không biết dữ liệu ở khách
+/// Khách `shop` mà bản 0.9 tách ra từ khách nền tảng: hai bên là hai bên kiểm soát. Tài khoản có từ trước lượt đó thì không biết dữ liệu ở khách
 /// con là do họ vào làm hay sang cùng lượt tách; tài khoản tạo sau thì chỉ có thể là vào làm.
 #[tokio::test]
-async fn khach_moi_tach_khong_theo_khach_cu() {
+async fn khach_tung_tach_khong_theo_khach_cu() {
     TestDatabase::run(async |test| {
-        let (chain, services) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let (parent, child) = (&chain.parent, &chain.child);
-        let old = person(&services, parent, "old@parent.example").await;
-        moved(&chain.app, "split", uuid(parent), uuid(child)).await;
+        let (site, services) = installation(test).await;
+        let presence = site.app.api::<dyn AccountPresence>().unwrap();
+        let (platform, shop) = (&site.platform, &site.shop);
+        let old = person(&services, platform, "old@platform.example").await;
+        shared(&site.app, &[platform, shop]).await;
         // Trong biên 24 giờ: hai máy ghi giờ, chưa chắc cái nào trước.
-        let near = person(&services, parent, "near@parent.example").await;
+        let near = person(&services, platform, "near@platform.example").await;
         test.clock().advance(Duration::from_hours(25));
         let new = account_made_now();
         for id in [old, near] {
-            services.users.delete(parent, Actor::system(), id).await.unwrap();
+            services.users.delete(platform, Actor::system(), id).await.unwrap();
         }
-        deleted(parent, new).await;
+        deleted(platform, new).await;
         let all = [old, near, new];
-        assert_eq!(presence.gone(parent, &all).await.unwrap(), all);
-        assert_eq!(presence.gone(child, &all).await.unwrap(), [new]);
+        assert_eq!(presence.gone(platform, &all).await.unwrap(), all);
+        assert_eq!(presence.gone(shop, &all).await.unwrap(), [new]);
     })
     .await
     .unwrap();
 }
 
-/// Khách cũ tách ra khách con, rồi gộp vào một khách khác, nay là khách cha: tài khoản sang đó và bị xoá ở đó. Khách cha chưa từng đưa gì sang
-/// khách con, nhưng dữ liệu hai bên từng ở chung một chỗ.
+/// Hai khách có mặt ở những lượt khác nhau: lượt sau cùng quyết. Chỉ một bên từng chia sẻ dữ liệu (với khách khác) thì hai bên không chung gì.
 #[tokio::test]
-async fn khach_cu_da_gop_di_van_la_nguon_chung() {
+async fn luot_sau_cung_quyet_va_phai_co_ca_hai_ben() {
     TestDatabase::run(async |test| {
-        let (chain, services) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let (parent, child) = (&chain.parent, &chain.child);
-        let old = Uuid::now_v7();
-        let person = person(&services, parent, "from-old@parent.example").await;
-        moved(&chain.app, "split", old, uuid(child)).await;
-        moved(&chain.app, "merge", old, uuid(parent)).await;
-        test.clock().advance(Duration::from_hours(1));
-        services.users.delete(parent, Actor::system(), person).await.unwrap();
-        assert_eq!(presence.gone(parent, &[person]).await.unwrap(), [person]);
-        assert!(presence.gone(child, &[person]).await.unwrap().is_empty());
-        test.clock().advance(Duration::from_hours(25));
-        let new = account_made_now();
-        deleted(parent, new).await;
-        assert_eq!(presence.gone(child, &[person, new]).await.unwrap(), [new]);
-    })
-    .await
-    .unwrap();
-}
-
-/// Tài khoản của chính khách này đi sang khách nhà bây giờ bằng một lượt tách: thứ họ để lại ở đây là của người trong nhà, không do vào làm, dù
-/// tài khoản tạo sau lượt cuối đưa dữ liệu tới đây.
-#[tokio::test]
-async fn tai_khoan_roi_khach_nay_sang_khach_nha() {
-    TestDatabase::run(async |test| {
-        let (chain, _) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let (parent, child) = (&chain.parent, &chain.child);
+        let (site, _) = installation(test).await;
+        let presence = site.app.api::<dyn AccountPresence>().unwrap();
+        let (platform, shop) = (&site.platform, &site.shop);
         let native = account_made_now();
-        for arrived_before in [false, true] {
-            if arrived_before {
-                moved(&chain.app, "split", Uuid::now_v7(), uuid(child)).await;
-            }
-            test.clock().advance(Duration::from_hours(48));
-            let later = account_made_now();
-            test.clock().advance(Duration::from_hours(48));
-            moved(&chain.app, "split", uuid(child), uuid(parent)).await;
-            test.clock().advance(Duration::from_hours(48));
-            let visitor = account_made_now();
-            for id in [native, later, visitor] {
-                deleted(parent, id).await;
-            }
-            let all = [native, later, visitor];
-            assert_eq!(presence.gone(child, &all).await.unwrap(), [visitor], "{arrived_before}");
+        shared(&site.app, &[shop]).await;
+        test.clock().advance(Duration::from_hours(48));
+        let later = account_made_now();
+        test.clock().advance(Duration::from_hours(48));
+        deleted(platform, native).await;
+        assert_eq!(presence.gone(shop, &[native]).await.unwrap(), [native]);
+        shared(&site.app, &[platform]).await;
+        test.clock().advance(Duration::from_hours(48));
+        let visitor = account_made_now();
+        for id in [later, visitor] {
+            deleted(platform, id).await;
         }
-    })
-    .await
-    .unwrap();
-}
-
-/// Module này tắt lúc gộp thì không ai gọi `after_merge`: sổ của kernel vẫn nói lần xoá, lời xin nào có từ trước.
-#[tokio::test]
-async fn gop_luc_module_tat_thi_lan_xoa_cu_cung_het_tinh() {
-    TestDatabase::run(async |test| {
-        let (chain, _) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let parent = &chain.parent;
-        let (before, after) = (account_made_now(), account_made_now());
-        let asked = Uuid::now_v7();
-        deleted(parent, before).await;
-        assert!(presence.forget_on_request(parent, Actor::system(), asked).await.unwrap());
-        let all = [before, after, asked];
-        assert_eq!(presence.gone(parent, &all).await.unwrap(), [before, asked]);
-        assert_eq!(presence.gone(&chain.child, &all).await.unwrap(), [before]);
-        test.clock().advance(Duration::from_hours(1));
-        moved(&chain.app, "merge", Uuid::now_v7(), uuid(parent)).await;
-        test.clock().advance(Duration::from_hours(1));
-        deleted(parent, after).await;
-        // Ở khách con cũng vậy: ai vào được nó từ khách cha đã đổi cùng lượt gộp.
-        for tenant in [parent, &chain.child] {
-            assert_eq!(presence.gone(tenant, &all).await.unwrap(), [after]);
-        }
-    })
-    .await
-    .unwrap();
-}
-
-/// Khách nhà đang bị ngưng: dấu của nó vẫn đọc được, lượt quét ở khách con không hỏng.
-#[tokio::test]
-async fn khach_nha_bi_ngung_van_tra_loi() {
-    TestDatabase::run(async |test| {
-        let (chain, services) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let (parent, child) = (&chain.parent, &chain.child);
-        let left = person(&services, parent, "left@parent.example").await;
-        let staying = person(&services, parent, "staying@parent.example").await;
-        services.users.delete(parent, Actor::system(), left).await.unwrap();
-        let admin = chain.app.api::<TenantAdmin>().unwrap();
-        let mut change = TenantChanges::default();
-        change.status = Some("suspended".to_owned());
-        admin.update(Actor::system(), parent.id().as_uuid(), change, None).await.unwrap();
-        assert_eq!(presence.gone(child, &[left, staying]).await.unwrap(), [left]);
-        assert!(!presence.belongs(child, left).await.unwrap());
-    })
-    .await
-    .unwrap();
-}
-
-/// Sau một lượt gộp vào khách này, lần xoá có từ trước không nói gì về dữ liệu vừa sang, ở khách con cũng không tính nữa. Xoá lần nữa sau đó
-/// thì lại tính.
-#[tokio::test]
-async fn gop_xong_thi_lan_xoa_cu_het_tinh_o_day() {
-    TestDatabase::run(async |test| {
-        let (chain, services) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let (parent, child) = (&chain.parent, &chain.child);
-        let staff = person(&services, parent, "staff@parent.example").await;
-        services.users.delete(parent, Actor::system(), staff).await.unwrap();
-        let write = parent.db().begin_write().await.unwrap();
-        after_merge(&write, parent.id(), TenantId::from_uuid(Uuid::now_v7())).await.unwrap();
-        write.commit().await.unwrap();
-        for tenant in [parent, child] {
-            assert!(presence.gone(tenant, &[staff]).await.unwrap().is_empty());
-            assert!(presence.forget_gone(tenant, &[staff]).await.unwrap().is_empty());
-        }
-        deleted(parent, staff).await;
-        assert_eq!(presence.gone(parent, &[staff]).await.unwrap(), [staff]);
-        let rows = parent.db().read_latest().find::<DeletedAccountRow>().count().await.unwrap();
-        assert_eq!(rows, 1);
+        let all = [native, later, visitor];
+        assert_eq!(presence.gone(shop, &all).await.unwrap(), [visitor]);
+        assert_eq!(presence.gone(platform, &all).await.unwrap(), all);
     })
     .await
     .unwrap();
@@ -286,33 +173,33 @@ async fn gop_xong_thi_lan_xoa_cu_het_tinh_o_day() {
 #[tokio::test]
 async fn xoa_theo_yeu_cau_o_khach_khong_giu_tai_khoan() {
     TestDatabase::run(async |test| {
-        let (chain, services) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let (parent, child) = (&chain.parent, &chain.child);
-        let far = person(&services, parent, "far@parent.example").await;
-        // Người mua: lần xoá ở khách cha không tính ở đây.
-        make_end_user(parent, far).await;
-        let local = person(&services, child, "local@child.example").await;
+        let (site, services) = installation(test).await;
+        let presence = site.app.api::<dyn AccountPresence>().unwrap();
+        let (platform, shop) = (&site.platform, &site.shop);
+        let far = person(&services, platform, "far@platform.example").await;
+        // Người mua: lần xoá ở khách nền tảng không tính ở đây.
+        make_end_user(platform, far).await;
+        let local = person(&services, shop, "local@shop.example").await;
         let clerk = Uuid::now_v7();
-        assert!(!presence.forget_on_request(child, Actor::user(clerk), local).await.unwrap());
-        assert!(told(child).await.is_empty());
+        assert!(!presence.forget_on_request(shop, Actor::user(clerk), local).await.unwrap());
+        assert!(told(shop).await.is_empty());
         let (one, two) = tokio::join!(
-            presence.forget_on_request(child, Actor::user(clerk), far),
-            presence.forget_on_request(child, Actor::user(clerk), far),
+            presence.forget_on_request(shop, Actor::user(clerk), far),
+            presence.forget_on_request(shop, Actor::user(clerk), far),
         );
         assert!(one.unwrap() && two.unwrap());
         let event = (format!("auth.user:{far}"), Some(clerk));
-        assert_eq!(told(child).await, [event.clone(), event]);
-        assert!(told(parent).await.is_empty());
+        assert_eq!(told(shop).await, [event.clone(), event]);
+        assert!(told(platform).await.is_empty());
         // Còn tài khoản: không lượt quét nào dọn thêm, ở khách nào cũng vậy.
-        assert!(presence.gone(child, &[far]).await.unwrap().is_empty());
-        assert!(services.users.get(parent, far).await.unwrap().is_some());
+        assert!(presence.gone(shop, &[far]).await.unwrap().is_empty());
+        assert!(services.users.get(platform, far).await.unwrap().is_some());
         // Mai kia họ trở lại đây rồi mới xoá tài khoản ở khách kia: khách này có xin lần đó đâu.
-        services.users.delete(parent, Actor::system(), far).await.unwrap();
-        assert!(presence.gone(child, &[far]).await.unwrap().is_empty());
+        services.users.delete(platform, Actor::system(), far).await.unwrap();
+        assert!(presence.gone(shop, &[far]).await.unwrap().is_empty());
         // Nay không còn tài khoản ở đâu: xin xoá thì thứ ghi muộn cũng được dọn.
-        assert!(presence.forget_on_request(child, Actor::user(clerk), far).await.unwrap());
-        assert_eq!(presence.gone(child, &[far]).await.unwrap(), [far]);
+        assert!(presence.forget_on_request(shop, Actor::user(clerk), far).await.unwrap());
+        assert_eq!(presence.gone(shop, &[far]).await.unwrap(), [far]);
     })
     .await
     .unwrap();
@@ -323,13 +210,13 @@ async fn xoa_theo_yeu_cau_o_khach_khong_giu_tai_khoan() {
 #[tokio::test]
 async fn xin_xoa_them_khong_lam_mat_dau_nhan_su() {
     TestDatabase::run(async |test| {
-        let (chain, services) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let (parent, child) = (&chain.parent, &chain.child);
-        let staff = person(&services, parent, "staff@parent.example").await;
-        services.users.delete(parent, Actor::system(), staff).await.unwrap();
-        assert!(presence.forget_on_request(parent, Actor::system(), staff).await.unwrap());
-        for tenant in [parent, child] {
+        let (site, services) = installation(test).await;
+        let presence = site.app.api::<dyn AccountPresence>().unwrap();
+        let (platform, shop) = (&site.platform, &site.shop);
+        let staff = person(&services, platform, "staff@platform.example").await;
+        services.users.delete(platform, Actor::system(), staff).await.unwrap();
+        assert!(presence.forget_on_request(platform, Actor::system(), staff).await.unwrap());
+        for tenant in [platform, shop] {
             assert_eq!(presence.gone(tenant, &[staff]).await.unwrap(), [staff]);
         }
     })
@@ -346,116 +233,49 @@ async fn erase(app: &TestApp, tenant: &TenantContext) {
     admin.erase(Actor::system(), tenant.slug(), "The company closed.").await.unwrap();
 }
 
-/// Khách cha tách ra một khách con; người có tài khoản ở cả hai bị gỡ tài khoản ở khách cha, rồi vào làm ở khách con của khách con. Khách giữa bị
-/// xoá hẳn: tài khoản còn lại của họ mất theo, mà họ chưa từng xin xoá nó. Chính họ xoá nó thì mới là rời đi.
+/// Bản 0.9 tách hay gộp khách để một người có tài khoản ở hai khách, và gỡ tài khoản của họ ở một bên. Bên kia bị xoá hẳn: tài khoản còn lại của
+/// họ mất theo, mà họ chưa từng xin xoá nó. Chính họ xoá nó thì mới là rời đi, và chỉ tính ở bên đó.
 #[tokio::test]
 async fn khach_giu_tai_khoan_con_lai_bi_xoa_han_thi_khong_ai_roi_di() {
     for erased in [true, false] {
         TestDatabase::run(async |test| {
-            let (chain, services) = chain(test).await;
-            let app = &chain.app;
+            let (site, services) = installation(test).await;
+            let app = &site.app;
             let presence = app.api::<dyn AccountPresence>().unwrap();
-            let (parent, middle) = (&chain.parent, &chain.child);
-            moved(app, "split", uuid(parent), uuid(middle)).await;
+            let shop = &site.shop;
+            let other = app.tenant("stranger").await.unwrap();
+            shared(app, &[shop, &other]).await;
             test.clock().advance(Duration::from_hours(1));
-            let mover = person(&services, middle, "mover@parent.example").await;
-            deleted_one(parent, mover, false).await;
-            let shop = NewTenant::new("shop", "Shop").parent_id(Some(uuid(middle)));
-            app.api::<TenantAdmin>().unwrap().create(Actor::system(), shop).await.unwrap();
-            let shop = app.tenant("shop").await.unwrap();
-            assert!(presence.gone(&shop, &[mover]).await.unwrap().is_empty());
+            let mover = person(&services, &other, "mover@stranger.example").await;
+            deleted_one(shop, mover, false).await;
+            assert!(presence.gone(shop, &[mover]).await.unwrap().is_empty());
             if erased {
-                erase(app, middle).await;
-                for tenant in [parent, &shop] {
-                    assert!(presence.gone(tenant, &[mover]).await.unwrap().is_empty());
-                }
+                erase(app, &other).await;
             } else {
-                services.users.delete(middle, Actor::system(), mover).await.unwrap();
-                assert!(presence.gone(parent, &[mover]).await.unwrap().is_empty());
-                for tenant in [middle, &shop] {
-                    assert_eq!(presence.gone(tenant, &[mover]).await.unwrap(), [mover]);
-                }
+                services.users.delete(&other, Actor::system(), mover).await.unwrap();
+                assert_eq!(presence.gone(&other, &[mover]).await.unwrap(), [mover]);
             }
+            assert!(presence.gone(shop, &[mover]).await.unwrap().is_empty());
         })
         .await
         .unwrap();
     }
 }
 
-/// Dấu ở chính khách này nói một tài khoản bị xoá khi người đó còn tài khoản ở khách cha; khách cha bị xoá hẳn sau đó.
-#[tokio::test]
-async fn khach_cha_bi_xoa_han_khong_lam_dau_cu_o_day_co_gia_tri() {
-    TestDatabase::run(async |test| {
-        let (chain, services) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let staff = person(&services, &chain.parent, "back@parent.example").await;
-        deleted_one(&chain.child, staff, false).await;
-        assert!(presence.gone(&chain.child, &[staff]).await.unwrap().is_empty());
-        erase(&chain.app, &chain.parent).await;
-        assert!(presence.gone(&chain.child, &[staff]).await.unwrap().is_empty());
-    })
-    .await
-    .unwrap();
-}
-
-/// Khách cũ nhận gộp thêm khách khác SAU khi đã tách khách này đi: khách này không nhận gì, nên lần xoá ở đây vẫn tính. Gộp TRƯỚC khi tách thì khác.
-#[tokio::test]
-async fn khach_cu_gop_them_sau_khi_tach_khong_dung_toi_khach_moi() {
-    TestDatabase::run(async |test| {
-        let (chain, _) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let (old, new) = (&chain.parent, &chain.child);
-        // Dấu chép theo lượt tách, có từ trước khi khách cũ nhận gộp: khách này có cả phần đã gộp, nên dấu hết tính.
-        let copied = account_made_now();
-        deleted(new, copied).await;
-        for (kind, from, to) in
-            [("merge", Uuid::now_v7(), uuid(old)), ("split", uuid(old), uuid(new))]
-        {
-            test.clock().advance(Duration::from_hours(1));
-            moved(&chain.app, kind, from, to).await;
-        }
-        test.clock().advance(Duration::from_hours(1));
-        let left = account_made_now();
-        deleted(new, left).await;
-        test.clock().advance(Duration::from_hours(1));
-        moved(&chain.app, "merge", Uuid::now_v7(), uuid(old)).await;
-        assert_eq!(presence.gone(new, &[copied, left]).await.unwrap(), [left]);
-    })
-    .await
-    .unwrap();
-}
-
-/// Nhân sự của khách gốc vào sandbox của nó: xoá tài khoản ở khách gốc thì tính ở sandbox.
-#[tokio::test]
-async fn nhan_su_khach_goc_da_xoa_thi_tinh_o_sandbox() {
-    TestDatabase::run(async |test| {
-        let (chain, services) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let sandbox = chain.app.tenant("stranger").await.unwrap();
-        let staff = person(&services, &chain.parent, "staff@parent.example").await;
-        services.users.delete(&chain.parent, Actor::system(), staff).await.unwrap();
-        assert!(presence.gone(&sandbox, &[staff]).await.unwrap().is_empty());
-        let sandbox = sandbox.with_sandbox_of(chain.parent.id(), None);
-        assert_eq!(presence.gone(&sandbox, &[staff]).await.unwrap(), [staff]);
-    })
-    .await
-    .unwrap();
-}
-
 /// ID gõ tay hay nhập từ file, không mang giờ tạo: không suy ra họ vào làm sau lượt tách.
 #[tokio::test]
 async fn id_khong_mang_gio_tao_thi_khong_suy_doan() {
     TestDatabase::run(async |test| {
-        let (chain, _) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        moved(&chain.app, "split", uuid(&chain.parent), uuid(&chain.child)).await;
+        let (site, _) = installation(test).await;
+        let presence = site.app.api::<dyn AccountPresence>().unwrap();
+        shared(&site.app, &[&site.platform, &site.shop]).await;
         test.clock().advance(Duration::from_hours(48));
         let ids = [Uuid::from_u128(7), Uuid::from_bytes([0x89; 16]), Uuid::max(), Uuid::nil()];
         for id in ids {
-            deleted(&chain.parent, id).await;
+            deleted(&site.platform, id).await;
         }
-        assert!(presence.gone(&chain.child, &ids).await.unwrap().is_empty());
-        assert_eq!(presence.gone(&chain.parent, &ids).await.unwrap(), ids);
+        assert!(presence.gone(&site.shop, &ids).await.unwrap().is_empty());
+        assert_eq!(presence.gone(&site.platform, &ids).await.unwrap(), ids);
     })
     .await
     .unwrap();
@@ -465,17 +285,17 @@ async fn id_khong_mang_gio_tao_thi_khong_suy_doan() {
 #[tokio::test]
 async fn tai_khoan_tao_ngay_sau_luot_tach_thi_chua_chac() {
     TestDatabase::run(async |test| {
-        let (chain, _) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        moved(&chain.app, "split", uuid(&chain.parent), uuid(&chain.child)).await;
+        let (site, _) = installation(test).await;
+        let presence = site.app.api::<dyn AccountPresence>().unwrap();
+        shared(&site.app, &[&site.platform, &site.shop]).await;
         test.clock().advance(Duration::from_hours(23));
         let near = account_made_now();
         test.clock().advance(Duration::from_hours(2));
         let clear = account_made_now();
         for id in [near, clear] {
-            deleted(&chain.parent, id).await;
+            deleted(&site.platform, id).await;
         }
-        assert_eq!(presence.gone(&chain.child, &[near, clear]).await.unwrap(), [clear]);
+        assert_eq!(presence.gone(&site.shop, &[near, clear]).await.unwrap(), [clear]);
     })
     .await
     .unwrap();
@@ -485,66 +305,24 @@ async fn tai_khoan_tao_ngay_sau_luot_tach_thi_chua_chac() {
 #[tokio::test]
 async fn xoa_tai_khoan_va_xin_xoa_cung_luc() {
     TestDatabase::run(async |test| {
-        let (chain, services) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let child = &chain.child;
+        let (site, services) = installation(test).await;
+        let presence = site.app.api::<dyn AccountPresence>().unwrap();
+        let shop = &site.shop;
         for round in 0..6 {
-            let id = person(&services, child, &format!("p{round}@child.example")).await;
+            let id = person(&services, shop, &format!("p{round}@shop.example")).await;
             let (one, two, three) = tokio::join!(
-                services.users.delete(child, Actor::system(), id),
-                presence.forget_on_request(child, Actor::system(), id),
-                presence.forget_on_request(child, Actor::system(), id),
+                services.users.delete(shop, Actor::system(), id),
+                presence.forget_on_request(shop, Actor::system(), id),
+                presence.forget_on_request(shop, Actor::system(), id),
             );
             one.unwrap();
             two.unwrap();
             three.unwrap();
-            assert_eq!(presence.gone(child, &[id]).await.unwrap(), [id]);
+            assert_eq!(presence.gone(shop, &[id]).await.unwrap(), [id]);
         }
     })
     .await
     .unwrap();
-}
-
-/// Lượt tách / gộp của khách khác đang dở: lượt quét chờ, lời xin xoá thì không. Lượt mới lập kế hoạch chưa chép gì nên không ai phải chờ.
-#[tokio::test]
-async fn luot_dang_do_cua_khach_khac() {
-    TestDatabase::run(async |test| {
-        let (chain, services) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let (parent, child) = (&chain.parent, &chain.child);
-        let staff = person(&services, parent, "staff@parent.example").await;
-        services.users.delete(parent, Actor::system(), staff).await.unwrap();
-        moved(&chain.app, "merge", Uuid::now_v7(), Uuid::now_v7()).await;
-        let state = async |state: &str| {
-            let write =
-                autoxide_testkit::all_tenants(chain.app.database()).begin_write().await.unwrap();
-            let sql = "UPDATE kernel_relocations SET state = :state";
-            write.sql(sql).bind("state", state.to_owned()).execute().await.unwrap();
-            write.commit().await.unwrap();
-        };
-        for unfinished in ["frozen", "copied", "verified", "switched", "cleaned"] {
-            state(unfinished).await;
-            let refused = presence.forget_gone(child, &[staff]).await.unwrap_err();
-            assert_eq!(refused.code(), "kernel.tenants_moving", "{unfinished}");
-        }
-        let asked = Uuid::now_v7();
-        assert!(presence.forget_on_request(child, Actor::system(), asked).await.unwrap());
-        for still in ["planned", "done"] {
-            state(still).await;
-            assert_eq!(presence.gone(child, &[staff, asked]).await.unwrap(), [staff], "{still}");
-        }
-    })
-    .await
-    .unwrap();
-}
-
-/// Đặt trạng thái cho lượt tách / gộp `kind` đã ghi bằng [`moved`].
-async fn state(app: &TestApp, kind: &str, state: &str) {
-    let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
-    let sql = "UPDATE kernel_relocations SET state = :state WHERE kind = :kind";
-    let update = write.sql(sql).bind("state", state.to_owned()).bind("kind", kind.to_owned());
-    update.execute().await.unwrap();
-    write.commit().await.unwrap();
 }
 
 async fn last_confirmed(tenant: &TenantContext, id: Uuid) -> bool {
@@ -553,24 +331,24 @@ async fn last_confirmed(tenant: &TenantContext, id: Uuid) -> bool {
     row.one().await.unwrap().unwrap().last_account
 }
 
-/// Sau lượt tách, một người có tài khoản ở cả khách cha lẫn khách con. Bỏ cái ở khách con rồi họ vẫn vào đó làm bằng cái kia; nghỉ việc ở khách cha thì
-/// khách con không dọn: không ai xin nó xoá thứ họ làm sau đó. Bỏ theo
-/// thứ tự ngược lại thì lần cuối là ở khách con: khách con dọn. Khách của lần bỏ đầu không bao giờ dọn.
+/// Sau một lượt tách của bản 0.9, một người có tài khoản ở cả khách nền tảng lẫn khách `shop`. Bỏ cái ở khách `shop` rồi họ vẫn vào đó làm bằng cái kia; nghỉ việc ở khách nền tảng thì
+/// khách `shop` không dọn: không ai xin nó xoá thứ họ làm sau đó. Bỏ theo
+/// thứ tự ngược lại thì lần cuối là ở khách `shop`: khách `shop` dọn. Khách của lần bỏ đầu không bao giờ dọn.
 #[tokio::test]
 async fn bo_ban_tai_khoan_thua_roi_van_vao_lam() {
-    for child_first in [true, false] {
+    for shop_first in [true, false] {
         TestDatabase::run(async |test| {
-            let (chain, services) = chain(test).await;
-            let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-            let (parent, child) = (&chain.parent, &chain.child);
-            let other = person(&services, child, "staff@child.example").await;
-            moved(&chain.app, "split", uuid(parent), uuid(child)).await;
+            let (site, services) = installation(test).await;
+            let presence = site.app.api::<dyn AccountPresence>().unwrap();
+            let (platform, shop) = (&site.platform, &site.shop);
+            let other = person(&services, shop, "staff@shop.example").await;
+            shared(&site.app, &[platform, shop]).await;
             test.clock().advance(Duration::from_hours(1));
-            let (first, second) = if child_first { (child, parent) } else { (parent, child) };
+            let (first, second) = if shop_first { (shop, platform) } else { (platform, shop) };
             deleted_one(first, other, false).await;
             test.clock().advance(Duration::from_hours(24 * 30));
             deleted_one(second, other, true).await;
-            drop_account(child, other).await;
+            drop_account(shop, other).await;
             assert!(presence.gone(first, &[other]).await.unwrap().is_empty());
             assert_eq!(presence.gone(second, &[other]).await.unwrap(), [other]);
         })
@@ -579,56 +357,50 @@ async fn bo_ban_tai_khoan_thua_roi_van_vao_lam() {
     }
 }
 
-/// Một khách không liên quan đang dời lúc tài khoản bị xoá: chưa hỏi được các khách, nên không ai xác nhận đó là tài khoản cuối cùng. Về sau không thấy
-/// tài khoản nào khác cũng không nói được họ đã bỏ nó, nên giữ tới khi họ xin.
+/// Tiến trình dừng giữa lúc xoá tài khoản và lúc hỏi các khách khác: không ai xác nhận đó là tài khoản cuối cùng. Về sau không thấy tài khoản nào khác
+/// cũng không nói được họ đã bỏ nó, nên giữ tới khi họ xin.
 #[tokio::test]
-async fn chua_hoi_duoc_luc_xoa_thi_giu() {
+async fn chua_xac_nhan_luc_xoa_thi_giu() {
     TestDatabase::run(async |test| {
-        let (chain, services) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let (parent, child) = (&chain.parent, &chain.child);
-        let staff = person(&services, parent, "staff@parent.example").await;
-        let relative = chain.app.tenant("stranger").await.unwrap();
-        moved(&chain.app, "split", uuid(parent), uuid(&relative)).await;
-        moved(&chain.app, "merge", Uuid::now_v7(), Uuid::now_v7()).await;
-        state(&chain.app, "merge", "copied").await;
-        test.clock().advance(Duration::from_hours(1));
-        services.users.delete(parent, Actor::system(), staff).await.unwrap();
-        assert!(!last_confirmed(parent, staff).await);
-        state(&chain.app, "merge", "done").await;
+        let (site, services) = installation(test).await;
+        let presence = site.app.api::<dyn AccountPresence>().unwrap();
+        let (platform, shop) = (&site.platform, &site.shop);
+        let staff = person(&services, platform, "staff@platform.example").await;
+        deleted_one(platform, staff, false).await;
+        drop_account(platform, staff).await;
         test.clock().advance(Duration::from_hours(12));
-        for tenant in [parent, child] {
+        for tenant in [platform, shop] {
             assert!(presence.gone(tenant, &[staff]).await.unwrap().is_empty());
         }
-        assert!(presence.forget_on_request(parent, Actor::system(), staff).await.unwrap());
-        assert_eq!(presence.gone(parent, &[staff]).await.unwrap(), [staff]);
+        assert!(presence.forget_on_request(platform, Actor::system(), staff).await.unwrap());
+        assert_eq!(presence.gone(platform, &[staff]).await.unwrap(), [staff]);
     })
     .await
     .unwrap();
 }
 
-/// Khách họ hàng tạm ngưng vẫn được hỏi, và nó bị xoá hẳn SAU khi lần xoá đã được xác nhận thì không đổi gì. Người bỏ tài khoản ở khách cha khi còn cái ở
+/// Khách họ hàng tạm ngưng vẫn được hỏi, và nó bị xoá hẳn SAU khi lần xoá đã được xác nhận thì không đổi gì. Người bỏ tài khoản ở khách nền tảng khi còn cái ở
 /// đó, rồi cái ấy mất vì lượt xoá hẳn khách dở dang (khách mở lại được): họ chưa từng bỏ nó.
 #[tokio::test]
 async fn khach_ho_hang_bi_xoa_han() {
     TestDatabase::run(async |test| {
-        let (chain, services) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let parent = &chain.parent;
+        let (site, services) = installation(test).await;
+        let presence = site.app.api::<dyn AccountPresence>().unwrap();
+        let platform = &site.platform;
         // Qua REST: service của app mở được mọi khách, service dựng riêng cho test chỉ biết khách mặc định.
         let delete = async |id: Uuid| {
-            let path = format!("/users/{id}");
-            let (status, body) = call(&chain, "DELETE", &path, &chain.admin, None, None).await;
-            assert_eq!(status.as_u16(), 204, "{body}");
+            let path = format!("/api/v1/auth/users/{id}");
+            let answer = site.app.delete(&path).token(&site.admin).send().await.unwrap();
+            assert_eq!(answer.status_code(), 204, "{}", answer.text());
         };
-        let relative = chain.app.tenant("stranger").await.unwrap();
+        let relative = site.app.tenant("stranger").await.unwrap();
         let kept = person(&services, &relative, "kept@stranger.example").await;
-        let sure = person(&services, parent, "sure@parent.example").await;
-        moved(&chain.app, "split", uuid(parent), uuid(&relative)).await;
+        let sure = person(&services, platform, "sure@platform.example").await;
+        shared(&site.app, &[platform, &relative]).await;
         // Quá khoảng lệch giờ, chưa tới lúc phiên của quản trị hết hạn.
         test.clock().advance(Duration::from_mins(6));
-        deleted_one(parent, kept, false).await;
-        let admin = chain.app.api::<TenantAdmin>().unwrap();
+        deleted_one(platform, kept, false).await;
+        let admin = site.app.api::<TenantAdmin>().unwrap();
         let set = async |status: &str| {
             let mut change = TenantChanges::default();
             change.status = Some(status.to_owned());
@@ -636,37 +408,37 @@ async fn khach_ho_hang_bi_xoa_han() {
         };
         set("suspended").await;
         delete(sure).await;
-        assert!(last_confirmed(parent, sure).await);
+        assert!(last_confirmed(platform, sure).await);
         drop_account(&relative, kept).await;
         for status in ["active", "suspended"] {
             set(status).await;
-            assert_eq!(presence.gone(parent, &[sure, kept]).await.unwrap(), [sure], "{status}");
+            assert_eq!(presence.gone(platform, &[sure, kept]).await.unwrap(), [sure], "{status}");
         }
         admin.erase(Actor::system(), "stranger", "The company closed.").await.unwrap();
-        assert_eq!(presence.gone(parent, &[sure, kept]).await.unwrap(), [sure]);
+        assert_eq!(presence.gone(platform, &[sure, kept]).await.unwrap(), [sure]);
     })
     .await
     .unwrap();
 }
 
-/// Chỉ lần xoá đã xác nhận là bỏ tài khoản cuối cùng mới tính, ở chính khách đó lẫn khách tách ra sau, dù về sau người đó bỏ nốt cái kia: giữa hai lần, họ
-/// có thể đã làm tiếp ở đó bằng cái kia. Cái cuối cùng thì tính cả khi sát một lượt tách.
+/// Chỉ lần xoá đã xác nhận là bỏ tài khoản cuối cùng mới tính, ở chính khách đó lẫn khách kia, dù về sau người đó bỏ nốt cái kia: giữa hai lần, họ
+/// có thể đã làm tiếp ở đó bằng cái kia.
 #[tokio::test]
 async fn chi_lan_bo_tai_khoan_cuoi_cung_moi_tinh() {
     TestDatabase::run(async |test| {
-        let (chain, _) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let parent = &chain.parent;
-        let elsewhere = chain.app.tenant("stranger").await.unwrap();
-        moved(&chain.app, "split", uuid(parent), uuid(&elsewhere)).await;
+        let (site, _) = installation(test).await;
+        let presence = site.app.api::<dyn AccountPresence>().unwrap();
+        let platform = &site.platform;
+        let elsewhere = site.app.tenant("stranger").await.unwrap();
+        shared(&site.app, &[platform, &elsewhere]).await;
         test.clock().advance(Duration::from_mins(4));
         let (spare, last) = (Uuid::now_v7(), Uuid::now_v7());
-        deleted_one(parent, last, true).await;
+        deleted_one(platform, last, true).await;
         test.clock().advance(Duration::from_hours(1));
-        deleted_one(parent, spare, false).await;
+        deleted_one(platform, spare, false).await;
         test.clock().advance(Duration::from_hours(1));
         deleted_one(&elsewhere, spare, true).await;
-        assert_eq!(presence.gone(parent, &[spare, last]).await.unwrap(), [last]);
+        assert_eq!(presence.gone(platform, &[spare, last]).await.unwrap(), [last]);
         assert_eq!(presence.gone(&elsewhere, &[spare]).await.unwrap(), [spare]);
     })
     .await
@@ -677,26 +449,26 @@ async fn chi_lan_bo_tai_khoan_cuoi_cung_moi_tinh() {
 #[tokio::test]
 async fn xin_mot_khach_xoa_khong_lan_sang_khach_khac() {
     TestDatabase::run(async |test| {
-        let (chain, _) = chain(test).await;
-        let presence = chain.app.api::<dyn AccountPresence>().unwrap();
-        let (parent, child) = (&chain.parent, &chain.child);
-        let stranger = chain.app.tenant("stranger").await.unwrap();
-        let other = independent(&chain.app, "other").await;
-        moved(&chain.app, "split", uuid(parent), uuid(&other)).await;
-        // Còn tài khoản ở `other` lúc bỏ cái ở khách cha; `other` bị xoá hẳn.
+        let (site, _) = installation(test).await;
+        let presence = site.app.api::<dyn AccountPresence>().unwrap();
+        let (platform, shop) = (&site.platform, &site.shop);
+        let stranger = site.app.tenant("stranger").await.unwrap();
+        let other = independent(&site.app, "other").await;
+        shared(&site.app, &[platform, &other]).await;
+        // Còn tài khoản ở `other` lúc bỏ cái ở khách nền tảng; `other` bị xoá hẳn.
         let person = Uuid::now_v7();
-        deleted_one(parent, person, false).await;
-        erase(&chain.app, &other).await;
+        deleted_one(platform, person, false).await;
+        erase(&site.app, &other).await;
         test.clock().advance(Duration::from_hours(1));
         assert!(presence.forget_on_request(&stranger, Actor::system(), person).await.unwrap());
         assert_eq!(presence.gone(&stranger, &[person]).await.unwrap(), [person]);
-        for tenant in [parent, child] {
+        for tenant in [platform, shop] {
             assert!(presence.gone(tenant, &[person]).await.unwrap().is_empty());
         }
-        // Xin chính khách cha: nó dọn, khách con vẫn không.
-        assert!(presence.forget_on_request(parent, Actor::system(), person).await.unwrap());
-        assert_eq!(presence.gone(parent, &[person]).await.unwrap(), [person]);
-        assert!(presence.gone(child, &[person]).await.unwrap().is_empty());
+        // Xin chính khách nền tảng: nó dọn, khách `shop` vẫn không.
+        assert!(presence.forget_on_request(platform, Actor::system(), person).await.unwrap());
+        assert_eq!(presence.gone(platform, &[person]).await.unwrap(), [person]);
+        assert!(presence.gone(shop, &[person]).await.unwrap().is_empty());
     })
     .await
     .unwrap();

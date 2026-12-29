@@ -154,44 +154,6 @@ proptest! {
         assert_grants_kept(&principal, &after, catalog_names())?;
     }
 
-    // `within` (rào của khách cha): không vượt tập cho phép, không cấp thêm, grant giữ nguyên.
-    #[test]
-    fn rao_khong_cap_them_va_khong_vuot_tap_cho_phep(principal in caller(), allowed in cataloged_subset()) {
-        let before = granted(&principal, catalog_names());
-        let allowed_owned: BTreeSet<String> = allowed.iter().map(|name| (*name).to_owned()).collect();
-        let after = principal.clone().within(Some(&allowed_owned), &catalog());
-        let granted_after = granted(&after, catalog_names());
-        prop_assert!(granted_after.is_subset(&before));
-        prop_assert!(granted_after.is_subset(&allowed));
-        let expected: BTreeSet<_> = before.intersection(&allowed).copied().collect();
-        prop_assert_eq!(&granted_after, &expected);
-        for name in &expected {
-            prop_assert!(after.require(&permission_of(name)).is_ok(), "{}", name);
-        }
-        assert_grants_kept(&principal, &after, catalog_names())?;
-        // Không có rào: giữ nguyên.
-        prop_assert_eq!(granted(&principal.clone().within(None, &catalog()), catalog_names()), before);
-    }
-
-    // Cấm và rào áp theo thứ tự nào cũng ra cùng quyền và cùng grant (không có thứ tự "lách" được).
-    #[test]
-    fn cam_va_rao_khong_phu_thuoc_thu_tu(
-        principal in caller(),
-        banned in cataloged_subset(),
-        allowed in cataloged_subset(),
-    ) {
-        let banned_names = || banned.iter().map(|name| (*name).to_owned());
-        let allowed_owned: BTreeSet<String> = allowed.iter().map(|name| (*name).to_owned()).collect();
-        let catalog = catalog();
-        let first = principal.clone().without(banned_names(), &catalog).within(Some(&allowed_owned), &catalog);
-        let second = principal.clone().within(Some(&allowed_owned), &catalog).without(banned_names(), &catalog);
-        prop_assert_eq!(granted(&first, catalog_names()), granted(&second, catalog_names()));
-        prop_assert_eq!(first.grant_map(), second.grant_map());
-        for name in &banned {
-            prop_assert!(!first.allows(name) && !second.allows(name));
-        }
-    }
-
     // Bản chụp ghi vào payload job rồi khôi phục (qua JSON như thật): đúng quyền, grant, chủ, khách, key, hàng rào.
     #[test]
     fn ban_chup_khoi_phuc_dung_moi_truong(principal in caller(), names in any_names()) {

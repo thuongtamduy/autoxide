@@ -118,9 +118,8 @@ pub trait Files: Send + Sync {
     ///
     /// Anyone downloads the file, and its thumbnails, without signing in (`GET /api/v1/files/public/{token}`). The
     /// address of a file depends only on the tenant and the file id: it stays the same when the file is made public
-    /// again, and it follows a file that goes to another tenant in a split or merge. Still ask again when you answer
-    /// instead of storing it with the record: after a split that copies the file, a stored address names the copy of the
-    /// other tenant. Do not store the thumbnails either: they are made in the background, moments after the upload. Addresses
+    /// again. Still ask again when you answer instead of storing it with the record: it changes with the server's public
+    /// URL. Do not store the thumbnails either: they are made in the background, moments after the upload. Addresses
     /// are absolute when the server has a public URL (`AUTOXIDE_HTTP_PUBLIC_URL`), otherwise relative to the API (they
     /// start with `/api/v1/`). The answer may lag a moment behind a change made just before; the public addresses
     /// themselves always follow the latest state. The status of the tenant is not looked at: while a tenant is not
@@ -341,9 +340,6 @@ impl std::fmt::Display for RecordKey {
 ///   records that borrow it lose it, and it stops being public. Do not attach a shared picture, such as a default portrait,
 ///   to each person's record.
 /// - Attached again by someone who may view it, it is borrowed no more.
-/// - After a split without its uploader, the record has its own copy at the new tenant and borrows it no more there. Merged
-///   back to a tenant where the uploader still has the file, it borrows again, whatever was attached or kept meanwhile:
-///   attach and keep it again there, by someone who may view it.
 ///
 /// Lifecycle:
 ///

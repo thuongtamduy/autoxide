@@ -1,11 +1,9 @@
 //! Encrypting stored secrets again with the current master key after a rotation (`autoxide secrets reseal`), then
 //! telling which old master key (`AUTOXIDE_SECRET_KEY_PREVIOUS`) stored values still need.
 //!
-//! The kernel knows every sealed column without asking modules to write code: the columns each module declares for
-//! tenant split / merge ([`Relocation::sealed`](crate::tenancy::Relocation::sealed), the kernel's own tenant settings
-//! included) and the placement connection URLs of the control database. Every database of the registry is
-//! visited (the control database and every placement); rows are taken in batches of [`BATCH`] among those whose value
-//! does not start with the current key's marker, and each row is written only if its value has not changed since it
+//! The kernel knows every sealed column without asking modules to write code: the columns each module declares
+//! ([`Manifest::sealed`](crate::module::Manifest::sealed), the kernel's own tenant settings
+//! included). Rows are taken in batches of [`BATCH`] among those whose value does not start with the current key's marker, and each row is written only if its value has not changed since it
 //! was read: running it again, or while the servers serve, is safe. A value that cannot be opened (sealed with a key
 //! that is not configured) stops the run with the table and column. Values outside those columns (a short-lived
 //! token's sealed payload, a module that forgot to declare a column) are not re-encrypted: the old-key report finds
@@ -19,8 +17,22 @@ use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query, Value};
 use super::{SecretKey, derive_from, retire};
 use crate::database::Database;
 use crate::error::Error;
-use crate::tenancy::relocate::SealedColumn;
-use crate::tenancy::{DatabaseRegistry, NO_TENANT, TenantId};
+use crate::tenancy::{DatabaseRegistry, TenantId};
+
+/// A column that holds a secret encrypted per tenant and per row (`Sealer`): what `autoxide secrets reseal` encrypts
+/// again after a rotation of the master key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SealedColumn {
+    pub table: &'static str,
+    pub column: &'static str,
+    /// The purpose used when encrypting (e.g. `webhooks.endpoint_secret`).
+    pub purpose: &'static str,
+    /// The row-identifying column used when encrypting (usually `id`).
+    pub row_column: &'static str,
+    /// A boolean column: only rows where it is true hold a sealed value (`None`: every row).
+    pub when: Option<&'static str>,
+}
 
 /// Rows read per query.
 const BATCH: u64 = 200;
@@ -32,12 +44,12 @@ pub type KeyUses = Vec<(String, u64)>;
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ResealReport {
-    /// Values encrypted again, by `database: table.column`.
+    /// Values encrypted again, by `table.column`.
     pub resealed: BTreeMap<String, u64>,
     /// Old master keys now retired (a process with one as its current key refuses to use it): `old key <n> of
     /// AUTOXIDE_SECRET_KEY_PREVIOUS` or `the key generated earlier in the database`. Empty when [`Self::left`] is not.
     pub retired: Vec<String>,
-    /// `database: table.column` still holding a value sealed with another key once the pass ended (written meanwhile
+    /// `table.column` still holding a value sealed with another key once the pass ended (written meanwhile
     /// by a server that still runs with an old key): no key was retired; run it again once every server runs with the
     /// current key.
     pub left: Vec<String>,
@@ -50,46 +62,11 @@ impl ResealReport {
     }
 }
 
-/// A column holding sealed values, with the tenant its rows are sealed for.
-#[derive(Clone, Copy, Debug)]
-struct Place {
-    table: &'static str,
-    column: &'static str,
-    purpose: &'static str,
-    row_column: &'static str,
-    when: Option<&'static str>,
-    /// `true`: rows carry `tenant_id` (tenant-level table); `false`: sealed for [`NO_TENANT`].
-    tenant_column: bool,
-    /// Only on the control database.
-    control_only: bool,
-}
-
-/// The kernel's sealed columns that no relocation policy declares: placement URLs (control database, no tenant).
-fn kernel_places() -> [Place; 3] {
-    let place = |column, purpose| Place {
-        table: "kernel_placements",
-        column,
-        purpose,
-        row_column: "id",
-        when: None,
-        tenant_column: false,
-        control_only: true,
-    };
-    use crate::tenancy::registry::{PLACEMENT_READ_URL, PLACEMENT_STORAGE, PLACEMENT_URL};
-    [
-        place("url_sealed", PLACEMENT_URL),
-        place("read_url_sealed", PLACEMENT_READ_URL),
-        place("storage_sealed", PLACEMENT_STORAGE),
-    ]
-}
-
 impl SecretKey {
     /// Encrypts again with the current master key every value of `columns` (the sealed columns every module
-    /// declares, [`Relocation::sealed`](crate::tenancy::Relocation::sealed)) and of the kernel's placement URLs,
-    /// in every database of `registry`, that an old key sealed. Safe to run again, concurrently and while servers
-    /// serve. Fails on a value no configured key opens, naming its table and column, and with
-    /// `kernel.stored_root_key_busy` when a tenant move, split or merge runs before or during it (run it again once
-    /// that ends); values already done stay done. A server still running with only the old key may seal a value
+    /// declares, [`Manifest::sealed`](crate::module::Manifest::sealed)) that an old key sealed. Safe to run again, concurrently and while servers
+    /// serve. Fails on a value no configured key opens, naming its table and column;
+    /// values already done stay done. A server still running with only the old key may seal a value
     /// with it again after this pass: [`Self::previous_key_uses`] finds it. Only once the pass succeeds, marks every
     /// old master key retired: a process started with one as its current key refuses to use it
     /// (`kernel.secret_key_retired`, also what this call fails with when its own current key is retired; lift the
@@ -105,37 +82,17 @@ impl SecretKey {
         let sealer = self.sealer().await?;
         super::retired::refuse_if_retired(&self.database, self.master().await?).await?;
         let current = format!("sealed:v1:{}:", sealer.current_key_id());
-        let mut places: Vec<Place> = columns
-            .iter()
-            .map(|column| Place {
-                table: column.table,
-                column: column.column,
-                purpose: column.purpose,
-                row_column: column.row_column,
-                when: column.when,
-                tenant_column: true,
-                control_only: false,
-            })
-            .collect();
-        places.extend(kernel_places());
-        // Lượt chuyển khách chép dòng giữa các database: chạy cùng lúc thì bản đã chép có thể còn khoá cũ, hay bước
-        // kiểm của lượt chuyển thấy nguồn đổi — từ chối, chạy lại sau.
-        let mark = retire::refuse_while_moving(registry.control()).await?;
+        let database = registry.control();
+        let places = present(database, columns).await?;
         let mut report = ResealReport::default();
-        let databases = retire::every_database(registry).await?;
-        for (index, (name, database)) in databases.iter().enumerate() {
-            for place in present(database, &places, index).await? {
-                let done = reseal_place(database, place, &sealer, &current).await?;
-                if done > 0 {
-                    *report
-                        .resealed
-                        .entry(format!("{name}: {}.{}", place.table, place.column))
-                        .or_default() += done;
-                }
+        for place in &places {
+            let done = reseal_place(database, place, &sealer, &current).await?;
+            if done > 0 {
+                *report.resealed.entry(format!("{}.{}", place.table, place.column)).or_default() +=
+                    done;
             }
         }
-        retire::refuse_if_moved_since(registry.control(), mark).await?;
-        self.retire_if_done(&databases, &places, &current, &mut report).await?;
+        self.retire_if_done(database, &places, &current, &mut report).await?;
         if report.total() > 0 {
             tracing::info!(
                 values = report.total(),
@@ -145,22 +102,20 @@ impl SecretKey {
         Ok(report)
     }
 
-    /// After a whole pass (no error, no tenant move during it): marks every old master key retired, only when no
-    /// declared value of `databases` still carries another key than `current` (a server still running with an old key
+    /// After a whole pass without an error: marks every old master key retired, only when no
+    /// declared value of `database` still carries another key than `current` (a server still running with an old key
     /// may have sealed one behind the pass, or a row changed under the pass); otherwise names those places in
     /// [`ResealReport::left`] and marks nothing.
     async fn retire_if_done(
         &self,
-        databases: &[(String, Database)],
-        places: &[Place],
+        database: &Database,
+        places: &[&SealedColumn],
         current: &str,
         report: &mut ResealReport,
     ) -> Result<(), Error> {
-        for (index, (name, database)) in databases.iter().enumerate() {
-            for place in present(database, places, index).await? {
-                if other_key_left(database, place, current).await? {
-                    report.left.push(format!("{name}: {}.{}", place.table, place.column));
-                }
+        for place in places {
+            if other_key_left(database, place, current).await? {
+                report.left.push(format!("{}.{}", place.table, place.column));
             }
         }
         if !report.left.is_empty() {
@@ -175,11 +130,10 @@ impl SecretKey {
     }
 
     /// For each key of `AUTOXIDE_SECRET_KEY_PREVIOUS`, in order: where stored values still need it (values it sealed,
-    /// keys wrapped with the installation key derived from it), in every database of `registry` and in the key store
+    /// keys wrapped with the installation key derived from it), in the database of `registry` and in the key store
     /// `key_store`. An empty list for a key: no encrypted value needs it. Keyed hashes (blind indexes), unsubscribe
     /// tokens, provider webhook URLs and signed links carry no key id and are not counted: removing the key still
-    /// makes those made with it stop matching. Reads every text column: an operator step. Fails with
-    /// `kernel.stored_root_key_busy` while a tenant move, split or merge copies rows between databases.
+    /// makes those made with it stop matching. Reads every text column: an operator step.
     #[autoxide_macros::unstable_pub]
     pub async fn previous_key_uses(
         &self,
@@ -190,7 +144,6 @@ impl SecretKey {
         if self.previous.is_empty() {
             return Ok(all);
         }
-        let mark = retire::refuse_while_moving(registry.control()).await?;
         let current = self.master().await?.to_vec();
         for old in self.previous.iter() {
             // Khoá cũ trùng khoá hiện tại (chép nhầm vào cả hai biến): không giá trị nào cần riêng nó.
@@ -200,31 +153,27 @@ impl SecretKey {
             }
             all.push(retire::uses_of(registry, key_store, old).await?);
         }
-        retire::refuse_if_moved_since(registry.control(), mark).await?;
         Ok(all)
     }
 }
 
-/// The places of `places` whose table `database` (the `index`-th of the pass, 0 the control database) has: a module
-/// turned off has no table there, and the kernel's placement URLs live only in the control database.
+/// The columns of `columns` whose table `database` has: a module turned off may never have created its own.
 async fn present<'p>(
     database: &Database,
-    places: &'p [Place],
-    index: usize,
-) -> Result<Vec<&'p Place>, Error> {
+    columns: &'p [SealedColumn],
+) -> Result<Vec<&'p SealedColumn>, Error> {
     let transfer = |error: crate::data::transfer::TransferError| Error::internal(error.to_string());
     let tables = crate::data::transfer::all_tables(database.write()).await.map_err(transfer)?;
-    Ok(places
-        .iter()
-        .filter(|place| {
-            tables.iter().any(|table| table == place.table) && !(place.control_only && index > 0)
-        })
-        .collect())
+    Ok(columns.iter().filter(|column| tables.iter().any(|table| table == column.table)).collect())
 }
 
 /// Whether `place` on `database` still holds a sealed value that does not start with `current`. Compares prefixes with
 /// `=` (exact on both databases; SQLite `LIKE` ignores case).
-async fn other_key_left(database: &Database, place: &Place, current: &str) -> Result<bool, Error> {
+async fn other_key_left(
+    database: &Database,
+    place: &SealedColumn,
+    current: &str,
+) -> Result<bool, Error> {
     use sea_orm::sea_query::Func;
     let prefix = |length: usize| -> Expr {
         Func::cust("SUBSTR")
@@ -255,7 +204,7 @@ async fn other_key_left(database: &Database, place: &Place, current: &str) -> Re
 /// ([`SealedColumn`]): rows sharing both would be sealed for one another.
 async fn reseal_place(
     database: &Database,
-    place: &Place,
+    place: &SealedColumn,
     sealer: &super::Sealer,
     current: &str,
 ) -> Result<u64, Error> {
@@ -285,32 +234,22 @@ async fn reseal_place(
             .from(Alias::new(place.table))
             .and_where(Expr::col(Alias::new(place.column)).like("sealed:%"))
             .and_where(Expr::col(Alias::new(place.column)).not_like(format!("{current}%")))
+            .column(Alias::new("tenant_id"))
             .order_by(Alias::new(place.row_column), sea_orm::sea_query::Order::Asc)
+            .order_by(Alias::new("tenant_id"), sea_orm::sea_query::Order::Asc)
             .limit(BATCH);
-        if place.tenant_column {
-            select
-                .column(Alias::new("tenant_id"))
-                .order_by(Alias::new("tenant_id"), sea_orm::sea_query::Order::Asc);
-        }
         if let Some(flag) = place.when {
             select.and_where(Expr::col(Alias::new(flag)).eq(true));
         }
         if let Some((key, tenant)) = &after {
-            let later = if place.tenant_column {
-                row().gt(key.clone()).or(row().eq(key.clone()).and(tenant_col().gt(*tenant)))
-            } else {
-                row().gt(key.clone())
-            };
-            select.and_where(later);
+            select.and_where(
+                row().gt(key.clone()).or(row().eq(key.clone()).and(tenant_col().gt(*tenant))),
+            );
         }
         let rows = connection.query_all(&select).await?;
         let Some(last) = rows.last() else { return Ok(written) };
         let last_key = crate::data::transfer::read(last, &row_column).map_err(transfer)?;
-        let last_tenant = if place.tenant_column {
-            last.try_get::<uuid::Uuid>("", "tenant_id")?
-        } else {
-            NO_TENANT.as_uuid()
-        };
+        let last_tenant: uuid::Uuid = last.try_get("", "tenant_id")?;
         for row in &rows {
             let old: String = row.try_get("", place.column)?;
             // LIKE của SQLite không phân biệt hoa thường (`SEALED:…` lọt vào): chỉ xét đúng tiền tố.
@@ -325,11 +264,7 @@ async fn reseal_place(
                     place.row_column
                 )));
             };
-            let tenant = if place.tenant_column {
-                TenantId::from_uuid(row.try_get::<uuid::Uuid>("", "tenant_id")?)
-            } else {
-                NO_TENANT
-            };
+            let tenant = TenantId::from_uuid(row.try_get::<uuid::Uuid>("", "tenant_id")?);
             let Ok(plain) = sealer.open(tenant, place.purpose, &key_text, &old) else {
                 return Err(unreadable(&name, &key_text, sealer.has_key_of(&old)));
             };
@@ -341,10 +276,8 @@ async fn reseal_place(
                 .table(Alias::new(place.table))
                 .value(Alias::new(place.column), fresh)
                 .and_where(Expr::col(Alias::new(place.row_column)).eq(key))
-                .and_where(Expr::col(Alias::new(place.column)).eq(old));
-            if place.tenant_column {
-                update.and_where(tenant_col().eq(tenant.as_uuid()));
-            }
+                .and_where(Expr::col(Alias::new(place.column)).eq(old))
+                .and_where(tenant_col().eq(tenant.as_uuid()));
             written += connection.execute(&update).await?.rows_affected();
         }
         after = Some((last_key, last_tenant));
@@ -387,7 +320,6 @@ pub(super) fn markers_of(master: &[u8]) -> Result<[String; 2], Error> {
 mod tests {
     use super::super::retired::tests::{NEW, OLD, database};
     use super::*;
-    use crate::time::Timestamp;
     use autoxide_testkit::TestDatabase;
 
     // Sau lượt quét mà cột đã khai còn giá trị mang khoá khác (máy chủ còn chạy khoá cũ ghi sau con trỏ, hay dòng đổi
@@ -400,85 +332,52 @@ mod tests {
             let old = SecretKey::new(database.clone(), Some(OLD.to_vec()));
             let new = SecretKey::new(database.clone(), Some(NEW.to_vec()))
                 .with_previous(vec![OLD.to_vec()]);
+            const COLUMN: SealedColumn = SealedColumn {
+                table: "kernel_test_sealed",
+                column: "secret",
+                purpose: "kernel.test_secret",
+                row_column: "id",
+                when: None,
+            };
+            let create = sea_orm::sea_query::Table::create()
+                .table(Alias::new(COLUMN.table))
+                .col(sea_orm::sea_query::ColumnDef::new(Alias::new("id")).uuid().not_null())
+                .col(sea_orm::sea_query::ColumnDef::new(Alias::new("tenant_id")).uuid().not_null())
+                .col(sea_orm::sea_query::ColumnDef::new(Alias::new("secret")).text().not_null())
+                .to_owned();
+            database.write().execute(&create).await.unwrap();
+            let tenant = crate::tenancy::DEFAULT_TENANT;
             let id = uuid::Uuid::now_v7();
-            let sealed = old.sealer().await.unwrap().seal(
-                NO_TENANT,
-                crate::tenancy::registry::PLACEMENT_READ_URL,
-                &id.to_string(),
-                b"postgres://replica",
-            );
-            let now = Timestamp::now();
-            let insert = Query::insert()
-                .into_table(Alias::new("kernel_placements"))
-                .columns(
-                    [
-                        "id",
-                        "name",
-                        "kind",
-                        "backend",
-                        "read_url_sealed",
-                        "schema_state",
-                        "created_at",
-                        "updated_at",
-                    ]
-                    .map(Alias::new),
-                )
-                .values_panic([
-                    id.into(),
-                    "late".into(),
-                    "dedicated".into(),
-                    "sqlite".into(),
-                    sealed.unwrap().into(),
-                    "ready".into(),
-                    now.into(),
-                    now.into(),
-                ])
-                .to_owned();
-            database.write().execute(&insert).await.unwrap();
-            let upper = Query::insert()
-                .into_table(Alias::new("kernel_placements"))
-                .columns(
-                    [
-                        "id",
-                        "name",
-                        "kind",
-                        "backend",
-                        "storage_sealed",
-                        "schema_state",
-                        "created_at",
-                        "updated_at",
-                    ]
-                    .map(Alias::new),
-                )
-                .values_panic([
-                    uuid::Uuid::now_v7().into(),
-                    "upper".into(),
-                    "dedicated".into(),
-                    "sqlite".into(),
-                    "SEALED:v1:not ours".into(),
-                    "ready".into(),
-                    now.into(),
-                    now.into(),
-                ])
-                .to_owned();
-            database.write().execute(&upper).await.unwrap();
+            let sealed = old
+                .sealer()
+                .await
+                .unwrap()
+                .seal(tenant, COLUMN.purpose, &id.to_string(), b"old secret")
+                .unwrap();
+            for (id, value) in [(id, sealed), (uuid::Uuid::now_v7(), "SEALED:v1:not ours".into())] {
+                let insert = Query::insert()
+                    .into_table(Alias::new(COLUMN.table))
+                    .columns(["id", "tenant_id", "secret"].map(Alias::new))
+                    .values_panic([id.into(), tenant.as_uuid().into(), value.into()])
+                    .to_owned();
+                database.write().execute(&insert).await.unwrap();
+            }
 
             let current = format!("sealed:v1:{}:", new.sealer().await.unwrap().current_key_id());
-            let databases = vec![("main".to_owned(), database.clone())];
-            let places = kernel_places();
+            let places = [&COLUMN];
             let mut report = ResealReport::default();
-            new.retire_if_done(&databases, &places, &current, &mut report).await.unwrap();
-            assert_eq!(report.left, vec!["main: kernel_placements.read_url_sealed".to_owned()]);
+            new.retire_if_done(&database, &places, &current, &mut report).await.unwrap();
+            assert_eq!(report.left, vec!["kernel_test_sealed.secret".to_owned()]);
             assert!(report.retired.is_empty());
             SecretKey::new(database.clone(), Some(OLD.to_vec())).check_current().await.unwrap();
 
             let delete = Query::delete()
-                .from_table(Alias::new("kernel_placements"))
+                .from_table(Alias::new(COLUMN.table))
                 .and_where(Expr::col(Alias::new("id")).eq(id))
                 .to_owned();
             database.write().execute(&delete).await.unwrap();
             let mut report = ResealReport::default();
-            new.retire_if_done(&databases, &places, &current, &mut report).await.unwrap();
+            new.retire_if_done(&database, &places, &current, &mut report).await.unwrap();
             assert!(report.left.is_empty(), "{report:?}");
             assert_eq!(
                 report.retired,

@@ -180,7 +180,7 @@ fn mailbox_ok(raw: &str) -> bool {
         return false;
     }
     // Địa chỉ `lettre` đọc ra phải là địa chỉ thường theo luật email của kernel (không local part trong nháy, không ký
-    // tự đặc biệt): lớp cách ly sandbox và sổ dội tách địa chỉ theo cùng luật đó, nên mọi lớp hiểu MỘT địa chỉ như nhau.
+    // tự đặc biệt): sổ dội tách địa chỉ theo cùng luật đó, nên mọi chỗ hiểu MỘT địa chỉ như nhau.
     // Kiểm cả dạng gốc: header `To` mang đúng chữ bên gửi viết, mà viết thường có thể biến chữ bị cấm thành chữ hợp lệ
     // (dấu Kelvin `K` U+212A thành `k` ASCII).
     raw.parse::<Mailbox>()
@@ -462,8 +462,7 @@ impl MailService {
             }
             // Khoá chống trùng của bên gửi thành `unique_key` của job: chạy lại không gửi hai lần — cho từng người nhận.
             let mut options = EnqueueOptions::default().max_attempts(SEND_ATTEMPTS);
-            // Thư riêng tư: job ẩn khỏi nhân sự của khách (danh sách dead-letter, hàng đợi trong lượt tách / gộp) — đếm
-            // được job là lộ có thư tới địa chỉ người ta vừa dò qua API công khai.
+            // Thư riêng tư: job ẩn khỏi nhân sự của khách (danh sách dead-letter) — đếm được job là lộ có thư tới địa chỉ người ta vừa dò qua API công khai.
             if mail.private_recipient {
                 options = options.hidden();
             }

@@ -32,8 +32,8 @@ pub(crate) async fn gate(
         return next.run(request).await;
     }
     let (mut parts, body) = request.into_parts();
-    // Khách chịu hạn mức `kernel.api_requests` của request này: chỉ người gọi đã xác thực, vào khách họ làm
-    // việc (của mình hay khách đã uỷ quyền).
+    // Khách chịu hạn mức `kernel.api_requests` của request này: chỉ người gọi đã xác thực, vào khách của
+    // chính họ.
     // Request ẩn danh nêu tên khách không làm cạn, cũng không bị chặn bởi, lượng của khách đó; nhân sự nền tảng
     // và quyền hỗ trợ cũng vậy, để hỗ trợ được khách đã hết lượng.
     let budget = match super::tenant_rate_limit::signed_in(&mut parts).await {

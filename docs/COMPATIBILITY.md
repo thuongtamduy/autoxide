@@ -78,7 +78,7 @@ Stable: the names, meaning and defaults of the settings below (what an installat
 | Mail | `AUTOXIDE_MAIL_SMTP_URL`, `AUTOXIDE_MAIL_FROM` |
 | Files | `AUTOXIDE_FILES_DIR`, `AUTOXIDE_FILES_S3_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_ENDPOINT_URL` |
 | Backups | `AUTOXIDE_BACKUP_INTERVAL_HOURS`, `AUTOXIDE_BACKUP_KEEP`, `AUTOXIDE_BACKUP_INCLUDE_FILES` |
-| Tenancy | `AUTOXIDE_TENANCY_MODE`, `AUTOXIDE_TENANCY_SQLITE_DIR` |
+| Tenancy | `AUTOXIDE_TENANCY_MODE` |
 | Sign-in | `AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS`, `AUTOXIDE_AUTH_SESSION_IDLE_MINUTES`, `AUTOXIDE_AUTH_SELF_REGISTRATION`, `AUTOXIDE_AUTH_PASSWORD_RESET_URL`, `AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL`, `AUTOXIDE_AUTH_INVITATION_URL`, `AUTOXIDE_AUTH_TOTP_ISSUER`, `AUTOXIDE_AUTH_PASSKEY_RP_ID`, `AUTOXIDE_AUTH_PASSKEY_ORIGINS` |
 
 Stable settings:
@@ -131,7 +131,7 @@ whether its module is experimental, its deprecation, and its payload JSON Schema
   (`notes.note_created_v2`) next to the old one. The old one is deprecated (`EventInfo::deprecated(since, successor)`)
   and keeps being published with the same payload until the next major release; `docs/events.json` and
   `GET /api/v1/webhooks/events` show deprecation and successor.
-- The webhook request (`webhooks` section of `docs/openapi.json`: signed body with `type`, `timestamp`, `sandbox`,
+- The webhook request (`webhooks` section of `docs/openapi.json`: signed body with `type`, `timestamp`,
   `data`, and the `webhook-*` headers) follows response rules: fields and headers may be added, never removed, made
   optional or retyped.
 - `cargo xtask api-diff` compares `docs/events.json` and the `webhooks` section with the last release: a removed event
@@ -169,7 +169,7 @@ default, environment variable), exit codes, and the output of `--json` options.
 - A minor release never adds a required argument, changes a default, an argument's position or whether an option takes
   a value, or stops accepting a value.
 - Exit codes keep their meaning: `0` success, `1` failed while running, `2` invalid configuration or command line,
-  `3` for `upgrade` (done except some tenant databases), `64` for `task` (wrong task or argument).
+  `64` for `task` (wrong task or argument).
 - Hidden commands and options, `--help` and other text for people may change.
 - `cargo xtask api-diff` compares `docs/cli.json` with the last release.
 
@@ -221,7 +221,7 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 | `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |
 | `autoxide_kernel::i18n` | declaring translations |
 | `autoxide_kernel::program` | `name`, `command` (the running program's name in messages that name a command) |
-| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `RequestDomain` (the tenant's own domain a request came through), `Relocation` with `OnSplit` and `CombineRow` (how the module's tables and waiting jobs travel on a split or merge), `CrossTenant`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting`, `SettingGuard` with `ProposedSetting`, `SettingChanged`; links in mail: `link_token`, `split_link_token`, `OptionalTenant`, `TenantDirectory` (`resolve_link_token`, `link_tenants` with `LinkTenants`, `ensure_writable`), `SiteLinks` (`link`); `CallerScope` and `UnitScope` (who asks a search source or a figure, and about which units) |
+| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `RequestDomain` (the tenant's own domain a request came through), `CrossTenant`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting`, `SettingGuard` with `ProposedSetting`, `SettingChanged`; links in mail: `link_token`, `split_link_token`, `OptionalTenant`, `TenantDirectory` (`resolve_link_token`, `ensure_writable`), `SiteLinks` (`link`); `CallerScope` and `UnitScope` (who asks a search source or a figure, and about which units) |
 | `autoxide_kernel::find` | Global search: `FinderSource`, `Found`, `SearchQuery`, `SearchFilter`, `SearchOp` |
 | `autoxide_kernel::figures` | Overview figures: `FigureSource`, `Figure`, `FigureValue` |
 | `autoxide_kernel::mail` | `Mailer` (`send`, `send_in`, `rate`), `Mail`, `MailPriority`, `MailRate`, `MailRecheck`, `MailTemplate`, `Rendered`, `DELIVERY_FAILED` |
@@ -231,7 +231,7 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 | `autoxide_kernel::antispam` | `SpamGuard` (`check`), `Submission`, `Limits`, `Checked` (`claim`, `retry_after`), `Verdict`, `Claim`: spam protection of a public form |
 | `autoxide_kernel::throttle` | `Throttle` (`new`, `with_lock`, `hit`, `refund`, `clear`), `Outcome`, `address_key`: limits counted per key |
 | `autoxide_kernel::database` | `Database` (the handle a test gets from `TestDatabase::connect`; opening one is internal) |
-| `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the MCP client (`mcp::McpClient` and its request / result types), the fake users (`FakeUsers`), the fakes of stable contracts (`FakeTenantSettings`, `FakeMailer`, `FakeAccountVerification`), the test-only handles `all_tenants` and `control_plane`, the module checks (`leak_check`, `branch_leak_check`, `cursor_leak_check`, `schema_snapshot`, `schema_ownership_violations`, `schema_tenancy_violations`, `relocation_violations`, `module_openapi`, `check_openapi_snapshot`), `TEST_DATABASE_URL` |
+| `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the MCP client (`mcp::McpClient` and its request / result types), the fake users (`FakeUsers`), the fakes of stable contracts (`FakeTenantSettings`, `FakeMailer`, `FakeAccountVerification`), the test-only handles `all_tenants` and `control_plane`, the module checks (`leak_check`, `branch_leak_check`, `cursor_leak_check`, `schema_snapshot`, `schema_ownership_violations`, `schema_tenancy_violations`, `module_openapi`, `check_openapi_snapshot`), `TEST_DATABASE_URL` |
 | `autoxide` | `Autoxide` |
 | `autoxide_files` | `module`; in `api`: `Files` (`find`, `open`, `public_files`, `public_now`), `FileInfo`, `OpenedFile`, `PublicFile`, `PublicThumbnail`, `Attachments` (`attach`, `detach`, `list`, `open`), `RecordKey`, `RecordFiles` (`new`, `dormant`, `store` with `NewFile`, `withdraw`, `hide`, `show`, `keep`, `unkeep`, `hold_evidence`, `evidence`, `open_evidence`, `release_evidence`) with `Which`, `Stopped`, `Shown`, `Kept`, `Held`, `Evidence`, `Scanner`, `ScanVerdict`, `ScanError` |
 | `autoxide_notifications` | `module`; in `api`: `Notifier` (`declare`, `notify`), `NotificationKind`, `NotificationTemplate`, `Variable`, `Category`, `Channel`, `Notification`, `Reason`, `Recipient`, `HolderGroup`, `HolderUnits` with `UnitShare` and `MAX_UNITS`, `Outcome`, `Skipped`, `SkipReason`; `testing::FakeNotifier` |
@@ -276,16 +276,14 @@ Only the first tier is covered by the rules above.
 | ---- | ----- | ------- |
 | **Stable** | The items in [Rust API for modules](#rust-api-for-modules) | Breaks only in a major release, `#[deprecated]` for at least one minor release first |
 | **Unstable** | `autoxide_kernel::unstable::<module>`, behind the kernel Cargo feature `unstable` (off by default): every other public item of the kernel and test kit | May change in any minor release; every change in the changelog. A module using it turns the feature on, so its reliance is visible |
-| **Internal** | `autoxide-host`: what only the binary uses (logging setup, Prometheus exporter and `/metrics`, trace export, and `autoxide_host::{backup, config, database, module, transfer, migration, tenancy, http}`: backup and restore, the binary's log / trace configuration and generated `.env.example`, opening a database (`Database::connect` and the other `Database` methods but `backend()`, `DatabaseError`) and checking it, whether a caller's `traceparent` is trusted (`autoxide_kernel::host::telemetry`), choosing a process's modules, copying data between databases, the migration lock and rollback, placements and their migrations and upgrades, serving the HTTP app). The last eight are kernel code behind the Cargo feature `host` (`autoxide_kernel::host::…`), turned on only by `autoxide-host` (and the test kit via `testing`, for its own use) | None: modules may not depend on it or name `autoxide_kernel::host` (`cargo autoxide check`, rule `host-tier`) |
+| **Internal** | `autoxide-host`: what only the binary uses (logging setup, Prometheus exporter and `/metrics`, trace export, and `autoxide_host::{backup, config, database, module, transfer, migration, tenancy, http}`: backup and restore, the binary's log / trace configuration and generated `.env.example`, opening a database (`Database::connect` and the other `Database` methods but `backend()`, `DatabaseError`) and checking it, whether a caller's `traceparent` is trusted (`autoxide_kernel::host::telemetry`), choosing a process's modules, copying data between databases, the migration lock and rollback, building the tenant registry, serving the HTTP app). The last eight are kernel code behind the Cargo feature `host` (`autoxide_kernel::host::…`), turned on only by `autoxide-host` (and the test kit via `testing`, for its own use) | None: modules may not depend on it or name `autoxide_kernel::host` (`cargo autoxide check`, rule `host-tier`) |
 
 The unstable tier holds:
 
 - provider connector contracts (`sms`, `push`); features still settling (`sync`, operations helpers `find`, `work`,
   `connections`, `approvals`);
 - `unstable::tenancy`: multi-tenancy outside the stable list (tenant administration and statuses, `DEFAULT_TENANT`,
-  placements, `DatabaseRegistry`, running a split or merge and the parts of `Relocation` for tables a module copies itself or
-  whose rows it maps (`RelocateTable`, `MergeRemap`, `RelocationCheck`, `SwitchHook`), organization-tree settings,
-  sandboxes, moves, domains, sites) and the doors of `TenantDirectory` to other tenants
+  `DatabaseRegistry`, organization-tree settings, domains, sites) and the doors of `TenantDirectory` to other tenants
   ([Tenant isolation](#tenant-isolation-in-the-rust-api));
 - `unstable::module` (registry `Modules`, client-configuration sections, `navigation`); `unstable::config` (the
   kernel's `Config`, `ConfigSource`, configuration errors and value types such as `IpRange`);
@@ -345,18 +343,17 @@ Stable public enums and structs expected to grow are `#[non_exhaustive]` (build 
 A module reaches its handed tenant's data through `tenant.db()` and its own control-plane tables through
 `ControlPlane`. Anything wider is a named door:
 
-- sweeping every tenant of the control database: `ControlPlane::sweep_all_tenants`; of the database a whole-database
-  job runs on: `JobContext::sweep_all_tenants` (refused for a one-tenant job). Both take a `CrossTenant` reason the
+- sweeping every tenant: `ControlPlane::sweep_all_tenants`, and in a job that belongs to no tenant
+  `JobContext::sweep_all_tenants` (refused for a one-tenant job). Both take a `CrossTenant` reason the
   module declares (for a job, the job kind's module), counted in `kernel_all_tenant_queries{module}`;
 - a data upgrade rewrites every tenant's rows by design, like a migration: `UpgradeContext::sweep_all_tenants`, with a
   `CrossTenant` reason of the upgrade's module (tests load it with `UpgradeContext::declared_by`);
-- opening another tenant, the platform tenant, every tenant, every database or every file store:
-  `TenantDirectory` (`open_other_tenant`, `platform_tenant`, `every_tenant`, `every_database`,
-  `shared_file_store`, `every_file_store`: feature `unstable`), from `context.kernel::<TenantDirectory>()` or
+- opening another tenant, the platform tenant, every tenant or the file store that holds the files of all of them:
+  `TenantDirectory` (`open_other_tenant`, `platform_tenant`, `every_tenant`,
+  `shared_file_store`: feature `unstable`), from `context.kernel::<TenantDirectory>()` or
   `DormantContext::tenants()`;
-- the tenant named by the token of a link: `TenantDirectory::resolve_link_token`, and `link_tenants`, which also gives the
-  tenants that received its data in a split or merge (stable). They open whichever tenant the token names, so in power it equals opening a tenant by ID: safe only because the module proves the raw part
-  of the token in that tenant before it reads or writes anything else. Check that when reviewing a module that uses them.
+- the tenant named by the token of a link: `TenantDirectory::resolve_link_token` (stable). It opens whichever tenant the token names, so in power it equals opening a tenant by ID: safe only because the module proves the raw part
+  of the token in that tenant before it reads or writes anything else. Check that when reviewing a module that uses it.
 
 A `CrossTenant` reason (`autoxide_kernel::tenancy::CrossTenant`: key `<module>.<reason>` and a sentence) must be
 declared in `Manifest::cross_tenant`; an undeclared reason is refused at call time, and every use is counted in
@@ -373,7 +370,7 @@ configuration (`DatabaseConfig::read`, `DatabaseUrl::expose`, `ConfigSource::loa
 (`cargo check --lib`), so using such an item fails even if a workspace turns the feature on for tests.
 
 Sweeping every tenant has one way: `sweep_all_tenants(&REASON)?` on `ControlPlane`, `JobContext` or `UpgradeContext`
-(or `TenantDirectory::sweep_database_of` / `every_database` / `every_tenant`), with a reason the module declares;
+(or `TenantDirectory::sweep_database_of` / `every_tenant`), with a reason the module declares;
 every kernel handle across tenants names a `kernel.<reason>` too (the kernel's raw-connection clean-ups are covered by
 the `tenant-scope` rule instead). Every reason, the kernel's included, is listed in `xtask/cross-tenant-baseline.txt`,
 and `cargo xtask check` (rule `cross-tenant`) refuses an undeclared one and the removed free-text form.

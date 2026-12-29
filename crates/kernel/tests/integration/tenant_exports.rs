@@ -35,7 +35,7 @@ pub(super) async fn app_with_store(test: &TestDatabase, storage: Arc<dyn Storage
         .provide::<dyn Storage>(storage)
         .tenant("acme")
         .user("ops", 1, &["kernel.tenants.operate"])
-        .user("staff", 4, &["kernel.tenants.manage", "kernel.sandboxes.manage"])
+        .user("staff", 4, &["kernel.tenants.manage"])
         .user_in("acme", "owner", 2, &["kernel.data.export"])
         // Quản trị của khách: có mọi permission, kể cả tên `kernel.tenants.operate`, nhưng không phải nhân sự nền tảng.
         .principal_in(
@@ -166,29 +166,6 @@ async fn nhan_su_nen_tang_phai_vao_khach_moi_xuat_duoc_va_khach_thay_vet() {
         let (status, body) =
             call(&app, Method::POST, "/api/v1/kernel/tenants/default/exports", "ops", None).await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
-    })
-    .await
-    .unwrap();
-}
-
-/// Sandbox sao cấu hình và sản phẩm của khách: nhân sự nền tảng cũng phải vào khách trước.
-#[tokio::test]
-async fn nhan_su_nen_tang_khong_tao_sandbox_cua_khach_chua_vao() {
-    TestDatabase::run(async |test| {
-        let app = app(test).await;
-        let acme = app.tenant("acme").await.unwrap();
-        let path = format!("/api/v1/kernel/tenants/{}/sandboxes", acme.id());
-        let answer = app
-            .request(Method::POST, &path)
-            .token("staff")
-            .json(serde_json::json!({"name": "Copy"}))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(
-            (answer.status_code(), answer.json()["code"].as_str().map(str::to_owned)),
-            (StatusCode::FORBIDDEN, Some("tenancy.sandbox_needs_tenant_access".to_owned()))
-        );
     })
     .await
     .unwrap();

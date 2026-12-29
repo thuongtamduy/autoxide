@@ -17,7 +17,6 @@ use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::tenancy::{TenantContext, TenantSeed};
 use autoxide_kernel::unstable::config::{Config, ConfigSource};
 use autoxide_kernel::unstable::module::Modules;
-use autoxide_kernel::unstable::tenancy::sandbox::{CopyContext, SandboxCopy};
 use autoxide_kernel::unstable::tenancy::{
     DatabaseRegistry, NewTenant, TenancyConfig, TenancyMode, TenantAdmin,
 };
@@ -46,15 +45,6 @@ impl PersonalData for Counter {
     }
 }
 
-struct NoCopy;
-
-#[async_trait::async_trait]
-impl SandboxCopy for NoCopy {
-    async fn copy(&self, _context: &CopyContext<'_>) -> Result<u64, Error> {
-        Ok(0)
-    }
-}
-
 /// Module kiểu mới: mọi điểm mở rộng đóng góp bằng `contribute`.
 struct Garden(Arc<Counter>);
 
@@ -65,8 +55,7 @@ impl Module for Garden {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         context.contribute::<dyn TenantSeed>(self.0.clone())?;
-        context.contribute::<dyn PersonalData>(self.0.clone())?;
-        context.contribute::<dyn SandboxCopy>(Arc::new(NoCopy))
+        context.contribute::<dyn PersonalData>(self.0.clone())
     }
 }
 
@@ -81,20 +70,6 @@ impl Module for TwiceSeed {
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         context.contribute::<dyn TenantSeed>(Arc::new(Counter::default()))?;
         context.contribute::<dyn TenantSeed>(Arc::new(Counter::default()))
-    }
-}
-
-/// Như trên với bản sao sandbox (khái niệm thử nghiệm).
-struct TwiceCopy;
-
-impl Module for TwiceCopy {
-    fn manifest(&self) -> Manifest {
-        Manifest::new("twice_copy", "")
-    }
-
-    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.contribute::<dyn SandboxCopy>(Arc::new(NoCopy))?;
-        context.contribute::<dyn SandboxCopy>(Arc::new(NoCopy))
     }
 }
 
@@ -141,7 +116,6 @@ async fn started(
     modules.migrator().unwrap().up(&database).await.unwrap();
     let registry = autoxide_kernel::host::tenancy::registry(
         database,
-        config.database,
         TenancyConfig::with_mode(TenancyMode::Multi),
     );
     let result = modules.start_in(&registry).map(|()| modules).map_err(|error| error.to_string());
@@ -176,17 +150,6 @@ async fn mot_khai_niem_hai_duong_hay_hai_lan_bi_tu_choi() {
         let error = seed.err().unwrap();
         assert!(
             error.contains("`twice_seed` contributes `dyn ") && error.contains("TenantSeed` twice"),
-            "{error}"
-        );
-    })
-    .await
-    .unwrap();
-    TestDatabase::run(async |test| {
-        let (copy, _) = started(test, vec![Box::new(TwiceCopy)]).await;
-        let error = copy.err().unwrap();
-        assert!(
-            error.contains("`twice_copy` contributes `dyn ")
-                && error.contains("SandboxCopy` twice"),
             "{error}"
         );
     })

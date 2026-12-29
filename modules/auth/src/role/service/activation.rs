@@ -210,8 +210,7 @@ impl RoleService {
             }
         }
         if let Err(error) =
-            require_grantable(&transaction, tenant, &self.catalog, actor, &[(root, role_id)], &[])
-                .await
+            require_grantable(&transaction, tenant, actor, &[(root, role_id)], &[]).await
         {
             transaction.rollback().await?;
             return Err(error);

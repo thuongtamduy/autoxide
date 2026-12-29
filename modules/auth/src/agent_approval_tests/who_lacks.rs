@@ -144,7 +144,7 @@ async fn cap_ho_tro_noi_dung_ai_thieu() {
         let (s, services) = setup(test).await;
         let platform = services.tenant.clone();
         let bob =
-            crate::delegation_tests::person(&services, &platform, "bob@platform.example").await;
+            crate::testing::person(&services, &platform, "bob@platform.example").await;
         let role = RoleInput {
             denies: vec![],
             requires_mfa: false,
@@ -160,7 +160,7 @@ async fn cap_ho_tro_noi_dung_ai_thieu() {
             .await
             .unwrap();
         let bob =
-            crate::delegation_tests::sign_in(&s.app, "default", "bob@platform.example").await;
+            crate::testing::sign_in(&s.app, "default", "bob@platform.example").await;
         let boss = &s.platform_admin;
         let grant = json!({"tenant_id": s.shop.id().as_uuid(), "staff_user_id": s.agent_id, "role_id": s.role_id, "basis": "support", "reason": "Customer asked for help with their accounts", "hours": 2});
         for (more, approver, status, code) in [

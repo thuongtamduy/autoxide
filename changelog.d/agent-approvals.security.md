@@ -26,8 +26,8 @@
   they approved it, like every other command.
 - `POST /api/v1/auth/support-grants` sent by an AI agent answers 403 `kernel.approval_too_narrow` when only the approver lacks what
   the role holds; 422 (`exceeds_own`) stays the answer when the agent lacks it.
-- Inviting people and setting a tenant's guardrail for a child tenant are approved by someone
-  of that tenant. A file is handled by an agent when its owner approved, or someone who may handle it with
+- Inviting people is approved by someone of that tenant. A file is handled by an agent when its owner approved, or someone
+  who may handle it with
   `files.manage`.
 - `invited_by` of an invitation an AI agent sent is the person who approved it: their permissions count again when it is
   accepted.

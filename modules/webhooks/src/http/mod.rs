@@ -117,8 +117,8 @@ pub(crate) struct LastDelivery {
     id: Uuid,
     #[schema(example = "auth.user_created")]
     event_name: String,
-    /// `pending` (sending or waiting for a retry), `succeeded`, `failed` (gave up) or `sandboxed`
-    /// (kept in the sandbox message box) — the same values as a delivery's `status`.
+    /// `pending` (sending or waiting for a retry), `succeeded` or `failed` (gave up)
+    /// — the same values as a delivery's `status`.
     #[schema(example = "succeeded")]
     status: String,
     /// HTTP status the endpoint answered with, on the last attempt; `null` when it did not answer.
@@ -300,7 +300,7 @@ fn event_type_page(
 pub(crate) struct EventExampleResponse {
     #[schema(example = "auth.user_created")]
     name: String,
-    /// A body exactly as an endpoint receives it for this event (`type`, `timestamp`, `sandbox`, `data`), with
+    /// A body exactly as an endpoint receives it for this event (`type`, `timestamp`, `data`), with
     /// `data.payload` filled from the event's payload schema (example values, every field present). Not signed.
     #[schema(value_type = Object)]
     body: serde_json::Value,

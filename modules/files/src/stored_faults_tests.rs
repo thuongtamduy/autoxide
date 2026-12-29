@@ -98,7 +98,6 @@ async fn don_het_moi_trang_va_moi_thu_cua_file() {
                 hidden: None,
                 kept: (index < 120).then_some(true),
                 borrowed: None,
-                lent_elsewhere: None,
                 stored_key: None,
             });
         }
@@ -444,7 +443,7 @@ async fn don_dung_luc_goi_lai() {
     .unwrap();
 }
 
-/// hai file cùng khoá trên bản ghi dùng chung (sau một lượt gộp), cả hai quá hạn: gọi lại phải lưu file mới.
+/// hai file cùng khoá trên bản ghi dùng chung (dữ liệu từ bản 0.9), cả hai quá hạn: gọi lại phải lưu file mới.
 #[tokio::test]
 async fn hai_file_cung_khoa_deu_qua_han() {
     TestDatabase::run(async |test| {
@@ -472,28 +471,28 @@ async fn hai_file_cung_khoa_deu_qua_han() {
     .unwrap();
 }
 
-/// khách đã gộp đi / đã xoá (context mở từ sổ): `store` không được nói đã lưu.
+/// khách đang tạo dở / đã xoá (context mở từ sổ): `store` không được nói đã lưu.
 #[tokio::test]
 async fn khach_khong_con() {
-    use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+    use autoxide_kernel::unstable::tenancy::TenantStatus;
     TestDatabase::run(async |test| {
         let fx = Fixture::new(test).await;
         let mut seen = Vec::new();
-        for status in [TenantStatus::Merged, TenantStatus::Deleted, TenantStatus::Suspended] {
+        for status in [TenantStatus::Provisioning, TenantStatus::Deleted, TenantStatus::Suspended] {
             let tenant = TenantContext::new(
                 TenantId::from_uuid(Uuid::now_v7()),
                 "gone",
                 "Gone",
                 status,
-                MAIN_PLACEMENT,
                 fx.database.clone(),
             );
             let stored =
                 fx.blog.store(&tenant, Actor::system(), &article("1"), text("k", "x")).await;
             seen.push((status, stored.map(|_| ()).map_err(|error| error.code().to_owned())));
         }
-        let gone = || Err("tenant_not_found".to_owned());
-        assert_eq!([&seen[0].1, &seen[1].1, &seen[2].1], [&gone(), &gone(), &Ok(())]);
+        let refused = |code: &str| Err(code.to_owned());
+        let expected = [refused("tenant_maintenance"), refused("tenant_not_found"), Ok(())];
+        assert_eq!(seen.into_iter().map(|(_, stored)| stored).collect::<Vec<_>>(), expected);
     })
     .await
     .unwrap();

@@ -1,6 +1,6 @@
 //! The cleanup of a tenant's exports, `kernel.clean_export_files`: one job per tenant that has exported, queued with its
 //! first export. It deletes the runs past `expires_at` with their files, then the files no run wants (an attempt cut off
-//! while it wrote, runs dropped when the tenant was split); then it puts itself off until the next expiry, a day at most.
+//! while it wrote); then it puts itself off until the next expiry, a day at most.
 
 use std::collections::HashSet;
 

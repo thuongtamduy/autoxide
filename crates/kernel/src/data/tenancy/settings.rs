@@ -39,7 +39,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use zeroize::Zeroizing;
 
-use super::{DatabaseRegistry, TenantContext, TenantId, TenantStatus};
+use super::{DatabaseRegistry, TenantContext, TenantId};
 use crate::access::{Permission, Principal, Risk};
 use crate::db::{Queries as _, TenantKey};
 use crate::error::{Error, FieldError};
@@ -726,7 +726,7 @@ mod rest;
 mod stale;
 pub(crate) mod system;
 mod tools;
-pub(crate) use catalog::{Catalog, copy_plain, declaration_problems};
+pub(crate) use catalog::{Catalog, declaration_problems};
 pub(crate) use changed::SETTING_CHANGED;
 pub use changed::SettingChanged;
 pub use guard::{ProposedSetting, SettingGuard};

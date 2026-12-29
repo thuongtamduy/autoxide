@@ -12,7 +12,6 @@ impl Invitations {
         &self,
         read: &TenantTx,
         tenant: &TenantContext,
-        rail: &crate::guardrail::Allowed,
         invitation: &Invitation,
         accepter: Option<Uuid>,
     ) -> Result<(), Error> {
@@ -32,23 +31,14 @@ impl Invitations {
         if user.disabled_at.is_some() || user.realm != Realm::Staff {
             return Err(refused());
         }
-        // Rào quyền của khách cấp trên áp như với phiên của người mời: rào đặt sau lúc mời vẫn chặn lần nhận.
-        let actor = actor.within(rail.as_deref(), self.roles.catalog());
         let target = OrgTarget::unowned(OrgId::from_uuid(invitation.org_id));
         if actor.check(read, &INVITATIONS_MANAGE, target).await? != Decision::Allow {
             return Err(refused());
         }
         let roles: BTreeSet<Uuid> = invitation.roles().into_iter().collect();
-        let problems = crate::role::grant_problems(
-            read,
-            tenant,
-            self.roles.catalog(),
-            &actor,
-            "",
-            invitation.org_id,
-            &roles,
-        )
-        .await?;
+        let problems =
+            crate::role::grant_problems(read, tenant, &actor, "", invitation.org_id, &roles)
+                .await?;
         if !problems.is_empty() {
             tracing::info!(invitation_id = %invitation.id, "invitation refused: inviter lost rights");
             return Err(refused());
@@ -68,8 +58,6 @@ impl Invitations {
     ) -> Result<Accepted, Error> {
         let Accepting { raw, new_account, user_id, pass } = account;
         let id = invitation.id;
-        // Rào của khách đọc TRƯỚC transaction ghi (database nền tảng, kết nối khác): không giữ khoá trong lúc chờ nó.
-        let rail = self.guardrails.allowed(tenant.id()).await?;
         let transaction = tenant.db().begin_write().await?;
         // Token form chống spam dùng một lần, giữ trong CÙNG transaction: lệnh hỏng thì token còn dùng lại được.
         if !pass.claim_in(&transaction).await? {
@@ -87,7 +75,7 @@ impl Invitations {
         }
         let accepter = new_account.is_none().then_some(user_id);
         if let Err(error) =
-            self.inviter_still_covers(&transaction, &tenant, &rail, invitation, accepter).await
+            self.inviter_still_covers(&transaction, &tenant, invitation, accepter).await
         {
             transaction.rollback().await?;
             return Err(error);

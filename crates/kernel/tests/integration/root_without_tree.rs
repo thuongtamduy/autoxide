@@ -13,7 +13,7 @@ use autoxide_kernel::access::{Decision, Grant, OrgTarget, Permission, Principal,
 use autoxide_kernel::db::{Queries as _, Record, TenantKey};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId, root_of};
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, TenantStatus};
 use autoxide_testkit::{TestApp, TestDatabase, register_tenant_tables};
 use uuid::Uuid;
 
@@ -44,7 +44,6 @@ async fn subtree_o_goc_phu_goc_khi_chua_dung_cay() {
             "default".to_owned(),
             "Default".to_owned(),
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             database.clone(),
         );
         let root = root_of(DEFAULT_TENANT);

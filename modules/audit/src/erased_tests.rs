@@ -450,7 +450,7 @@ async fn khach_khong_co_dong_audit_bo_khoa_ngay_khi_xoa() {
         let a = app.tenant("a").await.unwrap();
         let id = a.id().as_uuid();
         settle(&app).await;
-        // Bỏ mọi dòng (như khách đã gộp đi): chỉ còn đầu chuỗi và khoá chuỗi.
+        // Bỏ mọi dòng (như khách bản 0.9 đã gộp đi): chỉ còn đầu chuỗi và khoá chuỗi.
         let write = all_tenants(app.database()).begin_write().await.unwrap();
         // tenant-scope: test xoá dòng audit của một khách nêu rõ.
         write

@@ -144,9 +144,6 @@ async fn tool_quan_tri_tu_choi_khi_thieu_permission() {
             ("auth.list_all_api_keys", json!({})),
             ("auth.revoke_any_api_key", id.clone()),
             ("auth.delete_service_account", id.clone()),
-            ("auth.list_guardrails", json!({})),
-            ("auth.list_child_tenants", json!({})),
-            ("auth.revoke_delegation", id.clone()),
             ("auth.resend_invitation", id.clone()),
             ("auth.list_role_activations", json!({})),
             ("auth.mark_emergency_account", id.clone()),
@@ -289,7 +286,6 @@ async fn tool_quan_tri_khong_tac_dong_len_nguoi_quyen_cao_hon_hay_khach_khac() {
             "shop-b",
             "Shop B",
             autoxide_kernel::unstable::tenancy::TenantStatus::Active,
-            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
             services.database.clone(),
         );
         let theirs = NewUser { email: "x@example.com".into(), name: "X".into(), password: None };

@@ -1,6 +1,7 @@
 // Nâng cấp từ bản còn gói (0.9.x): từ chối khi gói đang áp cho khách giữ lại module hay tính năng (không đổi gì), đổi mức
 // của gói sang hạn mức mà khách nào chịu mức nào vẫn đúng như cũ (chỗ không biết mức cũ thì cũng từ chối), và lùi lại không gỡ hạn mức nào. Cả SQLite và Postgres.
 
+use super::super::MAIN_PLACEMENT;
 use super::*;
 use crate::database::Database;
 use crate::migration::{Migrator, ModuleMigrations};
@@ -20,11 +21,24 @@ async fn connect(test: &TestDatabase) -> Database {
     Database::connect(&config.database).await.unwrap()
 }
 
-// Database của bản 0.9.1, chưa có `m0014`.
+// Database của bản 0.9.1: chưa có `m0014` và mọi migration sau nó.
 async fn before(test: &TestDatabase) -> (Database, Migrator) {
     let (database, migrator) = (connect(test).await, migrator());
-    migrator.up_where(&database, &|_: &str, name: &str| name != NAME).await.unwrap();
+    let released: Vec<&str> = crate::ops::builtin::migrations()
+        .iter()
+        .map(|migration| migration.name())
+        .take_while(|name| *name != NAME)
+        .collect();
+    migrator.up_where(&database, &|_: &str, name: &str| released.contains(&name)).await.unwrap();
     (database, migrator)
+}
+
+// Lùi về 0.9.1: `m0014` và mọi migration sau nó.
+async fn back(database: &Database, migrator: &Migrator) {
+    let migrations = crate::ops::builtin::migrations();
+    let first = migrations.iter().position(|migration| migration.name() == NAME).unwrap();
+    let steps = u32::try_from(migrations.len() - first).unwrap();
+    migrator.down(database, "kernel", steps).await.unwrap();
 }
 
 // Một câu ghi: chữ SQL và giá trị theo tên (`:at` luôn có sẵn).
@@ -75,14 +89,14 @@ fn id(n: u128) -> Uuid {
     Uuid::from_u128(n)
 }
 
-// Khách `n`, trạng thái `status`; `copies`: khách gốc của sandbox.
-fn tenant(n: u128, status: &str, copies: Option<u128>) -> Write {
+// Khách `n`, trạng thái `status`, ở database chung.
+fn tenant(n: u128, status: &str) -> Write {
     Write {
         sql: "INSERT INTO kernel_tenants \
-              (id, slug, name, status, placement_id, sandbox_of, created_at, updated_at) \
-              VALUES (:id, :slug, 'T', :status, :placement, :copies, :at, :at)"
+              (id, slug, name, status, placement_id, created_at, updated_at) \
+              VALUES (:id, :slug, 'T', :status, :placement, :at, :at)"
             .to_owned(),
-        ids: vec![("id", Some(id(n))), ("placement", Some(id(900))), ("copies", copies.map(id))],
+        ids: vec![("id", Some(id(n))), ("placement", Some(MAIN_PLACEMENT))],
         texts: vec![("slug", format!("t{n}")), ("status", status.to_owned())],
         flag: None,
     }
@@ -154,13 +168,12 @@ async fn doi_muc_cua_goi_sang_han_muc() {
         sql(
             &database,
             [
-                tenant(1, "active", None),
-                tenant(2, "active", None),
-                tenant(3, "suspended", None),
-                tenant(4, "active", None),
-                tenant(5, "deleted", None),
-                tenant(6, "merged", None),
-                tenant(7, "active", Some(6)),
+                tenant(1, "active"),
+                tenant(2, "active"),
+                tenant(3, "suspended"),
+                tenant(4, "active"),
+                tenant(5, "deleted"),
+                tenant(6, "merged"),
                 old_plan(50, true, ALL, r#"{"auth.members": 5, "organizations.units.team": 7}"#),
                 old_plan(51, false, ALL, r#"{"auth.members": 3, "notes.notes": 0}"#),
                 // Không khách nào phục vụ được ở gói này: nó giữ lại module cũng không cản nâng cấp.
@@ -169,7 +182,8 @@ async fn doi_muc_cua_goi_sang_han_muc() {
                 assign(2, 50, r#"{"organizations.units.team": null}"#),
                 assign(3, 50, "{}"),
                 assign(5, 52, "{}"),
-                assign(6, 51, "{}"),
+                // Đã gộp: không phục vụ lại, nên không mang mức sang, và gói thiếu module của nó không cản.
+                assign(6, 52, "{}"),
             ],
         )
         .await;
@@ -186,17 +200,12 @@ async fn doi_muc_cua_goi_sang_han_muc() {
                 json(r#"{"auth.members": 3, "organizations.units.team": null, "notes.notes": 9}"#),
             ),
             (id(2), json(r#"{"organizations.units.team": null}"#)),
-            // Đã gộp, nhưng sandbox còn sống của nó (7) theo mức của nó.
-            (
-                id(6),
-                json(r#"{"auth.members": 3, "organizations.units.team": null, "notes.notes": 0}"#),
-            ),
         ];
         expected.sort_by_key(|(id, _)| *id);
         assert_eq!(levels(&database).await, expected);
 
         // Lùi lại: một gói đủ mọi module mang mức mặc định, khách có mức riêng ở gói đó với mức riêng.
-        migrator.down(&database, "kernel", 1).await.unwrap();
+        back(&database, &migrator).await;
         let plans: Vec<(bool, String, String, String)> =
             rows(&database, "SELECT is_default, modules, features, limits FROM kernel_plans").await;
         let [(is_default, modules, features, limits)] = plans.as_slice() else {
@@ -216,7 +225,7 @@ async fn doi_muc_cua_goi_sang_han_muc() {
         let own: Vec<_> =
             expected.iter().filter(|(id, _)| *id != DEFAULT_TENANT.as_uuid()).cloned().collect();
         assert_eq!(assigned, own);
-        // Lên lại từ bản vừa lùi: đúng mức cũ (gói 6 đã gộp vẫn giữ cho sandbox).
+        // Lên lại từ bản vừa lùi: đúng mức cũ.
         migrator.up(&database).await.unwrap();
         assert_eq!(levels(&database).await, expected);
         database.close().await.unwrap();
@@ -229,11 +238,11 @@ async fn doi_muc_cua_goi_sang_han_muc() {
 async fn khong_co_goi_thi_khong_co_muc() {
     TestDatabase::run(async |test| {
         let (database, migrator) = before(test).await;
-        sql(&database, [tenant(1, "active", None)]).await;
+        sql(&database, [tenant(1, "active")]).await;
         migrator.up(&database).await.unwrap();
         assert_eq!(levels(&database).await, []);
         sql(&database, [job(1, "kernel.usage_upkeep"), job(2, "kernel.other")]).await;
-        migrator.down(&database, "kernel", 1).await.unwrap();
+        back(&database, &migrator).await;
         let plans: Vec<(i64,)> = rows(&database, "SELECT COUNT(*) FROM kernel_plans").await;
         assert_eq!(plans, [(0,)]);
         // Lùi cũng dọn job của bản mới, kể cả khi không có mức nào.
@@ -253,9 +262,8 @@ async fn tu_choi_khi_goi_giu_lai_module_hay_tinh_nang() {
         sql(
             &database,
             [
-                tenant(1, "active", None),
-                tenant(2, "active", Some(1)),
-                tenant(3, "active", None),
+                tenant(1, "active"),
+                tenant(3, "active"),
                 old_plan(50, true, ["[\"*\"]", "[\"auth.scim\"]"], "{}"),
                 old_plan(51, false, ["[\"notes\"]", "[\"*\"]"], r#"{"auth.members": 3}"#),
                 assign(1, 51, "{}"),
@@ -265,7 +273,7 @@ async fn tu_choi_khi_goi_giu_lai_module_hay_tinh_nang() {
         let refuse = async |codes: &[&str], not: &[&str]| {
             let error = migrator.up(&database).await.unwrap_err();
             let text = format!("{error}");
-            assert!(text.contains("kernel.plans_withhold_modules"), "{text}");
+            assert!(text.contains("plans keep modules or features from tenants"), "{text}");
             for code in codes {
                 assert!(text.contains(code), "{text}");
             }
@@ -281,8 +289,8 @@ async fn tu_choi_khi_goi_giu_lai_module_hay_tinh_nang() {
         sql(&database, ["UPDATE kernel_tenants SET status = 'deleted' WHERE slug = 't3'".into()])
             .await;
         refuse(&["plan51"], &["plan50"]).await;
-        // Khách 1 đã gộp, nhưng sandbox của nó vẫn theo gói của nó.
-        sql(&database, ["UPDATE kernel_tenants SET status = 'merged' WHERE slug = 't1'".into()])
+        // Khách tạm khoá mở lại được, nên gói của nó vẫn tính.
+        sql(&database, ["UPDATE kernel_tenants SET status = 'suspended' WHERE slug = 't1'".into()])
             .await;
         refuse(&["plan51"], &["plan50"]).await;
         sql(
@@ -332,10 +340,6 @@ fn wanted(levels: &[(&str, Option<i64>)]) -> Levels {
     levels.iter().map(|(key, level)| ((*key).to_owned(), *level)).collect()
 }
 
-fn sandbox(n: u128) -> Write {
-    format!("UPDATE kernel_tenants SET kind = 'sandbox' WHERE slug = 't{n}'").as_str().into()
-}
-
 // Hạn mức có mặc định của máy chủ: "không đặt" khác "không giới hạn". Mức nằm ở cấu hình
 // hay của module ở repo riêng: migration không biết nên từ chối, nêu gói và khoá; đặt mức rõ ràng thì chạy.
 #[tokio::test]
@@ -347,8 +351,8 @@ async fn khong_go_muc_mac_dinh_cua_may_chu() {
         sql(
             &database,
             [
-                tenant(1, "active", None),
-                tenant(2, "active", None),
+                tenant(1, "active"),
+                tenant(2, "active"),
                 old_plan(50, true, ALL, default),
                 old_plan(51, false, ALL, r#"{"auth.members": 5}"#),
                 // Gói không khách nào dùng: không cản.
@@ -359,7 +363,7 @@ async fn khong_go_muc_mac_dinh_cua_may_chu() {
         )
         .await;
         let text = migrator.up(&database).await.unwrap_err().to_string();
-        assert!(text.contains("kernel.plan_limits_unclear"), "{text}");
+        assert!(text.contains("plans have no level for a limit the default plan has"), "{text}");
         for key in ["kernel.api_rate_per_minute", "mail.rate_per_hour", "shop.orders", "auth.membership"] {
             assert!(text.contains(&format!("plan51: {key}")), "{key}: {text}");
         }
@@ -401,83 +405,26 @@ async fn khong_go_muc_mac_dinh_cua_may_chu() {
     .unwrap();
 }
 
-// Sandbox có gói riêng giữ đúng mức của gói đó, không rơi về mức của khách gốc, kể cả khi không còn mức riêng nào để ghi.
+// Việc của gói và việc của khách còn dở cùng cản: một lỗi nêu hết, không phải sửa một thứ rồi mới biết thứ kế.
 #[tokio::test]
-async fn sandbox_co_goi_rieng_khong_theo_khach_goc() {
+async fn mot_loi_neu_ca_goi_lan_khach_con_do() {
     TestDatabase::run(async |test| {
         let (database, migrator) = before(test).await;
         sql(
             &database,
             [
-                tenant(1, "active", None),
-                tenant(2, "active", Some(1)),
-                tenant(3, "active", Some(1)),
-                sandbox(2),
-                sandbox(3),
-                old_plan(50, true, ALL, r#"{"auth.members": 2}"#),
-                old_plan(51, false, ALL, r#"{"auth.members": 100}"#),
-                assign(1, 51, "{}"),
-                assign(2, 50, "{}"),
+                tenant(1, "active"),
+                tenant(2, "moving"),
+                old_plan(50, true, ["[\"notes\"]", "[\"*\"]"], "{}"),
             ],
         )
         .await;
-        migrator.up(&database).await.unwrap();
-        assert_eq!(applied(&database, 1).await, wanted(&[("auth.members", Some(100))]));
-        assert_eq!(applied(&database, 2).await, wanted(&[("auth.members", Some(2))]));
-        // Không có gói riêng: theo khách gốc.
-        assert_eq!(applied(&database, 3).await, wanted(&[("auth.members", Some(100))]));
-        database.close().await.unwrap();
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
-async fn sandbox_o_goi_khong_muc_khong_theo_khach_goc() {
-    TestDatabase::run(async |test| {
-        let (database, migrator) = before(test).await;
-        sql(
-            &database,
-            [
-                tenant(1, "active", None),
-                tenant(2, "active", Some(1)),
-                sandbox(2),
-                old_plan(51, false, ALL, r#"{"auth.members": 3}"#),
-                old_plan(52, false, ALL, "{}"),
-                assign(1, 51, "{}"),
-                assign(2, 52, "{}"),
-            ],
-        )
-        .await;
-        migrator.up(&database).await.unwrap();
-        assert_eq!(applied(&database, 1).await, wanted(&[("auth.members", Some(3))]));
-        assert_eq!(applied(&database, 2).await, wanted(&[]));
-        database.close().await.unwrap();
-    })
-    .await
-    .unwrap();
-}
-
-// Khách gốc đã gộp mà sandbox còn sống có gói riêng: gói của khách gốc không áp cho ai, thiếu mức cũng không cản.
-#[tokio::test]
-async fn goi_cua_khach_goc_da_gop_khong_can_khi_sandbox_co_goi_rieng() {
-    TestDatabase::run(async |test| {
-        let (database, migrator) = before(test).await;
-        sql(
-            &database,
-            [
-                tenant(1, "merged", None),
-                tenant(2, "active", Some(1)),
-                sandbox(2),
-                old_plan(50, true, ALL, r#"{"mail.rate_per_hour": 5}"#),
-                old_plan(51, false, ALL, "{}"),
-                assign(1, 51, "{}"),
-                assign(2, 50, "{}"),
-            ],
-        )
-        .await;
-        migrator.up(&database).await.unwrap();
-        assert_eq!(applied(&database, 2).await, wanted(&[("mail.rate_per_hour", Some(5))]));
+        let text = migrator.up(&database).await.unwrap_err().to_string();
+        for part in ["tenant `t2` is still `moving`", "plan50", "go back to version 0.9"] {
+            assert!(text.contains(part), "{part}: {text}");
+        }
+        let plans: Vec<(i64,)> = rows(&database, "SELECT COUNT(*) FROM kernel_plans").await;
+        assert_eq!(plans, [(1,)]);
         database.close().await.unwrap();
     })
     .await

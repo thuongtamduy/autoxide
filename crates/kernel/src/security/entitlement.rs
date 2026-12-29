@@ -234,15 +234,6 @@ pub trait Entitlements: Send + Sync {
         reference: &str,
     ) -> Result<(), Error>;
 
-    /// Sets the usage of every counted limit of `tenant` back to the count of the modules' own records (their
-    /// [`UsageCounter`]s; slots still held are kept). The kernel calls it once a split or merge has moved records
-    /// between tenants without the modules' `reserve` / `release`. Default: nothing (a provider without a usage
-    /// ledger).
-    async fn recount(&self, tenant: TenantId) -> Result<(), Error> {
-        let _ = tenant;
-        Ok(())
-    }
-
     /// Tenants that have used 80% or more of a limit (the `near_limit` filter). Default: none.
     async fn tenants_near_limit(&self) -> Result<Vec<TenantId>, Error> {
         Ok(Vec::new())
@@ -478,14 +469,6 @@ impl EntitlementsHandle {
     ) -> Result<(), Error> {
         match self.provider_for(tenant)? {
             Some(provider) => provider.confirm(tenant, limit, reference).await,
-            None => Ok(()),
-        }
-    }
-
-    /// See [`Entitlements::recount`]; with no provider it is `Ok`.
-    pub async fn recount(&self, tenant: TenantId) -> Result<(), Error> {
-        match self.provider_for(tenant)? {
-            Some(provider) => provider.recount(tenant).await,
             None => Ok(()),
         }
     }

@@ -73,7 +73,7 @@ impl Module for Shop {
 /// `<id>`, cùng quyền); `operator:<id>` (nhân sự nền tảng đang vào khách `<id>`).
 struct FakeAuthenticator;
 
-const ALL: [&str; 3] = ["kernel.tenants.read", "kernel.tenants.manage", "kernel.placements.read"];
+const ALL: [&str; 2] = ["kernel.tenants.read", "kernel.tenants.manage"];
 
 #[async_trait::async_trait]
 impl Authenticator for FakeAuthenticator {
@@ -119,11 +119,8 @@ async fn setup(test: &TestDatabase, mode: TenancyMode) -> Setup {
             .0;
     let database = Database::connect(&config.database).await.unwrap();
     modules.migrator().unwrap().up(&database).await.unwrap();
-    let registry = autoxide_kernel::host::tenancy::registry(
-        database.clone(),
-        config.database,
-        TenancyConfig::with_mode(mode),
-    );
+    let registry =
+        autoxide_kernel::host::tenancy::registry(database.clone(), TenancyConfig::with_mode(mode));
     modules.start_in(&registry).unwrap();
     let admin = modules.api::<TenantAdmin>().unwrap();
     let extras = autoxide_kernel::unstable::http::Extras::default()
@@ -185,7 +182,7 @@ async fn tao_khach_goi_seed_cua_moi_module_va_chay_lai_duoc() {
         assert_eq!(setup.seed.runs.load(Ordering::SeqCst), 3);
         assert_eq!(setup.registry.tenant_by_slug("acme").await.unwrap().id().as_uuid(), ready.id);
 
-        // Qua REST: tạo (201 + Location), trùng slug, placement không có.
+        // Qua REST: tạo (201 + Location), trùng slug.
         let (status, body) = call(
             &setup.app,
             Method::POST,
@@ -196,7 +193,6 @@ async fn tao_khach_goi_seed_cua_moi_module_va_chay_lai_duoc() {
         .await;
         assert_eq!(status, StatusCode::CREATED, "{body}");
         assert_eq!(body["data"]["status"], "active");
-        assert_eq!(body["data"]["placement"], "main");
         // `Location` là đường dẫn đầy đủ, có tiền tố `/api/v1` (giao diện báo thiếu ngày 16/11/2026).
         let request = Request::builder()
             .method(Method::POST)
@@ -220,18 +216,6 @@ async fn tao_khach_goi_seed_cua_moi_module_va_chay_lai_duoc() {
         assert_eq!(
             (status, body["code"].as_str()),
             (StatusCode::CONFLICT, Some("tenant_slug_taken"))
-        );
-        let (status, body) = call(
-            &setup.app,
-            Method::POST,
-            "/api/v1/kernel/tenants",
-            "platform",
-            Some(json!({"slug": "gamma", "name": "G", "placement": "nowhere"})),
-        )
-        .await;
-        assert_eq!(
-            (status, body["code"].as_str()),
-            (StatusCode::NOT_FOUND, Some("tenant_placement_not_found"))
         );
         let (status, body) = call(
             &setup.app,
@@ -270,7 +254,6 @@ async fn admin_khach_thuong_khong_quan_ly_duoc_khach_khac() {
                 "/api/v1/kernel/tenants".to_owned(),
                 Some(json!({"slug": "x", "name": "X"})),
             ),
-            (Method::GET, "/api/v1/kernel/placements".to_owned(), None),
         ] {
             let (status, body) = call(&setup.app, method, &path, &token, body).await;
             assert_eq!(

@@ -177,22 +177,3 @@ fn ban_chup_giu_dau_qua_mcp() {
     assert!(restored.clone().only(["notes.read"]).snapshot().restore().via_mcp());
     assert_eq!(restored.actor_kind(), ActorKind::Human, "loại bên gọi không đổi");
 }
-
-#[test]
-fn ban_chup_giu_ly_do_ngoai_rao() {
-    let catalog = PermissionCatalog::new(vec![("notes", vec![READ, WRITE])]).unwrap();
-    let allowed = BTreeSet::from(["notes.read".to_owned()]);
-    let principal =
-        Principal::with_all_permissions(Uuid::now_v7()).within(Some(&allowed), &catalog);
-    assert!(principal.outside_guardrail("notes.write"));
-    let json = serde_json::to_value(principal.snapshot()).unwrap();
-    let restored = serde_json::from_value::<PrincipalSnapshot>(json.clone()).unwrap().restore();
-    assert!(restored.outside_guardrail("notes.write"), "lý do ngoài rào còn sau khi khôi phục");
-    assert!(!restored.allows("notes.write"));
-    // Snapshot cũ (chưa có trường này): tên bị cắt khôi phục thành cấm của role, vẫn không có quyền.
-    let mut old = json;
-    old.as_object_mut().unwrap().remove("outside_guardrail");
-    let restored = serde_json::from_value::<PrincipalSnapshot>(old).unwrap().restore();
-    assert!(!restored.outside_guardrail("notes.write"));
-    assert!(!restored.allows("notes.write"));
-}

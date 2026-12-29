@@ -104,7 +104,7 @@ impl SupportService {
     }
 
     /// Chủ khách đổi chế độ: `auth.support_access.manage` ở nút gốc, bằng phiên đăng nhập của chính người trong khách
-    /// (không qua lần cấp hỗ trợ, uỷ quyền hay "vào khách" của nhân sự nền tảng), vừa xác nhận lại danh tính.
+    /// (không qua lần cấp hỗ trợ hay "vào khách" của nhân sự nền tảng), vừa xác nhận lại danh tính.
     /// Sang `disabled`: thu hồi ngay mọi lần cấp `support` còn hạn và huỷ yêu cầu vào đang chờ của khách.
     pub(crate) async fn set_mode(
         &self,

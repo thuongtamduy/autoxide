@@ -1,24 +1,19 @@
 //! A schedule for each tenant (`Schedule::for_each_tenant`): how one turn becomes one job per tenant.
 //!
-//! The worker puts ONE job of the whole control database on the queue when a turn starts (`worker/upkeep.rs`), of the
+//! The worker puts ONE job of the whole database on the queue when a turn starts (`worker/upkeep.rs`), of the
 //! schedule's own kind, whose payload names a page of the tenant register instead of the schedule's payload
 //! ([`Page`]). `run_job` tells such a job by its payload ([`runner_key`]) and never hands it to a module: [`EachTenant`]
-//! queues the next page, then puts one job on the queue of each tenant of its page, in short transactions on the
-//! tenants' databases.
+//! queues the next page, then puts one job on the queue of each tenant of its page, in short transactions.
 //!
 //! - **One job per tenant and turn**: the unique key `schedule:<name>:<turn>` in the tenant's own rows. Running a page
-//!   again (a crash, two workers, a retry) adds nothing, and a tenant moved to another database takes the row along.
-//! - **Nobody is missed**: the pages walk the register of the control database once, whatever database the tenants are
-//!   on, so a tenant that moves meanwhile is seen exactly once, with the placement it has then. A tenant that cannot take
-//!   the job now (moving, in maintenance, being provisioned, its database down) makes the page put itself off and look
-//!   again, until the turn ends.
+//!   again (a crash, two workers, a retry) adds nothing.
+//! - **Nobody is missed**: the pages walk the register of tenants once. A tenant that cannot take the job now (being
+//!   provisioned) makes the page put itself off and look again, until the turn ends.
 //! - **The latest turn only**: a page that runs after the next turn started does nothing, and neither does a tenant's job
 //!   that runs for the first time then ([`is_over`]).
 
-use std::collections::{BTreeMap, HashSet};
-use std::time::{Duration, Instant};
+use std::collections::HashSet;
 
-use futures_util::future::join_all;
 use jiff::SignedDuration;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -31,11 +26,8 @@ use super::{
 };
 use crate::db::Queries as _;
 use crate::error::Error;
-use crate::tenancy::admin::{PlacementRow, TenantRow, plane};
-use crate::tenancy::{
-    DatabaseRegistry, MAIN_PLACEMENT, NO_TENANT, PlacementId, SchemaState, TenancyMode, TenantId,
-    TenantStatus,
-};
+use crate::tenancy::admin::{TenantRow, plane};
+use crate::tenancy::{DatabaseRegistry, NO_TENANT, TenancyMode, TenantId, TenantStatus};
 use crate::time::Timestamp;
 
 /// Tenants per page: one job, and at most this many inserts in one transaction.
@@ -48,17 +40,9 @@ const LOOK_AGAIN: SignedDuration = SignedDuration::from_mins(5);
 /// after this long.
 const OTHER_SERVER: SignedDuration = SignedDuration::from_mins(1);
 
-/// Placements written to at once.
-const AT_ONCE: usize = 8;
-/// Tenants written in one transaction: what was written stays when a later one runs out of time.
+/// Tenants written in one transaction: other writers get their turn in between, and what was written stays when a later
+/// one fails.
 const PER_TRANSACTION: usize = 25;
-/// One transaction has this long on top of the wait for a database connection (`AUTOXIDE_DATABASE_WAIT_SECONDS`, of which
-/// at most [`LONGEST_WAIT`] counts).
-const WRITE_LIMIT: Duration = Duration::from_secs(10);
-const LONGEST_WAIT: Duration = Duration::from_secs(50);
-/// After this long the placements not reached yet wait for the next look, so that the page ends within the time a job has.
-const PAGE_BUDGET: Duration = Duration::from_secs(90);
-
 /// The only field of a page's payload, and the key of [`EachTenant`] among the worker's runners: no job kind has this
 /// form.
 pub(crate) const EACH_TENANT: &str = "$each_tenant";
@@ -157,7 +141,6 @@ impl JobHandler for EachTenant {
 struct Listed {
     id: TenantId,
     status: Option<TenantStatus>,
-    placement: PlacementId,
 }
 
 impl EachTenant {
@@ -199,42 +182,21 @@ impl EachTenant {
                 .await?;
         }
         let mut waiting = 0;
-        // Gom theo placement: mỗi database một transaction ngắn.
-        let mut by_placement: BTreeMap<PlacementId, Vec<TenantId>> = BTreeMap::new();
+        let mut ready = Vec::new();
         for tenant in tenants {
             match tenant.status {
                 Some(TenantStatus::Active) => {}
-                Some(
-                    TenantStatus::Maintenance | TenantStatus::Moving | TenantStatus::Provisioning,
-                ) => {
+                Some(TenantStatus::Provisioning) => {
                     waiting += 1;
                     continue;
                 }
-                // Tạm khoá, đã xoá, đã gộp, bị bỏ dở (hay trạng thái lạ): bỏ qua lượt này.
+                // Tạm khoá, đã xoá, bị bỏ dở (hay trạng thái lạ): bỏ qua lượt này.
                 _ => continue,
             }
-            by_placement.entry(tenant.placement).or_default().push(tenant.id);
+            ready.push(tenant.id);
         }
-        let mut groups: Vec<(PlacementId, Vec<TenantId>)> = by_placement.into_iter().collect();
-        // Bắt đầu từ chỗ khác nhau mỗi lần: nhiều placement cùng treo thì không phải lúc nào cũng cùng những placement ấy
-        // hết lượt.
-        if !groups.is_empty() {
-            let start = usize::try_from(now.as_unix_seconds()).unwrap_or(0) % groups.len();
-            groups.rotate_left(start);
-        }
-        let begun = Instant::now();
-        for chunk in groups.chunks(AT_ONCE) {
-            if begun.elapsed() > PAGE_BUDGET {
-                waiting += chunk.iter().map(|(_, ids)| ids.len()).sum::<usize>();
-                continue;
-            }
-            // `join_all` chạy xen kẽ các future trên cùng task: placement treo chỉ tốn phần thời gian của nó.
-            let written = join_all(chunk.iter().map(|(placement, ids)| {
-                self.queue_placement(*placement, ids, (schedule, module), page, begun)
-            }))
-            .await;
-            let asked: usize = chunk.iter().map(|(_, ids)| ids.len()).sum();
-            waiting += asked - written.iter().sum::<usize>();
+        for some in ready.chunks(PER_TRANSACTION) {
+            waiting += some.len() - self.queue_for(some, (schedule, module), page).await?;
         }
         if waiting == 0 {
             return Ok(());
@@ -252,11 +214,7 @@ impl EachTenant {
     ) -> Result<Vec<Listed>, Error> {
         if self.registry.mode() == TenancyMode::Single {
             let tenant = self.registry.default_tenant();
-            return Ok(vec![Listed {
-                id: tenant.id(),
-                status: Some(tenant.status()),
-                placement: MAIN_PLACEMENT,
-            }]);
+            return Ok(vec![Listed { id: tenant.id(), status: Some(tenant.status()) }]);
         }
         // `read_latest`: trạng thái dẫn tới một lần ghi, không đọc bản sao trễ.
         let plane = plane(self.registry.control());
@@ -271,37 +229,20 @@ impl EachTenant {
             .map(|row| Listed {
                 id: TenantId::from_uuid(row.id),
                 status: TenantStatus::parse(&row.status),
-                placement: PlacementId::from_uuid(row.placement_id),
             })
             .collect())
     }
 
-    /// Of `ids`, those still `active` on `placement`, read just before writing there.
-    async fn still_there(
-        &self,
-        placement: PlacementId,
-        ids: &[TenantId],
-    ) -> Result<Vec<TenantId>, Error> {
+    /// Of `ids`, those still `active`, read just before writing.
+    async fn still_active(&self, ids: &[TenantId]) -> Result<Vec<TenantId>, Error> {
         if self.registry.mode() == TenancyMode::Single {
             return Ok(ids.to_vec());
         }
         let plane = plane(self.registry.control());
         let read = plane.read_latest();
-        if placement != MAIN_PLACEMENT {
-            // Placement chưa đủ migration: bảng job ở đó có thể chưa có, khách của nó cũng đang ngừng phục vụ.
-            let row = read
-                .find::<PlacementRow>()
-                .filter(PlacementRow::ID.eq(placement.as_uuid()))
-                .one()
-                .await?;
-            if row.is_none_or(|row| row.schema_state != SchemaState::Ready.as_str()) {
-                return Ok(Vec::new());
-            }
-        }
         let rows = read
             .find::<TenantRow>()
             .filter(TenantRow::ID.is_in(ids.iter().map(TenantId::as_uuid)))
-            .filter(TenantRow::PLACEMENT_ID.eq(placement.as_uuid()))
             .filter(TenantRow::STATUS.eq(TenantStatus::Active.as_str().to_owned()))
             .order_asc(TenantRow::ID)
             .all()
@@ -309,66 +250,23 @@ impl EachTenant {
         Ok(rows.into_iter().map(|row| TenantId::from_uuid(row.id)).collect())
     }
 
-    /// [`queue_on`](Self::queue_on) for the tenants `ids` of one placement, a few per transaction; stops at the first that
-    /// fails or takes too long (logged). Returns how many tenants need no other look.
-    async fn queue_placement(
+    /// Puts the job of the turn on the queue of each of `ids` that is still active; returns how many of them need no other
+    /// look.
+    async fn queue_for(
         &self,
-        placement: PlacementId,
-        ids: &[TenantId],
-        schedule: (&Schedule, &'static str),
-        page: &Page,
-        begun: Instant,
-    ) -> usize {
-        let wait = self.registry.control_config().map_or(LONGEST_WAIT, |config| config.wait);
-        let limit = std::cmp::min(wait, LONGEST_WAIT) + WRITE_LIMIT;
-        let mut done = 0;
-        for some in ids.chunks(PER_TRANSACTION) {
-            if begun.elapsed() > PAGE_BUDGET {
-                break;
-            }
-            let work = self.queue_on(placement, some, schedule, page);
-            let written = tokio::time::timeout(limit, work).await.unwrap_or_else(|_| {
-                Err(Error::internal("the placement's database did not answer in time"))
-            });
-            match written {
-                Ok(written) => done += written,
-                Err(error) => {
-                    tracing::warn!(
-                        placement_id = %placement,
-                        tenants = ids.len() - done,
-                        error = %error,
-                        "scheduled jobs of a placement's tenants wait"
-                    );
-                    break;
-                }
-            }
-        }
-        done
-    }
-
-    /// Puts the job of the turn on the queue of each of `ids` that is still active on `placement`; returns how many of
-    /// them need no other look.
-    async fn queue_on(
-        &self,
-        placement: PlacementId,
         ids: &[TenantId],
         (schedule, module): (&Schedule, &'static str),
         page: &Page,
     ) -> Result<usize, Error> {
-        // Vòng của worker vừa thấy placement này hỏng: khỏi chờ hết giờ mở kết nối cho từng placement hỏng.
-        if self.registry.is_failing(placement) {
-            return Ok(0);
-        }
-        let database = self.registry.placement_database(placement).await?;
-        // Module tắt: chỉ có bảng ở database nó từng chạy; nơi khác không có gì để dọn.
+        let database = self.registry.control();
+        // Module tắt chưa từng chạy ở đây: không có bảng, không có gì để dọn.
         if self.dormant.contains(module)
             && !crate::migration::has_table(database.write(), &table_name(module)).await?
         {
             return Ok(ids.len());
         }
-        // Đọc lại trạng thái SAU khi có kết nối và ngay trước khi ghi: lượt dời đặt `moving` rồi chờ (thời gian cache + một
-        // request) mới chép, nên job ghi trong khoảng đó vẫn được chép theo.
-        let there = self.still_there(placement, ids).await?;
+        // Đọc lại trạng thái SAU khi có kết nối và ngay trước khi ghi: chờ kết nối có thể lâu, khách có thể vừa bị tạm khoá hay xoá.
+        let there = self.still_active(ids).await?;
         if there.is_empty() {
             return Ok(0);
         }

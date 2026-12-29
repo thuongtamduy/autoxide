@@ -481,7 +481,6 @@ async fn tao_dong_thoi_khong_vuot_tran_cua_may_chu() {
             "other",
             "Other",
             autoxide_kernel::unstable::tenancy::TenantStatus::Active,
-            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
             setup.database.clone(),
         );
         // Người gọi luôn thuộc khách của lệnh (như phiên thật): người quản trị của khách thứ hai.

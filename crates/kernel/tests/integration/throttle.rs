@@ -18,7 +18,7 @@ use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::throttle::{Outcome, Throttle};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::module::Modules;
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
 
@@ -249,7 +249,6 @@ async fn moi_khach_dem_rieng() {
             "other",
             "Other",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             database.clone(),
         );
         let throttle = Throttle::new("demo", 1, Duration::from_secs(900)).unwrap();

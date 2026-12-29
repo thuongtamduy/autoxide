@@ -2,8 +2,7 @@
   `PUT /api/v1/kernel/tenants/{id}/limits` (both take `If-Match`; an AI agent's call waits for a person's approval), a
   tenant's own usage with `GET /api/v1/kernel/usage`; MCP tools `kernel.get_default_limits`, `kernel.set_default_limits`,
   `kernel.get_tenant_limits`, `kernel.set_tenant_limits`, `kernel.get_my_usage`; permissions `kernel.limits.read`,
-  `kernel.limits.manage`; event `kernel.limits_changed`. Every limit but `kernel.sandboxes` is kept and enforced as before. Guide:
-  `docs/guides/limits.md`.
+  `kernel.limits.manage`; event `kernel.limits_changed`. Limits are kept and enforced as before. Guide: `docs/guides/limits.md`.
 - The metrics of the usage ledger are named `kernel_usage_drift_total` and `kernel_usage_reconciled_total`;
   `entitlement_denials_total` counts limits only.
 - **Breaking (Rust):** a module no longer asks whether it, or another module, is on for a tenant. Replace

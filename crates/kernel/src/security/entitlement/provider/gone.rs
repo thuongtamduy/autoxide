@@ -1,11 +1,9 @@
-//! Tenants that are gone (`deleted`, `merged` into another tenant, or `abandoned`: set aside to be deleted, never
-//! serving again): their own levels and usage ledger are taken away, as erasing a tenant does in its own transaction.
-//! A merge leaves the rows behind (the tenant row stays as a tombstone); without this, the upkeep would keep
-//! reconciling and listing a tenant that no longer serves.
+//! Tenants that are gone (`deleted`, or `abandoned`: set aside to be deleted, never serving again): their own levels and
+//! usage ledger are taken away, as erasing a tenant does in its own transaction. Setting a tenant aside leaves the rows
+//! behind; without this, the upkeep would keep reconciling and listing a tenant that no longer serves.
 //!
-//! A gone tenant that still has a live sandbox keeps its rows until the sandbox is removed: the sandbox takes the
-//! levels of the tenant it copies, and forgetting them would leave the sandbox on the default levels alone. The status
-//! is read again under the lock of the tenant's row before deleting: a tenant reopened meanwhile keeps everything.
+//! The status is read again under the lock of the tenant's row before deleting: a tenant reopened meanwhile keeps
+//! everything.
 
 use std::collections::BTreeSet;
 
@@ -15,21 +13,10 @@ use super::{IN_CHUNK, LimitService};
 use crate::db::Queries as _;
 use crate::error::Error;
 use crate::tenancy::admin::TenantRow;
-use crate::tenancy::sandbox::entity::SandboxRow;
 use crate::tenancy::{TenantId, TenantStatus};
 
 /// Statuses of a tenant that no longer serves (the final statuses, [`TenantStatus::is_final`]).
-const GONE: [TenantStatus; 3] =
-    [TenantStatus::Deleted, TenantStatus::Merged, TenantStatus::Abandoned];
-
-/// Statuses of a sandbox that still exists (it may serve again).
-const LIVE: [TenantStatus; 5] = [
-    TenantStatus::Provisioning,
-    TenantStatus::Active,
-    TenantStatus::Suspended,
-    TenantStatus::Maintenance,
-    TenantStatus::Moving,
-];
+const GONE: [TenantStatus; 2] = [TenantStatus::Deleted, TenantStatus::Abandoned];
 
 impl LimitService {
     /// Takes away the levels and the usage ledger of every gone tenant that still has them; returns how many tenants.
@@ -63,23 +50,8 @@ impl LimitService {
                 .await?;
             gone.extend(rows.into_iter().map(|(id,)| TenantId::from_uuid(id)));
         }
-        // Khách đã đi mà còn sandbox sống: giữ mức tới khi sandbox bị xoá (sandbox chịu mức của khách gốc).
-        let mut kept: BTreeSet<TenantId> = BTreeSet::new();
-        for chunk in gone.chunks(IN_CHUNK) {
-            let rows = plane
-                .read_latest()
-                .find::<SandboxRow>()
-                .filter(
-                    SandboxRow::SANDBOX_OF.is_in(chunk.iter().map(|tenant| Some(tenant.as_uuid()))),
-                )
-                .filter(SandboxRow::STATUS.is_in(LIVE.map(|status| status.as_str().to_owned())))
-                .select((SandboxRow::SANDBOX_OF,))
-                .all()
-                .await?;
-            kept.extend(rows.into_iter().filter_map(|(origin,)| origin.map(TenantId::from_uuid)));
-        }
         let mut forgotten = 0;
-        for tenant in gone.into_iter().filter(|tenant| !kept.contains(tenant)) {
+        for tenant in gone {
             // Lỗi của một khách chỉ ghi log: các khách sau và các bước khác của lượt bảo trì vẫn chạy.
             match self.forget_tenant(tenant).await {
                 Ok(true) => forgotten += 1,

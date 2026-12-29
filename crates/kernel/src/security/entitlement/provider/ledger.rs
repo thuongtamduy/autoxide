@@ -432,7 +432,7 @@ impl LimitService {
         }
         let mut fixed = 0;
         for tenant in self.limited_tenants().await? {
-            // Lỗi của một khách (database của placement riêng hỏng, bộ đếm lỗi) chỉ ghi log: khách sau vẫn được đối soát.
+            // Lỗi của một khách (bộ đếm lỗi) chỉ ghi log: khách sau vẫn được đối soát.
             match self.reconcile_tenant(tenant).await {
                 Ok(count) => fixed += count,
                 Err(error) => {

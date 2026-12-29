@@ -633,7 +633,6 @@ mod tests {
                 "other",
                 "Other",
                 crate::tenancy::TenantStatus::Active,
-                crate::tenancy::MAIN_PLACEMENT,
                 ours.database().clone(),
             );
             let ada = user();

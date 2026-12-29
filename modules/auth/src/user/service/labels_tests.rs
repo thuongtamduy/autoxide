@@ -5,7 +5,7 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::resource::RecordLabels as _;
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 
@@ -43,7 +43,6 @@ async fn nhan_tai_khoan_theo_quyen_nguoi_doc() {
             "shop-b",
             "Shop B",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             services.database.clone(),
         );
         let theirs =

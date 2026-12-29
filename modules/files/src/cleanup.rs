@@ -5,14 +5,9 @@
 //! một lượt đang nối (`completing`, cùng ID) chưa có dòng file nhưng không bị đụng tới.
 //!
 //! Theo khách: nội dung của khách mặc định ở `files/<id>`, của khách khác ở
-//! `tenants/<khách>/files/<id>`. Mỗi khoá được đối chiếu với **database của chính khách đó**
-//! (mở qua `TenantDirectory::open_other_tenant`, lý do `files.clean_orphans`): một khoá không bao giờ bị coi là mồ côi chỉ vì job đang chạy trên database
-//! khác. Khoá của khách không còn trong sổ thì để nguyên.
-//!
-//! Job quét mọi nơi lưu: nơi lưu chung và nơi lưu riêng của từng placement
-//! (`TenantDirectory::every_file_store`); ở mỗi nơi chỉ xét khách đang lưu file ở đó (bản sao còn sót
-//! sau khi dời khách không phải việc của job này — `autoxide tenant purge-copy`). Chạy một lần mỗi
-//! ngày trên database điều khiển.
+//! `tenants/<khách>/files/<id>`. Mỗi khoá được đối chiếu với dòng của **chính khách đó**
+//! (mở qua `TenantDirectory::open_other_tenant`, lý do `files.clean_orphans`). Khoá của khách không còn trong sổ thì để
+//! nguyên. Chạy một lần mỗi ngày cho cả nơi lưu.
 
 use autoxide_kernel::time::{Duration, Timestamp};
 use std::collections::HashSet;
@@ -25,7 +20,7 @@ use uuid::Uuid;
 
 use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::TenantId;
-use autoxide_kernel::unstable::tenancy::{FileStore, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 
 use crate::entity::{FileRow, UPLOAD_COMPLETING, UPLOAD_PENDING, UploadRow};
 use crate::service::FileService;
@@ -43,9 +38,9 @@ const VARIANTS_PREFIX: &str = "files-variants/";
 /// Chứng cứ (`evidence.rs`): `files-evidence/<id dòng>`, mồ côi khi dòng không còn.
 const EVIDENCE_PREFIX: &str = "files-evidence/";
 
-/// Khách mà dòng và nội dung file không đang được chép đi đâu hay từ đâu tới.
+/// Khách mà dòng và nội dung file đã đủ: khách chưa dựng xong hay đã bỏ thì không phán được nội dung nào mồ côi.
 fn settled(status: TenantStatus) -> bool {
-    matches!(status, TenantStatus::Active | TenantStatus::Suspended | TenantStatus::Maintenance)
+    matches!(status, TenantStatus::Active | TenantStatus::Suspended)
 }
 
 /// Một khoá có thể mồ côi: nội dung file `files/<id>`, hay phần `files-parts/<lượt>/<id phần>`.
@@ -121,25 +116,7 @@ impl FileService {
         tenants: &TenantDirectory,
         now: Timestamp,
     ) -> Result<u64, Error> {
-        let mut removed = 0;
-        let reason = &crate::CLEAN_ORPHANS_REASON;
-        for store in tenants.every_file_store(self.storage().clone(), reason).await? {
-            removed += self.clean_store(tenants, &store, now).await?;
-        }
-        if removed > 0 {
-            tracing::info!(keys = removed, "orphaned file content removed");
-        }
-        Ok(removed)
-    }
-
-    /// Như [`clean_orphans`](Self::clean_orphans), ở một nơi lưu.
-    async fn clean_store(
-        &self,
-        tenants: &TenantDirectory,
-        store: &FileStore,
-        now: Timestamp,
-    ) -> Result<u64, Error> {
-        let storage = &store.storage;
+        let storage = self.storage();
         let cutoff = now - Duration::from_hours(GRACE_HOURS);
         let mut keys = storage.keys_with_prefix(PREFIX).await?;
         keys.extend(storage.keys_with_prefix("tenants/").await?.into_iter().filter(|key| {
@@ -169,11 +146,11 @@ impl FileService {
         for (tenant_id, candidates) in by_tenant {
             let opened = tenants.open_other_tenant(tenant_id, &crate::CLEAN_ORPHANS_REASON).await;
             let Ok(tenant) = opened else {
-                // Khách không còn trong sổ (hay chưa mở được database của nó): không đoán.
+                // Khách không còn trong sổ (hay chưa mở được): không đoán.
                 continue;
             };
-            // Khách đang được tách, gộp hay dời: nội dung được chép TRƯỚC dòng của nó, có khi cả giờ. Lượt sau dọn.
-            if !store.serves(&tenant) || !settled(tenant.status()) {
+            // Khách chưa tạo xong: lượt sau dọn.
+            if !settled(tenant.status()) {
                 continue;
             }
             for chunk in candidates.chunks(BATCH) {

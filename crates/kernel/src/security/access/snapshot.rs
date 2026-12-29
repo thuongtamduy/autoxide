@@ -30,10 +30,6 @@ pub struct PrincipalSnapshot {
     kind: ActorKind,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     denied: Vec<String>,
-    // Các tên trong `denied` bị cắt vì rào của khách cấp trên (không phải role cấm): khôi phục giữ đúng lý do, để bên
-    // dùng phân biệt được (`Principal::outside_guardrail`). Snapshot cũ không có trường này: mọi tên là cấm của role.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    outside_guardrail: Vec<String>,
     /// OAuth grant and client when the caller was an OAuth client: the job keeps acting as that client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     oauth: Option<(Uuid, String)>,
@@ -91,17 +87,7 @@ impl PrincipalSnapshot {
             access: self.access,
             kind: self.kind,
             denied: Arc::new(
-                self.denied
-                    .iter()
-                    .map(|name| {
-                        let reason = if self.outside_guardrail.contains(name) {
-                            OUTSIDE_GUARDRAIL
-                        } else {
-                            DENIED_BY_ROLE
-                        };
-                        (name.clone(), reason)
-                    })
-                    .collect(),
+                self.denied.iter().map(|name| (name.clone(), DENIED_BY_ROLE)).collect(),
             ),
             // Job chạy không có request nên không có địa chỉ để kiểm: địa chỉ đã kiểm lúc yêu cầu.
             networks: None,
@@ -179,12 +165,6 @@ impl Principal {
                 .denied
                 .iter()
                 .filter(|(_, reason)| **reason != AWAITING_MFA)
-                .map(|(name, _)| name.clone())
-                .collect(),
-            outside_guardrail: self
-                .denied
-                .iter()
-                .filter(|(_, reason)| **reason == OUTSIDE_GUARDRAIL)
                 .map(|(name, _)| name.clone())
                 .collect(),
             oauth: self

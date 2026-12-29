@@ -895,3 +895,25 @@
     UNIQUE index kernel_tenant_limits_tenant_unique (tenant_id)
 - table kernel_plans
 - table kernel_tenant_plans
+
+## m0015_flat_tenants
+~ table kernel_tenants
+    column id uuid_text NOT NULL
+    column slug varchar(63) NOT NULL
+    column name varchar(200) NOT NULL
+    column status varchar(16) NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column read_only boolean NOT NULL DEFAULT FALSE
+    column lease_holder uuid_text NULL
+    column lease_until integer NULL
+    column data_shared_until timestamp_with_timezone_text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index kernel_tenants_slug_unique (slug)
+- table kernel_migration_runs
+- table kernel_placements
+- table kernel_relocation_merges
+- table kernel_relocations
+- table kernel_sandbox_links
+- table kernel_sandbox_messages
+- table kernel_tenant_moves

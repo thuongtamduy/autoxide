@@ -307,3 +307,176 @@ fn liet_ke_module_chi_ap_noi_da_cai() {
     assert_eq!(migrator.where_installed_modules(), ["tags"]);
     assert!(self::migrator().where_installed_modules().is_empty());
 }
+
+/// Migration bỏ một bảng, từ chối khi bảng `rooms_old` còn dòng.
+struct DropOld;
+
+impl Migration for DropOld {
+    fn name(&self) -> &'static str {
+        "m0002_drop_old"
+    }
+
+    fn refuse(&self) -> Option<Box<dyn DataStep>> {
+        Some(Box::new(OldIsEmpty))
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.drop_table("rooms_old");
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.create_table(Table::new("rooms_old").column(schema::pk_uuid("id")));
+    }
+}
+
+struct OldIsEmpty;
+
+#[async_trait::async_trait]
+impl DataStep for OldIsEmpty {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        use autoxide_kernel::unstable::db::SqlQueries as _;
+        let left: Vec<(uuid::Uuid,)> = db.sql("SELECT id FROM rooms_old").all().await?;
+        if left.is_empty() { Ok(()) } else { Err(Error::internal("empty rooms_old first")) }
+    }
+}
+
+/// Module đăng ký sau từ chối nâng cấp thì module đăng ký trước cũng chưa đổi gì: bản cũ vẫn mở được database. Bảng mà
+/// phần kiểm đọc chưa có (cài mới) thì chỉ kiểm ở đúng chỗ của migration.
+#[tokio::test]
+async fn tu_choi_truoc_khi_doi_bat_ky_module_nao() {
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        let old: Vec<Box<dyn Migration>> =
+            vec![Box::new(CreateTable { name: "m0001_create_old", table: "rooms_old" })];
+        let mut first = notes();
+        first.truncate(1);
+        let before =
+            vec![ModuleMigrations::new("notes", first), ModuleMigrations::new("rooms", old)];
+        Migrator::new(before).unwrap().up(&database).await.unwrap();
+        let run = async |sql: &str| {
+            use autoxide_kernel::unstable::db::SqlQueries as _;
+            let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+            write.sql(sql).bind("id", uuid::Uuid::from_u128(1)).execute().await.unwrap();
+            write.commit().await.unwrap();
+        };
+        run("INSERT INTO rooms_old (id) VALUES (:id)").await;
+
+        let rooms = || -> Vec<Box<dyn Migration>> {
+            vec![
+                Box::new(CreateTable { name: "m0001_create_old", table: "rooms_old" }),
+                Box::new(DropOld),
+            ]
+        };
+        let after = || {
+            let sets = vec![
+                ModuleMigrations::new("notes", notes()),
+                ModuleMigrations::new("rooms", rooms()),
+            ];
+            Migrator::new(sets).unwrap()
+        };
+        let error = after().up(&database).await.unwrap_err().to_string();
+        assert!(error.contains("`rooms`") && error.contains("empty rooms_old first"), "{error}");
+        let names = |states: &[MigrationState]| {
+            states.iter().map(|state| state.name.clone()).collect::<Vec<_>>()
+        };
+        let pending = after().pending(&database).await.unwrap();
+        assert_eq!(names(&pending), ["m0002_create_draft", "m0002_drop_old"], "nothing changed");
+
+        run("DELETE FROM rooms_old WHERE id = :id").await;
+        let done = after().up(&database).await.unwrap();
+        assert_eq!(names(&done), ["m0002_create_draft", "m0002_drop_old"]);
+    })
+    .await
+    .unwrap();
+    // Cài mới: chưa có bảng nào, phần kiểm không chạy sớm.
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        let create = CreateTable { name: "m0001_create_old", table: "rooms_old" };
+        let rooms: Vec<Box<dyn Migration>> = vec![Box::new(create), Box::new(DropOld)];
+        let migrator = Migrator::new(vec![ModuleMigrations::new("rooms", rooms)]).unwrap();
+        assert_eq!(migrator.up(&database).await.unwrap().len(), 2);
+    })
+    .await
+    .unwrap();
+}
+
+/// Migration có phần kiểm KHÔNG đứng đầu danh sách chờ (nâng
+/// thẳng từ bản cũ hơn bản ngay trước) thì phần kiểm vẫn phải chạy trước khi module nào đổi gì.
+#[tokio::test]
+async fn phan_kiem_khong_dung_dau_van_chay_truoc() {
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        let create = || -> Box<dyn Migration> {
+            Box::new(CreateTable { name: "m0001_create_old", table: "rooms_old" })
+        };
+        let mut first = notes();
+        first.truncate(1);
+        let before = vec![
+            ModuleMigrations::new("notes", first),
+            ModuleMigrations::new("rooms", vec![create()]),
+        ];
+        Migrator::new(before).unwrap().up(&database).await.unwrap();
+        {
+            use autoxide_kernel::unstable::db::SqlQueries as _;
+            let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+            let insert = write.sql("INSERT INTO rooms_old (id) VALUES (:id)");
+            insert.bind("id", uuid::Uuid::from_u128(1)).execute().await.unwrap();
+            write.commit().await.unwrap();
+        }
+        // `m0001a_between` là migration của một bản ở giữa: nó, không phải `m0002_drop_old`, là cái chờ đầu tiên.
+        let between = CreateTable { name: "m0001a_between", table: "rooms_between" };
+        let rooms: Vec<Box<dyn Migration>> = vec![create(), Box::new(between), Box::new(DropOld)];
+        let sets =
+            vec![ModuleMigrations::new("notes", notes()), ModuleMigrations::new("rooms", rooms)];
+        let after = Migrator::new(sets).unwrap();
+        after.up(&database).await.unwrap_err();
+        let pending = after.pending(&database).await.unwrap();
+        let names: Vec<_> = pending.iter().map(|state| state.name.clone()).collect();
+        assert_eq!(names, ["m0002_create_draft", "m0001a_between", "m0002_drop_old"]);
+    })
+    .await
+    .unwrap();
+}
+
+/// Lần cài bị ngắt giữa chừng (module đang làm dở, module sau chưa có gì) và module mới bật bị ngắt (module trước đã đủ)
+/// chạy lại là làm tiếp: không bị coi là database của bản cũ.
+#[tokio::test]
+async fn cai_do_bi_ngat_thi_chay_tiep_duoc() {
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        let rooms = || -> Vec<Box<dyn Migration>> {
+            vec![
+                Box::new(CreateTable { name: "m0001_create_old", table: "rooms_old" }),
+                Box::new(CreateTable { name: "m0001a_between", table: "rooms_between" }),
+                Box::new(DropOld),
+            ]
+        };
+        let all = || {
+            Migrator::new(vec![
+                ModuleMigrations::new("rooms", rooms()),
+                ModuleMigrations::new("notes", notes()),
+            ])
+            .unwrap()
+        };
+        // Ngắt ngay sau migration đầu tiên của module đầu tiên.
+        let first = |module: &str, name: &str| module == "rooms" && name == "m0001_create_old";
+        all().up_where(&database, &first).await.unwrap();
+        all().up(&database).await.unwrap();
+        assert!(all().pending(&database).await.unwrap().is_empty());
+
+        // Module mới bật sau khi các module khác đã đủ.
+        all().down(&database, "rooms", 3).await.unwrap();
+        let later = || {
+            Migrator::new(vec![
+                ModuleMigrations::new("notes", notes()),
+                ModuleMigrations::new("rooms", rooms()),
+            ])
+            .unwrap()
+        };
+        later().up_where(&database, &first).await.unwrap();
+        later().up(&database).await.unwrap();
+        assert!(later().pending(&database).await.unwrap().is_empty());
+    })
+    .await
+    .unwrap();
+}

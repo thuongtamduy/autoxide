@@ -1,6 +1,5 @@
 //! Test của `u0003_unkeyed_hashes`: dòng còn giá trị băm không khoá (đúng trường bản cũ băm) bị bỏ dữ liệu, chuỗi vẫn
-//! nguyên vẹn; tài khoản còn sống không thành "đã xoá"; chuỗi đã bị sửa thì để nguyên; lùi bị từ chối. Tách / gộp:
-//! `relocation_tests.rs`.
+//! nguyên vẹn; tài khoản còn sống không thành "đã xoá"; chuỗi đã bị sửa thì để nguyên; lùi bị từ chối.
 
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{Queries as _, TenantKey};

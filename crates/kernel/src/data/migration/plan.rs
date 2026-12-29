@@ -49,6 +49,17 @@ pub trait Migration: Send + Sync {
     /// Name of the migration, unique within the module (`m0001_create_note`).
     fn name(&self) -> &'static str;
 
+    /// A check that may refuse the upgrade: something is left in the database that only the release before this migration
+    /// can finish or clean up. `up` of the whole program runs the checks of every module **before it changes anything**
+    /// (a refusal then leaves a database the earlier release still opens) and once more at the start of this migration, in
+    /// its transaction. Only reads. Say in the error what to do, and with which release. Default: none.
+    ///
+    /// A database of an older release, which lacks more than this migration, is refused as well: the tables are not yet what
+    /// the check expects, so the release before this migration has to run first. An installation that was interrupted goes on.
+    fn refuse(&self) -> Option<Box<dyn DataStep>> {
+        None
+    }
+
     /// Records the steps that apply the migration.
     fn up(&self, plan: &mut Plan);
 
@@ -219,6 +230,11 @@ impl Plan {
     /// A data step, run in order with the other steps.
     pub fn data(&mut self, step: impl DataStep + 'static) -> &mut Self {
         self.push(Step::Data(Box::new(step)))
+    }
+
+    /// Runs [`Migration::refuse`] before the steps recorded after this call.
+    pub(super) fn refuse(&mut self, check: Box<dyn DataStep>) {
+        self.push(Step::Data(check));
     }
 
     /// Notes that the steps create the helper table `table` (called by `helper_tables`).
@@ -534,8 +550,8 @@ impl Index {
     }
 }
 
-/// The condition of [`Index::live_only`]; the relocation plan recognises it to check unique values of live rows.
-pub(crate) const LIVE_ONLY: &str = "\"deleted_at\" IS NULL";
+/// The condition of [`Index::live_only`].
+const LIVE_ONLY: &str = "\"deleted_at\" IS NULL";
 const TRASHED_ONLY: &str = "\"deleted_at\" IS NOT NULL";
 
 /// What a foreign key does to the referencing rows when the referenced row is deleted.

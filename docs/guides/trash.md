@@ -15,8 +15,8 @@ Reference implementation: the sample module `notes` (`modules/notes`); `files` u
 - A **daily job** purges rows trashed longer than `AUTOXIDE_TRASH_RETENTION_DAYS`, calling the module's own purge in
   each row's tenant (events, stored files and quotas handled as a manual purge).
 - **Unique values** belong to live rows only; restoring a row whose value was taken meanwhile is a unique violation
-  the module reports (`notes.title_taken`). Tenant split / merge compare these indexes on live rows too.
-- Export, backup, copy, split and merge carry trashed rows like any other, `deleted_at` included.
+  the module reports (`notes.title_taken`).
+- Export, backup and copy carry trashed rows like any other, `deleted_at` included.
 
 ## Steps
 

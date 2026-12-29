@@ -67,7 +67,7 @@ pub trait PersonalData: Send + Sync {
     /// here until `privacy` or another module names them too.
     ///
     /// Listing someone deletes nothing by itself. An id without an account is not taken for a deleted one: the tenant that has the
-    /// account may be the one this tenant was split off from, or may have been erased. In a tenant split off from another, the
+    /// account may have been erased, or may be the one a 0.9 release split this tenant off from. In a tenant split off that way, the
     /// people who came with it are its own data subjects: a deletion at the other tenant does not reach them, and staff erase
     /// them here when they ask this tenant (which this list also makes possible: it says that data is held about them).
     ///

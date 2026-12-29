@@ -153,28 +153,8 @@ pub(crate) async fn has_membership(tenant: &TenantContext, user_id: Uuid) -> Res
         .await
 }
 
-/// Người dùng `user_id` có giữ một trong các role `roles` ở khách `tenant` không (ở nút nào cũng được). Đọc bản vừa
-/// commit: kết quả quyết định thư thật có rời sandbox không.
-pub(crate) async fn holds_any_role(
-    tenant: &TenantContext,
-    user_id: Uuid,
-    roles: &[Uuid],
-) -> Result<bool, Error> {
-    if roles.is_empty() {
-        return Ok(false);
-    }
-    tenant
-        .db()
-        .read_latest()
-        .find::<UserRoleRow>()
-        .filter(UserRoleRow::USER_ID.eq(user_id))
-        .filter(UserRoleRow::ROLE_ID.is_in(roles.iter().copied()))
-        .exists()
-        .await
-}
-
 /// Bộ đếm thật cho job đối soát hạn mức: số người khác nhau giữ role ở khách. Đọc bản vừa commit: kernel đếm lại
-/// ngay sau khi gộp khách hay đổi ghế, bản sao trễ thì đếm thiếu và sổ hạn mức nhận số sai.
+/// ngay sau khi đổi ghế, bản sao trễ thì đếm thiếu và sổ hạn mức nhận số sai.
 pub(crate) struct MemberCounter;
 
 #[autoxide_kernel::async_trait]

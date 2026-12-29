@@ -461,7 +461,7 @@ async fn token_ky_bang_khoa_cu_van_nhan_khi_xoay() {
 async fn giu_nonce_sai_cach_bi_tu_choi() {
     use autoxide_kernel::error::ErrorKind;
     use autoxide_kernel::tenancy::TenantId;
-    use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+    use autoxide_kernel::unstable::tenancy::TenantStatus;
     TestDatabase::run(async |test| {
         let (database, _) = setup(test).await;
         let tenant = TenantContext::default_on(database.clone());
@@ -470,7 +470,6 @@ async fn giu_nonce_sai_cach_bi_tu_choi() {
             "other",
             "Other",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             database.clone(),
         );
         let guard = make_guard(&database, quick());

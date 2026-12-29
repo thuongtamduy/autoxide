@@ -51,8 +51,8 @@ pub(crate) struct SubjectDataInput {
     /// it may also be omitted while a request of the person keeps that address (`contact_email`).
     #[schema(write_only)]
     value: Option<String>,
-    /// `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (a
-    /// subject of a merged tenant). No effect for kind `contact`, whose id is known.
+    /// `true`: leave the other modules out, when nobody knows the value any more or it can no longer be checked (the
+    /// secret key it was hashed with was removed). No effect for kind `contact`, whose id is known.
     skip_modules: Option<bool>,
 }
 

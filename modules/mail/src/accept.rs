@@ -2,9 +2,6 @@
 //!
 //! `send_in` ghi một dòng job vào transaction của bên gọi: rollback thì không có thư, commit thì có. Bộ chạy ở đây rồi
 //! làm đúng việc của `Mailer::send` (kiểm, hỏi sổ dội, ghi nhật ký, xếp một job `mail.send` cho mỗi người nhận).
-//!
-//! Lớp cách ly sandbox của kernel đã quyết lúc `send_in` (thư tới người không được phép vào hộp thư giả, không thành job),
-//! nên bộ chạy gọi thẳng service của module, không qua lớp đó lần nữa.
 
 use std::sync::Arc;
 

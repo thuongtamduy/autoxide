@@ -516,13 +516,12 @@ mod tests {
     #[tokio::test]
     async fn api_key_limited_chuyen_tiep_acting_principal_of() {
         use crate::database::Database;
-        use crate::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
+        use crate::tenancy::{TenantContext, TenantId, TenantStatus};
         let tenant = TenantContext::new(
             TenantId::from_uuid(Uuid::now_v7()),
             "acme",
             "Acme",
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             Database::detached(),
         );
         let limited =

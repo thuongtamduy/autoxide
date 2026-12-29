@@ -67,13 +67,9 @@ fn refused(error: Error) -> Stop {
 /// What the module's handler answered. When the run has filters (`filtered`) its words are not kept: they may repeat a value
 /// the person filtered by, and the failure is shown to whoever manages the exports, the error of a job to operators.
 fn handler_refused(error: Error, filtered: bool) -> Stop {
-    // Hoãn và "khách đang dời" là tín hiệu cho hàng đợi, không phải lỗi của lượt. Dựng lại từ đầu: bản module trả có thể kèm chữ
-    // của nó.
+    // Hoãn là tín hiệu cho hàng đợi, không phải lỗi của lượt. Dựng lại từ đầu: bản module trả có thể kèm chữ của nó.
     if let Some(deferred) = Deferred::of(&error) {
         return Stop::Retry(deferred.into());
-    }
-    if error.code() == "tenant_moving" {
-        return Stop::Retry(crate::tenancy::errors::tenant_moving());
     }
     if !filtered {
         return refused(error);

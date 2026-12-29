@@ -11,7 +11,6 @@
 //!
 //! The gate runs the concurrent claim test on both databases, so both branches are tested.
 use crate::time::Timestamp;
-use jiff::SignedDuration;
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{
     Alias, CommonTableExpression, Condition, Expr, ExprTrait as _, LockBehavior, LockType, Order,
@@ -251,29 +250,6 @@ pub(super) async fn run(
             })
         })
         .collect()
-}
-
-/// Extends the hold on job `id` of the kernel queue by a full term, through `transaction`: for the end of a long write
-/// transaction on the database of the queue. A job nobody holds is left alone.
-//
-// SQLite có một kết nối ghi: vòng gia hạn của worker phải đợi transaction đó. Gia hạn ngay trong nó thì khi khoá ghi được
-// nhả, không worker nào kịp nhận job trước lần gia hạn đang đợi.
-pub(crate) async fn extend_claim<C: ConnectionTrait>(
-    transaction: &C,
-    id: Uuid,
-) -> Result<(), Error> {
-    let until = Timestamp::now()
-        + SignedDuration::try_from(super::worker::LEASE).map_err(Error::internal)?;
-    let update = Query::update()
-        .table(Alias::new(super::table_name("kernel")))
-        .value(Alias::new("claimed_until"), until)
-        .and_where(Expr::col(Alias::new("id")).eq(id))
-        .and_where(Expr::col(Alias::new("claimed_by")).is_not_null())
-        .and_where(Expr::col(Alias::new("completed_at")).is_null())
-        .and_where(Expr::col(Alias::new("failed_at")).is_null())
-        .to_owned();
-    transaction.execute(&update).await?;
-    Ok(())
 }
 
 #[cfg(test)]

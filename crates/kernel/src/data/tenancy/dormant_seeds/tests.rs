@@ -17,9 +17,7 @@ use crate::job::{JobContext, JobHandler, JobQueue};
 use crate::migration::{Migrator, ModuleMigrations};
 use crate::tenancy::TenantId;
 use crate::tenancy::admin::{Seeds, TenantRow, plane};
-use crate::tenancy::{
-    DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantContext, TenantSeed,
-};
+use crate::tenancy::{DatabaseRegistry, TenancyConfig, TenancyMode, TenantContext, TenantSeed};
 use crate::time::Timestamp;
 
 // Bộ gieo đếm số lần gieo mỗi khách; `slow` làm mỗi lượt chậm (để hai lượt chạy chồng nhau); `fail` báo lỗi.
@@ -64,7 +62,7 @@ async fn registry(test: &TestDatabase) -> DatabaseRegistry {
         .await
         .unwrap();
     let tenancy = TenancyConfig { mode: TenancyMode::Multi, ..TenancyConfig::default() };
-    crate::host::tenancy::registry(database, config.database, tenancy)
+    crate::host::tenancy::registry(database, tenancy)
 }
 
 // Tiến trình có `seedy` đang bật (bộ gieo `seed`), `plain` bật mà không có bộ gieo, `off` đang tắt.
@@ -85,12 +83,9 @@ async fn add_tenant(registry: &DatabaseRegistry, slug: &str, status: &str) -> Uu
         slug: slug.to_owned(),
         name: slug.to_owned(),
         status: status.to_owned(),
-        parent_id: None,
-        placement_id: MAIN_PLACEMENT.as_uuid(),
         created_at: at,
         updated_at: at,
         read_only: false,
-        path: crate::tenancy::admin::tenant_path(None, id),
     })
     .exec()
     .await
@@ -202,14 +197,14 @@ async fn khach_chua_san_sang_giu_dong_va_loi_gieo_chay_lai_job() {
         let registry = registry(test).await;
         let seed = Arc::new(Counting::default());
         let seeds = seeds(&seed);
-        // Đang tạo, tạm khoá (sắp bị xoá?), bảo trì (đang tách / gộp), đang dời: không ghi gì vào khách đó.
+        // Đang tạo, tạm khoá (sắp bị xoá?): không ghi gì vào khách đó.
         let mut waiting = Vec::new();
-        for status in ["provisioning", "suspended", "maintenance", "moving"] {
+        for status in ["provisioning", "suspended"] {
             waiting.push(provisioned_while_off(&registry, status, status).await);
         }
         let outcome = run(&registry, &seeds, &jobs()).await.unwrap();
         assert!(outcome.queued.is_empty());
-        assert_eq!(outcome.waiting, 4);
+        assert_eq!(outcome.waiting, 2);
         for tenant in &waiting {
             assert_eq!((seed.calls(*tenant), queued_jobs(&registry, *tenant).await), (0, 0));
         }

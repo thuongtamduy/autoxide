@@ -158,7 +158,7 @@ async fn module_khong_tra_loi_thi_moi_goi_lai() {
     .unwrap();
 }
 
-/// Khách tách ra từ khách khác giữ dữ liệu của người không có tài khoản ở đây, chỉ ở một module khác. Lượt quét không đụng tới họ; họ xin
+/// Khách giữ dữ liệu của người không có tài khoản ở đây, chỉ ở một module khác. Lượt quét không đụng tới họ; họ xin
 /// chính khách này xoá thì nhân sự ghi được yêu cầu, xoá được mọi module, và yêu cầu tự đóng kèm bằng chứng. Người có tài khoản ở đây vẫn đi
 /// đường xoá tài khoản; ID không ai giữ dữ liệu là 404.
 #[tokio::test]

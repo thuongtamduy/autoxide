@@ -3,8 +3,8 @@
 use autoxide_kernel::module::Manifest;
 use std::sync::Arc;
 
+use crate::host_bridge;
 use crate::host_bridge::Selection;
-use crate::host_bridge::{self, NewPlacement};
 use autoxide_kernel::access::{Grant, Principal};
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
@@ -17,9 +17,7 @@ use autoxide_kernel::unstable::http::Extras;
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::TenantDomains;
-use autoxide_kernel::unstable::tenancy::{
-    NewTenant, PlacementKind, TenancyConfig, TenancyMode, TenantAdmin,
-};
+use autoxide_kernel::unstable::tenancy::{NewTenant, TenancyConfig, TenancyMode, TenantAdmin};
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use uuid::Uuid;
@@ -72,7 +70,7 @@ impl<'a> TestAppBuilder<'a> {
 
     /// Contributes an implementation of a trait several parties provide together
     /// (`StartContext::contribute`), e.g.
-    /// `.contribute::<dyn SandboxCopy>(Arc::new(MyCopy))`.
+    /// `.contribute::<dyn TenantSeed>(Arc::new(MySeed))`.
     pub fn contribute<T>(mut self, api: Arc<T>) -> Self
     where
         T: ?Sized + Send + Sync + 'static,
@@ -128,40 +126,14 @@ impl<'a> TestAppBuilder<'a> {
         self
     }
 
-    /// Adds tenant `slug` on the app's database (shared placement `main`). Turns on multi-tenant mode.
+    /// Adds tenant `slug` next to the default tenant. Turns on multi-tenant mode.
     pub fn tenant(mut self, slug: &str) -> Self {
         self.multi = true;
-        self.tenants.push((slug.to_owned(), false, None));
+        self.tenants.push(slug.to_owned());
         self
     }
 
-    /// Adds tenant `slug` on its own database (placement `dedicated` named `slug`, one more empty database
-    /// of the same kind, cleaned up with the test). Turns on multi-tenant mode.
-    pub fn tenant_dedicated(mut self, slug: &str) -> Self {
-        self.multi = true;
-        self.tenants.push((slug.to_owned(), true, None));
-        self
-    }
-
-    /// Adds tenant `slug` as a child of tenant `parent` (declared before it, or `default`) — the tenant tree
-    /// of the organization tree; `dedicated`: on its own database like [`tenant_dedicated`](Self::tenant_dedicated).
-    /// Turns on multi-tenant mode.
-    pub fn child_tenant(mut self, slug: &str, parent: &str, dedicated: bool) -> Self {
-        self.multi = true;
-        self.tenants.push((slug.to_owned(), dedicated, Some(parent.to_owned())));
-        self
-    }
-
-    /// Adds a `dedicated` placement named `name` on one more empty database of the same kind (cleaned up with
-    /// the test), with no tenant yet — e.g. a target to move a tenant to. Turns on multi-tenant mode.
-    pub fn placement(mut self, name: &str) -> Self {
-        self.multi = true;
-        self.placements.push(name.to_owned());
-        self
-    }
-
-    /// Like [`user`](Self::user), for a user of tenant `slug` (declared with [`tenant`](Self::tenant)
-    /// or [`tenant_dedicated`](Self::tenant_dedicated)).
+    /// Like [`user`](Self::user), for a user of tenant `slug` (declared with [`tenant`](Self::tenant)).
     pub fn user_in(mut self, slug: &str, token: &str, user_id: u128, permissions: &[&str]) -> Self {
         let permissions = permissions.iter().map(|p| (*p).to_owned());
         let principal = Principal::new(Uuid::from_u128(user_id), permissions);
@@ -304,42 +276,18 @@ impl<'a> TestAppBuilder<'a> {
         // cả khoá gốc).
         let mut tenancy: TenancyConfig = config.tenancy.clone();
         tenancy.mode = if self.multi { TenancyMode::Multi } else { TenancyMode::Single };
-        let registry = host_bridge::registry(database.clone(), config.database.clone(), tenancy);
+        let registry = host_bridge::registry(database.clone(), tenancy);
         let dns = FakeDns::default();
         modules.use_dns(Arc::new(dns.clone()));
         modules.start_in(&registry).map_err(|e| fail("start", e))?;
 
         let users = self.users;
-        if !self.tenants.is_empty() || !self.placements.is_empty() {
-            let placements =
-                host_bridge::placements(&modules, &registry).map_err(|e| fail("placements", e))?;
-            let dedicated = self.tenants.iter().filter(|(_, dedicated, _)| *dedicated);
-            let names = dedicated.map(|(slug, ..)| slug).chain(&self.placements);
-            for name in names {
-                let url = self.test.extra_database().await.map_err(|e| fail("placement", e))?;
-                let url = url.parse().map_err(|e| fail("placement", e))?;
-                let new = NewPlacement::new(name.clone(), PlacementKind::Dedicated, url);
-                placements.add(new).await.map_err(|e| fail("placement", e))?;
-            }
-            placements.up_all().await.map_err(|e| fail("placement migrations", e))?;
+        if !self.tenants.is_empty() {
             let admin = modules
                 .api::<TenantAdmin>()
                 .ok_or_else(|| fail("tenants", "the kernel did not start its tenant service"))?;
-            for (slug, dedicated, parent) in &self.tenants {
-                let parent_id = match parent {
-                    None => None,
-                    Some(parent) => Some(
-                        registry
-                            .tenant_by_slug(parent)
-                            .await
-                            .map_err(|e| fail("child tenant", e))?
-                            .id()
-                            .as_uuid(),
-                    ),
-                };
-                let input = NewTenant::new(slug.clone(), slug.clone())
-                    .parent_id(parent_id)
-                    .placement(dedicated.then(|| slug.clone()));
+            for slug in &self.tenants {
+                let input = NewTenant::new(slug.clone(), slug.clone());
                 let actor = autoxide_kernel::event::Actor::system();
                 admin.create(actor, input).await.map_err(|e| fail("tenant", e))?;
             }

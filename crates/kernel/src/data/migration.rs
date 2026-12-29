@@ -42,9 +42,9 @@ mod rebuild;
 #[cfg(feature = "host")]
 pub(crate) mod rollback;
 pub mod schema;
+pub(crate) use helpers::helper_table_names;
 pub use helpers::{HelperTable, drop_helper_tables, helper_tables};
 pub(crate) use history::{has_table, installed as module_installed};
-pub(crate) use lock::MigrationLock;
 use migrator::{Entry, failure};
 pub(crate) use migrator::{MigrationError, MigrationState, Migrator};
 pub use plan::{Alter, DataStep, ForeignKey, ForeignKeyAction, Index, Migration, Plan, Table};

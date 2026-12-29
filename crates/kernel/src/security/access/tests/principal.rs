@@ -50,10 +50,8 @@ fn loai_nguoi_goi_theo_duong_vao_va_credential() {
     let service = principal.clone().with_actor_kind(ActorKind::Service);
     assert_eq!(service.actor_kind(), ActorKind::Service);
     // Vào bằng lần cấp hỗ trợ: luôn là `support`, dù credential nói gì.
-    let support = service.clone().with_access(AccessPath::Support(Uuid::from_u128(3)));
+    let support = service.with_access(AccessPath::Support(Uuid::from_u128(3)));
     assert_eq!(support.actor_kind(), ActorKind::Support);
-    let delegated = service.with_access(AccessPath::Delegation(Uuid::from_u128(3)));
-    assert_eq!(delegated.actor_kind(), ActorKind::Service);
 }
 
 #[test]

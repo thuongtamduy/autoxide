@@ -1,18 +1,15 @@
-//! Ai đã xoá tài khoản và không còn tài khoản ở khách nào, hỏi trên bản cài nhiều database (`auth` + `privacy` thật): khách dời database giữa lúc hỏi, bản sao để
-//! lại ở nơi cũ, tiến trình chạy nhầm chế độ một khách, placement không có khách nào mà không mở được. Người còn sống không bao giờ bị dọn;
-//! người đã mất thì được dọn. Cả SQLite và Postgres.
+//! Ai đã xoá tài khoản và không còn tài khoản ở khách nào, hỏi trên bản cài nhiều khách (`auth` + `privacy` thật): tiến trình chạy nhầm chế độ
+//! một khách, database khôi phục từ bản cũ. Người còn tài khoản không bao giờ bị dọn; người đã xoá thì được dọn. Cả SQLite và Postgres.
 
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::event::Actor;
 use autoxide_kernel::privacy::{
     ConsentChannel, Subject as Person, SubjectConsent, SubjectConsents,
 };
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Date, Duration};
 use autoxide_kernel::unstable::accounts::AccountPresence;
-use autoxide_kernel::unstable::tenancy::{TenantAdmin, TenantChanges, TenantMoves};
 use autoxide_privacy::api::Subjects;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
@@ -143,154 +140,13 @@ async fn vanish(tenant: &TenantContext, user: Uuid) {
         .to_owned();
     assert_eq!(tenant.database().write().execute(&delete).await.unwrap().rows_affected(), 1);
 }
-async fn status(app: &TestApp, tenant: &TenantContext, status: &str) {
-    let mut change = TenantChanges::default();
-    change.status = Some(status.to_owned());
-    app.api::<TenantAdmin>()
-        .unwrap()
-        .update(Actor::system(), tenant.id().as_uuid(), change, None)
-        .await
-        .unwrap();
-}
-/// Khách cha rời `zz` về `main` đúng giữa hai câu hỏi của một lần `gone`: `main` đã hỏi xong (chưa có), `mm` bận, `zz` hỏi sau khi nguồn đã dọn.
-#[tokio::test]
-async fn doi_khach_giua_luc_hoi() {
-    TestDatabase::run(async |test| {
-        let app = real(
-            base(test)
-                .setting("AUTOXIDE_DATABASE_WAIT_SECONDS", "60")
-                .setting("AUTOXIDE_WORKER_PLACEMENTS", "main")
-                // Có khách ở `mm`, tạo trước `zz`: được hỏi giữa `main` và `zz`.
-                .tenant_dedicated("mm")
-                .tenant_dedicated("zz")
-                .child_tenant("child", "zz", false)
-                .principal_in("child", "dpo", all()),
-        )
-        .build()
-        .await
-        .unwrap();
-        app.skip_move_wait().await.unwrap();
-        let (parent, child) = (fresh(&app, "zz").await, fresh(&app, "child").await);
-        purpose(&app, "child").await;
-        let agent = person(&app, &parent, "agent").await;
-        fill(&app, &child, agent).await;
-        drain(&app).await;
-        // Có dấu đã xoá mà vẫn còn tài khoản (database của khách cha khôi phục từ bản cũ): chỉ câu trả lời "còn ở đâu không" giữ được dữ liệu của họ.
-        // Ghi sau mọi job đang chờ: job nào hỏi xong trước lượt dời thì đã bỏ dấu này.
-        super::privacy_deletion::deleted_account(&parent, agent).await;
-        app.clock().advance(Duration::from_hours(25));
-        let id = app
-            .api::<TenantAdmin>()
-            .unwrap()
-            .placements()
-            .await
-            .unwrap()
-            .into_iter()
-            .find(|p| p.name == "mm")
-            .unwrap()
-            .id;
-        let mm = app
-            .registry()
-            .placement_database(autoxide_kernel::unstable::tenancy::PlacementId::from_uuid(id))
-            .await
-            .unwrap();
-        let mut held = Vec::new();
-        for _ in 0..4 {
-            held.push(mm.begin_snapshot().await.unwrap());
-        }
-        let moves = app.api::<TenantMoves>().unwrap();
-        let sweep = async {
-            for _ in 0..6 {
-                app.clock().advance(Duration::from_hours(4));
-                drain(&app).await;
-                if kept(&child, agent).await != FULL {
-                    break;
-                }
-            }
-        };
-        let relocate = async {
-            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-            let started = moves.start(Actor::system(), "zz", "main", false, false).await.unwrap();
-            let done = moves.run(started.id, "test").await.unwrap();
-            assert_eq!(done.state, "done");
-            drop(held);
-        };
-        let presence = app.api::<dyn AccountPresence>().unwrap();
-        let ask_now = async {
-            let agents = [agent];
-            presence.gone(&child, &agents).await
-        };
-        let ((), (), asked) = tokio::join!(sweep, relocate, ask_now);
-        let moving = asked.unwrap_err();
-        assert_eq!(moving.code(), "kernel.tenants_moving");
-        // Bên hoãn việc đọc được lúc bắt đầu, để báo khi chờ quá lâu.
-        let since = moving.params().find(|(name, _)| *name == "since").unwrap().1;
-        assert!(since.parse::<autoxide_kernel::time::Timestamp>().is_ok(), "{since}");
-        let parent = fresh(&app, "zz").await;
-        assert_eq!(
-            n(parent.database(), "auth_user", "id", agent, "1=1").await,
-            1,
-            "tài khoản còn nguyên ở khách cha"
-        );
-        assert_eq!(kept(&child, agent).await, FULL, "người còn tài khoản bị dọn");
-        // Dời xong: hỏi được, và job đã hoãn không tính là hỏng.
-        assert!(presence.gone(&child, &[agent]).await.unwrap().is_empty());
-        // Hỏi được thì thấy họ còn tài khoản, nên dấu cũ hết giá trị: tài khoản mất mà không ai xin xoá thì không dọn.
-        vanish(&parent, agent).await;
-        days(&app, 2).await;
-        assert_eq!(kept(&child, agent).await, FULL);
-        super::privacy_deletion::deleted_account(&parent, agent).await;
-        days(&app, 2).await;
-        assert_eq!(kept(&child, agent).await, GONE);
-    })
-    .await
-    .unwrap();
-}
-
-/// Bản sao `keep_source` ở placement cũ: người đã xoá tài khoản vẫn được coi là còn.
-#[tokio::test]
-async fn ban_sao_giu_lai_sau_khi_doi() {
-    TestDatabase::run(async |test| {
-        let app = real(
-            base(test).tenant_dedicated("zz").child_tenant("child", "zz", false).principal_in(
-                "child",
-                "dpo",
-                all(),
-            ),
-        )
-        .build()
-        .await
-        .unwrap();
-        app.skip_move_wait().await.unwrap();
-        let (parent, child) = (fresh(&app, "zz").await, fresh(&app, "child").await);
-        purpose(&app, "child").await;
-        let agent = person(&app, &parent, "agent").await;
-        fill(&app, &child, agent).await;
-        drain(&app).await;
-        let moves = app.api::<TenantMoves>().unwrap();
-        let started = moves.start(Actor::system(), "zz", "main", true, false).await.unwrap();
-        assert_eq!(moves.run(started.id, "test").await.unwrap().state, "done");
-        let parent = fresh(&app, "zz").await;
-        days(&app, 2).await;
-        assert_eq!(kept(&child, agent).await, FULL);
-        deleted(&parent, agent).await;
-        days(&app, 4).await;
-        assert_eq!(kept(&child, agent).await, GONE, "tài khoản đã xoá ở mọi khách đang phục vụ");
-    })
-    .await
-    .unwrap();
-}
-
 /// Bản cài nhiều khách mà tiến trình chạy ở chế độ một khách (quên `AUTOXIDE_TENANCY_MODE=multi`).
 #[tokio::test]
 async fn che_do_mot_khach_tren_ban_cai_nhieu_khach() {
     TestDatabase::run(async |test| {
         let key = "a-configured-secret-that-is-long-enough-0123";
         let app = real(
-            base(test)
-                .setting("AUTOXIDE_SECRET_KEY", key)
-                .tenant_dedicated("far")
-                .principal("dpo", all()),
+            base(test).setting("AUTOXIDE_SECRET_KEY", key).tenant("far").principal("dpo", all()),
         )
         .build()
         .await
@@ -316,113 +172,32 @@ async fn che_do_mot_khach_tren_ban_cai_nhieu_khach() {
     .unwrap();
 }
 
-/// Một placement vừa thêm, chưa `migrate up` (không khách nào ở đó): việc dọn ở mọi khách khác.
+/// Database chính khôi phục từ bản sao lưu cũ hơn: tài khoản tạo sau bản đó không còn, không ai xoá nó. Dữ liệu của họ giữ
+/// nguyên; người thật sự đã xoá tài khoản thì được dọn.
 #[tokio::test]
-async fn placement_moi_them_chua_migrate() {
+async fn khoi_phuc_ban_cu_khong_phai_la_xoa_tai_khoan() {
     TestDatabase::run(async |test| {
         let app = real(base(test).tenant("shop").principal_in("shop", "dpo", all()))
             .build()
             .await
             .unwrap();
-        let shop = fresh(&app, "shop").await;
+        let (home, shop) = (app.default_tenant(), fresh(&app, "shop").await);
         purpose(&app, "shop").await;
-        let ada = person(&app, &shop, "ada").await;
-        fill(&app, &shop, ada).await;
-        drain(&app).await;
-        let placements = autoxide_host::tenancy::placements(app.modules(), app.registry()).unwrap();
-        let url = test.extra_database().await.unwrap();
-        placements
-            .add(autoxide_host::tenancy::NewPlacement::new(
-                "fresh",
-                autoxide_kernel::unstable::tenancy::PlacementKind::Dedicated,
-                url.parse().unwrap(),
-            ))
-            .await
-            .unwrap();
-        deleted(&shop, ada).await;
-        for _ in 0..16 {
-            app.clock().advance(Duration::from_hours(6));
-            drain(&app).await;
-        }
-        assert_eq!(
-            kept(&shop, ada).await,
-            GONE,
-            "bốn đêm, placement chưa migrate không có khách nào"
-        );
-    })
-    .await
-    .unwrap();
-}
-
-/// Khách có database riêng đã xoá hẳn, người vận hành gỡ database đó: không lệnh nào gỡ được dòng placement.
-#[tokio::test]
-async fn database_cua_khach_da_xoa_han() {
-    TestDatabase::run(async |test| {
-        let app = real(base(test).tenant("shop").tenant_dedicated("old").principal_in(
-            "shop",
-            "dpo",
-            all(),
-        ))
-        .build()
-        .await
-        .unwrap();
-        let (shop, old) = (fresh(&app, "shop").await, fresh(&app, "old").await);
-        purpose(&app, "shop").await;
-        let ada = person(&app, &shop, "ada").await;
-        fill(&app, &shop, ada).await;
-        drain(&app).await;
-        status(&app, &old, "suspended").await;
-        app.api::<TenantAdmin>().unwrap().erase(Actor::system(), "old", "Bye.").await.unwrap();
-        // Database không còn: URL trỏ tới chỗ không mở được (test không xoá database thật).
-        let broken = Query::update()
-            .table(Alias::new("kernel_placements"))
-            .value(Alias::new("url_sealed"), "sealed:v1:none:gone")
-            .and_where(Expr::col(Alias::new("name")).eq("old"))
-            .to_owned();
-        app.registry().control().write().execute(&broken).await.unwrap();
-        autoxide_host::tenancy::close_placements(app.registry()).await;
-        deleted(&shop, ada).await;
-        for _ in 0..16 {
-            app.clock().advance(Duration::from_hours(6));
-            drain(&app).await;
-        }
-        assert_eq!(kept(&shop, ada).await, GONE, "bốn đêm");
-    })
-    .await
-    .unwrap();
-}
-
-/// Database chính khôi phục từ bản sao lưu cũ hơn: tài khoản tạo sau bản đó không còn, không ai xoá nó. Dữ liệu ở khách có database riêng giữ
-/// nguyên; người thật sự đã xoá tài khoản thì được dọn.
-#[tokio::test]
-async fn khoi_phuc_ban_cu_khong_phai_la_xoa_tai_khoan() {
-    TestDatabase::run(async |test| {
-        let app =
-            real(base(test).tenant("home").child_tenant("child", "home", false).principal_in(
-                "child",
-                "dpo",
-                all(),
-            ))
-            .build()
-            .await
-            .unwrap();
-        let (home, child) = (fresh(&app, "home").await, fresh(&app, "child").await);
-        purpose(&app, "child").await;
         let mut people = Vec::new();
         for name in ["lost", "left", "local"] {
-            let at = if name == "local" { &child } else { &home };
+            let at = if name == "local" { &shop } else { &home };
             let id = person(&app, at, name).await;
-            fill(&app, &child, id).await;
+            fill(&app, &shop, id).await;
             people.push(id);
         }
         drain(&app).await;
         vanish(&home, people[0]).await;
         deleted(&home, people[1]).await;
-        vanish(&child, people[2]).await;
+        vanish(&shop, people[2]).await;
         days(&app, 3).await;
-        assert_eq!(kept(&child, people[0]).await, FULL, "tài khoản không còn, không ai xoá");
-        assert_eq!(kept(&child, people[1]).await, GONE, "đã xoá tài khoản");
-        assert_eq!(kept(&child, people[2]).await, FULL, "tài khoản của chính khách này");
+        assert_eq!(kept(&shop, people[0]).await, FULL, "tài khoản không còn, không ai xoá");
+        assert_eq!(kept(&shop, people[1]).await, GONE, "đã xoá tài khoản");
+        assert_eq!(kept(&shop, people[2]).await, FULL, "tài khoản của chính khách này");
     })
     .await
     .unwrap();

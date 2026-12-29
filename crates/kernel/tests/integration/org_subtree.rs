@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use autoxide_kernel::db::{Queries as _, Record, TenantKey};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId};
-use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, TenantStatus};
 use autoxide_testkit::{TestApp, TestDatabase};
 use autoxide_testkit::{all_tenants, register_tenant_tables};
 use uuid::Uuid;
@@ -97,7 +97,6 @@ async fn loc_theo_nhanh_va_tu_choi_handle_khach_khac() {
             "other".to_owned(),
             "Other".to_owned(),
             TenantStatus::Active,
-            MAIN_PLACEMENT,
             database.clone(),
         );
         let refused = other

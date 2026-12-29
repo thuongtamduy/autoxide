@@ -6,10 +6,7 @@ use super::*;
 use autoxide_kernel::unstable::access::MemberQuery;
 
 pub(super) fn provider(services: &Services) -> crate::holders::Holders {
-    crate::holders::Holders {
-        roles: services.roles.clone(),
-        guardrails: crate::testing::guardrails(services),
-    }
+    crate::holders::Holders { roles: services.roles.clone() }
 }
 
 /// Mọi thành viên theo `query`, đọc từng trang `limit` người (tăng dần theo id).
@@ -164,7 +161,6 @@ async fn thanh_vien_hai_khach_tach_biet_nut_la_va_khach_tam_khoa() {
             "default",
             "Default",
             TenantStatus::Suspended,
-            MAIN_PLACEMENT,
             services.database.clone(),
         );
         let error = crate::holders::members(&suspended, &MemberQuery::new(root_a), &page)

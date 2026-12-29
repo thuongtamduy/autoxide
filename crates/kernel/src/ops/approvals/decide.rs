@@ -112,7 +112,7 @@ async fn decide(
         .value(Alias::new("decided_by"), principal.user_id())
         .value(Alias::new("decided_at"), Timestamp::now())
         .value(Alias::new("reason"), reason)
-        // Giữ quyền của người quyết LÚC NÀY (đã qua rào của khách, điều kiện membership của request này). Yêu cầu do module
+        // Giữ quyền của người quyết LÚC NÀY (đã qua điều kiện membership của request này). Yêu cầu do module
         // tạo: module kiểm lại theo đúng quyền đó (`decider`), không dựng lại ngoài request. Lệnh của agent: lúc dùng cần
         // biết người duyệt vào khách bằng lối nào (`approver_still_decides`).
         .value(Alias::new("decider"), decider)

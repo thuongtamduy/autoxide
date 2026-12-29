@@ -40,7 +40,7 @@ const RESERVED: &[&str] = &[
     "baggage",
 ];
 
-/// Tiền tố của header máy chủ tự đặt (`webhook-id`, `webhook-signature`, `Autoxide-Sandbox`) hay của proxy.
+/// Tiền tố của header máy chủ tự đặt (`webhook-id`, `webhook-signature`) hay của proxy.
 const RESERVED_PREFIXES: &[&str] = &["webhook-", "autoxide-", "proxy-", "sec-"];
 
 /// Header đã kiểm: tên viết thường, theo thứ tự tên. Lỗi ghi vào `problems` (gom với lỗi trường khác).
@@ -166,7 +166,7 @@ mod tests {
         assert_eq!(headers["x-api-key"], "abc");
         assert_eq!(names_json(&headers), r#"["authorization","x-api-key"]"#);
         for reserved in
-            ["Webhook-Signature", "content-type", "Autoxide-Sandbox", "Host", "traceparent"]
+            ["Webhook-Signature", "content-type", "Autoxide-Tenant", "Host", "traceparent"]
         {
             let (_, problems) = checked(&[(reserved, "x")]);
             assert_eq!(problems.len(), 1, "{reserved}");

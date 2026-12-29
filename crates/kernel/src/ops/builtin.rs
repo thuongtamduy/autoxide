@@ -72,14 +72,8 @@ pub(crate) struct KernelModule {
     orgs: crate::tenancy::domains::OrgSlot,
     /// Service for a tenant's custom domains; available after `start`.
     domains: Option<Arc<crate::tenancy::TenantDomains>>,
-    /// What moving a tenant needs from all modules (filled after all modules have started).
-    move_setup: crate::tenancy::moves::MoveSetup,
-    /// Service that moves tenants between placements; available after `start`.
-    moves: Option<Arc<crate::tenancy::TenantMoves>>,
-    /// Split / merge tenants: settings, service, routes, jobs.
-    relocations: crate::tenancy::relocate::Wiring,
-    /// Test tenants (sandbox).
-    sandboxes: crate::tenancy::sandbox::Wiring,
+    /// What the lifecycle of a tenant needs from all modules (filled after all modules have started).
+    tenant_setup: crate::tenancy::setup::TenantSetup,
     /// Limits per tenant: the default provider, its routes, tools and upkeep job.
     limits: crate::entitlement::provider::Wiring,
     /// Bulk import of CSV / Excel files: settings, service, routes, tools, jobs.
@@ -88,8 +82,6 @@ pub(crate) struct KernelModule {
     row_exports: crate::ops::exports::Wiring,
     /// Tenant data export; available after `start`.
     exports: Option<Arc<crate::tenancy::TenantExports>>,
-    /// Placement migration through the API; available after `start`.
-    migration_runs: Option<Arc<crate::tenancy::migration_runs::MigrationRuns>>,
     /// `AUTOXIDE_TENANCY_EXPORT_RETENTION_DAYS`.
     export_days: i64,
     /// `AUTOXIDE_SOURCE_TIMEOUT_MS`: time limit of one module source (work inbox, find).
@@ -100,9 +92,6 @@ pub(crate) struct KernelModule {
     stream: Option<crate::event::StreamHub>,
     /// Object registry and permission registry (activity of records); available after `start`.
     resources: Option<(crate::resource::ResourceDirectory, crate::access::PermissionCatalog)>,
-    /// `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS` (read in the kernel settings): moving a tenant waits this long
-    /// for running requests to finish.
-    request_timeout: std::time::Duration,
     /// Translations of all modules (translating permission and event descriptions in the module registry); available after `start`.
     translations: crate::i18n::Translations,
     /// Scheduled backup: settings, and the runner available after `start`.
@@ -140,26 +129,21 @@ impl KernelModule {
         slots: crate::tenancy::Slots,
         backlog: crate::job::backlog::BacklogModules,
     ) -> Self {
-        let crate::tenancy::Slots { seeds, dns, orgs, moves: move_setup } = slots;
+        let crate::tenancy::Slots { seeds, dns, orgs, setup: tenant_setup } = slots;
         KernelModule {
             dns,
             orgs,
             domains: None,
-            move_setup,
-            moves: None,
-            relocations: Default::default(),
-            sandboxes: Default::default(),
+            tenant_setup,
             limits: Default::default(),
             imports: Default::default(),
             row_exports: Default::default(),
             exports: None,
-            migration_runs: None,
             export_days: 30,
             source_timeout: crate::ops::work::SOURCE_TIMEOUT,
             stream_config: Default::default(),
             stream: None,
             resources: None,
-            request_timeout: std::time::Duration::from_secs(30),
             keys,
             tenant_settings,
             settings: None,
@@ -224,17 +208,16 @@ impl Module for KernelModule {
     fn manifest(&self) -> crate::module::Manifest {
         crate::module::Manifest::new(
             NAME,
-            "The core: tenants and their databases, domains, settings, the module catalog, \
+            "The core: tenants, domains, settings, the module catalog, \
          navigation, background jobs and the shared tools of every module.",
         )
         .migrations(migrations)
-        .relocation(
-            crate::tenancy::relocate::kernel_relocation()
-                // Job của cả database điều khiển: không theo khách nào khi tách / gộp.
-                .ephemeral_jobs(&[
-                    crate::tenancy::domains::RECHECK_DOMAINS,
-                    crate::tenancy::control_events::RECORD_TENANT_EVENT,
-                ]),
+        .sealed_when(
+            "kernel_tenant_settings",
+            "value",
+            crate::tenancy::settings::PURPOSE,
+            "name",
+            "secret",
         )
         .no_content(crate::contracts::content::ContentField::never_the_rest(
             "Settings of the installation and its tenants, and commands passed on to other modules, which declare \
@@ -244,16 +227,11 @@ impl Module for KernelModule {
         .records([
             crate::db::RecordInfo::of::<crate::ops::user_flags::FlagRow>(),
             crate::db::RecordInfo::of::<crate::ops::request_log::LogRow>(),
-            crate::db::RecordInfo::of::<crate::tenancy::sandbox::entity::SandboxRow>(),
-            crate::db::RecordInfo::of::<crate::tenancy::sandbox::mailbox::MessageRow>(),
-            crate::db::RecordInfo::of::<crate::tenancy::sandbox::LinkRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::settings::SettingRow>(),
-            crate::db::RecordInfo::of::<crate::tenancy::migration_runs::RunRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::domains::DomainRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::exports::ExportRow>(),
             crate::db::RecordInfo::of::<crate::access::share::ShareRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::admin::TenantRow>(),
-            crate::db::RecordInfo::of::<crate::tenancy::admin::PlacementRow>(),
             crate::db::RecordInfo::of::<crate::entitlement::provider::rows::TenantLimitsRow>(),
             crate::db::RecordInfo::of::<crate::entitlement::provider::rows::UsageRow>(),
             crate::db::RecordInfo::of::<crate::entitlement::provider::rows::HoldRow>(),
@@ -269,16 +247,12 @@ impl Module for KernelModule {
             crate::db::RecordInfo::of::<crate::inbound::DeliveryRow>(),
         ])
         .control_plane_tables(
-            // Khoá ký gốc của bản cài và sổ khách / vị trí dữ liệu / tên miền.
+            // Khoá ký gốc của bản cài và sổ khách / tên miền.
             [
                 "kernel_secrets",
                 "kernel_tenants",
-                "kernel_placements",
                 "kernel_tenant_domains",
-                "kernel_tenant_moves",
                 "kernel_tenant_exports",
-                "kernel_migration_runs",
-                "kernel_relocations",
                 "kernel_backups",
                 "kernel_dormant_seeds",
                 "kernel_tenant_limits",
@@ -294,13 +268,7 @@ impl Module for KernelModule {
             crate::tenancy::SETTINGS_MANAGE,
             crate::tenancy::TENANTS_READ,
             crate::tenancy::TENANTS_MANAGE,
-            crate::tenancy::PLACEMENTS_READ,
             crate::tenancy::DOMAINS_MANAGE,
-            crate::tenancy::TENANTS_MOVE,
-            crate::tenancy::TENANTS_RELOCATE,
-            crate::tenancy::RELOCATIONS_REQUEST,
-            crate::tenancy::SANDBOXES_READ,
-            crate::tenancy::SANDBOXES_MANAGE,
             crate::tenancy::DATA_EXPORT,
             crate::tenancy::TENANTS_DELETE,
             crate::job::runs::JOBS_READ,
@@ -333,15 +301,8 @@ impl Module for KernelModule {
             crate::tenancy::domains::DOMAIN_REVOKED,
             crate::tenancy::domains::DOMAIN_FAILED,
             crate::tenancy::domains::DOMAIN_UPDATED,
-            crate::tenancy::moves::TENANT_MOVED,
-            crate::tenancy::relocate::RELOCATION_STARTED,
-            crate::tenancy::relocate::RELOCATION_FINISHED,
-            crate::tenancy::relocate::RELOCATION_FAILED,
-            crate::tenancy::relocate::STRAY_UNITS_ATTACHED,
+            crate::tenancy::stray_units::STRAY_UNITS_ATTACHED,
             crate::tenancy::erasure::TENANT_DELETED,
-            crate::tenancy::sandbox::SANDBOX_CREATED,
-            crate::tenancy::sandbox::SANDBOX_EXTENDED,
-            crate::tenancy::sandbox::SANDBOX_DELETED,
             crate::tenancy::exports::TENANT_EXPORT_REQUESTED,
             crate::tenancy::exports::TENANT_EXPORT_ACCESSED,
             crate::tenancy::exports::TENANT_EXPORT_CANCELLED,
@@ -360,7 +321,7 @@ impl Module for KernelModule {
             crate::entitlement::API_REQUESTS,
             crate::http::tenant_rate_limit::API_RATE,
         ])
-        .tenant_settings([crate::tenancy::PUBLIC_URL, crate::tenancy::sandbox::WEBHOOK_URLS])
+        .tenant_settings([crate::tenancy::PUBLIC_URL])
         .navigation(navigation())
         // Nhập hàng loạt: lượt và lỗi dòng giữ `AUTOXIDE_IMPORT_RETENTION_DAYS` ngày (job dọn theo từng khách, tự hoãn
         // mỗi ngày).
@@ -405,17 +366,12 @@ impl Module for KernelModule {
             crate::config::parse_in_range(raw, 1i64, 365)
         });
         let stream_config = crate::event::stream::StreamConfig::read(reader);
-        let relocation_drain = crate::tenancy::relocate::Wiring::read(reader);
-        let sandbox = crate::tenancy::sandbox::Wiring::read(reader);
         let imports = crate::ops::imports::ImportSettings::read(reader);
         let row_exports = crate::ops::exports::ExportSettings::read(reader);
         let source_timeout = crate::ops::work::read_source_timeout(reader);
         let backup_config = crate::backup::scheduled::BackupConfig::read(reader);
         let provider_bytes = crate::contracts::provider::read_setting(reader);
         let key_store = crate::security::keys::read_key_store(reader);
-        if let Some(seconds) = request_timeout(reader) {
-            self.request_timeout = std::time::Duration::from_secs(seconds);
-        }
         self.backup_config = backup_config?;
         crate::contracts::provider::set_max_response_bytes(provider_bytes?);
         self.keys.set(secret?, previous?);
@@ -426,8 +382,6 @@ impl Module for KernelModule {
         self.export_days = export_days?;
         self.source_timeout = source_timeout?;
         self.stream_config = stream_config?;
-        self.relocations.set(relocation_drain?);
-        self.sandboxes.set(sandbox?);
         self.imports.set(imports?);
         self.row_exports.set(row_exports?);
         Ok(())
@@ -483,7 +437,7 @@ impl Module for KernelModule {
         let data_keys = crate::security::keys::DataKeys::new(key.clone(), self.key_store.clone());
         self.data_keys = Some(data_keys.clone());
         context.provide::<crate::security::keys::DataKeys>(Arc::new(data_keys.clone()))?;
-        // Sổ database mở URL placement đã mã hoá bằng khoá gốc này.
+        // Khoá mà `TenantContext::secret` của mọi khách dẫn xuất từ đó.
         context.tenancy().use_secret_key(key.clone());
         let settings = Arc::new(crate::tenancy::settings::SettingsService::new(
             self.tenant_settings.clone(),
@@ -517,11 +471,10 @@ impl Module for KernelModule {
                 context.outbox()?,
             )
             .with_entitlements(context.entitlements())
-            .with_setup(self.move_setup.clone())
+            .with_setup(self.tenant_setup.clone())
             .with_data_keys(data_keys),
         );
         self.admin = Some(admin.clone());
-        self.sandboxes.start(context, admin.clone())?;
         self.limits.start(context)?;
         self.imports.start(context)?;
         self.row_exports.start(context)?;
@@ -545,27 +498,9 @@ impl Module for KernelModule {
         let links = crate::tenancy::SiteLinks::new(settings.clone()).with_trust(trust);
         context.provide::<crate::tenancy::SiteLinks>(Arc::new(links))?;
         context.provide::<crate::tenancy::TenantDomains>(domains.clone())?;
-        let moves = Arc::new(crate::tenancy::TenantMoves::new(
-            context.tenancy().clone(),
-            self.move_setup.clone(),
-            context.outbox()?,
-            context.jobs(),
-            self.request_timeout,
-            context.translations().clone(),
-        ));
-        self.moves = Some(moves.clone());
-        context.provide::<crate::tenancy::TenantMoves>(moves)?;
-        self.relocations.start(
-            context,
-            self.move_setup.clone(),
-            key.clone(),
-            self.seeds.clone(),
-            self.request_timeout,
-            self.settings.clone(),
-        )?;
         let exports = Arc::new(crate::tenancy::TenantExports::new(
             context.tenancy().clone(),
-            self.move_setup.clone(),
+            self.tenant_setup.clone(),
             context.jobs(),
             context.outbox()?,
             self.export_days,
@@ -574,20 +509,11 @@ impl Module for KernelModule {
         context.provide::<crate::tenancy::TenantExports>(exports)?;
         let backups = Arc::new(crate::backup::scheduled::ScheduledBackups::new(
             context.tenancy().clone(),
-            self.move_setup.clone(),
+            self.tenant_setup.clone(),
             self.backup_config,
         ));
         self.backups = Some(backups.clone());
         context.provide::<crate::backup::scheduled::ScheduledBackups>(backups)?;
-        let runs = Arc::new(crate::tenancy::migration_runs::MigrationRuns::new(
-            context.tenancy().clone(),
-            self.move_setup.clone(),
-            context.jobs(),
-        ));
-        self.migration_runs = Some(runs.clone());
-        context.provide::<crate::tenancy::PlacementMigrationQueue>(Arc::new(
-            crate::tenancy::PlacementMigrationQueue::new(runs),
-        ))?;
         // Một hệ cài đặt: cùng dịch vụ, thêm phạm vi theo cây, cache và luật chéo.
         context.provide::<crate::tenancy::SettingSystem>(Arc::new(
             crate::tenancy::SettingSystem::new(settings.clone(), context.org_settings()),
@@ -601,13 +527,7 @@ impl Module for KernelModule {
         context.job(crate::job::JobRegistration::new(
             crate::tenancy::domains::RECHECK_DOMAINS,
             Arc::new(recheck),
-        ))?;
-        // Event của khách ở placement khác, ghi nợ trong transaction ở database điều khiển.
-        let owed = crate::tenancy::control_events::ControlEvents::new(
-            context.tenancy().clone(),
-            context.outbox()?,
-        );
-        context.job(owed.registration())
+        ))
     }
 }
 
@@ -630,7 +550,7 @@ fn personal(
 /// The menu of the kernel module.
 fn navigation() -> crate::module::navigation::Navigation {
     use crate::module::navigation::{MobilePlacement, NavGroup, NavItem, Navigation};
-    use crate::tenancy::{PLACEMENTS_READ, TENANTS_READ};
+    use crate::tenancy::TENANTS_READ;
     Navigation::default()
         .group(NavGroup::new("home", "Home", "home", 10))
         .group(NavGroup::new("settings", "Settings", "gear", 110))
@@ -653,11 +573,6 @@ fn navigation() -> crate::module::navigation::Navigation {
                 .permissions(&[TENANTS_READ]),
         )
         .item(
-            NavItem::new("platform.fleet", "platform", "Databases", 40)
-                .permissions(&[PLACEMENTS_READ])
-                .mobile(MobilePlacement::Hidden, 40),
-        )
-        .item(
             NavItem::new("platform.health", "platform", "Health", 50).permissions(&[TENANTS_READ]),
         )
 }
@@ -678,7 +593,9 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
         Box::new(schema::RowExports),
         Box::new(schema::RowExportFilters),
         Box::new(crate::inbound::InboundDeliveries),
+        // Đầu tiên sau bản 0.9: mang phần kiểm của mọi migration sau nó (`schema/refuse.rs`).
         Box::new(schema::TenantLimits),
+        Box::new(schema::FlatTenants),
     ]
 }
 
@@ -690,15 +607,6 @@ pub(crate) const TENANTS_OPERATE: Permission = Permission::new(
      only for accounts of the platform tenant).",
 )
 .with_risk(crate::access::Risk::SensitiveData);
-
-/// `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`, already read by the kernel settings (read before modules).
-fn request_timeout(reader: &ConfigReader<'_>) -> Option<u64> {
-    reader
-        .values()
-        .iter()
-        .find(|value| value.setting.name == "AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS")
-        .and_then(|value| value.display_value().trim().parse().ok())
-}
 
 /// The server runs in production: its public URL (`AUTOXIDE_HTTP_PUBLIC_URL`) is `https://` — the same test that turns
 /// HSTS on by default. A development machine has no public URL or an `http://` one.

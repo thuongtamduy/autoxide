@@ -24,8 +24,7 @@ async fn backup_tu_choi_bang_khong_thuoc_module_nao() {
         .await;
 
         let refused = scratch.0.join("refused");
-        let error =
-            run_backup(settings(test.url(), &files_a), refused.clone(), false).await.unwrap_err();
+        let error = run_backup(settings(test.url(), &files_a), refused.clone()).await.unwrap_err();
         assert!(error.contains("retired_order (2 rows)"), "{error}");
         assert!(error.contains("--leave-out-unowned"), "{error}");
         assert!(!error.contains("retired_empty"), "{error}");
@@ -36,8 +35,6 @@ async fn backup_tu_choi_bang_khong_thuoc_module_nao() {
         let report = run_backup_of(
             crate::commands::command_pools(settings(test.url(), &files_a)),
             backup.clone(),
-            false,
-            None,
             backup::UnownedTables::LeaveOut,
         )
         .await

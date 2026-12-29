@@ -293,7 +293,7 @@ fn delivery(
     (row, Some(attempt))
 }
 
-/// Thân như `delivery::body` dựng từ event (Standard Webhooks: `type`, `timestamp`, `sandbox`, `data`).
+/// Thân như `delivery::body` dựng từ event (Standard Webhooks: `type`, `timestamp`, `data`).
 fn body(
     name: &str,
     module: &str,
@@ -310,7 +310,6 @@ fn body(
     json!({
         "type": name,
         "timestamp": at,
-        "sandbox": false,
         "data": {
             "id": event_id,
             "module": module,

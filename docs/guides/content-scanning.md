@@ -102,8 +102,7 @@ answered `true` for, and walk your own rows on a schedule, dropping those whose 
 `contents.only_declared(kind, draft)?` first.
 
 Walk everything again (step 3) when a module declares its fields another way than the last time (an upgrade changed
-`here` to `outside`): no event tells it. Also use `Manifest::after_missed_events` and the event `kernel.relocation_finished` to scan again after being turned off or
-after tenants were split or merged.
+`here` to `outside`): no event tells it. Also use `Manifest::after_missed_events` to scan again after being turned off.
 
 ## Test
 

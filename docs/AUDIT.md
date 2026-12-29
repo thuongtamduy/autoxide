@@ -21,7 +21,7 @@ Endpoint details (filters, paging, errors): OpenAPI under `/api/v1/audit`; MCP t
   `app`, `system`, `public`; `scim` finds entries of 0.9 and earlier), `subject` (`auth.user:<id>`), `action` (event
   name), `module`, `from` (included) / `to` (excluded). A nonsensical value answers `422 validation_failed` listing
   every problem, never an empty list. `include=actor` (tool `include_actor`) adds who made each change.
-- `details.access` tells how the actor came in, when not plainly: `kind` and `id` of a delegation, support grant, automation
+- `details.access` tells how the actor came in, when not plainly: `kind` and `id` of a support grant, automation
   run or OAuth grant, and `via: "mcp"` when the call went through the MCP endpoint. `actor_kind` tells the credential, so an
   agent using a person's own session is `user` with `via: "mcp"`: to find everything agents did, take `actor_kind=agent` and
   the entries with that mark (no filter for it: read `details.access.via` of the list or the export).
@@ -91,8 +91,7 @@ among failed events after 10 attempts.
 - Fields an event declares `hashed` (emails of people without an account in invitations, verified phone numbers) are
   stored only as a keyed hash per tenant: `hmac:<hex>`, HMAC-SHA256 with a key derived from the server's root key for
   that tenant. The same value gives the same hash within a tenant (entries can be matched), another value or tenant
-  another hash; a new root key gives new hashes, and entries copied to another tenant by a split or merge keep the
-  hash of the tenant they came from. Entries an older version wrote with a plain SHA-256 (`sha256:`) have their data
+  another hash; a new root key gives new hashes. Entries an older version wrote with a plain SHA-256 (`sha256:`) have their data
   removed by the data upgrade `u0003_unkeyed_hashes`, which keeps the chain checkable (a signed proof per entry); as
   when an account is deleted, the entry keeps who did what, when and the request origin, but loses `access` (it lies in
   `details`). A

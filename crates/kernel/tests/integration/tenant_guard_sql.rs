@@ -11,7 +11,7 @@ use autoxide_kernel::database::Database;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::{all_tenants, register_tenant_tables};
 use uuid::Uuid;
@@ -69,7 +69,6 @@ fn ours(database: &Database) -> TenantContext {
         "ours",
         "Ours",
         TenantStatus::Active,
-        MAIN_PLACEMENT,
         database.clone(),
     )
 }

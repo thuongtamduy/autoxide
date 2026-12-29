@@ -1,5 +1,5 @@
 //! Dữ liệu SCIM (đồng bộ tài khoản từ danh bạ doanh nghiệp) của bản cũ qua lần nâng: bản này không còn SCIM
-//! (`auth/m0020_drop_scim`). Tài khoản và role SCIM đã cấp còn nguyên như tài khoản thường; token hết dùng,
+//! (`auth/m0021_drop_scim`). Tài khoản và role SCIM đã cấp còn nguyên như tài khoản thường; token hết dùng,
 //! permission của SCIM rời role. Lùi về bản cũ thì các bảng trở lại nhưng rỗng.
 
 use super::*;

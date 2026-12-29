@@ -1,11 +1,8 @@
 //! Worker: claims jobs from modules' `<module>_jobs` tables, runs them, records results; puts
 //! the periodic schedule's jobs into the queue; cleans up long-finished jobs.
 //!
-//! Multiple databases: each round goes through every assigned database
-//! (`DatabaseRegistry::databases`, filtered by `AUTOXIDE_WORKER_PLACEMENTS`); a placement whose own database
-//! fails is skipped for a while and the others go on. Schedules run once per
-//! database, with [`NO_TENANT`], or once per tenant (`job/each_tenant.rs`). **Fair round sharing**: within one
-//! database x module, tenants that have due jobs split the free slots evenly (at least one per tenant, the starting
+//! Schedules run once per turn, with [`NO_TENANT`], or once per tenant (`job/each_tenant.rs`). **Fair round sharing**:
+//! within one module, tenants that have due jobs split the free slots evenly (at least one per tenant, the starting
 //! point rotating between rounds); leftover slots go to the earliest-due jobs of any tenant.
 
 use crate::time::Timestamp;
@@ -31,7 +28,7 @@ use super::{
 };
 use crate::database::Database;
 use crate::error::Error;
-use crate::tenancy::{DatabaseRegistry, NO_TENANT, PlacementId, TenantId};
+use crate::tenancy::{DatabaseRegistry, NO_TENANT, TenantId};
 
 /// Default maximum number of runs of a job.
 pub const DEFAULT_MAX_ATTEMPTS: i32 = 10;
@@ -41,11 +38,11 @@ pub(super) const LEASE: Duration = Duration::from_secs(300);
 const IDLE_POLL: Duration = Duration::from_secs(1);
 /// Clean up finished jobs this often.
 const CLEANUP_EVERY: Duration = Duration::from_secs(3600);
-/// Maximum number of tenants considered in one slot-sharing round of a database x module; tenants beyond this
+/// Maximum number of tenants considered in one slot-sharing round of a module; tenants beyond this
 /// wait for the next round (the starting point rotates).
 const MAX_TENANTS_PER_ROUND: u64 = 256;
 
-/// Whether a turned-off module is installed on a database, and when that was checked.
+/// Whether a turned-off module is installed, and when that was checked.
 type Installed = (bool, Instant);
 
 mod due;
@@ -53,22 +50,18 @@ mod upkeep;
 
 use due::due_tenants;
 
-/// A database assigned to the worker: placement and connection.
-type Placement = crate::tenancy::WorkPlacement;
-
 /// The program's worker.
 pub struct Worker {
     databases: DatabaseRegistry,
     /// Modules that have a job table.
     modules: Vec<&'static str>,
     /// Turned-off modules whose retention jobs still run (dormant mode, `DormantContext::retention_job`), with
-    /// those job kinds: their job table exists only on databases where the module once ran, so they are looked at
-    /// only there, and only jobs of those kinds are claimed (other queued jobs wait for the module to be on).
+    /// those job kinds: their job table exists only where the module once ran, and only jobs of those kinds are claimed (other queued jobs wait for the module to be on).
     /// An error on their tables never stops the round for the enabled modules.
     dormant: Vec<(&'static str, Vec<&'static str>)>,
-    /// Whether a turned-off module is installed on a database, and when that was checked: `true` is kept, `false`
-    /// is checked again after [`CLEANUP_EVERY`] (a move can bring the module's tables to a database).
-    installed: Mutex<HashMap<(PlacementId, &'static str), Installed>>,
+    /// Whether a turned-off module is installed, and when that was checked: `true` is kept, `false` is checked again after
+    /// [`CLEANUP_EVERY`].
+    installed: Mutex<HashMap<&'static str, Installed>>,
     handlers: Arc<HashMap<&'static str, Arc<dyn JobHandler>>>,
     /// The cross-tenant reasons each module declares (`Manifest::cross_tenant`), checked by
     /// `JobContext::sweep_all_tenants`; a module missing here declares none.
@@ -82,13 +75,13 @@ pub struct Worker {
     id: String,
     /// Number of jobs running at once.
     concurrency: u64,
-    /// The most recent time slot for which a job was enqueued, per (database, schedule name): avoids trying
-    /// to insert every second.
-    last_slots: Mutex<HashMap<(PlacementId, &'static str), i64>>,
+    /// The most recent time slot for which a job was enqueued, per schedule name: avoids trying to
+    /// insert every second.
+    last_slots: Mutex<HashMap<&'static str, i64>>,
     last_cleanup: Mutex<Option<Instant>>,
     /// When jobs whose last attempt never recorded a result were last moved to the dead-letter queue.
     last_stranded: Mutex<Option<Instant>>,
-    /// Jobs of tenants being moved that were put back, with how many times (the wait grows).
+    /// Jobs of tenants being provisioned that were put back, with how many times (the wait grows).
     bounces: Arc<super::execute::Bounces>,
     /// Modules' sync change streams: expired rows are cleaned up in the same pass as job cleanup.
     sync: Vec<crate::sync::SyncLog>,
@@ -146,29 +139,28 @@ impl Worker {
         self
     }
 
-    /// The turned-off modules installed on `database` (placement `placement`): their job table exists there.
-    async fn dormant_on(
-        &self,
-        placement: PlacementId,
-        database: &Database,
-    ) -> Result<Vec<&'static str>, Error> {
+    /// The turned-off modules installed here: their job table exists.
+    async fn dormant_here(&self) -> Result<Vec<&'static str>, Error> {
         let mut modules = Vec::new();
         for (module, _) in &self.dormant {
             let known = {
                 let cache = self.installed.lock().map_err(|_| Error::internal("installed lock"))?;
-                cache.get(&(placement, *module)).copied()
+                cache.get(module).copied()
             };
             let installed = match known {
                 Some((true, _)) => true,
                 Some((false, at)) if at.elapsed() < CLEANUP_EVERY => false,
                 _ => {
                     let history = format!("{module}_migrations");
-                    let installed =
-                        crate::migration::module_installed(database.read(), &history).await?;
+                    let installed = crate::migration::module_installed(
+                        self.databases.control().read(),
+                        &history,
+                    )
+                    .await?;
                     self.installed
                         .lock()
                         .map_err(|_| Error::internal("installed lock"))?
-                        .insert((placement, *module), (installed, Instant::now()));
+                        .insert(*module, (installed, Instant::now()));
                     installed
                 }
             };
@@ -181,10 +173,10 @@ impl Worker {
 
     /// An error on the tables of turned-off module `module` (its tables were removed meanwhile, e.g. by
     /// `migrate down`): logged, and installation is checked again next round, without stopping the round.
-    fn forget(&self, placement: PlacementId, module: &'static str, error: &Error) {
+    fn forget(&self, module: &'static str, error: &Error) {
         tracing::warn!(module, error = %error, "retention job of a turned-off module skipped this round");
         if let Ok(mut cache) = self.installed.lock() {
-            cache.remove(&(placement, module));
+            cache.remove(module);
         }
     }
 
@@ -213,44 +205,34 @@ impl Worker {
     }
 
     /// One round: puts due schedule jobs into the queue, then runs at most `concurrency` jobs of each module
-    /// on each database and waits for them to finish. Returns the number of jobs run. For tests and tools;
+    /// and waits for them to finish. Returns the number of jobs run. For tests and tools;
     /// the program uses [`run`](Self::run), which does not wait per round.
     pub async fn run_once(&self) -> Result<usize, Error> {
-        let databases = self.databases.work_databases().await?;
-        self.enqueue_schedules(&databases).await?;
-        self.cleanup(&databases).await?;
-        self.dead_letter(&databases).await?;
+        let database = self.databases.control();
+        self.enqueue_schedules(database).await?;
+        self.cleanup(database).await?;
+        self.dead_letter(database).await?;
         let mut running = JoinSet::new();
         let mut ran = 0;
-        for target in &databases {
-            let (placement, _, database) = target;
-            // Khối `async` mượn `running` và `ran`: lỗi của placement này dừng khối, không dừng cả lượt.
-            let work = async {
-                for module in &self.modules {
-                    let (claimed_at, jobs) = self.claim(database, module, self.concurrency).await?;
+        for module in &self.modules {
+            let (claimed_at, jobs) = self.claim(database, module, self.concurrency).await?;
+            for job in jobs {
+                ran += 1;
+                let task = self.job_task(database, module, job, claimed_at, None);
+                running.spawn(crate::time::carry(task));
+            }
+        }
+        for module in self.dormant_here().await? {
+            match self.claim(database, module, self.concurrency).await {
+                Ok((claimed_at, jobs)) => {
                     for job in jobs {
                         ran += 1;
-                        let task =
-                            self.job_task(*placement, database, module, job, claimed_at, None);
+                        let task = self.job_task(database, module, job, claimed_at, None);
                         running.spawn(crate::time::carry(task));
                     }
                 }
-                for module in self.dormant_on(*placement, database).await? {
-                    match self.claim(database, module, self.concurrency).await {
-                        Ok((claimed_at, jobs)) => {
-                            for job in jobs {
-                                ran += 1;
-                                let task = self
-                                    .job_task(*placement, database, module, job, claimed_at, None);
-                                running.spawn(crate::time::carry(task));
-                            }
-                        }
-                        Err(error) => self.forget(*placement, module, &error),
-                    }
-                }
-                Ok(())
-            };
-            self.databases.isolate(target, work).await?;
+                Err(error) => self.forget(module, &error),
+            }
         }
         while let Some(result) = running.join_next().await {
             log_task(result);
@@ -262,7 +244,7 @@ impl Worker {
     /// stops them and ends their leases, so another worker runs them again at once instead of after the lease (the
     /// stopped run counts, like a run of a process that died). On a database error it logs and retries.
     ///
-    /// Each module runs at most `concurrency` jobs at once (summed over all databases), independently of each
+    /// Each module runs at most `concurrency` jobs at once independently of each
     /// other: one slow job (a call to a slow partner API, a webhook to a slow server) holds only its own slot - another
     /// module's job (password reset mail) is still accepted as soon as a slot is free.
     pub async fn run(self, shutdown: impl Future<Output = ()>, cut_off: impl Future<Output = ()>) {
@@ -324,10 +306,10 @@ impl Worker {
         running: &mut Running,
     ) -> Result<usize, Error> {
         running.reap();
-        let databases = self.databases.work_databases().await?;
-        self.enqueue_schedules(&databases).await?;
-        self.cleanup(&databases).await?;
-        self.dead_letter(&databases).await?;
+        let database = self.databases.control();
+        self.enqueue_schedules(database).await?;
+        self.cleanup(database).await?;
+        self.dead_letter(database).await?;
         let mut claimed = 0;
         // Chỉ module còn chỗ trống mới cần hỏi; mọi module đầy chỗ thì lượt này không hỏi database.
         let has_room = |module: &&'static str| {
@@ -335,83 +317,54 @@ impl Worker {
         };
         let open: Vec<&'static str> = self.modules.iter().copied().filter(has_room).collect();
         let tables: Vec<String> = open.iter().map(|module| table_name(module)).collect();
-        for target in &databases {
-            let (placement, _, database) = target;
-            let work = async {
-                // Một câu hỏi bảng nào có job tới hạn, rồi chỉ nhận ở các bảng đó: lượt rảnh là một câu mỗi database thay
-                // vì một câu mỗi module.
-                let busy =
-                    crate::data::busy::tables_with(database, &tables, &pending(Timestamp::now()))
-                        .await?;
-                let mut due: Vec<&'static str> = open
-                    .iter()
-                    .zip(busy)
-                    .filter(|(_, busy)| *busy)
-                    .map(|(module, _)| *module)
-                    .collect();
-                // Module tắt: một câu riêng, chỉ job dọn theo hạn của nó; lỗi ở bảng của nó không dừng lượt.
-                let dormant: Vec<&'static str> = self
-                    .dormant_on(*placement, database)
-                    .await?
-                    .into_iter()
-                    .filter(has_room)
-                    .collect();
-                if !dormant.is_empty() {
-                    let dormant_tables: Vec<String> =
-                        dormant.iter().map(|module| table_name(module)).collect();
-                    let kinds: Vec<&'static str> =
-                        self.dormant.iter().flat_map(|(_, kinds)| kinds.iter().copied()).collect();
-                    let condition = super::claim::pending_of(Timestamp::now(), Some(&kinds));
-                    match crate::data::busy::tables_with(database, &dormant_tables, &condition)
-                        .await
-                    {
-                        Ok(busy) => due.extend(
-                            dormant
-                                .iter()
-                                .zip(busy)
-                                .filter(|(_, busy)| *busy)
-                                .map(|(module, _)| *module),
-                        ),
-                        Err(error) => {
-                            for module in dormant {
-                                self.forget(*placement, module, &error);
-                            }
-                        }
+        // Một câu hỏi bảng nào có job tới hạn, rồi chỉ nhận ở các bảng đó: lượt rảnh là một câu thay vì một câu mỗi
+        // module.
+        let busy =
+            crate::data::busy::tables_with(database, &tables, &pending(Timestamp::now())).await?;
+        let mut due: Vec<&'static str> =
+            open.iter().zip(busy).filter(|(_, busy)| *busy).map(|(module, _)| *module).collect();
+        // Module tắt: một câu riêng, chỉ job dọn theo hạn của nó; lỗi ở bảng của nó không dừng lượt.
+        let dormant: Vec<&'static str> =
+            self.dormant_here().await?.into_iter().filter(has_room).collect();
+        if !dormant.is_empty() {
+            let dormant_tables: Vec<String> =
+                dormant.iter().map(|module| table_name(module)).collect();
+            let kinds: Vec<&'static str> =
+                self.dormant.iter().flat_map(|(_, kinds)| kinds.iter().copied()).collect();
+            let condition = super::claim::pending_of(Timestamp::now(), Some(&kinds));
+            match crate::data::busy::tables_with(database, &dormant_tables, &condition).await {
+                Ok(busy) => due.extend(
+                    dormant.iter().zip(busy).filter(|(_, busy)| *busy).map(|(module, _)| *module),
+                ),
+                Err(error) => {
+                    for module in dormant {
+                        self.forget(module, &error);
                     }
                 }
-                for module in due {
-                    let Some(slots) = slots.get(module) else { continue };
-                    let free = u64::try_from(slots.available_permits()).unwrap_or(0);
-                    if free == 0 {
-                        continue;
-                    }
-                    let (claimed_at, jobs) = match self.claim(database, module, free).await {
-                        Ok(claimed) => claimed,
-                        Err(error) if self.kinds_of(module).is_some() => {
-                            self.forget(*placement, module, &error);
-                            continue;
-                        }
-                        Err(error) => return Err(error),
-                    };
-                    for job in jobs {
-                        // Còn chỗ (vừa đếm, và chỉ vòng này lấy chỗ): `try_acquire` không hụt.
-                        let Ok(permit) = Arc::clone(slots).try_acquire_owned() else { break };
-                        claimed += 1;
-                        let (id, kind) = (job.id, job.kind.clone());
-                        let task = self.job_task(
-                            *placement,
-                            database,
-                            module,
-                            job,
-                            claimed_at,
-                            Some(permit),
-                        );
-                        running.spawn(task, database, table_name(module), id, kind);
-                    }
+            }
+        }
+        for module in due {
+            let Some(slots) = slots.get(module) else { continue };
+            let free = u64::try_from(slots.available_permits()).unwrap_or(0);
+            if free == 0 {
+                continue;
+            }
+            let (claimed_at, jobs) = match self.claim(database, module, free).await {
+                Ok(claimed) => claimed,
+                Err(error) if self.kinds_of(module).is_some() => {
+                    self.forget(module, &error);
+                    continue;
                 }
-                Ok(())
+                Err(error) => return Err(error),
             };
-            self.databases.isolate(target, work).await?;
+            for job in jobs {
+                // Còn chỗ (vừa đếm, và chỉ vòng này lấy chỗ): `try_acquire` không hụt.
+                let Ok(permit) = Arc::clone(slots).try_acquire_owned() else { break };
+                claimed += 1;
+                let (id, kind) = (job.id, job.kind.clone());
+                let task = self.job_task(database, module, job, claimed_at, Some(permit));
+                running.spawn(task, database, table_name(module), id, kind);
+            }
         }
         Ok(claimed)
     }
@@ -466,11 +419,10 @@ impl Worker {
         Ok((claimed_at, claimed))
     }
 
-    /// A task that runs `job` of `module` on `database` (placement `placement`); holds `permit` (the module's
+    /// A task that runs `job` of `module` on `database`; holds `permit` (the module's
     /// slot) until it finishes.
     fn job_task(
         &self,
-        placement: PlacementId,
         database: &Database,
         module: &str,
         job: ClaimedJob,
@@ -497,7 +449,7 @@ impl Worker {
                 bounces: &bounces,
                 claimed_at,
             };
-            let run = run_job(placement, &database, &env, &table, &worker, job);
+            let run = run_job(&database, &env, &table, &worker, job);
             if let Err(error) = run.await {
                 tracing::error!(error = %error, "cannot record a job result");
             }
@@ -505,7 +457,7 @@ impl Worker {
         }
     }
 
-    /// Jobs with status `status` of module `module` across every database (for the `autoxide jobs` command),
+    /// Jobs with status `status` of module `module` (for the `autoxide jobs` command),
     /// newest first.
     pub async fn list(
         &self,
@@ -514,87 +466,74 @@ impl Worker {
         limit: u64,
     ) -> Result<Vec<JobRecord>, Error> {
         self.known(module)?;
-        let mut all = Vec::new();
-        for (placement, _, database) in self.databases.databases().await? {
-            if !self.has_table(placement, &database, module).await? {
-                continue;
-            }
-            all.extend(queue::list(database.read(), module, status, limit).await?);
+        if !self.has_table(module).await? {
+            return Ok(Vec::new());
         }
-        all.sort_by_key(|record| std::cmp::Reverse(record.id));
-        all.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
-        Ok(all)
+        queue::list(self.databases.control().read(), module, status, limit).await
     }
 
-    /// Puts the permanently failed job `id` of module `module` back into the queue, wherever it is. Same path as
+    /// Puts the permanently failed job `id` of module `module` back into the queue. Same path as
     /// the REST / MCP retry: the job's tracking row goes back to `queued` and event `kernel.job_retried` is
     /// recorded (actor: the system), in the job's own tenant.
     pub async fn retry(&self, module: &str, id: Uuid) -> Result<(), Error> {
         self.known(module)?;
-        for (placement, _, database) in self.databases.databases().await? {
-            if !self.has_table(placement, &database, module).await? {
-                continue;
+        let missing = || job_not_found(module, id);
+        if !self.has_table(module).await? {
+            return Err(missing());
+        }
+        let database = self.databases.control();
+        // tenant-scope: lệnh vận hành `autoxide jobs retry` tìm job theo id trên mọi khách, rồi
+        // chạy lại trong đúng khách của job (lệnh ghi bên dưới lọc theo khách đó).
+        let table = super::table_name(module);
+        let mut select = Query::select()
+            .columns([Alias::new("tenant_id"), Alias::new("kind")])
+            .from(Alias::new(&table))
+            .and_where(Expr::col(Alias::new("id")).eq(id))
+            .and_where(Expr::col(Alias::new("failed_at")).is_not_null())
+            .to_owned();
+        let hides = super::migration::has_hidden(database, &table).await?;
+        if hides {
+            select.column(Alias::new(super::migration::HIDDEN));
+        }
+        let Some(row) = database.write().query_one(&select).await? else {
+            return Err(missing());
+        };
+        let tenant_id = TenantId::from_uuid(row.try_get("", "tenant_id")?);
+        let kind: String = row.try_get("", "kind")?;
+        // Job ẩn khỏi nhân sự của khách: không ghi event `kernel.job_retried` vào outbox của khách (audit, webhook,
+        // luồng event của khách sẽ lộ có job đó) — chỉ log vận hành.
+        let hidden =
+            hides && row.try_get::<Option<bool>>("", super::migration::HIDDEN)? == Some(true);
+        // Job của cả database (dọn, quét mọi khách…) không thuộc khách nào: không có outbox của khách để ghi event.
+        if tenant_id == NO_TENANT {
+            if !super::queue::retry(database.write(), module, id, Some(NO_TENANT)).await? {
+                return Err(missing());
             }
-            // tenant-scope: lệnh vận hành `autoxide jobs retry` tìm job theo id trên mọi khách của mọi database, rồi
-            // chạy lại trong đúng khách của job (lệnh ghi bên dưới lọc theo khách đó).
-            let table = super::table_name(module);
-            let mut select = Query::select()
-                .columns([Alias::new("tenant_id"), Alias::new("kind")])
-                .from(Alias::new(&table))
-                .and_where(Expr::col(Alias::new("id")).eq(id))
-                .and_where(Expr::col(Alias::new("failed_at")).is_not_null())
-                .to_owned();
-            let hides = super::migration::has_hidden(&database, &table).await?;
-            if hides {
-                select.column(Alias::new(super::migration::HIDDEN));
-            }
-            let Some(row) = database.write().query_one(&select).await? else {
-                continue;
-            };
-            let tenant_id = TenantId::from_uuid(row.try_get("", "tenant_id")?);
-            let kind: String = row.try_get("", "kind")?;
-            // Job ẩn khỏi nhân sự của khách: không ghi event `kernel.job_retried` vào outbox của khách (audit, webhook,
-            // luồng event của khách sẽ lộ có job đó) — chỉ log vận hành.
-            let hidden =
-                hides && row.try_get::<Option<bool>>("", super::migration::HIDDEN)? == Some(true);
-            // Job của cả database (dời khách, tách / gộp…) không thuộc khách nào: không có outbox của khách để ghi event.
-            if tenant_id == NO_TENANT {
-                if !super::queue::retry(database.write(), module, id, Some(NO_TENANT)).await? {
-                    continue;
-                }
-                tracing::info!(module, job_id = %id, "failed job queued again");
-                return Ok(());
-            }
-            let tenant = self.databases.tenant(tenant_id).await?;
-            let transaction = tenant.db().begin_write().await?;
-            if !super::runs::requeue(&transaction, &tenant, module, id).await? {
-                // Có người chạy lại cùng lúc: job không còn hỏng.
-                transaction.rollback().await?;
-                continue;
-            }
-            if !hidden {
-                super::runs::JobRuns::new(crate::event::Outbox::of_kernel())
-                    .record_retried(
-                        &transaction,
-                        &tenant,
-                        crate::event::Actor::system(),
-                        id,
-                        module.to_owned(),
-                        kind,
-                    )
-                    .await?;
-            }
-            transaction.commit().await?;
-            tracing::info!(module, job_id = %id, hidden, "failed job queued again");
+            tracing::info!(module, job_id = %id, "failed job queued again");
             return Ok(());
         }
-        Err(Error::not_found(
-            "job_not_found",
-            "Module `{module}` has no failed job with id `{id}`. List failed jobs with \
-             `{program} jobs failed`.",
-        )
-        .with_param("module", module)
-        .with_param("id", id))
+        let tenant = self.databases.tenant(tenant_id).await?;
+        let transaction = tenant.db().begin_write().await?;
+        if !super::runs::requeue(&transaction, &tenant, module, id).await? {
+            // Có người chạy lại cùng lúc: job không còn hỏng.
+            transaction.rollback().await?;
+            return Err(missing());
+        }
+        if !hidden {
+            super::runs::JobRuns::new(crate::event::Outbox::of_kernel())
+                .record_retried(
+                    &transaction,
+                    &tenant,
+                    crate::event::Actor::system(),
+                    id,
+                    module.to_owned(),
+                    kind,
+                )
+                .await?;
+        }
+        transaction.commit().await?;
+        tracing::info!(module, job_id = %id, hidden, "failed job queued again");
+        Ok(())
     }
 
     /// Modules that have a job table.
@@ -602,18 +541,13 @@ impl Worker {
         &self.modules
     }
 
-    /// The job table of `module` exists on `database`: always for an enabled module, only where it is installed
+    /// The job table of `module` exists: always for an enabled module, only where it is installed
     /// for a turned-off one.
-    async fn has_table(
-        &self,
-        placement: PlacementId,
-        database: &Database,
-        module: &str,
-    ) -> Result<bool, Error> {
+    async fn has_table(&self, module: &str) -> Result<bool, Error> {
         if self.kinds_of(module).is_none() {
             return Ok(true);
         }
-        Ok(self.dormant_on(placement, database).await?.contains(&module))
+        Ok(self.dormant_here().await?.contains(&module))
     }
 
     /// Whether `module` has a job queue here: an enabled module with jobs, or a turned-off module with retention
@@ -629,6 +563,16 @@ impl Worker {
         .with_param("module", module)
         .with_param("modules", self.modules.join(", ")))
     }
+}
+
+fn job_not_found(module: &str, id: Uuid) -> Error {
+    Error::not_found(
+        "job_not_found",
+        "Module `{module}` has no failed job with id `{id}`. List failed jobs with \
+             `{program} jobs failed`.",
+    )
+    .with_param("module", module)
+    .with_param("id", id)
 }
 
 /// Logs a job task that ended abnormally (should not happen: `run_job` catches panics itself).

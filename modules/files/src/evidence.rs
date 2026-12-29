@@ -34,13 +34,12 @@ use crate::entity::{
     AttachmentRow, EvidenceRow, FileRow, SCAN_FAILED, SCAN_INFECTED, SCAN_PENDING,
 };
 use crate::events;
-use crate::scan::merge::Known;
 use crate::service::{FileService, STORAGE_LIMIT, file_not_found};
 use crate::takedown::missing;
 use crate::uploads::cleanup::{Swept, open_to_sweep};
 
 mod scan;
-pub(crate) use scan::{await_new_scans, await_scan, record_scan, scanned_alone};
+pub(crate) use scan::{await_scan, record_scan, scanned_alone};
 
 /// Số dòng đọc mỗi lượt khi dọn chứng cứ quá ngày.
 const SWEEP_BATCH: u64 = 100;
@@ -131,9 +130,9 @@ impl RecordFiles {
         tenant: &TenantContext,
         record: &RecordKey,
     ) -> Result<std::sync::Arc<crate::api::RunningFiles>, Error> {
-        // Việc nền của cả máy chủ mở khách được cả khi khách đang tách, gộp, dời: ghi lúc đó thì dòng nằm lại chỗ sắp bị xoá mà
-        // module vẫn nhận `Ok`. Khách đã gộp đi hay đã xoá cũng vậy. Khách tạm khoá thì ghi được, như mọi việc nền của nó. Request
-        // và job của khách thì kernel đã chặn trước.
+        // Việc nền của cả máy chủ mở khách được cả khi database của nó đang nâng cấp hay khách đã xoá: không ghi, để module
+        // không nhận `Ok` cho thứ sẽ mất. Khách tạm khoá thì ghi được, như mọi việc nền của nó. Request và job của khách thì
+        // kernel đã chặn trước.
         if let Err(error) = autoxide_kernel::unstable::tenancy::ensure_serving(tenant)
             && error.kind() != ErrorKind::Forbidden
         {
@@ -431,7 +430,7 @@ impl FileService {
             .await?;
         known.retain(|row| row.record == case.as_str());
         // File đã bị báo nhiễm thì bản đã giữ cũng vậy, nếu lần ghi kết quả ấy không tới được nó. Kết quả sạch thì không mở bản còn chờ
-        // quét: xem `scan/merge.rs`.
+        // quét: bản đó có thể đã bị báo nhiễm rồi được yêu cầu quét lại.
         if current.as_ref().is_some_and(|current| current.scan_status == SCAN_INFECTED)
             && known.iter().any(|row| row.scan_status != SCAN_INFECTED)
         {
@@ -441,7 +440,7 @@ impl FileService {
         let mut saved = None;
         let held = if let Some(mut first) = known.first().cloned() {
             unused = copy;
-            // Mọi dòng, không chỉ dòng đầu: hai khách tách ra rồi gộp lại thì một hồ sơ có hai dòng của cùng file.
+            // Mọi dòng, không chỉ dòng đầu: dữ liệu từ bản 0.9 có thể có hai dòng của cùng file cho một hồ sơ.
             if known.iter().any(|row| row.held_until != until) {
                 transaction
                     .update::<EvidenceRow>()
@@ -615,42 +614,13 @@ impl FileService {
     }
 }
 
-/// Các dòng sau dòng `after` khi duyệt chứng cứ của mọi khách trên một database theo ID rồi theo khách. ID một mình chưa đủ: lượt tách chép
-/// chứng cứ kèm ID, và hai khách có thể về cùng một database, nên ranh giới trang rơi giữa hai dòng cùng ID thì sót một dòng.
+/// Các dòng sau dòng `after` khi duyệt chứng cứ của mọi khách trên một database theo ID rồi theo khách. ID một mình chưa đủ:
+/// khoá chính là (khách, ID), và dữ liệu từ bản 0.9 có thể có hai khách giữ cùng một ID, nên ranh giới trang rơi giữa hai dòng cùng ID thì
+/// sót một dòng.
 fn past(after: Option<(TenantKey, Uuid)>) -> Cond<EvidenceRow> {
     let Some((tenant, id)) = after else { return Cond::all() };
     let same = Cond::all().with(EvidenceRow::ID.eq(id)).with(EvidenceRow::TENANT_ID.gt(tenant));
     Cond::any().with(EvidenceRow::ID.gt(id)).with(same)
-}
-
-/// Gộp khách, trong transaction ở khách nhận sau khi mọi dòng đã sang. `came`: chứng cứ của khách bị gộp. Bản hai bên cùng
-/// có (hồ sơ được chép lúc tách) giữ dòng của khách nhận nhưng theo ngày giữ lâu hơn; kết quả quét hai bên khác nhau thì theo `scan/merge.rs`.
-pub(crate) async fn merge(receiving: &TenantTx, came: &[EvidenceRow]) -> Result<(), Error> {
-    if came.is_empty() {
-        return Ok(());
-    }
-    let here = receiving
-        .find::<EvidenceRow>()
-        .filter(EvidenceRow::ID.is_in(came.iter().map(|row| row.id)))
-        .all()
-        .await?;
-    for row in &here {
-        let Some(other) = came.iter().find(|other| other.id == row.id) else { continue };
-        let until = match (row.held_until, other.held_until) {
-            (Some(mine), Some(theirs)) => Some(mine.max(theirs)),
-            _ => None,
-        };
-        if until != row.held_until {
-            receiving
-                .update::<EvidenceRow>()
-                .set(EvidenceRow::HELD_UNTIL, until)
-                .filter(EvidenceRow::ID.eq(row.id))
-                .exec()
-                .await?;
-        }
-    }
-    // Kể cả file khách bị gộp không còn dòng, và dòng chứng cứ của nó vừa thua dòng cùng ID ở đây.
-    crate::scan::merge::agree(receiving, came.iter().map(Known::of_evidence).collect()).await
 }
 
 /// Tài khoản `user_id` bị xoá: xoá chứng cứ của mọi bản ghi mang chính ID người đó, như liên kết tới chúng

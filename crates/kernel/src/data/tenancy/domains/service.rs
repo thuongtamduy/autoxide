@@ -18,7 +18,7 @@ impl TenantDomains {
         orgs: OrgSlot,
         platform_host: Option<String>,
     ) -> Self {
-        let events = ControlEvents::new(registry.clone(), outbox);
+        let events = ControlEvents::new(outbox);
         TenantDomains { registry, events, dns, orgs, platform_host }
     }
 

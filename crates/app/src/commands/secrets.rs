@@ -1,7 +1,7 @@
 //! Lệnh `autoxide secrets reseal`: mã hoá lại mọi secret đã lưu bằng khoá hiện tại sau khi xoay `AUTOXIDE_SECRET_KEY`
-//! (khoá cũ ở `AUTOXIDE_SECRET_KEY_PREVIOUS`). Kernel tự biết mọi cột niêm phong (cột module khai cho tách / gộp khách,
-//! URL placement), làm theo lô, chạy lại được ([`SecretKey::reseal_stored`]). Rồi báo từng khoá `_PREVIOUS` còn được
-//! giá trị nào cần không — chỉ gỡ khoá cũ khi lệnh báo không còn gì cần nó.
+//! (khoá cũ ở `AUTOXIDE_SECRET_KEY_PREVIOUS`). Kernel tự biết mọi cột niêm phong (cột module khai bằng
+//! `Manifest::sealed`), làm theo lô, chạy lại được ([`SecretKey::reseal_stored`]). Rồi báo từng khoá `_PREVIOUS` còn
+//! được giá trị nào cần không — chỉ gỡ khoá cũ khi lệnh báo không còn gì cần nó.
 //!
 //! Lệnh `autoxide secrets remove-generated-key`: khi đã đặt `AUTOXIDE_SECRET_KEY`, gỡ khoá gốc chương trình từng tự
 //! sinh trong database ([`retire_stored_key`]) — chỉ khi không còn giá trị mã hoá nào cần nó; còn thì báo chỗ. Lệnh
@@ -89,7 +89,7 @@ pub fn run(arguments: &Arguments) -> ExitCode {
 
 /// `reseal`: mã hoá lại, báo khoá cũ, nhắc khoá tự sinh còn trong database.
 async fn reseal_all(modules: &Modules) -> Result<String, String> {
-    // Bước sau lỗi (vd không mở được một placement) thì vẫn in phần đã làm.
+    // Bước sau lỗi thì vẫn in phần đã làm.
     match reseal(modules).await {
         Ok(report) => {
             let mut lines = vec![report];
@@ -169,14 +169,7 @@ async fn previous_keys(modules: &Modules) -> Result<Vec<String>, String> {
     let registry = modules.tenancy().ok_or("the kernel did not start its tenant registry")?;
     let keys = modules.api::<DataKeys>();
     let store = keys.as_ref().and_then(|keys| keys.store());
-    let uses = match key.previous_key_uses(&registry, store).await {
-        Ok(uses) => uses,
-        // Đang dời khách: chưa nói chắc được; lệnh (mã hoá lại) vẫn thành công.
-        Err(error) if error.code() == "kernel.stored_root_key_busy" => {
-            return Ok(vec![error.message()]);
-        }
-        Err(error) => return Err(error.message()),
-    };
+    let uses = key.previous_key_uses(&registry, store).await.map_err(|error| error.message())?;
     Ok(uses
         .iter()
         .enumerate()
@@ -205,7 +198,7 @@ async fn previous_keys(modules: &Modules) -> Result<Vec<String>, String> {
 }
 
 /// Gỡ khoá gốc tự sinh còn lưu trong database, khi đã đặt `AUTOXIDE_SECRET_KEY`: câu báo cho người vận hành
-/// (`None`: không có khoá nào để gỡ). Còn giá trị cần khoá đó, hay đang chuyển khách: lỗi nêu chỗ, khoá ở lại;
+/// (`None`: không có khoá nào để gỡ). Còn giá trị cần khoá đó: lỗi nêu chỗ, khoá ở lại;
 /// `autoxide doctor` tiếp tục cảnh báo tới khi gỡ được.
 async fn retire_stored_key(modules: &Modules) -> Result<Option<String>, String> {
     let Some(key) = modules.api::<SecretKey>() else { return Ok(None) };
@@ -252,16 +245,16 @@ mod tests {
     #[test]
     fn bao_khoa_da_nghi_va_loi_khi_con_gia_tri_khoa_khac() {
         let mut report = ResealReport::default();
-        report.resealed.insert("main: vault_items.secret".to_owned(), 2);
+        report.resealed.insert("vault_items.secret".to_owned(), 2);
         report.retired.push("old key 1 of AUTOXIDE_SECRET_KEY_PREVIOUS".to_owned());
         let text = outcome(&report).unwrap();
         assert!(text.starts_with("2 secret(s) encrypted again:"), "{text}");
         assert!(text.contains("Retired: old key 1 of AUTOXIDE_SECRET_KEY_PREVIOUS."), "{text}");
 
         let mut report = ResealReport::default();
-        report.left.push("main: vault_items.secret".to_owned());
+        report.left.push("vault_items.secret".to_owned());
         let error = outcome(&report).unwrap_err();
-        assert!(error.contains("(main: vault_items.secret)"), "{error}");
+        assert!(error.contains("(vault_items.secret)"), "{error}");
         assert!(error.contains("no key was retired"), "{error}");
     }
 

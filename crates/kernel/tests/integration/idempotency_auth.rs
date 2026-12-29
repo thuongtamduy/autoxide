@@ -18,7 +18,7 @@ use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::config::{ConfigSource, HttpConfig};
 use autoxide_kernel::unstable::tenancy::{
-    DEFAULT_TENANT, DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantHint,
+    DEFAULT_TENANT, DatabaseRegistry, TenancyConfig, TenancyMode, TenantHint,
 };
 use autoxide_testkit::TestDatabase;
 use axum::Router;
@@ -124,7 +124,7 @@ async fn post(app: &Router, headers: &[(&str, &str)]) -> (StatusCode, Value, boo
 #[tokio::test]
 async fn tao_moi_co_khoa_chi_xac_thuc_mot_lan() {
     TestDatabase::run(async |test| {
-        let (database, _) = control(test).await;
+        let database = control(test).await;
         let counting = Arc::new(Counting {
             tokens: HashMap::from([("a", Principal::new(Uuid::now_v7(), []))]),
             calls: AtomicUsize::new(0),
@@ -176,11 +176,10 @@ async fn tao_moi_co_khoa_chi_xac_thuc_mot_lan() {
 #[tokio::test]
 async fn multi_ket_qua_xac_thuc_cat_lai_van_kiem_khach() {
     TestDatabase::run(async |test| {
-        let (database, base) = control(test).await;
-        let main = MAIN_PLACEMENT.as_uuid();
-        let a = tenant(&database, "a", "active", main).await;
-        let b = tenant(&database, "b", "active", main).await;
-        tenant(&database, "c", "active", main).await;
+        let database = control(test).await;
+        let a = tenant(&database, "a", "active").await;
+        let b = tenant(&database, "b", "active").await;
+        tenant(&database, "c", "active").await;
         let user = |tenant: TenantId, permissions: &[&str]| {
             Principal::new(Uuid::now_v7(), permissions.iter().map(|p| (*p).to_owned()))
                 .in_tenant(tenant)
@@ -194,8 +193,7 @@ async fn multi_ket_qua_xac_thuc_cat_lai_van_kiem_khach() {
             calls: AtomicUsize::new(0),
         });
         let config = TenancyConfig::with_mode(TenancyMode::Multi);
-        let app =
-            app(autoxide_kernel::host::tenancy::registry(database, base, config), counting.clone());
+        let app = app(autoxide_kernel::host::tenancy::registry(database, config), counting.clone());
 
         // Credential của khách A trỏ sang khách B: từ chối như khi không có khoá, không lưu gì.
         for key in ["m1", "m1"] {
@@ -264,7 +262,7 @@ async fn multi_ket_qua_xac_thuc_cat_lai_van_kiem_khach() {
 #[tokio::test]
 async fn gioi_han_api_key_dem_mot_lan() {
     TestDatabase::run(async |test| {
-        let (database, _) = control(test).await;
+        let database = control(test).await;
         let robot = Principal::new(Uuid::now_v7(), []).via_api_key(Uuid::now_v7());
         let counting = Arc::new(Counting {
             tokens: HashMap::from([("robot", robot)]),
@@ -301,7 +299,7 @@ async fn gioi_han_api_key_dem_mot_lan() {
 #[tokio::test]
 async fn xac_thuc_qua_gio_tra_503_khong_chay_lenh() {
     TestDatabase::run(async |test| {
-        let (database, _) = control(test).await;
+        let database = control(test).await;
         let counting = Arc::new(Counting {
             tokens: HashMap::from([("slow", Principal::new(SLOW, []))]),
             calls: AtomicUsize::new(0),

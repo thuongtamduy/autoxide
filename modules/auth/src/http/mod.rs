@@ -5,15 +5,14 @@ mod account;
 pub(crate) mod activations;
 pub(crate) mod api_key_rotation;
 pub(crate) mod api_keys;
-pub(crate) mod delegations;
 pub(crate) mod email;
 pub(crate) mod end_users;
-pub(crate) mod guardrails;
 pub(crate) mod identity_verification;
 pub(crate) mod invitations;
 mod login_link;
 pub(crate) mod memberships;
 mod mfa;
+pub(crate) mod my_tenants;
 pub(crate) mod oauth;
 pub(crate) mod oidc;
 pub(crate) mod oidc_providers;
@@ -68,10 +67,6 @@ pub(crate) struct HttpState {
     pub invitations: Arc<crate::invitation::Invitations>,
     /// Đăng nhập bằng link qua email.
     pub login_links: Arc<crate::login_link::LoginLinks>,
-    /// Uỷ quyền theo cây khách hàng.
-    pub delegations: Arc<crate::delegation::DelegationService>,
-    /// Rào quyền tối đa cho khách con.
-    pub guardrails: Arc<crate::guardrail::GuardrailService>,
     /// Xác nhận lại danh tính (`POST /me/reauth`).
     pub reauth: Arc<crate::reauth::Reauthentication>,
     /// Dữ liệu cá nhân của mọi module, cho `GET /me/export`.
@@ -97,7 +92,7 @@ impl HttpState {
 /// token "xem như", lời mời…) và nhóm mà một response có thể chứa thứ đó: không ai được lưu lại — proxy, trình duyệt,
 /// lớp idempotency (RFC 6749 §5.1) — nên mọi response, kể cả lỗi, mang `Cache-Control: no-store`; gửi lại cùng
 /// `Idempotency-Key` sau khi đã xong thì 409 `idempotency_result_not_kept`. Nhóm còn lại (role, membership, người dùng,
-/// guardrail, phiên, hỗ trợ, uỷ quyền, người dùng cuối) không trả secret: lớp idempotency giữ kết
+/// phiên, hỗ trợ, người dùng cuối) không trả secret: lớp idempotency giữ kết
 /// quả, gửi lại nhận đúng câu trả lời cũ. Thêm file route mới: không chắc thì cho vào nhóm `no_store`.
 pub(crate) fn endpoints(state: HttpState) -> autoxide_kernel::http::Routes {
     let state = Arc::new(state);
@@ -137,10 +132,9 @@ fn plain_routes() -> autoxide_kernel::http::Routes<Arc<HttpState>> {
     roles::routes()
         .merge(memberships::routes())
         .merge(users::routes())
-        .merge(guardrails::routes())
         .merge(sessions::routes())
         .merge(end_users::routes())
-        .merge(delegations::routes())
+        .merge(my_tenants::routes())
         .merge(support::routes())
         .merge(support_requests::routes())
 }

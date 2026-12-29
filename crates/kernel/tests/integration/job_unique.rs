@@ -374,7 +374,6 @@ async fn khoa_cu_van_chan_trung() {
             "other",
             "Other",
             autoxide_kernel::unstable::tenancy::TenantStatus::Active,
-            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
             database.clone(),
         );
         let tx = other.db().begin_write().await.unwrap();

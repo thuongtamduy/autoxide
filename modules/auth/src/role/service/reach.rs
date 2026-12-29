@@ -26,12 +26,10 @@ struct Standing {
     held: Vec<Held>,
 }
 
-/// Một trang người giữ `permission` ở ít nhất một nút của `query`, kèm các nút với tới. `allowed`, `all_staff`: như
-/// `holders`.
+/// Một trang người giữ `permission` ở ít nhất một nút của `query`, kèm các nút với tới. `all_staff`: như `holders`.
 pub(crate) async fn reach(
     tenant: &TenantContext,
     catalog: &PermissionCatalog,
-    allowed: Option<&BTreeSet<String>>,
     permission: Permission,
     query: &ReachQuery,
     page: &PageRequest,
@@ -44,7 +42,7 @@ pub(crate) async fn reach(
         below: query.below,
         service_accounts: false,
     };
-    let (found, facts) = listed(tenant, catalog, allowed, &asked, page, all_staff).await?;
+    let (found, facts) = listed(tenant, catalog, &asked, page, all_staff).await?;
     let Some(facts) = facts.filter(|_| !found.data.is_empty()) else {
         return Ok(found.map(|person| Reach::new(person.user_id, Vec::new())));
     };

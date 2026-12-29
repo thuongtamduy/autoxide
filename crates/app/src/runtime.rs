@@ -51,13 +51,10 @@ pub struct Runtime {
 }
 
 impl Runtime {
-    /// Đóng mọi kết nối của chương trình: pool của từng placement rồi database chính, và chờ chúng đóng xong. Mọi lệnh
-    /// CLI kết thúc bằng hàm này. Chỉ bỏ biến `Runtime` thì pool cũng được giải phóng (bỏ `Modules` dọn các sổ chung
-    /// giữa module và kernel, không còn vòng tham chiếu), nhưng kết nối đóng ở nền, không ai chờ.
+    /// Đóng mọi kết nối của chương trình và chờ chúng đóng xong. Mọi lệnh CLI kết thúc bằng hàm này. Chỉ bỏ biến
+    /// `Runtime` thì pool cũng được giải phóng (bỏ `Modules` dọn các sổ chung giữa module và kernel, không còn vòng tham
+    /// chiếu), nhưng kết nối đóng ở nền, không ai chờ.
     pub async fn close(self) -> Result<(), String> {
-        if let Some(registry) = self.modules.tenancy() {
-            autoxide_host::tenancy::close_placements(&registry).await;
-        }
         self.database.close().await.map_err(|error| format!("database: {error}"))
     }
 
@@ -111,12 +108,8 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
         let _ = database.close().await;
         return Err(error.to_string());
     }
-    // Sổ database: chế độ (`AUTOXIDE_TENANCY_MODE`) và các placement.
-    let registry = autoxide_host::tenancy::registry(
-        database.clone(),
-        config.database.clone(),
-        config.tenancy.clone(),
-    );
+    // Sổ khách: chế độ (`AUTOXIDE_TENANCY_MODE`) và khách của mỗi request.
+    let registry = autoxide_host::tenancy::registry(database.clone(), config.tenancy.clone());
     let mut metrics_router = None;
     // Bộ thu số đo là toàn tiến trình: bật một lần, ở đây — khi phục vụ `/metrics`, khi gửi số đo qua OTLP,
     // hay cả hai (mỗi số đo đi tới cả hai nơi). TRƯỚC khi các module start: số đo module đăng ký ở 0 lúc start mà chưa có bộ thu

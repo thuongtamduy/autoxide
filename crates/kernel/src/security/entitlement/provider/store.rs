@@ -79,7 +79,7 @@ impl LimitService {
         if problems.is_empty() { Ok(()) } else { Err(Error::validation(problems)) }
     }
 
-    /// Tenant `id_or_slug`, which must exist and be neither deleted nor merged into another tenant.
+    /// Tenant `id_or_slug`, which must exist and not be deleted.
     pub(crate) async fn tenant(&self, id_or_slug: &str) -> Result<TenantId, Error> {
         let plane = self.plane();
         let read = plane.read();
@@ -89,10 +89,7 @@ impl LimitService {
             Err(_) => query.filter(TenantRow::SLUG.eq(id_or_slug.to_owned())).one().await?,
         };
         match found {
-            Some(row)
-                if row.status != TenantStatus::Deleted.as_str()
-                    && row.status != TenantStatus::Merged.as_str() =>
-            {
+            Some(row) if row.status != TenantStatus::Deleted.as_str() => {
                 Ok(TenantId::from_uuid(row.id))
             }
             _ => Err(crate::tenancy::errors::tenant_not_found(id_or_slug)),
@@ -225,12 +222,12 @@ impl LimitService {
     }
 }
 
-/// Refuses a tenant that is gone (deleted or merged: `tenant_not_found`) or set aside to be deleted
+/// Refuses a tenant that is gone (deleted: `tenant_not_found`) or set aside to be deleted
 /// (`tenant_status_final`).
 fn still_live(row: Option<&TenantRow>, tenant: TenantId) -> Result<(), Error> {
     let status = row.map(|row| (TenantStatus::parse(&row.status), &row.status));
     match status {
-        None | Some((Some(TenantStatus::Deleted | TenantStatus::Merged), _)) => {
+        None | Some((Some(TenantStatus::Deleted), _)) => {
             Err(crate::tenancy::errors::tenant_not_found(&tenant.to_string()))
         }
         Some((Some(found), status)) if found.is_final() => {

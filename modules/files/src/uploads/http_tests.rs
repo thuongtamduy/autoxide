@@ -153,7 +153,7 @@ async fn cach_ly_khach() {
         let app = TestApp::builder(test)
             .setting("AUTOXIDE_FILES_DIR", dir.to_str().unwrap())
             .tenant("a")
-            .tenant_dedicated("b")
+            .tenant("b")
             .user_in("a", "ada", 0xada, &["files.upload", "files.manage"])
             .user_in("b", "bob", 0xb0b, &["files.upload", "files.manage"])
             .module(crate::module())

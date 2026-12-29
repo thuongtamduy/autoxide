@@ -123,7 +123,7 @@ async fn app(test: &TestDatabase) -> (TestApp, Outbox) {
         .principal(
             "guest",
             Principal::new(Uuid::from_u128(5), ["crm.send".to_owned()])
-                .with_access(AccessPath::Delegation(Uuid::from_u128(6))),
+                .with_access(AccessPath::Support(Uuid::from_u128(6))),
         )
         .module(Accounts(outbox.clone()))
         .module(Crm)

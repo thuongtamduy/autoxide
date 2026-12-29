@@ -73,8 +73,7 @@ async fn list_tenants(
         (status = 201, description = "The tenant, ready to use.", body = Data<Tenant>),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
-        (status = 404, description = "No such placement or parent; code `tenant_placement_not_found` or `tenant_not_found`.", body = Problem),
-        (status = 409, description = "The slug is taken (`tenant_slug_taken`), the installation runs one tenant (`tenant_single_mode`), the placement has migrations to apply (`tenant_placement_behind`), the parent is not set up yet, merged, deleted or set aside to be deleted (`tenant_parent_unavailable`) or being deleted (`tenant_provisioning_busy`), or the parent is at the deepest level of the tenant tree (`tenant_too_deep`).", body = Problem),
+        (status = 409, description = "The slug is taken (`tenant_slug_taken`), or the installation runs one tenant (`tenant_single_mode`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -121,7 +120,7 @@ async fn get_tenant(
 ///
 /// Requires `kernel.tenants.manage` and an account of the platform tenant. A suspended tenant
 /// answers every request with `403 tenant_suspended` (other servers see the change within
-/// `AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted or merged
+/// `AUTOXIDE_TENANCY_CACHE_SECONDS`). The platform tenant cannot be suspended. A deleted
 /// tenant cannot be changed (final status); only an `active` or `suspended` tenant changes status by
 /// hand (a provisioning tenant becomes active only once provisioned, or can be deleted as it is).
 #[utoipa::path(
@@ -137,7 +136,7 @@ async fn get_tenant(
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
         (status = 404, description = "No such tenant; code `tenant_not_found`.", body = Problem),
-        (status = 409, description = "The tenant cannot change now: it is being moved (`tenant_moving`); it is deleted, merged into another tenant or set aside to be deleted (`abandoned`), a final status (`tenant_status_final`); its status is driven by provisioning or a split / merge (`tenant_status_locked`); or it cannot be made `active` while its data, or a copy of it, is being deleted (`tenant_provisioning_busy`).", body = Problem),
+        (status = 409, description = "The tenant cannot change now: it is deleted or set aside to be deleted (`abandoned`), a final status (`tenant_status_final`); its status is driven by provisioning (`tenant_status_locked`); or it cannot be made `active` while its data is being deleted (`tenant_provisioning_busy`).", body = Problem),
         (status = 412, description = "`If-Match` does not match, or another change of the tenant was saved while this one was being made; code `precondition_failed`. Read the tenant again and retry.", body = Problem),
         (status = 422, description = "A value is invalid; every problem is listed in `errors` (code `validation_failed`). Making the platform tenant read-only or suspending it is refused this way, on the field `read_only` or `status`.", body = Problem),
     )
@@ -152,7 +151,7 @@ async fn update_tenant(
     principal.require(&TENANTS_MANAGE)?;
     require_platform(&principal)?;
     let expected = if_match.expected()?;
-    // ID hay slug, như `GET /tenants/{id}`, `…/settings` và `…/move`.
+    // ID hay slug, như `GET /tenants/{id}`, `…/settings`.
     let id = admin.get(&id).await?.id;
     let tenant = admin.update(Actor::from(&principal), id, changes, expected).await?;
     Ok(Tagged { version: tenant.updated_at, data: tenant })
@@ -164,7 +163,6 @@ pub(crate) fn routes(admin: Arc<TenantAdmin>) -> OpenApiRouter {
         .routes(routes!(get_current_tenant))
         .routes(routes!(list_tenants, create_tenant))
         .routes(routes!(get_tenant, update_tenant))
-        .routes(routes!(placement_list::list_placements))
         .merge(super::super::erasure::routes())
         .with_state(admin)
 }
@@ -184,21 +182,14 @@ pub(crate) struct TenantRef {
 #[derive(Debug, Default, Deserialize, Validate, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListTenantsInput {
-    /// Only tenants in this state: `provisioning`, `active`, `suspended`, `maintenance`, `moving`, `abandoned`,
-    /// `merged` or `deleted`.
+    /// Only tenants in this state: `provisioning`, `active`, `suspended`, `abandoned` or `deleted`.
     status: Option<String>,
-    /// Only children of this tenant.
-    parent_id: Option<Uuid>,
     /// Only read-only tenants (`true`) or writable ones (`false`).
     read_only: Option<bool>,
-    /// Only tenants whose placement is of this kind: `shared` or `dedicated`.
-    placement_kind: Option<String>,
-    /// Only tenants whose placement is in this state: `ready`, `behind` (migrations pending) or `migrating`.
-    schema_state: Option<String>,
     /// `true`: only tenants using 80% or more of one of their limits. `false` filters nothing.
     near_limit: Option<bool>,
-    /// Related records to add to each tenant under `expanded`, comma-separated: `placement`, `usage`.
-    #[schema(example = "placement,usage")]
+    /// Related records to add to each tenant under `expanded`: `usage`.
+    #[schema(example = "usage")]
     expand: Option<String>,
     /// Maximum number of items to return, 1 to 200. Defaults to 50.
     limit: Option<u32>,
@@ -234,7 +225,7 @@ pub(crate) struct UpdateTenantInput {
 /// MCP tools: call exactly the functions REST uses.
 pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
     let (current, list, get) = (admin.clone(), admin.clone(), admin.clone());
-    let (create, update, placements) = (admin.clone(), admin.clone(), admin.clone());
+    let (create, update) = (admin.clone(), admin.clone());
     let mut tools = vec![
         Tool::new(
             "current_tenant",
@@ -249,8 +240,8 @@ pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
         .read_only(),
         Tool::new(
             "list_tenants",
-            "List the tenants of the platform, newest first (platform staff only); filter by state, parent, \
-             placement or use of their limits, and add related records with `expand`.",
+            "List the tenants of the platform, newest first (platform staff only); filter by state or use of their \
+             limits, and add related records with `expand`.",
             move |_tenant: TenantContext, principal: Principal, input: ListTenantsInput| {
                 let list = list.clone();
                 async move {
@@ -261,10 +252,7 @@ pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
                     // Ghi đủ mọi trường (không `..Default`): thêm bộ lọc ở REST mà quên tool thì không biên dịch được.
                     let filter = TenantFilter {
                         status: input.status,
-                        parent_id: input.parent_id,
                         read_only: input.read_only,
-                        placement_kind: input.placement_kind,
-                        schema_state: input.schema_state,
                         near_limit: input.near_limit,
                         expand: input.expand,
                     };
@@ -289,8 +277,7 @@ pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
         .read_only(),
         Tool::new(
             "create_tenant",
-            "Create a tenant of the platform and prepare it (platform staff only); `placement` names where its \
-             data is kept (`main` when omitted).",
+            "Create a tenant of the platform and prepare it (platform staff only).",
             move |_tenant: TenantContext, principal: Principal, input: NewTenant| {
                 let create = create.clone();
                 async move {
@@ -324,20 +311,6 @@ pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
         )
         .idempotent()
         .requires(TENANTS_MANAGE),
-        Tool::new(
-            "list_placements",
-            "List the placements (databases where tenants' data is kept) by name, without their connection \
-             addresses (platform staff only).",
-            move |_tenant: TenantContext, principal: Principal, input: crate::mcp::PageInput| {
-                let placements = placements.clone();
-                async move {
-                    require_platform(&principal)?;
-                    placements.placements_page(&input.natural_page()?).await
-                }
-            },
-        )
-        .requires(PLACEMENTS_READ)
-        .read_only(),
     ];
     tools.extend(super::super::erasure::tools(admin));
     tools

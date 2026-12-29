@@ -1,9 +1,8 @@
 //! Luật `tenant-context`: code của module (ngoài test) không tự dựng hay sửa ngữ cảnh khách (hay ngữ cảnh job, thứ mang
 //! khách và lý do xuyên khách), không mở đường thô vào dữ liệu khách khác.
 //!
-//! `TenantContext` mang những gì kernel đọc từ sổ khách: khách nào, trạng thái, chỉ đọc, sandbox, placement đã migrate
-//! xong chưa, kho file. Module nhận nó từ request / job / event; dựng tay (`TenantContext::new`, `default_on`, sổ riêng
-//! `DatabaseRegistry::single(…)`) hay đổi cờ / kho (`with_read_only(false)`, `with_storage`…) là tự cấp cho mình khách
+//! `TenantContext` mang những gì kernel đọc từ sổ khách: khách nào, trạng thái, chỉ đọc. Module nhận nó từ request / job / event; dựng tay (`TenantContext::new`, `default_on`, sổ riêng
+//! `DatabaseRegistry::single(…)`) hay đổi cờ (`with_read_only(false)`) là tự cấp cho mình khách
 //! khác hay gỡ chặn ghi của khách đang chỉ đọc. Ngữ cảnh job dựng tay (`JobContext::for_database`, `for_tenant`)
 //! nạp được lý do xuyên khách từ một manifest bất kỳ (`declared_by`), nên module dựng nó ngoài test là tự cấp quyền
 //! quét mọi khách. Kernel đã đóng các hàm đó sau feature `testing` (chỉ testkit bật), nên module build một mình không
@@ -24,8 +23,7 @@ use crate::workspace::Package;
 const MARKER: &str = "tenant-context:";
 
 /// Tên bị chặn ở mọi vị trí (phương thức, đường đầy đủ, tham chiếu hàm): hàm kernel chỉ test kit được gọi.
-const NAMES: [&str; 5] =
-    ["default_on", "with_read_only", "with_schema_ready", "with_sandbox_of", "with_storage"];
+const NAMES: [&str; 2] = ["default_on", "with_read_only"];
 
 /// `<kiểu>::<hàm>` bị chặn; `<kiểu>` tính cả tên khác của nó trong file (`use … as`, `type … =`).
 const PATHS: [(&str, &str); 4] = [
@@ -67,7 +65,7 @@ pub(super) fn check_source(module: &Package, file: &str, text: &str) -> Vec<Viol
     }
     found.sort_unstable();
     found.dedup();
-    // Hàm riêng của module trùng tên (vd `with_storage` của chính nó): `// tenant-context: <lý do>` trên dòng đó.
+    // Hàm riêng của module trùng tên (vd `default_on` của chính nó): `// tenant-context: <lý do>` trên dòng đó.
     found.retain(|(line, _)| !source.has_marker(*line, MARKER));
     found
         .into_iter()
@@ -114,9 +112,9 @@ mod tests {
     #[test]
     fn chi_test_duoc_mien() {
         let text =
-            "#[cfg(test)]\nmod tests {\n    fn t() { TenantContext::new(a, b, c, d, e, f); }\n}\n";
+            "#[cfg(test)]\nmod tests {\n    fn t() { TenantContext::new(a, b, c, d, e); }\n}\n";
         assert_eq!(rules("src/service.rs", text), Vec::<String>::new());
-        let call = "fn t() { x.with_sandbox_of(id, None); }\n";
+        let call = "fn t() { x.with_read_only(true); }\n";
         assert_eq!(rules("src/tests/api.rs", call), Vec::<String>::new());
         assert_eq!(rules("src/service_tests.rs", call), Vec::<String>::new());
         // `bench_seed.rs` không còn được miễn: feature `bench-seed` không mở `testing` nữa.
@@ -127,11 +125,11 @@ mod tests {
     fn ten_khac_cu_phap_day_du_va_tham_chieu_ham_cung_bi_bao() {
         let text = "use autoxide_kernel::tenancy::TenantContext as Ctx;\n\
                     type T = TenantContext;\n\
-                    fn a() { Ctx::new(a, b, c, d, e, f); }\n\
-                    fn b() { T :: new(a, b, c, d, e, f); }\n\
+                    fn a() { Ctx::new(a, b, c, d, e); }\n\
+                    fn b() { T :: new(a, b, c, d, e); }\n\
                     fn c(t: TenantContext) { TenantContext::with_read_only(t, false); }\n\
-                    fn d(v: Vec<TenantContext>) { v.into_iter().map(TenantContext::with_storage); }\n\
-                    fn e() { <TenantContext>::new(a, b, c, d, e, f); }\n\
+                    fn d(v: Vec<TenantContext>) { v.into_iter().map(TenantContext::default_on); }\n\
+                    fn e() { <TenantContext>::new(a, b, c, d, e); }\n\
                     fn f() { DatabaseRegistry::single(db); }\n\
                     fn g() { JobContext::for_database(db, K, v, 1); }\n\
                     fn h() { autoxide_kernel::job::JobContext::for_tenant(t, K, v, 1); }\n";
@@ -144,20 +142,20 @@ mod tests {
 
     #[test]
     fn ham_cua_module_trung_ten_mien_bang_chu_thich() {
-        let text = "// tenant-context: hàm riêng của module, không phải của TenantContext\nfn a() { self.with_storage(x); }\nfn b() { self.with_storage(x); }\n";
+        let text = "// tenant-context: hàm riêng của module, không phải của TenantContext\nfn a() { self.default_on(x); }\nfn b() { self.default_on(x); }\n";
         assert_eq!(rules("src/service.rs", text), ["modules/notes/src/service.rs:3"]);
     }
 
     #[test]
     fn ten_giong_mot_phan_khong_bi_bao() {
-        let text = "fn a() { service_with_storage(x); Other::new(); my_default_on(); TenantContexts::new(); \
+        let text = "fn a() { service_with_read_only(x); Other::new(); my_default_on(); TenantContexts::new(); \
                     keys.for_tenant(&t); Registry::for_database(d); }\n";
         assert_eq!(rules("src/service.rs", text), Vec::<String>::new());
     }
 
     #[test]
     fn chuoi_va_comment_khong_tinh() {
-        let text = "// tenant.with_read_only(false)\nconst S: &str = \".with_schema_ready(\";\n";
+        let text = "// tenant.with_read_only(false)\nconst S: &str = \".with_read_only(\";\n";
         assert_eq!(rules("src/lib.rs", text), Vec::<String>::new());
     }
 }

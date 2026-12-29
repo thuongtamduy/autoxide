@@ -109,9 +109,6 @@ pub struct Migrator {
     pub(super) modules: Vec<ModuleMigrations>,
     /// Key for data upgrades. Default: the root key the kernel keeps in the database.
     keys: KeyConfig,
-    /// Database that holds the auto-generated root key (when `AUTOXIDE_SECRET_KEY` is unset). `None`: the
-    /// database being migrated itself. Placement uses the key of the control database ([`Migrator::keyed_on`]).
-    key_database: Option<Database>,
 }
 
 impl Migrator {
@@ -168,7 +165,7 @@ impl Migrator {
             }
         }
         if problems.is_empty() {
-            Ok(Migrator { modules, keys: KeyConfig::default(), key_database: None })
+            Ok(Migrator { modules, keys: KeyConfig::default() })
         } else {
             Err(MigrationError::new(problems.join("; ")))
         }
@@ -177,15 +174,6 @@ impl Migrator {
     /// The program key for data upgrades (set by `Modules::migrator`).
     pub(crate) fn with_keys(mut self, keys: KeyConfig) -> Self {
         self.keys = keys;
-        self
-    }
-
-    /// Data upgrades use the root key of `control` (the control database), whichever database is migrated;
-    /// the module encrypts the secrets of every tenant with that key, so upgrades on a placement must do so
-    /// too.
-    #[must_use]
-    pub fn keyed_on(mut self, control: &Database) -> Self {
-        self.key_database = Some(control.clone());
         self
     }
 
@@ -258,10 +246,32 @@ impl Migrator {
         self.up_where(database, &|_, _| true).await
     }
 
+    /// Like [`up`](Self::up), for a database that can be thrown away (the scratch copy of a backup being restored, a test): one of any older
+    /// release is migrated in one go, and each migration runs its check ([`Migration::refuse`]) only at its own place. A
+    /// refusal leaves it half-migrated.
+    //
+    // `up` từ chối database cũ hơn bản ngay trước vì bỏ dở giữa chừng thì bản cũ không mở lại được; bản sao thì bỏ đi được, và
+    // bản backup của mọi bản cũ vẫn phải restore được.
+    pub async fn up_scratch(
+        &self,
+        database: &Database,
+    ) -> Result<Vec<MigrationState>, MigrationError> {
+        self.apply(database, &|_, _| true).await
+    }
+
     /// Like [`up`](Self::up), but applies only the migrations `wanted(module, name)` accepts, in the usual
     /// order: a backup rebuilds the exact schema of its source this way, without the newer migrations of this
     /// program.
     pub async fn up_where(
+        &self,
+        database: &Database,
+        wanted: &(dyn Fn(&str, &str) -> bool + Sync),
+    ) -> Result<Vec<MigrationState>, MigrationError> {
+        self.refuse_early(database, wanted).await?;
+        self.apply(database, wanted).await
+    }
+
+    async fn apply(
         &self,
         database: &Database,
         wanted: &(dyn Fn(&str, &str) -> bool + Sync),
@@ -299,6 +309,56 @@ impl Migrator {
             }
         }
         Ok(done)
+    }
+
+    /// Runs the checks ([`Migration::refuse`]) of the pending migrations of every module before the first change: a
+    /// check of the last module must not stop an upgrade that already changed the tables of the first.
+    async fn refuse_early(
+        &self,
+        database: &Database,
+        wanted: &(dyn Fn(&str, &str) -> bool + Sync),
+    ) -> Result<(), MigrationError> {
+        // Lần nâng của database cũ hơn bản ngay trước phải dừng ở đây: để nó chạy tới giữa chừng mới từ chối là lúc bản cũ
+        // không còn mở được database. Lần cài bị ngắt giữa chừng cũng có migration còn thiếu nhưng phải chạy tiếp được.
+        // Phân biệt nhờ thứ tự: một lượt chạy làm xong hết module trước rồi mới sang module sau, nên module trước còn thiếu
+        // mà module sau đã có migration thì các migration đó là của một bản cũ.
+        let mut sets = Vec::new();
+        for set in &self.modules {
+            if set.skipped_on(database.fresh_connection()).await? {
+                continue;
+            }
+            let applied = applied_names(set, database.fresh_connection()).await?;
+            let pending: Vec<Entry> = set
+                .entries()
+                .into_iter()
+                .filter(|entry| !applied.contains(entry.name()) && wanted(set.module, entry.name()))
+                .collect();
+            sets.push((set, !applied.is_empty(), pending));
+        }
+        for (index, (set, installed, pending)) in sets.iter().enumerate() {
+            let Some(next) = pending.first() else { continue };
+            // Phần kiểm chỉ chạy được khi mọi migration trước nó đã áp: bảng đúng như nó mong đợi.
+            let behind =
+                sets[..index].iter().any(|(_, applied, left)| *applied && !left.is_empty());
+            let ahead = index == 0 && sets[1..].iter().any(|(_, applied, _)| *applied);
+            if *installed
+                && (behind || ahead)
+                && let Some(checked) = pending[1..].iter().find(|entry| entry.refuses())
+            {
+                return Err(MigrationError::new(format!(
+                    "module `{module}`: migration `{checked}` first checks what the release just before it left, and this \
+                     database is older than that release (`{next}` is not applied either). Nothing was changed: upgrade to \
+                     that release first, then to this one",
+                    module = set.module,
+                    checked = checked.name(),
+                    next = next.name(),
+                )));
+            }
+            next.refuse(database)
+                .await
+                .map_err(|error| failure(set.module, "cannot apply migrations", &error))?;
+        }
+        Ok(())
     }
 
     /// Reverts the newest `steps` migrations of ONE module. Returns the migrations just reverted, newest
@@ -371,8 +431,7 @@ pub(super) fn failure(
 
 impl Migrator {
     pub(super) fn context(&self, database: &Database) -> UpgradeContext {
-        let keyed = self.key_database.as_ref().unwrap_or(database);
-        UpgradeContext::new(database.clone(), self.keys.key_for(keyed))
+        UpgradeContext::new(database.clone(), self.keys.key_for(database))
     }
 }
 
@@ -404,13 +463,41 @@ impl Entry {
     /// upgrade, which has none (it runs its own transaction).
     pub(super) fn plan(&self, plan: &mut Plan, module: &str, direction: Direction) -> bool {
         match (self, direction) {
-            (Entry::Schema(migration), Direction::Up) => migration.up(plan),
+            (Entry::Schema(migration), Direction::Up) => {
+                if let Some(check) = migration.refuse() {
+                    plan.refuse(check);
+                }
+                migration.up(plan);
+            }
             (Entry::Schema(migration), Direction::Down) => migration.down(plan),
             (Entry::Helper(helper), Direction::Up) => (helper.up)(plan, module),
             (Entry::Helper(helper), Direction::Down) => (helper.down)(plan, module),
             (Entry::Upgrade(_), _) => return false,
         }
         true
+    }
+
+    /// The migration carries a check ([`Migration::refuse`]).
+    fn refuses(&self) -> bool {
+        matches!(self, Entry::Schema(migration) if migration.refuse().is_some())
+    }
+
+    /// The migration's check alone, in a transaction that is rolled back.
+    async fn refuse(&self, database: &Database) -> Result<(), Error> {
+        let Entry::Schema(migration) = self else { return Ok(()) };
+        let Some(check) = migration.refuse() else { return Ok(()) };
+        let mut plan = Plan::new(database.backend());
+        plan.refuse(check);
+        let transaction = crate::database::begin_immediate(database.write()).await?;
+        let outcome = async {
+            crate::database::unbounded(&transaction).await?;
+            plan.run(&transaction).await
+        }
+        .await;
+        if let Err(error) = transaction.rollback().await {
+            tracing::warn!(error = %error, "cannot end the check of a migration");
+        }
+        outcome
     }
 
     /// Applies (or reverts) and then records (or deletes) the history row. Schema migration: both in ONE

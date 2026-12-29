@@ -2,7 +2,7 @@
 //! nhận), không chỉ kết nối SMTP (`POST /kernel/settings/{name}/test` chỉ mở kết nối và gửi NOOP).
 //!
 //! Nội dung cố định (không nhận tiêu đề / thân từ người gọi): endpoint này không thành đường gửi thư tuỳ ý. Đi
-//! qua `dyn Mailer` đã bọc của kernel nên khách sandbox không gửi ra ngoài, địa chỉ đang chặn bị bỏ như mọi thư.
+//! qua `dyn Mailer` nên địa chỉ đang chặn bị bỏ như mọi thư.
 //! Giới hạn [`PER_HOUR`] lần mỗi giờ cho mỗi khách.
 
 use std::sync::Arc;
@@ -33,7 +33,6 @@ const TEST_MAIL: MailTemplate = MailTemplate::new(
 );
 
 pub(crate) struct TestMail {
-    /// `dyn Mailer` lấy lại từ kernel sau khi module cung cấp: bản đã bọc lớp cách ly sandbox.
     mailer: Arc<dyn Mailer>,
     throttle: Throttle,
     translations: Translations,

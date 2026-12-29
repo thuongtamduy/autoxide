@@ -19,8 +19,7 @@ use crate::error::Error;
 use crate::event::{Actor, Outbox};
 use crate::migration::{Migrator, ModuleMigrations};
 use crate::tenancy::{
-    DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantContext, TenantSeed,
-    TenantStatus,
+    DatabaseRegistry, TenancyConfig, TenancyMode, TenantContext, TenantSeed, TenantStatus,
 };
 use crate::time::Timestamp;
 
@@ -71,14 +70,14 @@ async fn registry(test: &TestDatabase) -> DatabaseRegistry {
     let config = Config::read(&mut reader);
     let (config, _) = reader.finish(config).unwrap();
     let database = Database::connect(&config.database).await.unwrap();
-    crate::db::register_control_plane(["kernel_tenants", "kernel_placements"]);
+    crate::db::register_control_plane(["kernel_tenants"]);
     Migrator::new(vec![ModuleMigrations::new("kernel", crate::ops::builtin::migrations())])
         .unwrap()
         .up(&database)
         .await
         .unwrap();
     let tenancy = TenancyConfig { mode: TenancyMode::Multi, ..TenancyConfig::default() };
-    crate::host::tenancy::registry(database, config.database, tenancy)
+    crate::host::tenancy::registry(database, tenancy)
 }
 
 async fn admin(test: &TestDatabase, seed: &Arc<Slow>) -> (Arc<TenantAdmin>, DatabaseRegistry) {
@@ -100,12 +99,9 @@ async fn provisioning(registry: &DatabaseRegistry) -> Uuid {
         slug: "late".to_owned(),
         name: "Late".to_owned(),
         status: TenantStatus::Provisioning.as_str().to_owned(),
-        parent_id: None,
-        placement_id: MAIN_PLACEMENT.as_uuid(),
         created_at: at,
         updated_at: at,
         read_only: false,
-        path: crate::tenancy::admin::tenant_path(None, id),
     })
     .exec()
     .await
@@ -138,44 +134,6 @@ async fn created_events(registry: &DatabaseRegistry, id: Uuid) -> Vec<Uuid> {
         .to_owned();
     let rows = registry.control().write().query_all(&select).await.unwrap();
     rows.iter().map(|row| row.try_get::<Uuid>("", "tenant_id").unwrap()).collect()
-}
-
-// Một lượt tách / gộp dở nhận khách `target` (chỉ dòng của lượt, đủ để lượt dựng thấy).
-async fn unfinished_relocation_into(registry: &DatabaseRegistry, target: Uuid) -> Uuid {
-    use sea_orm::ConnectionTrait as _;
-    use sea_orm::sea_query::{Alias, Query};
-    let id = Uuid::now_v7();
-    let at = Timestamp::now();
-    let insert = Query::insert()
-        .into_table(Alias::new("kernel_relocations"))
-        .columns(
-            [
-                "id",
-                "kind",
-                "state",
-                "source_tenant_id",
-                "target_tenant_id",
-                "options",
-                "tables",
-                "created_at",
-                "updated_at",
-            ]
-            .map(Alias::new),
-        )
-        .values_panic([
-            id.into(),
-            "split".into(),
-            "copied".into(),
-            Uuid::now_v7().into(),
-            target.into(),
-            "{}".into(),
-            "[]".into(),
-            at.into(),
-            at.into(),
-        ])
-        .to_owned();
-    registry.control().write().execute(&insert).await.unwrap();
-    id
 }
 
 // Chờ `work` có trần (lỗi hồi quy làm test đỏ thay vì treo).
@@ -243,7 +201,7 @@ async fn luot_gieo_lau_van_lam_moi_lease() {
         });
         within(seed.started.notified()).await;
         // Đổi tên khách giữa lúc dựng: lần sửa tên không bị từ chối, và lượt dựng không coi đó là lượt dựng khác.
-        let rename = crate::tenancy::TenantChanges {
+        let rename = crate::tenancy::admin::TenantChanges {
             name: Some("Renamed".to_owned()),
             ..Default::default()
         };
@@ -253,8 +211,10 @@ async fn luot_gieo_lau_van_lam_moi_lease() {
         renewed_after(&registry, id, first).await;
         assert_eq!(stamp(&registry, id).await, ("provisioning".to_owned(), version));
         // Làm mới lease không đổi phiên bản của khách: `If-Match` của phiên bản sau lần sửa tên vẫn khớp.
-        let again =
-            crate::tenancy::TenantChanges { name: Some("Again".to_owned()), ..Default::default() };
+        let again = crate::tenancy::admin::TenantChanges {
+            name: Some("Again".to_owned()),
+            ..Default::default()
+        };
         admin.update(Actor::system(), id, again, Some(version)).await.unwrap();
         seed.release.add_permits(1);
         let tenant = within(run).await.unwrap().unwrap();
@@ -419,7 +379,7 @@ async fn gieo_lai_khach_active_bi_tam_khoa_thi_dung() {
         // Để vài kỳ kiểm (100ms) thấy khách còn `active` trước: lần kiểm sau đó vẫn phải thấy lần tạm khoá. Code đúng
         // thì kết quả không phụ thuộc khoảng chờ này.
         tokio::time::sleep(Duration::from_millis(350)).await;
-        let suspend = crate::tenancy::TenantChanges {
+        let suspend = crate::tenancy::admin::TenantChanges {
             status: Some("suspended".to_owned()),
             ..Default::default()
         };
@@ -448,36 +408,6 @@ async fn event_tao_khach_ghi_mot_lan_cung_lan_kich_hoat() {
         assert_eq!(created_events(&registry, id).await, [platform]);
         within(admin.provision(Actor::system(), &id.to_string())).await.unwrap();
         assert_eq!(created_events(&registry, id).await, [platform], "a rerun records nothing");
-    })
-    .await
-    .unwrap();
-}
-
-// Khách đang dựng trở thành đích của một lượt tách / gộp còn dở giữa lúc gieo (sau lần đọc trạng thái đầu tiên): lần
-// kiểm trong transaction ghi (làm mới lease, kích hoạt) thấy lượt đó, lượt dựng dừng, không kích hoạt, không ghi event.
-#[tokio::test]
-async fn dich_cua_luot_tach_do_khong_bi_kich_hoat() {
-    TestDatabase::run(async |test| {
-        let seed = Arc::new(Slow::new());
-        let (admin, registry) = admin(test, &seed).await;
-        let id = provisioning(&registry).await;
-        let run = tokio::spawn({
-            let admin = admin.clone();
-            async move { admin.provision(Actor::system(), &id.to_string()).await }
-        });
-        within(seed.started.notified()).await;
-        let relocation = unfinished_relocation_into(&registry, id).await;
-        // Gieo xong ngay: lần kiểm trước khi kích hoạt (hay lần làm mới lease chạy trước) phải thấy lượt tách.
-        seed.release.add_permits(1);
-        let refused = within(run).await.unwrap().unwrap_err();
-        assert_eq!(refused.code(), "tenancy.relocation_in_progress");
-        assert!(refused.message().contains(&relocation.to_string()), "{refused}");
-        assert_eq!(stamp(&registry, id).await.0, "provisioning");
-        assert!(created_events(&registry, id).await.is_empty());
-        // Gọi lại khi lượt vẫn dở: từ chối trước khi gieo.
-        let again = within(admin.provision(Actor::system(), &id.to_string())).await.unwrap_err();
-        assert_eq!(again.code(), "tenancy.relocation_in_progress");
-        assert_eq!(stamp(&registry, id).await.0, "provisioning");
     })
     .await
     .unwrap();

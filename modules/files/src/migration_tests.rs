@@ -254,6 +254,33 @@ async fn file_co_san_khong_la_ban_chep() {
     .unwrap();
 }
 
+/// Migration `m0014`: hai cột dấu của lượt tách biến mất, dòng có sẵn còn nguyên; `down` đưa cột về (rỗng), `up` lại chạy được (cả hai database).
+#[tokio::test]
+async fn bo_dau_cua_luot_tach() {
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        let names = crate::migration::all();
+        let before = names.iter().position(|one| one.name() == "m0014_drop_split_marks").unwrap();
+        migrator(before).up(&database).await.unwrap();
+        insert(&database, "a.txt", false).await;
+        let all = autoxide_testkit::all_tenants(&database);
+        let copied = "SELECT COUNT(*) FROM files_file WHERE copied_from IS NULL";
+        let lent = "SELECT COUNT(*) FROM files_attachments WHERE lent_elsewhere IS NULL";
+        for _ in 0..2 {
+            assert_eq!(all.read().sql(copied).all::<(i64,)>().await.unwrap(), [(1,)]);
+            assert_eq!(all.read().sql(lent).all::<(i64,)>().await.unwrap(), [(0,)]);
+            migrator(before + 1).up(&database).await.unwrap();
+            assert!(all.read().sql(copied).all::<(i64,)>().await.is_err());
+            assert!(all.read().sql(lent).all::<(i64,)>().await.is_err());
+            let kept = "SELECT COUNT(*) FROM files_file";
+            assert_eq!(all.read().sql(kept).all::<(i64,)>().await.unwrap(), [(1,)]);
+            migrator(before + 1).down(&database, "files", 1).await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+}
+
 /// Migration `m0009`: ảnh có sẵn chưa biết kích thước; `down` gỡ hai cột, `up` lại chạy được (cả hai database). Vị trí
 /// tính theo tên: số thứ tự có thể bỏ trống.
 #[tokio::test]

@@ -12,7 +12,7 @@ use autoxide_kernel::database::Database;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::db::is_query_timeout;
-use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::all_tenants;
 use uuid::Uuid;
@@ -27,7 +27,6 @@ async fn open(test: &TestDatabase) -> (Database, TenantContext) {
         "ta".to_owned(),
         "Tenant A".to_owned(),
         TenantStatus::Active,
-        MAIN_PLACEMENT,
         database.clone(),
     );
     (database, tenant)

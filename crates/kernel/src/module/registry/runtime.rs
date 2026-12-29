@@ -242,7 +242,7 @@ impl Modules {
         &self.events
     }
 
-    /// A worker that runs the jobs of every module on every database of the database registry, `concurrency`
+    /// A worker that runs the jobs of every module of the database, `concurrency`
     /// jobs at once per module. Call after [`start`](Self::start). A wrong declaration (a job kind not
     /// belonging to the declaring module, two runners for one kind, a schedule for a job kind nobody runs) is
     /// a startup error.
@@ -424,8 +424,8 @@ impl Modules {
         receivers
     }
 
-    /// The event dispatcher: reads the event tables of every module that emits events on every database of
-    /// the database registry, delivering to the subscriptions of every module. Call after
+    /// The event dispatcher: reads the event tables of every module that emits events,
+    /// delivering to the subscriptions of every module. Call after
     /// [`start`](Self::start). Subscribing to an event nobody declares is a startup error.
     pub fn dispatcher(&self) -> Result<Dispatcher, ModuleError> {
         let databases = self.started()?;
@@ -558,23 +558,13 @@ impl Modules {
         routes
     }
 
-    /// The migrator that runs the migrations of every module. Manages placements on `registry` (the
-    /// `autoxide placement` command, `migrate --all`, the periodic check of `serve`): puts the program's root
-    /// key into the registry (to open encrypted placement URLs) and uses the migrations of every module.
-    pub(crate) fn placements(
-        &self,
-        registry: &crate::tenancy::DatabaseRegistry,
-    ) -> Result<crate::tenancy::Placements, MigrationError> {
-        registry.use_secret_key(self.keys.key_for(registry.control()));
-        Ok(crate::tenancy::Placements::new(registry.clone(), self.migrator()?))
-    }
-
+    /// The migrator that runs the migrations of every module.
     pub fn migrator(&self) -> Result<Migrator, MigrationError> {
         self.migrator_with(&[])
     }
 
     /// Like [`migrator`](Self::migrator), except that the turned-off modules named in `dormant` get their
-    /// migrations on every database, not only where they are installed: the target of a copy, a backup or a
+    /// migrations also where they are not installed: the target of a copy, a backup or a
     /// restore must receive the tables of the turned-off modules its source holds ([`dormant_installed`]).
     ///
     /// [`dormant_installed`]: Self::dormant_installed

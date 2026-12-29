@@ -462,8 +462,8 @@ async fn danh_sach_khach_khong_tang_cau_sql_theo_so_khach_co_muc() {
     .unwrap();
 }
 
-/// Khách không còn phục vụ (đã gộp vào khách khác, hay bỏ lại chờ xoá: `merged`, `abandoned`): job bảo trì gỡ mức riêng cùng sổ lượng
-/// dùng của nó (không còn bị lọc `near_limit`), nhưng giữ mức chừng nào một sandbox còn sống theo nó; không nhận mức mới.
+/// Khách đã bỏ (chỉ còn chờ xoá hẳn: `abandoned`): job bảo trì gỡ mức riêng cùng sổ lượng dùng của nó (không còn bị lọc
+/// `near_limit`), và nó không nhận mức mới.
 #[tokio::test]
 async fn khach_khong_con_phuc_vu_khong_giu_muc() {
     TestDatabase::run(async |test| {
@@ -477,22 +477,10 @@ async fn khach_khong_con_phuc_vu_khong_giu_muc() {
         let near = "/api/v1/kernel/tenants?order=asc&near_limit=true";
         assert_eq!(slugs(&send(&app, "GET", near, None).await), ["acme", "b1"]);
 
-        // b2 là sandbox của acme (chưa có mức riêng: theo mức của acme). b1 đã gộp; acme bị bỏ lại chờ xoá (sandbox của
-        // khách đã gộp thì job khác tự xoá, nên không dùng `merged` cho acme).
-        let acme = app.tenant("acme").await.unwrap().id();
-        let b2 = app.tenant("b2").await.unwrap().id();
-        let sql = async |statement: &str| {
-            let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
-            let mut query = write.sql(statement);
-            if statement.contains(":origin") {
-                query = query.bind("origin", acme.as_uuid());
-            }
-            query.execute().await.unwrap();
-            write.commit().await.unwrap();
-        };
-        sql("UPDATE kernel_tenants SET kind = 'sandbox', sandbox_of = :origin WHERE slug = 'b2'").await;
-        sql("UPDATE kernel_tenants SET status = 'merged' WHERE slug = 'b1'").await;
-        sql("UPDATE kernel_tenants SET status = 'abandoned' WHERE slug = 'acme'").await;
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        let sql = "UPDATE kernel_tenants SET status = 'abandoned' WHERE slug IN ('acme', 'b1')";
+        write.sql(sql).execute().await.unwrap();
+        write.commit().await.unwrap();
         let refused = app
             .request(autoxide_testkit::http::Method::PUT, "/api/v1/kernel/tenants/b1/limits")
             .token(PLATFORM)
@@ -500,19 +488,12 @@ async fn khach_khong_con_phuc_vu_khong_giu_muc() {
             .send()
             .await
             .unwrap();
-        assert_eq!(refused.json()["code"], "tenant_not_found");
-        // Lượt đầu của worker chạy các job lịch (có `kernel.usage_upkeep`); lượt sau một ngày cũng vậy.
-        let upkeep = async || {
-            app.clock().advance(autoxide_kernel::time::Duration::from_hours(24));
-            for _ in 0..5 {
-                app.run_jobs().await.unwrap();
-            }
-        };
-        upkeep().await;
-        assert_eq!(count(&app, "kernel_tenant_limits").await, 1, "acme's row stays for its sandbox");
-        assert_eq!(handle.snapshot(b2).await.unwrap().limit("shop.products"), Some(3));
-        sql("UPDATE kernel_tenants SET status = 'deleted' WHERE slug = 'b2' AND sandbox_of = :origin").await;
-        upkeep().await;
+        assert_eq!(refused.json()["code"], "tenant_status_final");
+        // Lượt đầu của worker chạy các job lịch (có `kernel.usage_upkeep`).
+        app.clock().advance(autoxide_kernel::time::Duration::from_hours(24));
+        for _ in 0..5 {
+            app.run_jobs().await.unwrap();
+        }
         assert_eq!(count(&app, "kernel_tenant_limits").await, 0);
         assert_eq!(count(&app, "kernel_usage").await, 0, "sổ lượng dùng của khách đã đi đã gỡ");
         assert!(slugs(&send(&app, "GET", near, None).await).is_empty());
@@ -558,69 +539,7 @@ async fn ghi_luong_dung_dong_thoi_dung_dung_o_muc() {
     .unwrap();
 }
 
-/// Mức của sandbox theo khách gốc: đổi mức khách gốc thì sandbox thấy NGAY (không giữ bản cũ trong cache tới hết hạn);
-/// hai sandbox trỏ vòng vào nhau (dữ liệu hỏng) không làm treo — như khách không có mức.
-#[tokio::test]
-async fn sandbox_theo_muc_goc_ngay_va_vong_sandbox_khong_treo() {
-    TestDatabase::run(async |test| {
-        let app = TestApp::builder(test)
-            .setting("AUTOXIDE_TENANCY_CACHE_SECONDS", "600")
-            .module(Shop(Arc::new(AtomicI64::new(0))))
-            .tenant("acme")
-            .tenant("b1")
-            .tenant("b2")
-            .tenant("b3")
-            .user(PLATFORM, 1, &["kernel.limits.manage", "kernel.limits.read", "kernel.tenants.read"])
-            .build()
-            .await
-            .unwrap();
-        let handle = app.modules().entitlements();
-        let acme = app.tenant("acme").await.unwrap().id();
-        let id = async |slug: &str| app.tenant(slug).await.unwrap().id().as_uuid();
-        let (b1, b2, b3) = (id("b1").await, id("b2").await, id("b3").await);
-        let sandbox_of = async |sandbox: uuid::Uuid, origin: uuid::Uuid| {
-            let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
-            write
-                .sql("UPDATE kernel_tenants SET kind = 'sandbox', sandbox_of = :origin WHERE id = :id")
-                .bind("origin", origin)
-                .bind("id", sandbox)
-                .execute()
-                .await
-                .unwrap();
-            write.commit().await.unwrap();
-        };
-        // Quan hệ dựng trước mọi mức: không bản nào trong cache có trước nó. Không đặt mức mặc định (đổi nó đối soát mọi
-        // khách ở nền, đọc cả khách của test).
-        sandbox_of(b2, acme.as_uuid()).await;
-        sandbox_of(b1, b3).await;
-        sandbox_of(b3, b1).await;
-        set(&app, "acme", json!({"shop.products": 3})).await;
-        let b2 = TenantId::from_uuid(b2);
-        assert_eq!(handle.snapshot(b2).await.unwrap().limit("shop.products"), Some(3));
-        // Mức gốc đổi: sandbox (đang nằm trong cache) theo ngay, cả khi gốc bị gỡ mức; sandbox có mức riêng thì theo mức đó.
-        set(&app, "acme", json!({"shop.products": 5})).await;
-        assert_eq!(handle.snapshot(b2).await.unwrap().limit("shop.products"), Some(5));
-        set(&app, "b2", json!({"shop.products": 9})).await;
-        assert_eq!(handle.snapshot(b2).await.unwrap().limit("shop.products"), Some(9));
-        set(&app, "b2", json!({})).await;
-        set(&app, "acme", json!({})).await;
-        assert_eq!(handle.snapshot(b2).await.unwrap().limit("shop.products"), None);
-
-        // b1 ↔ b3 trỏ vòng (dữ liệu hỏng): đọc mức xong trong thời hạn, như khách không có mức.
-        let snapshot = tokio::time::timeout(
-            std::time::Duration::from_secs(20),
-            handle.snapshot(TenantId::from_uuid(b1)),
-        )
-        .await
-        .expect("a sandbox loop must not hang")
-        .unwrap();
-        assert_eq!(snapshot.limit("shop.products"), None);
-    })
-    .await
-    .unwrap();
-}
-
-/// Khách đã xoá, đã gộp hay dựng dở bị bỏ (`abandoned`, chỉ còn chờ xoá hẳn) không nhận mức — kể cả khi bản đọc còn trễ
+/// Khách đã xoá hay đã bỏ (`abandoned`, chỉ còn chờ xoá hẳn) không nhận mức — kể cả khi bản đọc còn trễ
 /// và vẫn thấy khách đang sống: lần đặt kiểm lại trạng thái trong transaction ghi.
 #[tokio::test]
 async fn khach_da_di_hay_bo_do_khong_nhan_muc_ke_ca_khi_ban_doc_tre() {
@@ -630,9 +549,7 @@ async fn khach_da_di_hay_bo_do_khong_nhan_muc_ke_ca_khi_ban_doc_tre() {
         // Bản đọc dừng ở đây: mọi khách còn `active` với `read()`.
         test.freeze_reads(app.database()).await.unwrap();
         let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
-        for (slug, status) in
-            [("acme", "abandoned"), ("b1", "abandoned"), ("b2", "deleted"), ("b3", "merged")]
-        {
+        for (slug, status) in [("acme", "abandoned"), ("b1", "abandoned"), ("b2", "deleted")] {
             write
                 .sql("UPDATE kernel_tenants SET status = :status WHERE slug = :slug")
                 .bind("status", status.to_owned())
@@ -643,11 +560,9 @@ async fn khach_da_di_hay_bo_do_khong_nhan_muc_ke_ca_khi_ban_doc_tre() {
         }
         write.commit().await.unwrap();
 
-        for (slug, code, expected) in [
-            ("b1", 409, "tenant_status_final"),
-            ("b2", 404, "tenant_not_found"),
-            ("b3", 404, "tenant_not_found"),
-        ] {
+        for (slug, code, expected) in
+            [("b1", 409, "tenant_status_final"), ("b2", 404, "tenant_not_found")]
+        {
             let answer = app
                 .request(
                     autoxide_testkit::http::Method::PUT,

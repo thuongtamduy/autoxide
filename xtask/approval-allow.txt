@@ -10,7 +10,6 @@ api-approval DELETE /api/v1/auth/api-keys/{id} # thu hồi API key của chính 
 api-approval DELETE /api/v1/kernel/shares/{id} # thu hồi chia sẻ bản ghi (hoàn tác bằng cách chia lại)
 api-approval DELETE /api/v1/files/{id}/share-links/{link_id} # thu hồi link chia sẻ công khai (phải tức thì, hoàn tác bằng cách tạo link mới)
 api-approval DELETE /api/v1/files/{id}/public # thôi công khai file (phải tức thì, hoàn tác bằng cách công khai lại)
-api-approval DELETE /api/v1/auth/delegations/{id} # thu hồi uỷ quyền xuống khách con
 api-approval DELETE /api/v1/auth/invitations/{id} # thu hồi lời mời chưa nhận
 api-approval DELETE /api/v1/auth/me/oauth-grants/{id} # thu hồi client OAuth của chính mình
 api-approval DELETE /api/v1/auth/me/role-activations/{id} # kết thúc sớm lần nâng quyền của chính mình
@@ -23,7 +22,6 @@ api-approval DELETE /api/v1/auth/users/{id}/sessions # đăng xuất mọi phiê
 mcp-approval TOOL kernel.revoke_share # thu hồi chia sẻ bản ghi chỉ thu hẹp quyền, như REST (hoàn tác bằng cách chia lại)
 mcp-approval TOOL auth.revoke_api_key # thu hồi API key, như REST
 mcp-approval TOOL auth.revoke_any_api_key # thu hồi API key của người khác, như REST
-mcp-approval TOOL auth.revoke_delegation # thu hồi uỷ quyền xuống khách con, như REST
 mcp-approval TOOL auth.end_user_sessions # đăng xuất một người khỏi mọi nơi (thu hồi phiên), như REST
 mcp-approval TOOL auth.revoke_oauth_grant # thu hồi phép của client OAuth, như REST
 mcp-approval TOOL auth.remove_phone # số điện thoại của chính mình, chỉ phiên đăng nhập, như REST

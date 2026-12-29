@@ -1,6 +1,6 @@
 //! Webhook nhà cung cấp của khách gửi tới một module (`autoxide_kernel::inbound`): kiểm chữ ký bằng secret của đúng khách,
 //! nhận một lần dù gửi lại hay gửi chồng nhau, trần cỡ thân và tần suất, khách chỉ đọc, câu trả lời do module chọn.
-//! Lượt tách / gộp: `inbound_relocation.rs`. Chạy trên cả SQLite và Postgres.
+//! Chạy trên cả SQLite và Postgres.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -16,7 +16,7 @@ use autoxide_kernel::inbound::{
 use autoxide_kernel::migration::{Migration, Plan, Table, schema};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::secret::{constant_time_eq, hex, hmac_sha256};
-use autoxide_kernel::tenancy::{Relocation, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::StatusCode;
@@ -70,10 +70,10 @@ impl Migration for Tables {
     }
 }
 
-/// Một lần module bị hỏi: hàm nào, khách nào, địa chỉ do khách nào cấp.
-pub(crate) type Asked = (&'static str, TenantId, TenantId);
+/// Một lần module bị hỏi: hàm nào, khách nào.
+pub(crate) type Asked = (&'static str, TenantId);
 
-/// Module mẫu: secret của từng khách nằm trong một bảng của test (cài đặt của khách không đi theo lượt tách / gộp).
+/// Module mẫu: secret của từng khách nằm trong một bảng của test.
 #[derive(Clone, Default)]
 pub(crate) struct Pay {
     pub(crate) secrets: Arc<Mutex<HashMap<TenantId, String>>>,
@@ -91,13 +91,7 @@ impl Pay {
 
 impl Module for Pay {
     fn manifest(&self) -> Manifest {
-        Manifest::new("pay", "Payments.").migrations(|| vec![Box::new(Tables)]).relocation(
-            Relocation::new().by_org(&["pay_orders"]).follow(
-                "pay_notices",
-                "order_id",
-                "pay_orders",
-            ),
-        )
+        Manifest::new("pay", "Payments.").migrations(|| vec![Box::new(Tables)])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -113,7 +107,7 @@ impl InboundReceiver for Pay {
         tenant: &TenantContext,
         request: &InboundRequest,
     ) -> Result<InboundCheck, Error> {
-        self.seen.lock().unwrap().push(("check", tenant.id(), request.issued_by()));
+        self.seen.lock().unwrap().push(("check", tenant.id()));
         let secret = self.secrets.lock().unwrap().get(&tenant.id()).cloned();
         let Some(secret) = secret else { return Ok(InboundCheck::Refused) };
         let signed = match request.method() {
@@ -132,7 +126,7 @@ impl InboundReceiver for Pay {
         }
         let body: Value = request.json()?;
         let order: Uuid = body["order"].as_str().unwrap().parse().unwrap();
-        // Đơn không ở khách này (đã đi theo lượt tách): không phải của khách này.
+        // Đơn không ở khách này (đã xoá, hay của khách khác): không phải của khách này.
         let read = tenant.db().read_latest();
         let found: Vec<(Uuid,)> = read
             .sql("SELECT id FROM pay_orders WHERE tenant_id = :tenant AND id = :id")
@@ -151,7 +145,7 @@ impl InboundReceiver for Pay {
         transaction: &TenantTx,
         request: &InboundRequest,
     ) -> Result<InboundAnswer, Error> {
-        self.seen.lock().unwrap().push(("receive", tenant.id(), request.issued_by()));
+        self.seen.lock().unwrap().push(("receive", tenant.id()));
         let body: Value = request.json()?;
         let row = Uuid::now_v7();
         let order: Uuid = body["order"].as_str().unwrap().parse().unwrap();

@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::{
     ChangesQuery, DEFAULT_LIMIT, LOAD_CHUNK, Loaded, MAX_LIMIT, SETTLE, SyncChange, SyncLog,
-    SyncResource, relocation,
+    SyncResource,
 };
 use crate::access::Principal;
 use crate::error::{Error, ErrorKind, FieldError};
@@ -106,26 +106,21 @@ impl SyncLog {
         // Database chính (`fresh_connection`), không pool đọc: bản sao đọc trễ hơn `SETTLE` thì dòng thay đổi vừa
         // commit chưa hiện ra mà con trỏ trả về đã vượt qua nó — thiết bị mất thay đổi đó mãi.
         let connection = tenant.database().fresh_connection();
-        // Mốc tách / gộp khách (`relocation`): con trỏ cũ hơn mốc → tải lại từ đầu; không con trỏ thì đọc sau mốc (thiết
-        // bị vừa tải lại danh sách), và không trả con trỏ nào cũ hơn mốc.
-        let reset = relocation::last_reset(connection, &self.table, tenant.id()).await?;
         // Vị trí dòng thay đổi của con trỏ; UUID rỗng = "từ đầu" (lần gọi không con trỏ chưa qua dòng nào).
         let passed = cursor.map(|cursor| cursor.change).filter(|change| !change.is_nil());
-        // Con trỏ trước lần tách / gộp khách: dòng thay đổi trước mốc, hay (chưa qua dòng nào — lần đồng bộ đầu) vị trí
-        // chia sẻ kết thúc trước mốc: danh sách thiết bị đã tải cũ hơn mốc.
-        if let (Some(cursor), Some(reset)) = (cursor, reset) {
-            let before = match passed {
-                Some(change) => change < reset,
-                None => cursor_time(reset).is_some_and(|at| cursor.ended.0 < at),
-            };
-            if before {
-                return Err(expired());
-            }
+        // Bản 0.9 từng tách / gộp khách: dòng đi theo giữ ID và giờ cũ, nên thiết bị có con trỏ trước lúc đó không bao giờ thấy
+        // chúng. Con trỏ cũ hơn mốc → tải lại từ đầu; không con trỏ thì đọc từ mốc, và không trả con trỏ nào cũ hơn mốc
+        // (không thì thiết bị vừa tải lại bị đòi tải lại nữa).
+        let reset = tenant.data_shared_until();
+        if let (Some(cursor), Some(reset)) = (cursor, reset)
+            && passed.map_or(cursor.ended.0 < reset, |change| change < settled_cursor(reset))
+        {
+            return Err(expired());
         }
-        // Không bao giờ dưới mốc: mọi dòng trả ra đều sau mốc, và dòng trước mốc đều đã commit (khách đứng yên
-        // `moving` lúc tách / gộp), nên nâng con trỏ lên mốc không bỏ sót gì.
-        let settled =
-            std::cmp::max(settled_cursor(Timestamp::now() - SETTLE), reset.unwrap_or_default());
+        let settled = settled_cursor(std::cmp::max(
+            Timestamp::now() - SETTLE,
+            reset.unwrap_or(Timestamp::UNIX_EPOCH),
+        ));
         let settled_at = cursor_time(settled).unwrap_or_else(|| Timestamp::now() - SETTLE);
         let floor = (settled_at, Uuid::nil());
 
@@ -141,13 +136,11 @@ impl SyncLog {
         // Rào nút xét NGAY khi đọc, trước khi tính vị trí: vị trí chỉ dừng ở mục trả ra hay ở mốc ổn định, không bao giờ
         // ở chia sẻ bị rào lọc (con trỏ không lộ id hay lúc kết thúc của nó). Đọc tiếp từng lô tới khi đủ `limit + 1` mục
         // qua rào hay hết phần đã ổn định.
-        // Không con trỏ: từ đầu hạn giữ, nhưng không trước mốc tách / gộp khách (danh sách tải sau mốc đã phản ánh các
-        // lần kết thúc trước mốc; con trỏ trước mốc bị 410 — trả ra thì thiết bị tải lại mãi).
-        // Bỏ giờ đầu của hạn giữ: dòng ở đó (chưa tới lượt dọn) cho ra con trỏ sắp quá hạn — 410 ngay lần gọi sau, thiết
-        // bị tải lại rồi lại nhận đúng trang đó. Danh sách vừa tải đã có các thay đổi ấy.
+        // Không con trỏ: từ đầu hạn giữ, bỏ giờ đầu: dòng ở đó (chưa tới lượt dọn) cho ra con trỏ sắp quá hạn — 410 ngay
+        // lần gọi sau, thiết bị tải lại rồi lại nhận đúng trang đó. Danh sách vừa tải đã có các thay đổi ấy.
         let origin = std::cmp::max(
             Timestamp::now() - self.keep + FIRST_SYNC_MARGIN,
-            reset.and_then(cursor_time).unwrap_or_default(),
+            reset.unwrap_or(Timestamp::UNIX_EPOCH),
         );
         let start_ended = cursor.map_or((origin, Uuid::nil()), |cursor| cursor.ended);
         let shared = resource.shares.is_some();
@@ -187,12 +180,10 @@ impl SyncLog {
                 .cond_where(scope)
                 .order_by((alias.clone(), Alias::new("id")), Order::Asc)
                 .limit(room as u64 + 1);
-            // Chưa qua dòng nào: từ đầu hạn giữ (như vị trí chia sẻ kết thúc), không trước mốc tách / gộp khách. Mép này
+            // Chưa qua dòng nào: từ đầu hạn giữ (như vị trí chia sẻ kết thúc). Mép này
             // tính lại ở mỗi lần gọi: con trỏ chưa qua dòng nào (trang đầu chỉ có chia sẻ kết thúc) đi tiếp sau đó thì
             // dòng trong khoảng mép dịch đi (gần hết hạn giữ, danh sách vừa tải đã có) không gửi — chủ ý.
-            let after = passed.unwrap_or_else(|| {
-                std::cmp::max(reset.unwrap_or_default(), settled_cursor(origin))
-            });
+            let after = passed.unwrap_or_else(|| settled_cursor(origin));
             select.and_where(column("id").gt(after));
             for row in connection.query_all(&select).await? {
                 rows.push((
@@ -463,14 +454,12 @@ impl SyncLog {
     }
 }
 
-/// Error 410: the cursor is older than the retention period, or than a split / merge of the tenant; reload from the
-/// start.
+/// Error 410: the cursor is older than the retention period; reload from the start.
 fn expired() -> Error {
     Error::new(
         ErrorKind::Gone,
         "sync_cursor_expired",
-        "This cursor is older than the changes the server keeps, or than a split or merge of this \
-         tenant. Load the list again, then ask for changes without `cursor`.",
+        "This cursor is older than the changes the server keeps. Load the list again, then ask for changes without `cursor`.",
     )
 }
 

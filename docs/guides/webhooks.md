@@ -32,7 +32,7 @@ Read when: pushing events to another system's `https://` endpoint, building the 
   (exact `payload`, last status, first 2048 bytes of `response_body`), `…/deliveries/{id}/attempts` (`duration_ms`,
   error). Deliveries kept 30 days; attempts `AUTOXIDE_WEBHOOKS_KEEP_ATTEMPTS_DAYS` (never longer than their delivery).
   The body (`payload`, may hold personal data) and `response_body` are removed `AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS`
-  (default 7, 1–30) days after the delivery ended (succeeded, failed, sandboxed or skipped); status, HTTP status and
+  (default 7, 1–30) days after the delivery ended (succeeded, failed or skipped); status, HTTP status and
   times stay. A delivery without its body cannot be sent again (`409 webhooks.delivery_body_removed`).
 - **Personal data:** an event that lists a `personal_permission` in `GET /api/v1/kernel/modules` carries personal data.
   Without that permission at the event's unit, `…/deliveries/{id}` (REST, MCP `webhooks.get_delivery`) answers
@@ -77,7 +77,6 @@ Read when: pushing events to another system's `https://` endpoint, building the 
 - **Secret rotation:** `POST /api/v1/webhooks/{id}/secret` returns a new secret once. `keep_previous_hours` (≤ 72)
   keeps signing with the old one too (two signatures, new first); without it the old one stops at once — use that
   for a leak.
-- Sandbox deliveries: see [sandbox.md](sandbox.md).
 
 ## Example
 

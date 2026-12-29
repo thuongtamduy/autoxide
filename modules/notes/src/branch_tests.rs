@@ -274,7 +274,7 @@ async fn lam_o_nhieu_nut_thi_phai_chon_nut() {
 }
 
 /// ghi chú gắn đơn vị không có trong cây (ghi trước khi quyết định quyền đòi đơn vị có thật) vẫn hiện trong danh
-/// sách của người có quyền toàn khách nhưng mở theo ID bị 404. `TenantRelocations::stray_units` liệt kê nó (đúng bảng,
+/// sách của người có quyền toàn khách nhưng mở theo ID bị 404. `TenantAdmin::stray_units` liệt kê nó (đúng bảng,
 /// đúng đơn vị, không đụng ghi chú trong cây); `attach_stray_units` gắn nó về gốc thì mở được, lần liệt kê sau rỗng;
 /// đích không có trong cây bị 404 `org_not_found` và không đổi gì.
 #[tokio::test]
@@ -297,28 +297,27 @@ async fn ghi_chu_gan_don_vi_ngoai_cay_bao_cao_va_gan_lai() {
         let (status, _) = call(&app, "GET", &format!("/{stray}"), "boss", None).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "nhưng không mở được");
 
-        let relocations =
-            app.modules().api::<autoxide_kernel::unstable::tenancy::TenantRelocations>().unwrap();
-        let found = relocations.stray_units(DEFAULT_TENANT).await.unwrap();
+        let tenants =
+            app.modules().api::<autoxide_kernel::unstable::tenancy::TenantAdmin>().unwrap();
+        let found = tenants.stray_units(DEFAULT_TENANT).await.unwrap();
         let found: Vec<_> =
             found.iter().map(|unit| (unit.table.as_str(), unit.org_id, unit.rows)).collect();
         assert_eq!(found, [("notes_note", made_up, 1)]);
 
         // Bảng phải được nêu rõ: không nêu, hay nêu bảng không có dòng ngoài cây, thì 422 và không đổi gì.
         let root = root_of(DEFAULT_TENANT);
-        let error = relocations.attach_stray_units(DEFAULT_TENANT, root, &[]).await.unwrap_err();
+        let error = tenants.attach_stray_units(DEFAULT_TENANT, root, &[]).await.unwrap_err();
         assert_eq!(error.code(), "validation_failed");
         let other = ["notes_other".to_owned()];
-        let error = relocations.attach_stray_units(DEFAULT_TENANT, root, &other).await.unwrap_err();
+        let error = tenants.attach_stray_units(DEFAULT_TENANT, root, &other).await.unwrap_err();
         assert_eq!(error.code(), "validation_failed");
         let tables = ["notes_note".to_owned()];
         let unknown = OrgId::from_uuid(Uuid::now_v7());
-        let error =
-            relocations.attach_stray_units(DEFAULT_TENANT, unknown, &tables).await.unwrap_err();
+        let error = tenants.attach_stray_units(DEFAULT_TENANT, unknown, &tables).await.unwrap_err();
         assert_eq!(error.code(), "org_not_found");
-        assert_eq!(relocations.stray_units(DEFAULT_TENANT).await.unwrap().len(), 1);
+        assert_eq!(tenants.stray_units(DEFAULT_TENANT).await.unwrap().len(), 1);
 
-        let attached = relocations
+        let attached = tenants
             .attach_stray_units(DEFAULT_TENANT, root_of(DEFAULT_TENANT), &tables)
             .await
             .unwrap();
@@ -326,7 +325,7 @@ async fn ghi_chu_gan_don_vi_ngoai_cay_bao_cao_va_gan_lai() {
         let (status, note) = call(&app, "GET", &format!("/{stray}"), "boss", None).await;
         assert_eq!(status, StatusCode::OK, "{note}");
         assert_eq!(note["data"]["org_id"], json!(root_of(DEFAULT_TENANT).as_uuid()));
-        assert!(relocations.stray_units(DEFAULT_TENANT).await.unwrap().is_empty());
+        assert!(tenants.stray_units(DEFAULT_TENANT).await.unwrap().is_empty());
         assert!(
             !titles(&app, "north").await.contains(&"stray".to_owned()),
             "gốc: nhánh A không thấy"

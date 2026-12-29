@@ -18,7 +18,6 @@ pub(crate) fn invitations(services: &Services) -> Invitations {
         links: Default::default(),
         users: services.users.clone(),
         roles: services.roles.clone(),
-        guardrails: crate::testing::guardrails(services),
         sessions: services.sessions.clone(),
         jobs: autoxide_kernel::job::JobQueue::new("auth"),
         mailer: services.mails.clone(),

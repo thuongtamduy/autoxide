@@ -6,8 +6,8 @@
 //!   comes from the limits snapshot, which the provider caches: no query per request.
 //! - Counted like the limit per API key: in each process's memory (GCRA), or shared by every server through the
 //!   database with `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database` (fixed one-minute windows taken in lots).
-//! - Counts only callers that are signed in (session, API key, MCP token), against the tenant they act in
-//!   (their own, or one that delegated work to them), on every module's REST routes and every MCP tool call. A request without credentials or with a credential
+//! - Counts only callers that are signed in (session, API key, MCP token), against the tenant they act in,
+//!   on every module's REST routes and every MCP tool call. A request without credentials or with a credential
 //!   that does not authenticate is never counted against a tenant, whatever tenant it names (`Autoxide-Tenant`,
 //!   `Host`): it only meets the limit per address, so nobody can drain a tenant's budget from outside, and
 //!   inbound webhooks and public routes are never refused for a tenant at its limit. Platform staff
@@ -247,10 +247,8 @@ mod tests {
             .in_tenant(home)
             .operating(target);
         assert_eq!(budget_tenant(&staff), None);
-        let support = user.clone().with_access(AccessPath::Support(Uuid::from_u128(3)));
+        let support = user.with_access(AccessPath::Support(Uuid::from_u128(3)));
         assert_eq!(budget_tenant(&support), None);
-        let delegated = user.with_access(AccessPath::Delegation(Uuid::from_u128(4)));
-        assert_eq!(budget_tenant(&delegated).map(SignedInTenant::id), Some(target));
     }
 
     #[test]

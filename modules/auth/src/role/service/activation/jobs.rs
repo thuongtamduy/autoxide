@@ -6,7 +6,6 @@ use super::*;
 /// Nghe `kernel.approval_decided`: lần kích hoạt cần duyệt.
 pub(crate) struct ActivationDecisions {
     pub roles: Arc<RoleService>,
-    pub guardrails: Arc<crate::guardrail::GuardrailService>,
 }
 
 #[autoxide_kernel::async_trait]
@@ -19,16 +18,13 @@ impl EventHandler for ActivationDecisions {
             return Ok(());
         }
         let via_mcp = event.actor.via_mcp;
-        self.roles.decided(&event.tenant, &decision, &self.guardrails, via_mcp).await
+        self.roles.decided(&event.tenant, &decision, via_mcp).await
     }
 }
 
 /// Đăng ký nghe kết quả duyệt.
-pub(crate) fn subscriptions(
-    roles: Arc<RoleService>,
-    guardrails: Arc<crate::guardrail::GuardrailService>,
-) -> Vec<Subscription> {
-    let decisions = ActivationDecisions { roles, guardrails };
+pub(crate) fn subscriptions(roles: Arc<RoleService>) -> Vec<Subscription> {
+    let decisions = ActivationDecisions { roles };
     vec![Subscription::new("kernel.approval_decided", Arc::new(decisions))]
 }
 

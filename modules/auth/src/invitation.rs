@@ -164,8 +164,6 @@ pub(crate) struct Invitations {
     pub users: Arc<UserService>,
     /// Quyền hiện tại của người mời, kiểm lại lúc chấp nhận.
     pub roles: Arc<crate::role::RoleService>,
-    /// Rào quyền khách cấp trên đặt: áp cho quyền người mời lúc kiểm lại.
-    pub guardrails: Arc<crate::guardrail::GuardrailService>,
     pub sessions: Arc<SessionService>,
     pub jobs: JobQueue,
     pub mailer: Arc<dyn Mailer>,
@@ -216,22 +214,13 @@ impl Invitations {
         let read = &tenant.db().read_latest();
         let target = OrgTarget::unowned(OrgId::from_uuid(org_id));
         if let Some(actor) = principal {
-            // Lúc nhận, quyền người mời được đọc lại ở khách này: người vào bằng uỷ quyền / hỗ trợ không mời được.
+            // Lúc nhận, quyền người mời được đọc lại ở khách này: người vào bằng hỗ trợ không mời được.
             crate::access::require_home_account(actor)?;
             // Kiểm GHI: lời mời tạo membership ở nút đó, nên nút (và các nút cha) phải còn hoạt động — nút đã lưu trữ
             // trả `org_frozen`. Kiểm sớm ở đây, kiểm lại dưới khoá trong transaction ghi.
             actor.require_write_at_unlocked(read, &INVITATIONS_MANAGE, target).await?;
             problems.extend(
-                crate::role::grant_problems(
-                    read,
-                    tenant,
-                    self.roles.catalog(),
-                    actor,
-                    "",
-                    org_id,
-                    &roles,
-                )
-                .await?,
+                crate::role::grant_problems(read, tenant, actor, "", org_id, &roles).await?,
             );
         }
         crate::role::refuse_grants(problems)?;

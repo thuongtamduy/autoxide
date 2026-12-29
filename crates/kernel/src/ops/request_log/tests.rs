@@ -154,7 +154,6 @@ async fn don_mot_cau_moi_database_khong_theo_tung_khach() {
                 slug,
                 slug,
                 crate::tenancy::TenantStatus::Active,
-                crate::tenancy::MAIN_PLACEMENT,
                 database.clone(),
             );
             sender.send(entry(&tenant)).await.unwrap();
@@ -172,7 +171,7 @@ async fn don_mot_cau_moi_database_khong_theo_tung_khach() {
     .unwrap();
 }
 
-// Hàng đầy: dòng thường bị bỏ ngay (request không chờ); dòng có dấu vết (uỷ quyền, hỗ trợ, "xem như") chờ chỗ trống ở
+// Hàng đầy: dòng thường bị bỏ ngay (request không chờ); dòng có dấu vết (hỗ trợ, "xem như") chờ chỗ trống ở
 // nền — có chỗ trong hạn thì vào hàng, hàng đầy suốt hạn thì mới bỏ (không treo mãi).
 #[tokio::test]
 async fn hang_day_dong_co_dau_vet_cho_co_han() {

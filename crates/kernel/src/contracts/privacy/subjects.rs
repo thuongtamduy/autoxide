@@ -167,7 +167,7 @@ pub trait SubjectData: Send + Sync {
 pub trait SubjectConsents: Send + Sync {
     /// The notice in use of the purpose with key `purpose`, to show the person before recording their consent.
     /// `privacy.purpose_not_found` when the purpose does not exist, is turned off, or its notice cannot take consent
-    /// yet (published by a merged tenant, or the key changed since it was published).
+    /// yet (published by a tenant that a 0.9 release merged into this one, or the key changed since it was published).
     async fn current_notice(
         &self,
         tenant: &TenantContext,
