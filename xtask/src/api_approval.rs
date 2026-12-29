@@ -41,10 +41,8 @@ const RISKY_OPERATIONS: &[(&str, &str)] = &[
     // Cấp role cho mọi thành viên một nhóm SCIM; duyệt một thành viên là cấp ngay role của nhóm.
     ("post", "/api/v1/auth/scim/group-mappings"),
     ("post", "/api/v1/auth/scim/groups/{id}/members/{user_id}/approve"),
-    // Cho role của khách cha vào khách con; cho nhân viên nền tảng vào hỗ trợ; nới trần quyền của khách con.
-    ("post", "/api/v1/auth/delegations"),
+    // Cho nhân viên nền tảng vào hỗ trợ.
     ("post", "/api/v1/auth/support-grants"),
-    ("put", "/api/v1/auth/guardrails/{tenant_id}"),
     // Chia một bản ghi cho người, cả một role hay một nút: cấp quyền trên bản ghi đó.
     ("post", "/api/v1/kernel/shares"),
     // Đặt mật khẩu cho tài khoản chưa có: người đặt đăng nhập được thay chủ tài khoản.

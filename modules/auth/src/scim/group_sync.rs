@@ -220,7 +220,6 @@ async fn pending_members(
         if !crate::role::grantable(
             &transaction,
             tenant,
-            service.roles.catalog(),
             authority,
             pair,
             true,

@@ -8,7 +8,7 @@ pub(crate) fn staff_must_use_mfa(all_staff: bool, user: &User) -> bool {
 }
 
 /// Role trong `ids` (của khách `tenant`) bắt buộc MFA mà người dùng `user_id` của khách đó
-/// chưa bật MFA. Quyền dựng ở khách khác (uỷ quyền xuống khách con, quyền hỗ trợ) bỏ các role này
+/// chưa bật MFA. Quyền dựng ở khách khác (quyền hỗ trợ) bỏ các role này
 /// như [`principal_from_rows`] bỏ ở khách nhà — trước đây đi đường vòng qua khách khác thì vẫn dùng
 /// được quyền của role đòi MFA (rà soát bảo mật 2026-11).
 ///

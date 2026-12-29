@@ -1,5 +1,5 @@
-//! Kiểu payload của event về quyền: role, membership, kích hoạt role, API key, OAuth, rào khách, hỗ trợ của nền
-//! tảng, uỷ quyền cho khách con.
+//! Kiểu payload của event về quyền: role, membership, kích hoạt role, API key, OAuth, hỗ trợ của nền
+//! tảng.
 
 use std::collections::BTreeMap;
 
@@ -294,38 +294,6 @@ pub(crate) struct ReusedOauthGrant {
     pub already_revoked: bool,
 }
 
-// --- Rào khách ---
-
-/// Payload of `auth.guardrail_set`.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct GuardrailSet {
-    /// The guardrail.
-    pub after: Guardrail,
-}
-
-/// The most permissions a tenant below may use.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct Guardrail {
-    /// The tenant below.
-    pub tenant_id: Uuid,
-    /// The permissions it may use at most.
-    pub max_permissions: Vec<String>,
-}
-
-/// Payload of `auth.guardrail_removed`.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct GuardrailRemoved {
-    /// The tenant whose guardrail was removed.
-    pub before: GuardrailTenant,
-}
-
-/// The tenant a guardrail was set for.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct GuardrailTenant {
-    /// The tenant below.
-    pub tenant_id: Uuid,
-}
-
 // --- Hỗ trợ của nền tảng, xem như ---
 
 /// A support access grant, as events tell it.
@@ -479,30 +447,3 @@ pub(crate) struct ViewAsConsent {
     /// When the code stops working.
     pub expires_at: Timestamp,
 }
-
-// --- Uỷ quyền cho khách con ---
-
-/// A delegation to a child tenant.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct DelegationSnapshot {
-    /// The child tenant.
-    pub child_tenant_id: Uuid,
-    /// The role of this tenant whose holders may work in the child tenant.
-    pub role_id: Uuid,
-    /// The unit of the child tenant the access is given at.
-    pub org_id: Uuid,
-    /// When the delegation ends; `null`: no end.
-    pub expires_at: Option<Timestamp>,
-    /// When it was revoked; `null` while it stands.
-    pub revoked_at: Option<Timestamp>,
-    /// Why it was granted.
-    pub reason: String,
-}
-
-/// Payload of `auth.delegation_granted`: `after` is the delegation.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct DelegationGranted(pub Change<DelegationSnapshot>);
-
-/// Payload of `auth.delegation_revoked`: the delegation before and after.
-#[derive(Debug, Serialize, Schema)]
-pub(crate) struct DelegationRevoked(pub Change<DelegationSnapshot>);

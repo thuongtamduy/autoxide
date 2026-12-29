@@ -164,7 +164,7 @@ pub(super) enum Approver {
 /// The person who approved the agent's command `approval`, when they could still approve it, asked when the agent sends the
 /// command: an active account, still holding what [`may_decide`] and [`uncovered`] ask. `decider` is who they were
 /// when they decided (`None`: approved before that was kept): the command gets no more than that either. Someone who came in
-/// from another tenant (delegation, support, platform staff) is not asked again.
+/// from another tenant (support, platform staff) is not asked again.
 //
 // Quyền THƯỜNG TRỰC (`principal_of`), không phải "lúc này": người duyệt ngoài giờ làm việc lúc agent gửi lại thì lần duyệt vẫn
 // đứng. Nhưng quyền thường trực gồm cả role mà điều kiện (giờ, địa chỉ) lúc duyệt không cho họ dùng, nên cắt thêm theo bản chụp
@@ -238,11 +238,11 @@ pub(super) async fn common(
     Ok(both)
 }
 
-/// Whether `principal` came into this tenant from another one: platform staff, delegation or support.
+/// Whether `principal` came into this tenant from another one: platform staff or support.
 fn came_from_elsewhere(principal: &Principal) -> bool {
     use crate::access::AccessPath;
     principal.operator_from().is_some()
-        || matches!(principal.access(), AccessPath::Delegation(_) | AccessPath::Support(_))
+        || matches!(principal.access(), AccessPath::Support(_))
 }
 
 /// Whether the way `principal` came into this tenant lets them decide `approval`: a request a module raised is decided
@@ -250,7 +250,7 @@ fn came_from_elsewhere(principal: &Principal) -> bool {
 /// `decide` and the inbox ([`decidable`]).
 //
 // Yêu cầu do module tạo (lệnh hai người, kích hoạt role, nhân sự nền tảng xin vào) do người của chính khách quyết: nhân
-// sự nền tảng vào bằng lần cấp hỗ trợ hay người khách cha vào bằng uỷ quyền không làm "người thứ hai" cho nhân viên của
+// sự nền tảng vào bằng lần cấp hỗ trợ không làm "người thứ hai" cho nhân viên của
 // khách. Không nằm trong `may_decide`: `may_see` dùng hàm đó, người ấy vẫn được thấy yêu cầu và nhận 403 nói rõ lý do,
 // không phải 404.
 pub(super) fn decides_from_here(principal: &Principal, approval: &ApprovalView) -> bool {

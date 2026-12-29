@@ -23,8 +23,6 @@ pub struct Tenant {
     #[serde(default)]
     #[schema(required = true)]
     pub read_only: bool,
-    /// Parent tenant, when the tenant belongs to a chain.
-    pub parent_id: Option<Uuid>,
     /// Name of the placement (database) that keeps its data.
     #[schema(example = "main")]
     pub placement: String,
@@ -170,7 +168,6 @@ pub(super) fn describe(row: TenantRow, placements: &[PlacementRow]) -> Tenant {
         name: row.name,
         status: row.status,
         read_only: row.read_only,
-        parent_id: row.parent_id,
         placement,
         created_at: row.created_at,
         updated_at: row.updated_at,
@@ -189,23 +186,14 @@ pub struct NewTenant {
     /// 1 to 200 characters.
     #[schema(example = "Acme Ltd")]
     pub name: String,
-    /// Parent tenant, for chains.
-    pub parent_id: Option<Uuid>,
     /// Name of the placement for its data; `main` (the platform's database) when omitted.
     pub placement: Option<String>,
 }
 
 impl NewTenant {
-    /// A tenant with a slug and a name, in the platform's own database and without a parent.
+    /// A tenant with a slug and a name, in the platform's own database.
     pub fn new(slug: impl Into<String>, name: impl Into<String>) -> Self {
-        Self { slug: slug.into(), name: name.into(), parent_id: None, placement: None }
-    }
-
-    /// Sets [`parent_id`](Self::parent_id).
-    #[must_use]
-    pub const fn parent_id(mut self, parent_id: Option<Uuid>) -> Self {
-        self.parent_id = parent_id;
-        self
+        Self { slug: slug.into(), name: name.into(), placement: None }
     }
 
     /// Sets [`placement`](Self::placement).
@@ -278,8 +266,6 @@ pub struct TenantFilter {
     /// Only tenants in this state: `provisioning`, `active`, `suspended`, `abandoned` or
     /// `deleted`.
     pub status: Option<String>,
-    /// Only children of this tenant.
-    pub parent_id: Option<Uuid>,
     /// Only read-only tenants (`true`) or writable ones (`false`).
     pub read_only: Option<bool>,
     /// Only tenants whose placement is of this kind: `shared` or `dedicated`.
@@ -314,13 +300,6 @@ impl TenantFilter {
     #[must_use]
     pub fn status(mut self, status: impl Into<String>) -> Self {
         self.status = Some(status.into());
-        self
-    }
-
-    /// Sets [`parent_id`](Self::parent_id).
-    #[must_use]
-    pub const fn parent_id(mut self, parent_id: Uuid) -> Self {
-        self.parent_id = Some(parent_id);
         self
     }
 

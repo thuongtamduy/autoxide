@@ -74,7 +74,6 @@ async fn app(test: &TestDatabase) -> TestApp {
         .principal("owner", person(9))
         .principal("robot", robot)
         .principal("support", person(3).with_access(AccessPath::Support(Uuid::from_u128(30))))
-        .principal("parent", person(4).with_access(AccessPath::Delegation(Uuid::from_u128(40))))
         .module(Lever)
         .build()
         .await
@@ -147,12 +146,10 @@ async fn nguoi_duyet_mat_quyen_thi_lenh_khong_chay() {
 async fn nguoi_duyet_vao_tu_khach_khac_khong_bi_hoi_lai() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
-        for who in ["support", "parent"] {
-            let id = approved(&app, PULL, who).await;
-            app.users().remove(who);
-            let ran = send(&app, PULL, &id).await;
-            assert_eq!(ran.status_code(), StatusCode::OK, "{}", ran.text());
-        }
+        let id = approved(&app, PULL, "support").await;
+        app.users().remove("support");
+        let ran = send(&app, PULL, &id).await;
+        assert_eq!(ran.status_code(), StatusCode::OK, "{}", ran.text());
     })
     .await
     .unwrap();

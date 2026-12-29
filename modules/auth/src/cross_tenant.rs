@@ -21,13 +21,6 @@ pub(crate) const ROLE_ACTIVATIONS: CrossTenant = CrossTenant::new(
      the registry are marked expired through the sweep.",
 );
 
-/// Rào quyền nằm ở database điều khiển, mỗi dòng mang khách BỊ rào (không phải khách đọc).
-pub(crate) const GUARDRAILS: CrossTenant = CrossTenant::new(
-    "auth.guardrails",
-    "Guardrails live on the control database under the tenant they limit: applying the guardrails of a tenant's \
-     ancestors and checking the ones a parent set for its children read rows of several tenants.",
-);
-
 /// Credential mang khách của nó: request chưa nêu khách (tên miền chính, không header) thì mở khách ghi trong credential.
 pub(crate) const CREDENTIAL_TENANT: CrossTenant = CrossTenant::new(
     "auth.credential_tenant",
@@ -44,22 +37,13 @@ pub(crate) const PLATFORM: CrossTenant = CrossTenant::new(
      server-wide count of verification codes sent by SMS to one phone number.",
 );
 
-/// Người đang làm việc ở khách khác (uỷ quyền, hỗ trợ): tài khoản của họ nằm ở khách nhà.
+/// Người đang làm việc ở khách khác (hỗ trợ): tài khoản của họ nằm ở khách nhà.
 pub(crate) const HOME_TENANT: CrossTenant = CrossTenant::new(
     "auth.home_tenant",
-    "A person working in another tenant through a delegation or a support grant keeps their account in their home \
-     tenant: their own account, sessions and the tenants they can enter are read there. A module that keeps data about \
-     such a person asks whether they still have an account in any tenant: only the id is looked up, with the records \
-     that an account was deleted in the home tenants and the platform. A record found to be out of date (the account is there again) \
-     stops counting there.",
-);
-
-/// Uỷ quyền theo cây khách: khách cha trao role ở khách con.
-pub(crate) const DELEGATION: CrossTenant = CrossTenant::new(
-    "auth.delegation",
-    "A parent tenant delegates roles in its child tenants: creating a delegation checks the unit in the child \
-     tenant, entering a child reads the delegations its ancestors gave, and the list of tenants a person can enter \
-     names the children.",
+    "A person working in another tenant through a support grant keeps their account in their home tenant: their own \
+     account, sessions and the tenants they can enter are read there. A module that keeps data about such a person asks \
+     whether they still have an account in any tenant: only the id is looked up, with the records that an account was \
+     deleted in the platform tenant. A record found to be out of date (the account is there again) stops counting there.",
 );
 
 /// Nhân sự nền tảng vào khách bằng lần cấp có thời hạn.
@@ -77,15 +61,13 @@ pub(crate) const BENCH_SEED: CrossTenant = CrossTenant::new(
 );
 
 /// Mọi lý do, cho `Manifest::cross_tenant`.
-pub(crate) fn all() -> [CrossTenant; 9] {
+pub(crate) fn all() -> [CrossTenant; 7] {
     [
         CLEANUP,
         ROLE_ACTIVATIONS,
-        GUARDRAILS,
         CREDENTIAL_TENANT,
         PLATFORM,
         HOME_TENANT,
-        DELEGATION,
         SUPPORT,
         BENCH_SEED,
     ]

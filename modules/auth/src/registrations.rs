@@ -59,9 +59,7 @@ impl AuthModule {
                 tenants: administrator.tenants.clone(),
             }),
         ))?;
-        for subscription in
-            role::activation::subscriptions(state.roles.clone(), state.guardrails.clone())
-        {
+        for subscription in role::activation::subscriptions(state.roles.clone()) {
             context.subscribe(subscription)?;
         }
         // Khách duyệt từng lần khi nhân sự nền tảng xin vào.
@@ -126,10 +124,6 @@ impl AuthModule {
         // Lệnh sinh dữ liệu đo: chỉ có khi bật cargo feature `bench-seed`.
         #[cfg(feature = "bench-seed")]
         context.task(bench_seed::task(administrator.tenants.clone()))?;
-        // Rào quyền theo khách bị xoá.
-        for subscription in guardrail::subscriptions(Some(state.guardrails.clone())) {
-            context.subscribe(subscription)?;
-        }
         // Passkey và tự đăng ký là cấu hình theo khách: request xác định được khách thì lấy của khách.
         if let Some(section) = client_config::section(config)? {
             context.client_config(section.per_tenant(Arc::new(client_config::TenantSignIn {

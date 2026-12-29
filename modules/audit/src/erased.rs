@@ -82,7 +82,7 @@ impl EventHandler for ErasedTenant {
 }
 
 /// Bỏ `before` / `after` và phần payload trong `details` của mọi dòng của khách `tenant`, theo lô `batch` dòng (keyset
-/// theo id). Chỉ giữ `access` của `details` (đường người làm vào khách: uỷ quyền, hỗ trợ, tự động, OAuth — chỉ loại và ID,
+/// theo id). Chỉ giữ `access` của `details` (đường người làm vào khách: hỗ trợ, tự động, OAuth — chỉ loại và ID,
 /// như khi che cho người không có quyền đọc dữ liệu cá nhân): nó là phần "ai vào khách bằng đường nào" của nhật ký hệ
 /// thống, không phải dữ liệu của bản ghi. Trả số dòng đã đổi. `payload_hash` giữ nguyên như khi xoá một tài khoản.
 pub(crate) async fn clear(tenant: &TenantContext, batch: u64) -> Result<u64, Error> {

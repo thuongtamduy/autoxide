@@ -15,8 +15,8 @@ pub struct Actor {
     /// An anonymous stranger who is not logged in (a sign-up, a contact request, a consent given on a public page)
     /// — different from the system, even though neither has a `user_id`.
     pub public: bool,
-    /// The path through which the actor entered the tenant: directly, delegated from a parent
-    /// tenant, or the platform staff's support access - the tenant's audit shows who came in by which path.
+    /// The path through which the actor entered the tenant: directly, or by the
+    /// platform staff's support access - the tenant's audit shows who came in by which path.
     pub access: crate::access::AccessPath,
     /// Kind of actor; `None`: inferred from `user_id` / `public` as before.
     pub kind: Option<crate::access::ActorKind>,

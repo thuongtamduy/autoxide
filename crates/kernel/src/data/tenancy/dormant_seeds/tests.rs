@@ -85,12 +85,10 @@ async fn add_tenant(registry: &DatabaseRegistry, slug: &str, status: &str) -> Uu
         slug: slug.to_owned(),
         name: slug.to_owned(),
         status: status.to_owned(),
-        parent_id: None,
         placement_id: MAIN_PLACEMENT.as_uuid(),
         created_at: at,
         updated_at: at,
         read_only: false,
-        path: crate::tenancy::admin::tenant_path(None, id),
     })
     .exec()
     .await

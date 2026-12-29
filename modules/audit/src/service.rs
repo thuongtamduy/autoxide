@@ -588,7 +588,7 @@ fn blank_placeholders(sentence: &str) -> String {
 }
 
 /// Phần `details` còn cho người không được đọc dữ liệu cá nhân của dòng: chỉ `access` (bộ ghi thêm: đường vào khách, ID của
-/// lượt uỷ quyền / hỗ trợ / tự động hoá / grant OAuth, và dấu "qua MCP" — không phải dữ liệu cá nhân); phần còn lại bị bỏ.
+/// lượt hỗ trợ / tự động hoá / grant OAuth, và dấu "qua MCP" — không phải dữ liệu cá nhân); phần còn lại bị bỏ.
 pub(crate) fn access_only(details: Option<&str>) -> Option<String> {
     let access = serde_json::from_str::<serde_json::Value>(details?).ok()?.get("access")?.clone();
     // Chỉ đúng dạng bộ ghi thêm (`{"kind": <đường vào khách>, "id": …}`): trường `access` của chính payload
@@ -599,6 +599,7 @@ pub(crate) fn access_only(details: Option<&str>) -> Option<String> {
     let id = fields.get("id").and_then(serde_json::Value::as_str);
     // Vào thẳng khách thì không có `id`: chỉ ghi khi lời gọi tới qua MCP.
     let path = match id {
+        // `delegation`: dòng bản 0.9 ghi, khi người của khách này còn được uỷ quyền vào khách khác.
         Some(id) => {
             ["delegation", "support", "automation", "oauth_grant"].contains(&kind)
                 && id.parse::<Uuid>().is_ok()

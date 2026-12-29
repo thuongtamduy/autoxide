@@ -1,5 +1,4 @@
-//! Tool đọc chỉ cần permission đọc (`auth.passkeys.read`, `auth.guardrails.read`, `auth.scim.read`,
-//! `auth.delegations.read`): gọi được qua MCP và REST với đúng quyền đọc, không gỡ / sửa được gì, và không thấy dữ
+//! Tool đọc chỉ cần permission đọc (`auth.passkeys.read`, `auth.scim.read`): gọi được qua MCP và REST với đúng quyền đọc, không gỡ / sửa được gì, và không thấy dữ
 //! liệu của khách khác. Cả SQLite và Postgres.
 
 use autoxide_kernel::event::Actor;
@@ -14,8 +13,7 @@ use crate::http::test_support::{PASSWORD, app, app_built, bearer, bearer_home, c
 use crate::testing::Services;
 use crate::user::NewUser;
 
-const READ: [&str; 4] =
-    ["auth.passkeys.read", "auth.guardrails.read", "auth.scim.read", "auth.delegations.read"];
+const READ: [&str; 2] = ["auth.passkeys.read", "auth.scim.read"];
 
 /// Tài khoản `email` với một role mới tên `role` chỉ có `permissions` (quản trị viên `admin` tạo và gán qua REST);
 /// trả header `Authorization` của phiên nó.
@@ -86,11 +84,9 @@ async fn tool_doc_chi_can_permission_doc() {
         assert_eq!(listed["data"][0]["id"], json!(passkey), "{listed}");
         assert_eq!(listed["pagination"]["total"], 1, "{listed}");
         for name in [
-            "auth.list_guardrails",
             "auth.list_scim_groups",
             "auth.list_scim_group_mappings",
             "auth.list_scim_tokens",
-            "auth.list_child_tenants",
         ] {
             let page = run(&client, name, json!({})).await;
             assert!(page["data"].as_array().unwrap().is_empty(), "{name}: {page}");
@@ -104,11 +100,9 @@ async fn tool_doc_chi_can_permission_doc() {
         // REST: quyền đọc là đủ cho cùng các danh sách.
         for path in [
             format!("/users/{ada}/passkeys"),
-            "/guardrails".to_owned(),
             "/scim/groups".to_owned(),
             "/scim/group-mappings".to_owned(),
             "/scim/tokens".to_owned(),
-            "/delegations/tenants".to_owned(),
         ] {
             let (status, _, body) = call(&app, "GET", &path, Some(&reader), None).await;
             assert_eq!(status, StatusCode::OK, "{path}: {body}");

@@ -183,7 +183,6 @@ mod tenant_lifecycle;
 mod tenant_link_tokens;
 mod tenant_links;
 mod tenant_logs;
-mod tenant_path;
 mod tenant_rate_limit;
 mod tenant_settings;
 mod tenant_settings_stale;

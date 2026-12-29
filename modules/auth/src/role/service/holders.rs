@@ -23,8 +23,7 @@
 //!
 //! Số câu: chuỗi nút cha của Y (một câu theo index closure), các lần kích hoạt đang chạy của role cấp X (thường rỗng;
 //! có thì thêm một câu đọc membership đủ điều kiện của những người đó), rồi MỘT câu cho trang (các điều kiện là câu con,
-//! không đọc theo từng người; thêm câu đếm khi bên gọi xin `total`). Rào quyền của khách đọc qua cache của
-//! `GuardrailService`. Không phụ thuộc số người trong khách; danh sách id membership đang kích hoạt đưa vào câu trang
+//! không đọc theo từng người; thêm câu đếm khi bên gọi xin `total`). Không phụ thuộc số người trong khách; danh sách id membership đang kích hoạt đưa vào câu trang
 //! là tham số (`IN`), không làm biểu thức sâu thêm.
 
 use std::collections::{HashMap, HashSet};
@@ -41,12 +40,11 @@ use crate::passkey::entity::PasskeyRow;
 use crate::user::entity::SERVICE;
 
 /// Một trang người của khách `tenant` giữ `query.permission` ở `query.unit` (hợp đồng ở `PermissionHolders` của
-/// kernel). `allowed`: rào quyền của khách (`None`: không rào). `all_staff`: khách bắt mọi nhân sự bật MFA
+/// kernel). `all_staff`: khách bắt mọi nhân sự bật MFA
 /// (`auth.require_mfa`) — nhân sự chưa bật MFA không giữ gì, như lúc dựng quyền của họ.
 pub(crate) async fn holders(
     tenant: &TenantContext,
     catalog: &PermissionCatalog,
-    allowed: Option<&BTreeSet<String>>,
     query: &HolderQuery,
     page: &PageRequest,
     all_staff: bool,
@@ -58,7 +56,7 @@ pub(crate) async fn holders(
         below: query.below,
         service_accounts: query.service_accounts,
     };
-    Ok(listed(tenant, catalog, allowed, &asked, page, all_staff).await?.0)
+    Ok(listed(tenant, catalog, &asked, page, all_staff).await?.0)
 }
 
 /// Một câu hỏi "ai giữ `permission` ở ít nhất một trong `units`".
@@ -85,7 +83,6 @@ pub(super) struct Facts {
 pub(super) async fn listed(
     tenant: &TenantContext,
     catalog: &PermissionCatalog,
-    allowed: Option<&BTreeSet<String>>,
     asked: &Asked<'_>,
     page: &PageRequest,
     all_staff: bool,
@@ -97,14 +94,12 @@ pub(super) async fn listed(
     let root = root_of(tenant.id());
     let chains = Chains::of_asked(&read, tenant.id(), asked.units).await?;
     let name = asked.permission.name();
-    // Permission ngoài danh mục (module khai nó không bật) hay ngoài rào của khách: không ai dùng được. Có theo nút hay
+    // Permission ngoài danh mục (module khai nó không bật): không ai dùng được. Có theo nút hay
     // không lấy từ khai báo trong danh mục, không từ giá trị bên gọi đưa (bên gọi tự dựng `Permission::new` cho một
     // permission theo nút thì grant `unit` ở mọi nút sẽ bị tính là cả khách).
     let declared = catalog.iter().find(|permission| permission.name() == name);
     // Không hỏi nút nào: không ai (role toàn quyền và grant cả khách không được lọt vào dù chúng không xét nút).
-    let Some(declared) = declared.filter(|_| {
-        !asked.units.is_empty() && allowed.is_none_or(|allowed| allowed.contains(name))
-    }) else {
+    let Some(declared) = declared.filter(|_| !asked.units.is_empty()) else {
         let total = page.wants_total().then_some(0);
         let nobody = Page {
             data: Vec::new(),

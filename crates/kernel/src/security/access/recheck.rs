@@ -118,7 +118,7 @@ impl PrincipalSnapshot {
     /// - [`CREDENTIAL_REVOKED`]: the API key or OAuth grant the snapshot carries was revoked;
     /// - [`ACTOR_REVOKED`]: the account no longer acts (deleted, locked); under [`Rights::Acting`], the sign-in session
     ///   the work was started from ended; the snapshot was taken in another tenant, or by someone who entered from
-    ///   another tenant (delegation, support, platform staff: their entry cannot be checked without a request) or who
+    ///   another tenant (support, platform staff: their entry cannot be checked without a request) or who
     ///   views as another user (read-only); no account module is installed to ask;
     /// - [`PERMISSION_REVOKED`]: the result lacks one of `needs` (under [`Rights::Acting`] also when a membership's
     ///   hours do not hold now, or the plan no longer allows API keys).
@@ -145,17 +145,14 @@ impl PrincipalSnapshot {
         needs: &[&Permission],
     ) -> Result<Principal, Error> {
         let snapshot = self.restore();
-        // Người đi vào từ khách khác (uỷ quyền, hỗ trợ, nhân sự nền tảng) chỉ có quyền qua lối vào lúc request; job
+        // Người đi vào từ khách khác (hỗ trợ, nhân sự nền tảng) chỉ có quyền qua lối vào lúc request; job
         // không có request để kiểm lại lối vào đó, nên đóng thay vì tin bản chụp.
         // "Xem như" (người xem mượn mắt người khác, chỉ đọc) cũng vậy: job ghi thay người bị xem là việc người xem
         // không được làm.
         if snapshot.tenant_id() != tenant.id()
             || snapshot.operator_from().is_some()
             || snapshot.viewer().is_some()
-            || matches!(
-                snapshot.access(),
-                super::AccessPath::Delegation(_) | super::AccessPath::Support(_)
-            )
+            || matches!(snapshot.access(), super::AccessPath::Support(_))
         {
             return Err(actor_revoked());
         }
@@ -445,12 +442,10 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.code(), ACTOR_REVOKED);
 
-        // Người vào từ khách khác (nhân viên nền tảng, uỷ quyền, hỗ trợ): job không kiểm lại được lối vào, đóng.
+        // Người vào từ khách khác (nhân viên nền tảng, hỗ trợ): job không kiểm lại được lối vào, đóng.
         let home = crate::tenancy::TenantId::from_uuid(Uuid::from_u128(0xcafe));
         let entered = [
             Principal::new(user, ["lab.write".to_owned()]).in_tenant(home).operating(tenant.id()),
-            Principal::new(user, ["lab.write".to_owned()])
-                .with_access(crate::access::AccessPath::Delegation(Uuid::from_u128(1))),
             Principal::new(user, ["lab.write".to_owned()])
                 .with_access(crate::access::AccessPath::Support(Uuid::from_u128(2))),
             // "Xem như": người xem không ghi thay người bị xem, kể cả qua job.
@@ -464,6 +459,17 @@ mod tests {
                 .unwrap_err();
             assert_eq!(error.code(), ACTOR_REVOKED, "{principal:?}");
         }
+        // Bản chụp bản 0.9 lưu của người khách khác vào bằng uỷ quyền (bản này không còn): đọc được, và đóng.
+        let mut old =
+            serde_json::to_value(Principal::new(user, ["lab.write".to_owned()]).snapshot())
+                .unwrap();
+        old["access"] = serde_json::json!({"kind": "delegation", "id": Uuid::from_u128(1)});
+        let old: PrincipalSnapshot = serde_json::from_value(old).unwrap();
+        let error = old
+            .recheck_with(&tenant, Some(&fake), &catalog, Rights::Acting, &[])
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), ACTOR_REVOKED);
 
         // Role bị gỡ khỏi người đó: chia sẻ cho role đó không còn tới job.
         let (sales, ops) = (Uuid::from_u128(0x5a), Uuid::from_u128(0x0b));

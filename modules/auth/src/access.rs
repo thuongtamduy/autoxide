@@ -44,7 +44,7 @@ pub(crate) fn session_required() -> Error {
 }
 
 /// Việc tạo ra thứ sống bằng quyền LÚC NÀY của chính người làm ở khách này (token SCIM, lời mời, bảo lãnh thành viên
-/// SCIM): người vào khách bằng uỷ quyền của khách cha hay lần cấp hỗ trợ không có tài khoản ở đây, nên thứ họ tạo không
+/// SCIM): người vào khách bằng lần cấp hỗ trợ không có tài khoản ở đây, nên thứ họ tạo không
 /// bao giờ dùng được — từ chối ngay với lý do rõ. Lệnh của agent: người duyệt cũng phải là người của khách này. Kiểm ở
 /// service layer để REST và MCP cùng chặn.
 pub(crate) fn require_home_account(principal: &Principal) -> Result<(), Error> {
@@ -54,13 +54,12 @@ pub(crate) fn require_home_account(principal: &Principal) -> Result<(), Error> {
         }
         Err(Error::forbidden(
             "auth.home_account_required",
-            "Only a staff account of this tenant can do this; you entered it through a delegation or support \
-             access. Sign in with an account of this tenant.",
+            "Only a staff account of this tenant can do this; you entered it through a support access. Sign in with an account of this tenant.",
         ))
     })
 }
 
-/// Người của chính khách này, vào thẳng (không qua uỷ quyền, hỗ trợ hay "vào khách" của nhân sự nền tảng).
+/// Người của chính khách này, vào thẳng (không qua hỗ trợ hay "vào khách" của nhân sự nền tảng).
 pub(crate) fn is_home(principal: &Principal) -> bool {
     principal.access() == autoxide_kernel::access::AccessPath::Direct
         && principal.operator_from().is_none()
@@ -74,12 +73,8 @@ pub(crate) struct RequestAuthenticator {
     pub api_keys: Arc<ApiKeyService>,
     /// Sổ database: tìm khách của credential.
     pub tenants: TenantDirectory,
-    /// Uỷ quyền theo cây khách hàng: vào khách con.
-    pub delegations: Arc<crate::delegation::DelegationService>,
     /// Quyền vào hỗ trợ của nhân sự nền tảng.
     pub support: Arc<crate::support::SupportService>,
-    /// Rào quyền tối đa khách cấp trên đặt: áp cho mọi đường vào.
-    pub guardrails: Arc<crate::guardrail::GuardrailService>,
     /// Xác nhận lại cho việc nhạy cảm: chỉ phiên đăng nhập.
     pub step_up: crate::step_up::StepUpPolicy,
     /// Token "xem như".
@@ -108,8 +103,7 @@ impl Authenticator for RequestAuthenticator {
         }
         if let Some(tenant) = api_key::tenant_of(token)? {
             let tenant = self.tenant(tenant, api_key::invalid_api_key).await?;
-            let principal = self.api_keys.authenticate(&tenant, token, &facts).await?;
-            return self.guardrails.apply(principal).await;
+            return self.api_keys.authenticate(&tenant, token, &facts).await;
         }
         // Chữ ký kiểm bằng khoá của khách ghi trong token TRƯỚC khi tra khách: `tid` giả không
         // dò được khách nào tồn tại.
@@ -118,8 +112,7 @@ impl Authenticator for RequestAuthenticator {
         let tenant = self.tenant(tenant, crate::token::invalid_token).await?;
         // Token "xem như": quyền của người bị xem, chỉ đọc, mang người xem — không bao giờ đi đường phiên thường.
         if let Some(claim) = verified.view_as {
-            let principal = self.view_as.authenticate(&tenant, user_id, claim, &facts).await?;
-            return self.guardrails.apply(principal).await;
+            return self.view_as.authenticate(&tenant, user_id, claim, &facts).await;
         }
         // Dòng người dùng, quyền và phiên còn sống đọc trong một câu. Token thường luôn mang phiên (`sid`,
         // `token::verify` từ chối token thiếu nó).
@@ -145,11 +138,9 @@ impl Authenticator for RequestAuthenticator {
         // Gắn phiên: việc trao quyền bền (duyệt client OAuth) kiểm lại trong transaction ghi rằng phiên chưa bị kết
         // thúc (đổi mật khẩu, đăng xuất) giữa lúc xác thực và lúc ghi.
         let principal = principal.with_session(session);
-        let principal = self
-            .step_up
+        self.step_up
             .apply(&tenant, principal, verified.authenticated_at, verified.multi_factor)
-            .await?;
-        self.guardrails.apply(principal).await
+            .await
     }
 
     async fn enter(
@@ -163,14 +154,10 @@ impl Authenticator for RequestAuthenticator {
             return Ok(None);
         }
         let facts = RequestFacts::new(hint.client());
-        // Người từ khách khác vào cũng bị rào của khách được vào.
-        let entered = match self.delegations.enter(principal, target, &facts).await? {
-            Some(entered) => Some(entered),
-            None => self.support.enter(principal, target, &facts).await?,
-        };
+        let entered = self.support.enter(principal, target, &facts).await?;
         // Lần xác thực của phiên đi theo người vào khách khác; chính sách step-up là bản CHẶT HƠN của khách nhà và
         // khách được vào — không bên nào hạ được mức bảo vệ bên kia đặt.
-        let entered = match (entered, principal.step_up()) {
+        match (entered, principal.step_up()) {
             (Some(entered), Some(home)) => {
                 let entered = self
                     .step_up
@@ -178,13 +165,9 @@ impl Authenticator for RequestAuthenticator {
                     .await?;
                 let policy =
                     entered.step_up().map_or_else(|| home.clone(), |there| there.strictest(&home));
-                Some(entered.with_step_up(policy))
+                Ok(Some(entered.with_step_up(policy)))
             }
-            (entered, _) => entered,
-        };
-        match entered {
-            Some(entered) => Ok(Some(self.guardrails.apply(entered).await?)),
-            None => Ok(None),
+            (entered, _) => Ok(entered),
         }
     }
 
@@ -286,10 +269,7 @@ impl RequestAuthenticator {
                 .then_some(principal)
         });
         match principal {
-            Some(principal) => {
-                let principal = self.guardrails.apply(principal).await?;
-                Ok(Some(self.step_up.marked_only(tenant, principal).await?))
-            }
+            Some(principal) => Ok(Some(self.step_up.marked_only(tenant, principal).await?)),
             None => Ok(None),
         }
     }

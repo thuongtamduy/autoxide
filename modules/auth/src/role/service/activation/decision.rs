@@ -1,4 +1,4 @@
-//! Kết quả duyệt một lần kích hoạt role (event `kernel.approval_decided`; duyệt theo quyền người duyệt, trong rào) và
+//! Kết quả duyệt một lần kích hoạt role (event `kernel.approval_decided`; duyệt theo quyền người duyệt) và
 //! kết thúc các lần kích hoạt hết hạn.
 
 use super::*;
@@ -10,15 +10,12 @@ impl RoleService {
         &self,
         tenant: &TenantContext,
         decision: &ApprovalDecided,
-        guardrails: &crate::guardrail::GuardrailService,
         via_mcp: bool,
     ) -> Result<(), Error> {
         let Some(id) = decision.reference.as_deref().and_then(|raw| raw.parse::<Uuid>().ok())
         else {
             return Ok(());
         };
-        // Rào của khách đọc TRƯỚC transaction ghi (database nền tảng, kết nối khác): không chờ nó trong lúc giữ khoá.
-        let rail = guardrails.allowed(tenant.id()).await?;
         let transaction = tenant.db().begin_write().await?;
         let row = transaction
             .find::<ActivationRow>()
@@ -37,9 +34,9 @@ impl RoleService {
         row.decided_by = decision.decided_by;
         // Người duyệt phải cấp được đúng role đó ở đúng nút (như gán role): quản lý một chi nhánh không mở được admin
         // ở nút gốc. Không cấp được → coi như từ chối (kernel không biết role nào đang được xin). Quyền của người duyệt
-        // là quyền LÚC BẤM DUYỆT, kernel giữ lại (đã qua rào của khách cha, điều kiện membership của request đó) — không
-        // dựng lại ở đây, ngoài request (điều kiện IP coi như thoả, không có rào). Yêu cầu quyết trước khi kernel giữ:
-        // dựng như một request không biết địa chỉ (điều kiện IP không thoả — phía chặt), rồi áp rào.
+        // là quyền LÚC BẤM DUYỆT, kernel giữ lại (đã qua điều kiện membership của request đó) — không
+        // dựng lại ở đây, ngoài request (điều kiện IP coi như thoả). Yêu cầu quyết trước khi kernel giữ:
+        // dựng như một request không biết địa chỉ (điều kiện IP không thoả — phía chặt).
         let mut out_of_scope = false;
         if approved {
             let kept = autoxide_kernel::unstable::approvals::decider(
@@ -54,16 +51,14 @@ impl RoleService {
                 (Some(_), _) => None,
                 (None, Some(id)) => {
                     let facts = crate::role::conditions::RequestFacts::new(None);
-                    self.user_principal_at(tenant, id, &facts)
-                        .await?
-                        .map(|(_, principal)| principal.within(rail.as_deref(), &self.catalog))
+                    self.user_principal_at(tenant, id, &facts).await?.map(|(_, principal)| principal)
                 }
                 (None, None) => None,
             };
             let pair = [(row.org_id, row.role_id)];
             let allowed = match &decider {
                 Some(decider) => {
-                    require_grantable(&transaction, tenant, &self.catalog, decider, &pair, &[])
+                    require_grantable(&transaction, tenant, decider, &pair, &[])
                         .await
                         .is_ok()
                 }

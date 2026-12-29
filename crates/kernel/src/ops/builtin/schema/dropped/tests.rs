@@ -313,3 +313,50 @@ async fn con_sandbox_thi_dung_nang_cap() {
     .await
     .unwrap();
 }
+
+// Khách con của bản 0.9 thành khách như mọi khách khác, dữ liệu giữ nguyên. Lùi về 0.9: khách nào cũng ở trên cùng.
+#[tokio::test]
+async fn khach_con_thanh_khach_doc_lap() {
+    TestDatabase::run(async |test| {
+        let old = Old::new(test).await;
+        let parent = old.tenant("parent", "active").await;
+        let child = old.tenant("child", "suspended").await;
+        let write = old.write().await;
+        let sql = "UPDATE kernel_tenants SET parent_id = :parent, path = :path WHERE id = :id";
+        let path = format!("{}{}", parent.simple(), child.simple());
+        let update = write.sql(sql).bind("parent", parent).bind("path", path);
+        update.bind("id", child).execute().await.unwrap();
+        for id in [parent, child] {
+            let sql = "INSERT INTO kernel_tenant_settings (tenant_id, name, value, secret, updated_at) \
+                       VALUES (:id, 'kernel.public_url', :value, :no, :now)";
+            let insert = write.sql(sql).bind("id", id).bind("value", format!("https://{id}.example"));
+            let insert = insert.bind("no", false).bind("now", Timestamp::now());
+            insert.execute().await.unwrap();
+        }
+        write.commit().await.unwrap();
+        old.migrator.up(&old.database).await.unwrap();
+
+        let write = old.write().await;
+        let sql = "SELECT id, slug, status FROM kernel_tenants WHERE slug IN ('parent', 'child') ORDER BY slug";
+        let left = write.sql(sql).all::<(Uuid, String, String)>().await.unwrap();
+        let row = |id: Uuid, slug: &str, status: &str| (id, slug.to_owned(), status.to_owned());
+        assert_eq!(left, [row(child, "child", "suspended"), row(parent, "parent", "active")]);
+        let sql = "SELECT tenant_id, value FROM kernel_tenant_settings ORDER BY tenant_id";
+        let settings = write.sql(sql).all::<(Uuid, String)>().await.unwrap();
+        let own = |id: Uuid| (id, format!("https://{id}.example"));
+        assert_eq!(settings, [own(parent), own(child)]);
+        write.commit().await.unwrap();
+
+        old.back().await;
+        let write = old.write().await;
+        let sql = "SELECT id, parent_id, path FROM kernel_tenants";
+        for (id, above, path) in write.sql(sql).all::<(Uuid, Option<Uuid>, String)>().await.unwrap()
+        {
+            assert_eq!((above, path), (None, id.simple().to_string()));
+        }
+        write.commit().await.unwrap();
+        old.migrator.up(&old.database).await.unwrap();
+    })
+    .await
+    .unwrap();
+}

@@ -21,7 +21,7 @@ struct Setup {
     principal: Principal,
 }
 
-/// ada giữ thường trực role `manager` (quản lý role), và chỉ đủ điều kiện cho `extra` (`auth.delegations.read`) —
+/// ada giữ thường trực role `manager` (quản lý role), và chỉ đủ điều kiện cho `extra` (`auth.scim.read`) —
 /// đang kích hoạt nó. Trả quyền của ada nạp lúc này (có cả `extra`).
 async fn setup(app: &TestApp, services: &Services) -> Setup {
     let tenant = &services.tenant;
@@ -36,7 +36,7 @@ async fn setup(app: &TestApp, services: &Services) -> Setup {
     let mut ids = Vec::new();
     for (name, permissions) in [
         ("manager", json!(["auth.roles.manage", "auth.roles.read"])),
-        ("extra", json!(["auth.delegations.read"])),
+        ("extra", json!(["auth.scim.read"])),
     ] {
         let body = json!({"name": name, "permissions": permissions});
         let (status, _, role) = call(app, "POST", "/roles", Some(&admin), Some(body)).await;
@@ -61,7 +61,7 @@ async fn setup(app: &TestApp, services: &Services) -> Setup {
     let body = json!({
         "role_id": extra,
         "org_id": tenant.id().as_uuid(),
-        "reason": "Check the delegations of this tenant",
+        "reason": "Check the SCIM tokens of this tenant",
         "minutes": 30,
     });
     let (status, _, active) =
@@ -140,7 +140,7 @@ async fn sua_role_minh_giu_kiem_bang_quyen_doc_lai_trong_transaction() {
         let input = RoleInput {
             name: "manager".to_owned(),
             description: String::new(),
-            permissions: ["auth.roles.manage", "auth.roles.read", "auth.delegations.read"]
+            permissions: ["auth.roles.manage", "auth.roles.read", "auth.scim.read"]
                 .map(str::to_owned)
                 .to_vec(),
             grants: Vec::new(),
@@ -154,7 +154,7 @@ async fn sua_role_minh_giu_kiem_bang_quyen_doc_lai_trong_transaction() {
             .unwrap_err();
         assert_eq!(refused.code(), "auth.permission_beyond_you", "{refused:?}");
         let role = services.roles.get(&services.tenant, setup.manager).await.unwrap();
-        assert!(!role.permissions.iter().any(|name| name == "auth.delegations.read"));
+        assert!(!role.permissions.iter().any(|name| name == "auth.scim.read"));
     })
     .await
     .unwrap();

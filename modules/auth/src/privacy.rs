@@ -37,7 +37,7 @@ pub(crate) struct AuthPersonalData {
 #[autoxide_kernel::async_trait]
 impl PersonalData for AuthPersonalData {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
-        // Người vào khách này bằng tài khoản của khách khác (uỷ quyền, hỗ trợ), hay tài khoản đã xoá: `auth` không giữ gì về họ ở đây, còn
+        // Người vào khách này bằng tài khoản của khách khác (hỗ trợ), hay tài khoản đã xoá: `auth` không giữ gì về họ ở đây, còn
         // các module khác thì có thể — không làm hỏng cả bản xuất.
         let Some(user) = self.users.get(tenant, user_id).await? else {
             return Ok(Value::Null);

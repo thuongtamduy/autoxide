@@ -303,7 +303,7 @@ pub const REQUEST_LOG_READS: Setting = Setting::new(
     "Which successful reads (`GET`, `HEAD`, `OPTIONS`) the request log keeps: `all`, `none` (only writes, \
      errors and MCP tool calls — far fewer rows to write) or `auto` (`none` for a tenant whose database is \
      SQLite, where every row waits for the one writer; `all` on PostgreSQL). Writes, errors, MCP tool \
-     calls and every call under a delegation, a support grant or a \"view as\" session are always logged.",
+     calls and every call under a support grant or a \"view as\" session are always logged.",
 )
 .with_default("auto");
 
@@ -440,7 +440,7 @@ pub struct HttpConfig {
 }
 
 /// Which successful reads the per-tenant request log keeps (`AUTOXIDE_REQUEST_LOG_READS`). Writes, errors, MCP
-/// tool calls and calls under a delegation, a support grant or a "view as" session are always kept.
+/// tool calls and calls under a support grant or a "view as" session are always kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum RequestLogReads {

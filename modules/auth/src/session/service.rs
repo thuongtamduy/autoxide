@@ -496,7 +496,7 @@ impl SessionService {
         }
     }
 
-    /// Sổ khách (mở khách khác cho kiểm tra xuyên khách, như uỷ quyền).
+    /// Sổ khách (mở khách ghi trong credential).
     pub(crate) fn tenants(&self) -> &TenantDirectory {
         &self.tenants
     }

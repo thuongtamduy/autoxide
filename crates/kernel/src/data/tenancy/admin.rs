@@ -182,96 +182,11 @@ pub(crate) struct TenantRow {
     pub slug: String,
     pub name: String,
     pub status: String,
-    pub parent_id: Option<Uuid>,
     pub placement_id: Uuid,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
     /// Read-only: reads work, every write is blocked (`tenant_read_only`); independent of `status`.
     pub read_only: bool,
-    /// The ids of the tenant's ancestors, root first, then its own (see [`tenant_path`]).
-    pub path: String,
-}
-
-// Đường dẫn trong cây khách: id (32 chữ hex thường, không gạch) của từng tổ tiên từ gốc xuống, rồi id của chính khách,
-// nối liền. Mỗi đoạn dài cố định nên con cháu của khách có đường dẫn `P` là đúng các dòng có đường dẫn bắt đầu bằng
-// `P` và dài hơn: một khoảng liên tục của index `(path, id)` — trang keyset của con cháu không cần đi từng tầng.
-/// The path of tenant `id` under a parent whose path is `parent` (`None`: a tenant with no parent).
-pub(crate) fn tenant_path(parent: Option<&str>, id: Uuid) -> String {
-    format!("{}{}", parent.unwrap_or(""), id.simple())
-}
-
-// Trần độ sâu cây khách. Đường dẫn dài 32 ký tự mỗi tầng; index `(path, id)` của Postgres giới hạn một khoá B-tree
-// khoảng 2700 byte (~84 tầng), quá thì ghi lỗi giữa chừng. 32 tầng (đường dẫn 1024 byte) xa ngưỡng đó, mà dư cho mọi cây
-// thật (tập đoàn → công ty → chi nhánh … hiếm khi quá chục tầng). Kiểm ở service khi tạo khách.
-/// Most levels the tenant tree has, the root tenant included: a tenant at this level cannot get a child.
-pub(crate) const MAX_TENANT_DEPTH: usize = 32;
-
-/// The ids in a well-formed tenant path (see [`tenant_path`]), root first.
-pub(crate) fn path_ids(path: &str) -> Result<Vec<Uuid>, Error> {
-    path.as_bytes()
-        .chunks(32)
-        .map(|segment| {
-            std::str::from_utf8(segment)
-                .ok()
-                .and_then(|segment| Uuid::try_parse(segment).ok())
-                .ok_or_else(|| Error::internal(format!("tenant path `{path}` is not well-formed")))
-        })
-        .collect()
-}
-
-/// How many tenants a path holds: the tenant's level in the tree (a tenant with no parent is level 1).
-pub(crate) const fn path_depth(path: &str) -> usize {
-    path.len() / 32
-}
-
-/// Rows strictly below the tenant whose path is `path` (its descendants, not itself).
-pub(crate) fn below(path: &str) -> crate::db::Cond<TenantRow> {
-    // Khoảng `(path, path + "g")` cho index (mọi ký tự của đường dẫn là chữ hex, nhỏ hơn `g`); `starts_with_verbatim`
-    // giữ đúng nghĩa "bắt đầu bằng" dù collation của database có so chuỗi khác thứ tự byte.
-    crate::db::Cond::all()
-        .with(TenantRow::PATH.gt(path.to_owned()))
-        .with(TenantRow::PATH.lt(format!("{path}g")))
-        .with(TenantRow::PATH.starts_with_verbatim(path))
-}
-
-/// The path of tenant `id` as `handle` sees it; `None` when there is no such tenant, or when its path is not a
-/// well-formed path (never the empty prefix, which [`below`] would read as "every tenant").
-pub(crate) async fn path_of(
-    handle: &impl crate::db::Queries,
-    id: Uuid,
-) -> Result<Option<String>, Error> {
-    let row = handle.find::<TenantRow>().filter(TenantRow::ID.eq(id)).one().await?;
-    // Đường dẫn rỗng (cột mới có mặc định `''`) hay sai độ dài: coi như không có khách — `below("")` sẽ khớp mọi khách.
-    Ok(row.map(|row| row.path).filter(|path| !path.is_empty() && path.len() % 32 == 0))
-}
-
-/// Holds tenant `id` as the parent of a new one until the end of `transaction`: refused once the tenant is deleted, set
-/// aside to be deleted or being erased, and before it is set up.
-//
-// Khoá dòng: xoá hẳn cũng khoá dòng này khi đếm khách con, nên không khách con nào ghi xen giữa. Khách còn dựng dở thì có
-// thể bị bỏ, khách con dưới nó sẽ mồ côi.
-async fn hold_parent<A: crate::db::Access>(
-    transaction: &crate::db::Tx<A>,
-    id: Uuid,
-) -> Result<(), Error> {
-    let row = transaction
-        .find::<TenantRow>()
-        .for_update()
-        .filter(TenantRow::ID.eq(id))
-        .one()
-        .await?
-        .ok_or_else(|| errors::tenant_not_found(&id.to_string()))?;
-    let status = TenantStatus::parse(&row.status);
-    if status.is_none_or(|status| status.is_final() || status == TenantStatus::Provisioning) {
-        return Err(errors::tenant_parent_unavailable(&row.slug, &row.status));
-    }
-    // Khách không phục vụ mà có bên giữ lease: đang bị xoá hẳn.
-    if status != Some(TenantStatus::Active)
-        && super::lease::is_held(&transaction.transaction, id).await?
-    {
-        return Err(errors::tenant_provisioning_busy());
-    }
-    Ok(())
 }
 
 /// Holds placement `id` as it is until the end of `transaction`, for a transaction that puts a tenant on it: whoever
@@ -538,9 +453,6 @@ impl TenantAdmin {
                 found.id
             }
         };
-        if let Some(parent) = input.parent_id {
-            self.find(parent).await?;
-        }
         let plane = plane(self.control());
         let taken = plane
             .read()
@@ -556,30 +468,15 @@ impl TenantAdmin {
         // Hai yêu cầu cùng slug cùng lúc: khoá unique của bảng chặn bên sau.
         let tx = plane.begin_write().await?;
         hold_placement(&tx, placement).await?;
-        let parent_path = match input.parent_id {
-            None => None,
-            Some(parent) => {
-                hold_parent(&tx, parent).await?;
-                let path = path_of(&tx, parent)
-                    .await?
-                    .ok_or_else(|| errors::tenant_not_found(&parent.to_string()))?;
-                if path_depth(&path) >= MAX_TENANT_DEPTH {
-                    return Err(errors::tenant_too_deep(MAX_TENANT_DEPTH));
-                }
-                Some(path)
-            }
-        };
         let row = TenantRow {
             id,
             slug: slug.clone(),
             name,
             status: TenantStatus::Provisioning.as_str().to_owned(),
-            parent_id: input.parent_id,
             placement_id: placement,
             created_at: now,
             updated_at: now,
             read_only: false,
-            path: tenant_path(parent_path.as_deref(), id),
         };
         tx.insert(row).exec().await.map_err(|error| {
             if crate::db::is_unique_violation(&error) {

@@ -52,7 +52,7 @@ pub(crate) fn create_table(plan: &mut Plan, module: &str) {
             .column(schema::text_null("last_error"))
             // `system` / `user` / `public`: event do người lạ gây ra (form công khai) khác event của hệ thống.
             .column(schema::string_len_null("actor_kind", 16))
-            // Đường người làm vào khách (`direct` / `delegation` / `support`) và ID của lượt vào đó.
+            // Đường người làm vào khách (`direct` / `support`) và ID của lượt vào đó.
             .column(schema::string_len_null("actor_access", 16))
             .column(schema::uuid_null("actor_access_id"))
             // `traceparent` (W3C) của request ghi event: lượt giao nối vào trace của request.

@@ -335,7 +335,6 @@ impl ScimService {
         crate::role::require_grantable(
             connection,
             tenant,
-            self.roles.catalog(),
             &creator,
             &held,
             &[],

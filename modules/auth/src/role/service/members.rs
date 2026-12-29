@@ -200,7 +200,7 @@ impl RoleService {
             let take: Vec<(Uuid, Uuid)> =
                 held.difference(&role_ids).map(|role| (root, *role)).collect();
             if let Err(error) =
-                require_grantable(&transaction, tenant, &self.catalog, authority, &give, &take)
+                require_grantable(&transaction, tenant, authority, &give, &take)
                     .await
             {
                 transaction.rollback().await?;
@@ -389,7 +389,7 @@ impl RoleService {
         for (index, (org_id, roles)) in wanted.iter().enumerate() {
             let field = format!("memberships[{index}].");
             problems.extend(
-                grant_problems(&transaction, tenant, &self.catalog, actor, &field, *org_id, roles)
+                grant_problems(&transaction, tenant, actor, &field, *org_id, roles)
                     .await?,
             );
             let eligible = &eligible_of[index];
@@ -428,7 +428,7 @@ impl RoleService {
             })
             .collect();
         if let Err(error) =
-            require_grantable(&transaction, tenant, &self.catalog, actor, &[], &take).await
+            require_grantable(&transaction, tenant, actor, &[], &take).await
         {
             transaction.rollback().await?;
             return Err(error);

@@ -608,7 +608,7 @@ impl Manifest {
     }
 
     /// The organization unit of the rows of `tables` decides what someone may do (a membership, the fence of an API
-    /// key, an invitation, a delegation, a rule acting on a branch) rather than labelling data. Re-attaching such a
+    /// key, an invitation, a rule acting on a branch) rather than labelling data. Re-attaching such a
     /// row to another unit would grant access, so `autoxide tenant stray-units` never lists or re-attaches them: fix
     /// them through the module's own API. Tables are the module's own.
     pub fn access_scoped(mut self, tables: impl IntoIterator<Item = &'static str>) -> Self {

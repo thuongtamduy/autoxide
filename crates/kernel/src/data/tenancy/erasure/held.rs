@@ -1,7 +1,6 @@
 //! The hold of an erasure on its tenant: its lease ([`lease`]), kept until the erasure is over.
 
 use jiff::SignedDuration;
-use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use sea_orm::{ConnectionTrait, DatabaseTransaction};
 use uuid::Uuid;
 
@@ -12,7 +11,7 @@ use crate::error::Error;
 use crate::tenancy::admin::{TenantAdmin, TenantRow};
 use crate::tenancy::fence::Fence;
 use crate::tenancy::hold::Holder;
-use crate::tenancy::{TenantStatus, errors, lease};
+use crate::tenancy::lease;
 use crate::time::Timestamp;
 use crate::transfer::same_database;
 
@@ -55,15 +54,10 @@ impl Erasing<'_> {
         })
     }
 
-    /// Refused once this party lost the lease, or the tenant is not as it was when the erasure began: another status, or
-    /// a tenant below it. The row of the tenant stays locked until the end of the transaction of `control`.
+    /// Refused once this party lost the lease, or the tenant is not as it was when the erasure began. The row of the tenant stays locked until the end of the transaction of `control`.
     pub(super) async fn check<C: ConnectionTrait>(&self, control: &C) -> Result<(), Error> {
         if !self.renew(control).await? {
             return Err(self.lost(control).await?);
-        }
-        // Không khách nào tạo thêm được dưới khách này khi lease còn giữ (`admin::hold_parent`).
-        if has_children(control, self.tenant.id).await? {
-            return Err(errors::tenant_has_children());
         }
         Ok(())
     }
@@ -96,19 +90,6 @@ impl Holder for Erasing<'_> {
             Err(tenant_erase_provisioning("provisioning"))
         }
     }
-}
-
-/// Whether a tenant that is not deleted or set aside is directly below tenant `id`.
-pub(super) async fn has_children<C: ConnectionTrait>(control: &C, id: Uuid) -> Result<bool, Error> {
-    let last = [TenantStatus::Deleted, TenantStatus::Abandoned];
-    let select = Query::select()
-        .column(Alias::new("id"))
-        .from(Alias::new("kernel_tenants"))
-        .and_where(Expr::col(Alias::new("parent_id")).eq(id))
-        .and_where(Expr::col(Alias::new("status")).is_not_in(last.map(TenantStatus::as_str)))
-        .limit(1)
-        .to_owned();
-    Ok(control.query_one(&select).await?.is_some())
 }
 
 impl TenantAdmin {

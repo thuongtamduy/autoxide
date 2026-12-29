@@ -25,9 +25,6 @@ impl TenantAdmin {
             }
             select = select.filter(TenantRow::STATUS.eq(status.clone()));
         }
-        if let Some(parent) = filter.parent_id {
-            select = select.filter(TenantRow::PARENT_ID.eq(Some(parent)));
-        }
         if let Some(read_only) = filter.read_only {
             select = select.filter(TenantRow::READ_ONLY.eq(read_only));
         }

@@ -1,5 +1,6 @@
 //! What version 0.9 could do with tenants and this version cannot: move a tenant to another placement, split a branch off
-//! a tenant, merge one tenant into another, copy a tenant into a sandbox. [`FlatTenants`] removes their tables and columns.
+//! a tenant, merge one tenant into another, copy a tenant into a sandbox, put a tenant below another one.
+//! [`FlatTenants`] removes their tables and columns.
 //!
 //! The upgrade stops, changing nothing, while something is left that only 0.9 can finish or clean up
 //! ([`Refuse`]). What finished runs still mean for the data stays in two places:
@@ -16,6 +17,7 @@ use crate::migration::{DataStep, Migration, Plan};
 
 pub(super) mod moves;
 mod sandboxes;
+mod tree;
 
 pub(crate) struct FlatTenants;
 
@@ -33,9 +35,11 @@ impl Migration for FlatTenants {
         // cột bỏ ở đây.
         moves::up(plan);
         sandboxes::up(plan);
+        tree::up(plan);
     }
 
     fn down(&self, plan: &mut Plan) {
+        tree::down(plan);
         sandboxes::down(plan);
         moves::down(plan);
     }

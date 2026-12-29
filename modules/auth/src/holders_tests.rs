@@ -239,7 +239,6 @@ async fn all_holders(
     services: &Services,
     tenant: &TenantContext,
     query: HolderQuery,
-    allowed: Option<&BTreeSet<String>>,
     limit: u32,
 ) -> Vec<Holder> {
     let catalog = services.roles.catalog();
@@ -247,7 +246,7 @@ async fn all_holders(
     let mut page = PageRequest::first(limit, Order::Asc);
     loop {
         let got =
-            crate::role::holders(tenant, catalog, allowed, &query, &page, false).await.unwrap();
+            crate::role::holders(tenant, catalog, &query, &page, false).await.unwrap();
         assert!(got.data.len() <= limit as usize);
         found.extend(got.data.iter().copied());
         match got.data.last() {
@@ -261,7 +260,7 @@ async fn all_holders(
 }
 
 async fn ids(services: &Services, tenant: &TenantContext, query: HolderQuery) -> BTreeSet<Uuid> {
-    all_holders(services, tenant, query, None, 50).await.into_iter().map(|h| h.user_id).collect()
+    all_holders(services, tenant, query, 50).await.into_iter().map(|h| h.user_id).collect()
 }
 
 fn set(users: &[Uuid]) -> BTreeSet<Uuid> {
@@ -390,7 +389,7 @@ async fn cam_khoa_nguoi_dung_cuoi_va_tai_khoan_dich_vu() {
 
         let query = HolderQuery::new(NOTES_READ, root);
         assert_eq!(ids(&services, &tenant, query).await, set(&[plain, fenced]));
-        let all = all_holders(&services, &tenant, query.with_service_accounts(), None, 50).await;
+        let all = all_holders(&services, &tenant, query.with_service_accounts(), 50).await;
         assert_eq!(
             all,
             vec![
@@ -487,7 +486,6 @@ async fn hai_khach_tach_biet() {
         let error = crate::role::holders(
             &a,
             services.roles.catalog(),
-            None,
             &HolderQuery::new(NOTES_READ, units_b[1]),
             &PageRequest::first(10, Order::Asc),
             false,
@@ -499,7 +497,6 @@ async fn hai_khach_tach_biet() {
         let error = crate::role::holders(
             &a,
             services.roles.catalog(),
-            None,
             &HolderQuery::new(NOTES_READ, root_of(b.id())),
             &PageRequest::first(10, Order::Asc),
             false,
@@ -530,7 +527,6 @@ async fn phan_trang_rao_va_permission_la() {
         let first = crate::role::holders(
             &tenant,
             catalog,
-            None,
             &query,
             &PageRequest::first(2, Order::Asc).counted(),
             false,
@@ -539,7 +535,7 @@ async fn phan_trang_rao_va_permission_la() {
         .unwrap();
         assert_eq!(first.pagination.total, Some(5));
         assert_eq!(first.data.iter().map(|h| h.user_id).collect::<Vec<_>>(), people[..2]);
-        let walked: Vec<Uuid> = all_holders(&services, &tenant, query, None, 2)
+        let walked: Vec<Uuid> = all_holders(&services, &tenant, query, 2)
             .await
             .into_iter()
             .map(|h| h.user_id)
@@ -548,7 +544,6 @@ async fn phan_trang_rao_va_permission_la() {
         let newest = crate::role::holders(
             &tenant,
             catalog,
-            None,
             &query,
             &PageRequest::first(2, Order::Desc),
             false,
@@ -561,21 +556,16 @@ async fn phan_trang_rao_va_permission_la() {
         );
         let after = PageRequest::first(2, Order::Desc).after(people[3]);
         let older =
-            crate::role::holders(&tenant, catalog, None, &query, &after, false).await.unwrap();
+            crate::role::holders(&tenant, catalog, &query, &after, false).await.unwrap();
         assert_eq!(
             older.data.iter().map(|h| h.user_id).collect::<Vec<_>>(),
             vec![people[2], people[1]]
         );
 
-        // Rào của khách không có permission: không ai giữ.
-        let allowed: BTreeSet<String> = ["notes.write".to_owned()].into();
-        assert!(all_holders(&services, &tenant, query, Some(&allowed), 10).await.is_empty());
-        let allowed: BTreeSet<String> = ["notes.read".to_owned()].into();
-        assert_eq!(all_holders(&services, &tenant, query, Some(&allowed), 10).await.len(), 5);
         // Permission không module nào khai: không ai giữ.
         let unknown = Permission::new("ghost.read", "Read notes.");
         assert!(
-            all_holders(&services, &tenant, HolderQuery::new(unknown, root), None, 10)
+            all_holders(&services, &tenant, HolderQuery::new(unknown, root), 10)
                 .await
                 .is_empty()
         );
@@ -584,7 +574,6 @@ async fn phan_trang_rao_va_permission_la() {
         let error = crate::role::holders(
             &tenant,
             catalog,
-            None,
             &missing,
             &PageRequest::first(2, Order::Asc),
             false,
@@ -604,7 +593,6 @@ async fn phan_trang_rao_va_permission_la() {
         let error = crate::role::holders(
             &suspended,
             catalog,
-            None,
             &query,
             &PageRequest::first(2, Order::Asc),
             false,
@@ -612,10 +600,9 @@ async fn phan_trang_rao_va_permission_la() {
         .await
         .unwrap_err();
         assert_eq!(error.code(), "tenant_suspended");
-        // Qua bản cài module công bố (rào của khách lấy từ service rào quyền).
+        // Qua bản cài module công bố.
         let provider = crate::holders::Holders {
             roles: services.roles.clone(),
-            guardrails: crate::testing::guardrails(&services),
         };
         let page =
             provider.holders(&tenant, &query, &PageRequest::first(10, Order::Asc)).await.unwrap();
@@ -626,17 +613,15 @@ async fn phan_trang_rao_va_permission_la() {
 }
 
 /// Quyền thật của một người như khi chạy nền (`principal_of` của bộ xác thực): tài khoản còn hoạt động, nhân sự, điều
-/// kiện membership coi như thoả, trong rào của khách. `None`: không có quyền gì.
+/// kiện membership coi như thoả. `None`: không có quyền gì.
 async fn real_principal(
     services: &Services,
     tenant: &TenantContext,
     user: Uuid,
-    allowed: Option<&BTreeSet<String>>,
 ) -> Option<Principal> {
     let (account, principal) =
         services.roles.user_principal_for(tenant, user, None).await.unwrap()?;
-    (account.is_active() && account.realm != Realm::EndUser)
-        .then(|| principal.within(allowed, services.roles.catalog()))
+    (account.is_active() && account.realm != Realm::EndUser).then_some(principal)
 }
 
 /// Role toàn quyền chỉ có dòng cấm: câu dựng quyền thật không cho gì (dòng cấm đi trước "toàn quyền") — không được
@@ -669,7 +654,7 @@ async fn role_toan_quyen_chi_co_dong_cam() {
         {
             let listed = ids(&services, &tenant, HolderQuery::new(permission, root)).await;
             for user in [only, both] {
-                let real = real_principal(&services, &tenant, user, None).await.unwrap();
+                let real = real_principal(&services, &tenant, user).await.unwrap();
                 assert_eq!(
                     listed.contains(&user),
                     real.require(&permission).is_ok(),
@@ -729,7 +714,7 @@ async fn khach_chua_dung_cay() {
         let below =
             ids(&services, &tenant, HolderQuery::new(NOTES_READ, root).including_below()).await;
         for user in &users {
-            let real = real_principal(&services, &tenant, *user, None).await.unwrap();
+            let real = real_principal(&services, &tenant, *user).await.unwrap();
             let passes = real
                 .require_at(&read, &NOTES_READ, autoxide_kernel::access::OrgTarget::unowned(root))
                 .await

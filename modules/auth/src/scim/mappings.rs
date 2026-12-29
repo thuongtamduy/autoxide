@@ -143,7 +143,6 @@ impl ScimService {
         let mut problems = crate::role::grant_problems(
             &transaction,
             tenant,
-            self.roles.catalog(),
             principal,
             "",
             org_id,
@@ -153,17 +152,15 @@ impl ScimService {
         // Luật cấp role MÃI cho mọi người vào nhóm sau này (qua token của bất kỳ ai): người đặt luật phải cấp được role
         // bằng quyền lâu dài của mình — role đủ điều kiện đang kích hoạt tạm không đủ, không thì quyền tạm để lại quyền
         // lâu dài. Người của khách vào trực tiếp: xét membership thường trực của họ. Nhân sự nền tảng vào bằng lần cấp hỗ
-        // trợ (có hạn) không có quyền lâu dài ở khách: không đặt luật. Uỷ quyền của khách cha là lâu dài: giữ như cũ.
+        // trợ (có hạn) không có quyền lâu dài ở khách: không đặt luật.
         let support = matches!(principal.access(), autoxide_kernel::access::AccessPath::Support(_))
             || principal.operator_from().is_some();
-        let direct = principal.access() == autoxide_kernel::access::AccessPath::Direct;
         // Lệnh của agent: người duyệt cũng phải cấp được bằng quyền lâu dài (người từ khách khác vào duyệt không có quyền đó).
         let approver = crate::role::behind(principal)
             .into_iter()
             .filter(|person| *person != principal.user_id());
-        let own = (direct || support).then(|| principal.user_id());
         let mut about = principal.user_id();
-        for person in own.into_iter().chain(approver) {
+        for person in std::iter::once(principal.user_id()).chain(approver) {
             if !problems.is_empty() {
                 break;
             }
@@ -178,7 +175,6 @@ impl ScimService {
             problems = crate::role::grant_problems(
                 &transaction,
                 tenant,
-                self.roles.catalog(),
                 &lasting,
                 "",
                 org_id,
@@ -273,7 +269,6 @@ impl ScimService {
         if let Err(error) = crate::role::require_grantable(
             &transaction,
             tenant,
-            self.roles.catalog(),
             principal,
             &[],
             &taken,

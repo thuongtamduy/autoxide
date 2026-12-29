@@ -648,7 +648,6 @@ impl ScimService {
         crate::role::require_grantable(
             transaction,
             tenant,
-            self.roles.catalog(),
             &authority,
             &given,
             &taken,

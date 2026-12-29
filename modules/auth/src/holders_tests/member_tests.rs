@@ -6,10 +6,7 @@ use super::*;
 use autoxide_kernel::unstable::access::MemberQuery;
 
 pub(super) fn provider(services: &Services) -> crate::holders::Holders {
-    crate::holders::Holders {
-        roles: services.roles.clone(),
-        guardrails: crate::testing::guardrails(services),
-    }
+    crate::holders::Holders { roles: services.roles.clone() }
 }
 
 /// Mọi thành viên theo `query`, đọc từng trang `limit` người (tăng dần theo id).

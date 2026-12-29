@@ -108,7 +108,7 @@ impl RoleService {
             return Ok(*answer);
         }
         let latest = tenant.db().read_latest();
-        let answer = grantable(&latest, tenant, &self.catalog, authority, pair, giving).await?
+        let answer = grantable(&latest, tenant, authority, pair, giving).await?
             && (!giving
                 || active(
                     OrgTree::ensure_writable_unlocked(
@@ -460,14 +460,14 @@ impl RoleService {
         for pair in add {
             let lasting_allows = match &lasting {
                 Some(lasting) if self_vouched(&pair) => {
-                    grantable(transaction, tenant, &self.catalog, lasting, pair, true).await?
+                    grantable(transaction, tenant, lasting, pair, true).await?
                 }
                 _ => true,
             };
             // Nút ngừng hoạt động: không thêm membership ở đó, như khi gán tay (`org_frozen`); lần đồng bộ sau khi nút hoạt
             // động lại sẽ thêm. Bỏ cặp thay vì từ chối cả request: các nhóm khác của người đó vẫn phải đồng bộ được.
             let allowed = lasting_allows
-                && grantable(transaction, tenant, &self.catalog, authority, pair, true).await?
+                && grantable(transaction, tenant, authority, pair, true).await?
                 && active(
                     OrgTree::ensure_writable(transaction, tenant.id(), OrgId::from_uuid(pair.0))
                         .await,
@@ -502,7 +502,7 @@ impl RoleService {
         let mut kept = Vec::new();
         for row in remove {
             let pair = (row.org_id, row.role_id);
-            if grantable(transaction, tenant, &self.catalog, authority, pair, false).await? {
+            if grantable(transaction, tenant, authority, pair, false).await? {
                 kept.push(row);
             } else {
                 tracing::warn!(%user_id, role_id = %row.role_id, "SCIM sync left a role it may not take away");

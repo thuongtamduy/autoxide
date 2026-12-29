@@ -15,8 +15,7 @@ pub(crate) fn tenant_erase_provisioning(by: &str) -> Error {
         ErrorKind::Conflict,
         "tenant_erase_provisioning",
         "The tenant is still being set up, or its data is being deleted already ({by}). Delete it again once \
-         that is over: a provisioning or a \
-         deletion that stopped half-way counts as over 10 minutes after it last made progress.",
+         that is over: a provisioning or a deletion that stopped half-way counts as over 10 minutes after it last made progress.",
     )
     .with_param("by", by)
 }
@@ -55,10 +54,6 @@ impl TenantAdmin {
         if update.exec().await? == 0 {
             // Một lượt dựng đang giữ lease (hay trạng thái vừa đổi): chưa bỏ dở được.
             return Err(tenant_erase_provisioning("provisioning"));
-        }
-        // Còn khách con thì lần xoá bị từ chối: khách giữ nguyên trạng thái, không thành `abandoned` với con bên dưới.
-        if super::held::has_children(&tx.transaction, row.id).await? {
-            return Err(crate::tenancy::errors::tenant_has_children());
         }
         tx.commit().await?;
         self.registry().invalidate(TenantId::from_uuid(row.id));

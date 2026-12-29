@@ -1,6 +1,6 @@
 //! Nâng từ bản 0.0.8 (tới `m0009`, theo `crates/app/migration-releases.json`) qua `m0012_user_name_search` trên dữ liệu
 //! thật: mọi người dùng có sẵn của mọi khách — hơn hai lô của bước dữ liệu — có `name_folded = fold(name)`, cột khác
-//! giữ nguyên; lùi về 0.0.8 rồi nâng lại cho cùng kết quả. Cả SQLite và Postgres.
+//! giữ nguyên; lùi về 0.0.8 rồi nâng lại cho cùng kết quả. Và nâng từ 0.9 khi còn rào quyền giữa hai khách. Cả SQLite và Postgres.
 
 use autoxide_kernel::database::Database;
 use autoxide_kernel::search::fold;
@@ -142,4 +142,74 @@ async fn nang_cap_don_dong_cua_tai_khoan_da_xoa() {
         assert_eq!(links, [(false,)]);
     };
     TestDatabase::run_upgrade(crate::module(), RELEASED, seed, check).await.unwrap();
+}
+
+/// Nâng từ bản 0.9 khi còn rào quyền giữa hai khách: dừng trước khi đổi gì, nói gỡ ở đâu. Gỡ rồi thì hai bảng mất (kể cả lần uỷ quyền đang
+/// có), lùi lại thì chúng trở lại trống.
+#[tokio::test]
+async fn con_rao_quyen_thi_dung_nang_cap() {
+    TestDatabase::run(async |test| {
+        let database = crate::testing::database(test).await;
+        let migrator = || {
+            let module = autoxide_kernel::migration::ModuleMigrations::new("auth", super::all());
+            autoxide_kernel::unstable::migration::Migrator::new(vec![module]).unwrap()
+        };
+        let back = super::all().iter().rev().position(|m| m.name() == "m0019_flat_tenants");
+        let back = u32::try_from(back.unwrap() + 1).unwrap();
+        migrator().down(&database, "auth", back).await.unwrap();
+        let (setter, limited) = (Uuid::now_v7(), Uuid::now_v7());
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        tx.sql(
+            "INSERT INTO auth_tenant_guardrails (id, tenant_id, set_by_tenant_id, max_permissions, updated_by, \
+             updated_at) VALUES (:id, :limited, :setter, '[]', :id, :now)",
+        )
+        .bind("id", Uuid::now_v7())
+        .bind("limited", limited)
+        .bind("setter", setter)
+        .bind("now", Timestamp::now())
+        .execute()
+        .await
+        .unwrap();
+        tx.sql(
+            "INSERT INTO auth_delegation (tenant_id, id, child_tenant_id, role_id, org_id, reason, created_at) \
+             VALUES (:setter, :id, :limited, :id, :limited, 'Care', :now)",
+        )
+        .bind("id", Uuid::now_v7())
+        .bind("limited", limited)
+        .bind("setter", setter)
+        .bind("now", Timestamp::now())
+        .execute()
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+
+        let error = migrator().up(&database).await.unwrap_err().to_string();
+        let todo = format!("`DELETE /api/v1/auth/guardrails/{limited}`");
+        assert!(error.contains(&todo) && error.contains(&setter.to_string()), "{error}");
+        let pending = migrator().pending(&database).await.unwrap();
+        assert_eq!(pending[0].name, "m0019_flat_tenants");
+        let count = async |table: &str| {
+            let read = all_tenants(&database).read_latest();
+            let rows = read.sql(&format!("SELECT COUNT(*) FROM {table}")).all::<(i64,)>().await;
+            rows.map(|rows| rows[0].0)
+        };
+        for table in ["auth_tenant_guardrails", "auth_delegation"] {
+            assert_eq!(count(table).await.unwrap(), 1, "{table}");
+        }
+
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        tx.sql("DELETE FROM auth_tenant_guardrails").execute().await.unwrap();
+        tx.commit().await.unwrap();
+        migrator().up(&database).await.unwrap();
+        for table in ["auth_tenant_guardrails", "auth_delegation"] {
+            assert!(count(table).await.is_err(), "{table}");
+        }
+        migrator().down(&database, "auth", back).await.unwrap();
+        for table in ["auth_tenant_guardrails", "auth_delegation"] {
+            assert_eq!(count(table).await.unwrap(), 0, "{table}");
+        }
+        migrator().up(&database).await.unwrap();
+    })
+    .await
+    .unwrap();
 }

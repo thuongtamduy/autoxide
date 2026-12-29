@@ -1,5 +1,5 @@
 //! Một ID người dùng đã xoá tài khoản chưa (hợp đồng `autoxide_kernel::unstable::accounts::AccountPresence`), cho module giữ dữ liệu theo ID
-//! đó. Dữ liệu và tài khoản có thể ở hai khách: người của khách cha vào khách con bằng uỷ quyền, nhân sự nền tảng vào bằng lần cấp hỗ trợ. Người đã xoá tài khoản và không còn tài khoản nào: báo cho mọi module của khách giữ dữ liệu, bằng đúng
+//! đó. Dữ liệu và tài khoản có thể ở hai khách: nhân sự nền tảng vào khách bằng lần cấp hỗ trợ. Người đã xoá tài khoản và không còn tài khoản nào: báo cho mọi module của khách giữ dữ liệu, bằng đúng
 //! event của lần xoá tài khoản. Lần xoá nào tính cho khách nào: `deleted_accounts.rs`.
 
 use std::sync::Arc;
@@ -14,8 +14,7 @@ use uuid::Uuid;
 
 use crate::api_key::entity::KeyRow;
 use crate::cross_tenant::HOME_TENANT;
-use crate::delegation::DelegationService;
-use crate::deleted_accounts::{Homes, counting_for, disprove, without_account};
+use crate::deleted_accounts::{counting_for, disprove, without_account};
 use crate::events;
 use crate::oauth::entity::GrantRow;
 use crate::support::SupportService;
@@ -23,7 +22,6 @@ use crate::user::entity::UserRow;
 
 pub(crate) struct Presence {
     pub tenants: TenantDirectory,
-    pub delegations: Arc<DelegationService>,
     pub support: Arc<SupportService>,
     pub outbox: Outbox,
 }
@@ -39,7 +37,7 @@ impl AccountPresence for Presence {
         if counting.people.is_empty() {
             return Ok(Vec::new());
         }
-        // Không đoán khách nhà theo cây khách: bản 0.9 có thể đã tách hay gộp khách từ lúc dữ liệu được ghi. Mỗi database một lần tra theo
+        // Không đoán khách nhà: bản 0.9 có thể đã tách hay gộp khách từ lúc dữ liệu được ghi. Mỗi database một lần tra theo
         // khoá chính (`auth_user.id`).
         let homes = self.tenants.tenant_homes(&HOME_TENANT).await?;
         let people: Vec<Uuid> =
@@ -142,19 +140,6 @@ impl AccountPresence for Presence {
     async fn belongs(&self, tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error> {
         if has_account(tenant, user_id).await? {
             return Ok(true);
-        }
-        let homes = Homes::of(&self.tenants, tenant).await?;
-        for home in homes.living {
-            let home = self.tenants.open_other_tenant(home, &HOME_TENANT).await?;
-            if has_account(&home, user_id).await?
-                && !self
-                    .delegations
-                    .usable(&home, user_id, Some(tenant.id()), None)
-                    .await?
-                    .is_empty()
-            {
-                return Ok(true);
-            }
         }
         if !has_account(&self.support.platform_tenant()?, user_id).await? {
             return Ok(false);

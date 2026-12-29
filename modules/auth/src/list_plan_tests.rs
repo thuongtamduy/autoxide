@@ -1,4 +1,4 @@
-//! Kế hoạch truy vấn của các danh sách `auth` có index thêm ở `m0005_list_indexes` (và tra uỷ quyền, `m0006`, ở `delegation_tests`): trang đầu phải đi thẳng theo
+//! Kế hoạch truy vấn của các danh sách `auth` có index thêm ở `m0005_list_indexes`: trang đầu phải đi thẳng theo
 //! index khớp lọc + sắp + id, không đọc cả phạm vi rồi sắp (SQLite: `USE TEMP B-TREE FOR ORDER BY`; Postgres: nút
 //! `Sort`, kể cả `Incremental Sort`); trên SQLite còn phải dùng đúng index dành cho nó. Postgres chọn kế hoạch theo thống kê, nên trên Postgres
 //! mỗi bảng được dựng sẵn vài nghìn dòng rồi `ANALYZE` (như `modules/notes/src/list_plan_tests.rs`). Chạy trên SQLite
@@ -92,11 +92,6 @@ async fn danh_sach_auth_di_theo_index_khong_sap_lai() {
                 "/support-requests?limit=20".to_owned(),
                 "auth_support_requests",
                 "auth_support_requests_list_idx",
-            ),
-            (
-                "/guardrails?limit=20".to_owned(),
-                "auth_tenant_guardrails",
-                "auth_tenant_guardrails_setter_sweep_idx",
             ),
         ];
         for (path, table, index) in cases {
@@ -209,20 +204,6 @@ pub(crate) async fn seed(database: &autoxide_kernel::db::AllTenants<'_>, values:
              SELECT gen_random_uuid(), {tenant}, gen_random_uuid(), {owner}, {role}, 'tenant', 1, 'seed', \
              'pending', now() + interval '1 day', now(), '[]' FROM generate_series(1, {ROWS}) AS n"
         ),
-        format!(
-            "INSERT INTO auth_delegation (tenant_id, id, child_tenant_id, role_id, org_id, reason, expires_at, \
-             revoked_at, created_at) \
-             SELECT {tenant}, gen_random_uuid(), gen_random_uuid(), \
-             CASE WHEN n % 50 = 0 THEN {role} ELSE gen_random_uuid() END, gen_random_uuid(), 'seed', NULL, \
-             CASE WHEN n % 3 = 0 THEN now() ELSE NULL END, now() FROM generate_series(1, {ROWS}) AS n"
-        ),
-        format!(
-            "INSERT INTO auth_tenant_guardrails (id, tenant_id, set_by_tenant_id, max_permissions, updated_by, \
-             updated_at) \
-             SELECT gen_random_uuid(), gen_random_uuid(), \
-             CASE WHEN n % 50 = 0 THEN {real_tenant} ELSE gen_random_uuid() END, '[]', gen_random_uuid(), now() \
-             FROM generate_series(1, {ROWS}) AS n"
-        ),
     ];
     let transaction = database.begin_write().await.unwrap();
     for statement in &statements {
@@ -242,8 +223,6 @@ pub(crate) async fn seed(database: &autoxide_kernel::db::AllTenants<'_>, values:
         "auth_role_activations",
         "auth_emergency_accounts",
         "auth_support_requests",
-        "auth_tenant_guardrails",
-        "auth_delegation",
     ] {
         transaction.sql(&format!("ANALYZE {table}")).execute().await.unwrap();
     }

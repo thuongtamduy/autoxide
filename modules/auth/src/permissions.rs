@@ -86,18 +86,6 @@ pub(crate) const API_KEYS_APPROVE: Permission = Permission::new(
 )
 .with_risk(Risk::SensitiveData);
 
-pub(crate) const GUARDRAILS_READ: Permission = Permission::new(
-    "auth.guardrails.read",
-    "See the guardrails this tenant set for the tenants below it.",
-);
-
-pub(crate) const GUARDRAILS_MANAGE: Permission = Permission::new(
-    "auth.guardrails.manage",
-    "Set the most permissions a tenant below this one can use (a guardrail): no role there, not \
-     even its administrators, gets more. Whoever holds this can cut what child tenants can do.",
-)
-.with_risk(Risk::Destructive);
-
 pub(crate) const END_USERS_READ: Permission = Permission::new(
     "auth.end_users.read",
     "See the end-user accounts of the tenant (email, name, status), never their passwords.",
@@ -160,18 +148,6 @@ pub(crate) const VIEW_AS: Permission = Permission::new(
      allow it with a code.",
 )
 .with_risk(Risk::SensitiveData);
-
-pub(crate) const DELEGATIONS_READ: Permission = Permission::new(
-    "auth.delegations.read",
-    "See the delegations of this tenant: given to child tenants, and received from parents.",
-);
-
-pub(crate) const DELEGATIONS_MANAGE: Permission = Permission::new(
-    "auth.delegations.manage",
-    "Let holders of one of this tenant's roles work in a child tenant with that role, and \
-     revoke it. Whoever holds this extends this tenant's roles to its children.",
-)
-.with_risk(Risk::Destructive);
 
 pub(crate) const OIDC_READ: Permission = Permission::new(
     "auth.oidc.read",
@@ -236,12 +212,8 @@ pub(crate) fn all() -> Vec<Permission> {
         IDENTITY_VERIFICATIONS_VERIFY,
         API_KEYS_MANAGE,
         API_KEYS_APPROVE,
-        GUARDRAILS_READ,
-        GUARDRAILS_MANAGE,
         END_USERS_READ,
         END_USERS_MANAGE,
-        DELEGATIONS_READ,
-        DELEGATIONS_MANAGE,
         INVITATIONS_MANAGE.permission(),
         SUPPORT_ACCESS_READ,
         SUPPORT_ACCESS_REVOKE,

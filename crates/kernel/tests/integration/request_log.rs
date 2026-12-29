@@ -408,14 +408,14 @@ async fn truy_theo_lan_cap_ho_tro_va_phien_xem_nhu() {
     .unwrap();
 }
 
-/// Tool MCP gọi dưới lần cấp hỗ trợ / phiên xem ghi đúng đường vào; uỷ quyền cũng luôn ghi lần đọc; người xem mà module
+/// Tool MCP gọi dưới lần cấp hỗ trợ / phiên xem ghi đúng đường vào; người xem mà module
 /// xác thực chưa đặt phiên vẫn được ghi (không header). Lần vào giữ kín không bao giờ vào nhật ký, kể cả với `all`.
 #[tokio::test]
-async fn mcp_uy_quyen_va_giu_kin_trong_nhat_ky() {
+async fn mcp_ho_tro_va_giu_kin_trong_nhat_ky() {
     TestDatabase::run(async |test| {
         let grant = Uuid::from_u128(0x6b);
         let hidden = Uuid::from_u128(0x6c);
-        let delegation = Uuid::from_u128(0x6d);
+        let later = Uuid::from_u128(0x6d);
         let session = Uuid::from_u128(0x5f);
         let support = Principal::new(Uuid::from_u128(7), Vec::<String>::new())
             .with_access(AccessPath::Support(grant));
@@ -424,8 +424,8 @@ async fn mcp_uy_quyen_va_giu_kin_trong_nhat_ky() {
             .in_view_session(session);
         let unnamed = Principal::new(Uuid::from_u128(10), Vec::<String>::new())
             .viewed_by(Uuid::from_u128(11));
-        let delegate = Principal::new(Uuid::from_u128(12), Vec::<String>::new())
-            .with_access(AccessPath::Delegation(delegation));
+        let after = Principal::new(Uuid::from_u128(12), Vec::<String>::new())
+            .with_access(AccessPath::Support(later));
         let concealed = Principal::new(Uuid::from_u128(13), Vec::<String>::new())
             .with_access(AccessPath::Support(hidden))
             .concealed();
@@ -436,7 +436,7 @@ async fn mcp_uy_quyen_va_giu_kin_trong_nhat_ky() {
                 .principal("support", support.clone())
                 .principal("viewing", viewing.clone())
                 .principal("unnamed", unnamed.clone())
-                .principal("delegate", delegate.clone())
+                .principal("after", after.clone())
                 .principal("concealed", concealed.clone())
                 .module(Shop)
                 .setting("AUTOXIDE_REQUEST_LOG_READS", reads)
@@ -451,7 +451,7 @@ async fn mcp_uy_quyen_va_giu_kin_trong_nhat_ky() {
             let unnamed_read = app.get("/api/v1/me/flags").token("unnamed").send().await.unwrap();
             assert_eq!(unnamed_read.status_code(), StatusCode::OK);
             assert_eq!(unnamed_read.header("autoxide-view-as"), "", "no session named");
-            app.get("/api/v1/me/flags").token("delegate").send().await.unwrap();
+            app.get("/api/v1/me/flags").token("after").send().await.unwrap();
             // Giữ kín: đọc, ghi bị từ chối, tool MCP — không dòng nào.
             app.get("/api/v1/me/flags").token("concealed").send().await.unwrap();
             app.get("/api/v1/kernel/devtools/requests").token("concealed").send().await.unwrap();
@@ -465,10 +465,10 @@ async fn mcp_uy_quyen_va_giu_kin_trong_nhat_ky() {
             let viewed = logged(&app, &format!("view_session_id={session}"), round + 1).await;
             assert_eq!(viewed[0]["path"], "mcp:shop.echo", "{reads}");
             assert_eq!(viewed[0]["user_id"], Uuid::from_u128(9).to_string());
-            let delegated = logged(&app, &format!("access_id={delegation}"), round + 1).await;
-            assert_eq!(delegated[0]["access"], "delegation", "{reads}");
+            let last = logged(&app, &format!("access_id={later}"), round + 1).await;
+            assert_eq!(last[0]["access"], "support", "{reads}");
             // Dòng của người xem không có phiên: ghi theo người xem (đọc thành công vẫn ghi với `none`). Dòng này đứng
-            // trước dòng uỷ quyền trong hàng, nên đã có khi dòng uỷ quyền có.
+            // trước dòng của `after` trong hàng, nên đã có khi dòng đó có.
             let all = logged(&app, "path=/api/v1/me/flags", 1).await;
             assert!(
                 all.iter().any(|row| row["user_id"] == Uuid::from_u128(11).to_string()

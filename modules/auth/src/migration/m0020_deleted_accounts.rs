@@ -7,7 +7,7 @@ pub(crate) struct Migration;
 
 impl autoxide_kernel::migration::Migration for Migration {
     fn name(&self) -> &'static str {
-        "m0019_deleted_accounts"
+        "m0020_deleted_accounts"
     }
 
     // Không khoá ngoại: tài khoản đã mất. Không điền từ `auth_events`: event cũ không cho biết tài khoản là nhân sự hay người dùng cuối, và

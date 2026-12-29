@@ -28,7 +28,7 @@ async fn bat_mfa_moi_nhan_su_ap_moi_duong() {
         let query = HolderQuery::new(NOTES_READ, root).with_service_accounts();
         let page = PageRequest::first(50, Order::Asc);
         let holders = async |all_staff: bool| -> BTreeSet<Uuid> {
-            let found = crate::role::holders(&tenant, catalog, None, &query, &page, all_staff);
+            let found = crate::role::holders(&tenant, catalog, &query, &page, all_staff);
             found.await.unwrap().data.iter().map(|holder| holder.user_id).collect()
         };
         assert_eq!(holders(false).await, set(&[plain, totp, passkey, service]));
@@ -47,7 +47,7 @@ async fn bat_mfa_moi_nhan_su_ap_moi_duong() {
             assert!(can_read(user, true).await, "{user}");
         }
 
-        // Vào khách khác (uỷ quyền, hỗ trợ): role của khách nhà bị giữ như ở nhà.
+        // Vào khách khác (hỗ trợ): role của khách nhà bị giữ như ở nhà.
         let blocked = async |user: Uuid, all_staff: bool| {
             crate::role::roles_blocked_by_mfa(&tenant, user, &[reader], all_staff).await.unwrap()
         };

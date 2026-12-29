@@ -394,7 +394,7 @@ impl DataStep for FillTenantPaths {
                 chain.push(*parent);
                 current = *parent;
             }
-            // Trần độ sâu cây khách (`MAX_TENANT_DEPTH`, 32): chuỗi cũ sâu hơn cắt thành từng khúc 32 tầng — khách ở tầng
+            // Trần độ sâu cây khách (32): chuỗi cũ sâu hơn cắt thành từng khúc 32 tầng — khách ở tầng
             // 33, 65… thành gốc của khúc mới. Mọi khách trong một khúc cùng tiền tố nên con cháu vẫn liền một khoảng, và
             // index không gặp đường dẫn quá kích thước khoá B-tree của Postgres.
             let keep = (chain.len() - 1) % MAX_DEPTH + 1;
@@ -603,14 +603,16 @@ mod tests {
             let config = Config::read(&mut reader);
             let (config, _) = reader.finish(config).unwrap();
             let database = Database::connect(&config.database).await.unwrap();
-            let migrator = Migrator::new(vec![ModuleMigrations::new(
-                "kernel",
-                crate::ops::builtin::migrations(),
-            )])
-            .unwrap();
+            // Như bản 0.9: `m0014` bỏ cây khách.
+            let of_0_9 = || {
+                let mut all = crate::ops::builtin::migrations();
+                all.truncate(all.iter().position(|m| m.name() == "m0014_flat_tenants").unwrap());
+                all
+            };
+            let migrator = Migrator::new(vec![ModuleMigrations::new("kernel", of_0_9())]).unwrap();
             migrator.up(&database).await.unwrap();
             // Lùi tới trước m0005 (mọi migration sau nó lùi theo).
-            let steps = crate::ops::builtin::migrations()
+            let steps = of_0_9()
                 .iter()
                 .rev()
                 .position(|migration| migration.name() == "m0005_tenant_path")

@@ -303,7 +303,7 @@ pub mod tenancy {
     pub use crate::data::tenancy::org_tree::{OrgNodes, nearest, root_immutable};
     pub use crate::data::tenancy::registry::homes::TenantHomes;
     pub use crate::data::tenancy::registry::{
-        ChildTenant, DatabaseRegistry, FileStore, PLACEMENT_URL,
+        DatabaseRegistry, FileStore, PLACEMENT_URL,
     };
     pub use crate::data::tenancy::request::{SignedInTenant, TenantHint};
     pub use crate::data::tenancy::settings::system::{

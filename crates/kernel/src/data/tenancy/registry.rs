@@ -39,11 +39,9 @@ use crate::error::Error;
 use crate::secret::SecretKey;
 use crate::storage::{Storage, StorageLocation, StorageOpener, UnavailableStorage};
 
-mod chain;
 pub(crate) mod homes;
 mod outages;
 mod storage;
-pub use chain::ChildTenant;
 pub(crate) use outages::WorkPlacement;
 pub use storage::FileStore;
 use storage::StorageSlot;

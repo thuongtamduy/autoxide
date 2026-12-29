@@ -92,9 +92,8 @@ impl ScimService {
                         {
                             CreatorStatus::Disabled
                         }
-                        // Như lúc dùng token (`authority_at`): rào của khách cấp trên áp trước khi xét quyền.
                         Some((_, principal)) => {
-                            if self.guardrails.apply(principal).await?.has(&SCIM_MANAGE) {
+                            if principal.has(&SCIM_MANAGE) {
                                 CreatorStatus::Active
                             } else {
                                 CreatorStatus::MissingPermission
@@ -300,9 +299,8 @@ impl ScimService {
         // Token chỉ làm được điều người tạo làm được LÚC NÀY — kể cả đọc danh bạ: người tạo không còn
         // `auth.scim.manage` (bị gỡ quyền, khoá, xoá, hay điều kiện membership không thoả ở request này) thì mọi thao tác
         // bằng token bị từ chối. Thao tác ghi còn kiểm quyền người tạo trên từng tài khoản / role (`authority`).
-        let rail = self.guardrails.allowed(tenant.id()).await?;
         let creator =
-            self.authority_at(&tenant, Some(row.created_by), Some(&facts), Some(&rail)).await?;
+            self.authority_at(&tenant, Some(row.created_by), Some(&facts)).await?;
         if !creator.has(&crate::permissions::SCIM_MANAGE) {
             tracing::info!(token_id = %row.id, "SCIM token refused: its creator cannot manage SCIM now");
             return Err(creator_cannot_manage());
@@ -327,7 +325,7 @@ impl ScimService {
             }
         }
         tracing::debug!(token_id = %row.id, "SCIM request authenticated");
-        Ok(ScimCaller { tenant, created_by: row.created_by, facts, rail })
+        Ok(ScimCaller { tenant, created_by: row.created_by, facts })
     }
 }
 

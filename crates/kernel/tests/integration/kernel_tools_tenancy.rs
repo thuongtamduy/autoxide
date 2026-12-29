@@ -102,7 +102,6 @@ async fn tool_quan_ly_khach_cung_service_va_chot_nhu_rest() {
         // Danh sách khách: mọi bộ lọc của REST, cùng kết quả, cùng lỗi.
         for (arguments, query) in [
             (json!({"status": "suspended"}), "status=suspended"),
-            (json!({"parent_id": id}), &format!("parent_id={id}")[..]),
             (json!({"read_only": true}), "read_only=true"),
             (json!({"placement_kind": "dedicated"}), "placement_kind=dedicated"),
             (json!({"schema_state": "behind"}), "schema_state=behind"),

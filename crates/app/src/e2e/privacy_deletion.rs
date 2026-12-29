@@ -1,5 +1,5 @@
-//! Xoá tài khoản và khoá tài khoản nhìn từ mọi module thật: người của khách cha để lại ghi chú, file ở khách con thì mọi module của khách con
-//! xoá phần của mình khi tài khoản gốc mất, và yêu cầu xoá chỉ đóng sau đó; đồng ý gửi bằng một phiên vừa bị cắt không được ghi. Cả SQLite và Postgres.
+//! Xoá tài khoản và khoá tài khoản nhìn từ mọi module thật: nhân sự nền tảng để lại ghi chú, file ở một khách thì mọi module của khách đó
+//! xoá phần của mình khi tài khoản của họ mất, và yêu cầu xoá chỉ đóng sau đó; đồng ý gửi bằng một phiên vừa bị cắt không được ghi. Cả SQLite và Postgres.
 
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::access::Principal;
@@ -94,13 +94,13 @@ async fn rows(tenant: &TenantContext, table: &str, column: &str, user: Uuid) -> 
     row.try_get("", "n").unwrap()
 }
 
-/// `loại → (trạng thái, bằng chứng)` các yêu cầu của `user` ở khách con.
+/// `loại → (trạng thái, bằng chứng)` các yêu cầu của `user` ở khách `shop`.
 async fn requests(
     app: &TestApp,
     user: Uuid,
 ) -> std::collections::BTreeMap<String, (String, Value)> {
     let path = format!("/privacy/requests?user_id={user}&order=asc");
-    let (status, list) = call(app, Method::GET, &path, "dpo", "child", None).await;
+    let (status, list) = call(app, Method::GET, &path, "dpo", "shop", None).await;
     assert_eq!(status, StatusCode::OK, "{list}");
     let list = list["data"].as_array().unwrap().iter();
     list.map(|row| {
@@ -110,50 +110,42 @@ async fn requests(
     .collect()
 }
 
-/// Nhân sự khách cha làm việc ở khách con (`apart`: ở database riêng) bằng uỷ quyền, để lại ở đó một ghi chú và một file.
+/// Nhân sự nền tảng làm việc ở khách `shop` bằng lần cấp hỗ trợ, để lại ở đó một ghi chú và một file.
 struct Visit {
     app: TestApp,
-    child: TenantContext,
+    shop: TenantContext,
     agent_id: Uuid,
     /// Token của nhân sự đó.
     agent: String,
-    /// Người của khách con, có một ghi chú.
+    /// Người của khách `shop`, có một ghi chú.
     local_id: Uuid,
 }
 
-async fn visit(test: &TestDatabase, apart: bool) -> Visit {
-    let app =
-        build(builder(test).tenant("parent").child_tenant("child", "parent", apart).principal_in(
-            "child",
-            "dpo",
-            all(0xd90),
-        ))
-        .await;
-    let parent = app.tenant("parent").await.unwrap();
-    let child = app.tenant("child").await.unwrap();
-    person(&app, &parent, "boss", true).await;
-    person(&app, &parent, "second", true).await;
-    let agent_id = person(&app, &parent, "agent", false).await;
-    let local_id = person(&app, &child, "local", false).await;
-    app.users().set("local", Principal::with_all_permissions(local_id).in_tenant(child.id()));
+async fn visit(test: &TestDatabase) -> Visit {
+    let app = build(builder(test).tenant("shop").principal_in("shop", "dpo", all(0xd90))).await;
+    let (platform, shop) = (app.default_tenant(), app.tenant("shop").await.unwrap());
+    person(&app, &platform, "boss", true).await;
+    person(&app, &platform, "second", true).await;
+    let agent_id = person(&app, &platform, "agent", false).await;
+    let local_id = person(&app, &shop, "local", false).await;
+    app.users().set("local", Principal::with_all_permissions(local_id).in_tenant(shop.id()));
     let boss =
-        super::usable::kit::admin_login_in(&app, "parent", "boss@people.example", PASSWORD).await;
+        super::usable::kit::admin_login_in(&app, "default", "boss@people.example", PASSWORD).await;
     let role =
         json!({"name": "care", "permissions": ["notes.read", "notes.write", "files.upload"]});
-    let role = made(&app, "/auth/roles", &boss, "parent", role).await["id"].clone();
+    let role = made(&app, "/auth/roles", &boss, "default", role).await["id"].clone();
     let path = format!("/auth/users/{agent_id}/roles");
     let body = Some(json!({"role_ids": [role]}));
-    let (status, body) = call(&app, Method::PUT, &path, &boss, "parent", body).await;
+    let (status, body) = call(&app, Method::PUT, &path, &boss, "default", body).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let body = json!({"child_tenant_id": child.id().as_uuid(), "role_id": role, "reason": "Care"});
-    made(&app, "/auth/delegations", &boss, "parent", body).await;
+    super::support_context::allow(&app, &shop, &boss, agent_id, &role).await;
 
-    let agent = login(&app, "parent", "agent").await;
-    made(&app, "/notes", &agent, "child", json!({"title": "Visit", "body": "Text."})).await;
-    made(&app, "/notes", "local", "child", json!({"title": "Local", "body": "Text."})).await;
+    let agent = login(&app, "default", "agent").await;
+    made(&app, "/notes", &agent, "shop", json!({"title": "Visit", "body": "Text."})).await;
+    made(&app, "/notes", "local", "shop", json!({"title": "Local", "body": "Text."})).await;
     let (status, body) = super::file_upload::upload_in(
         &app,
-        Some("child"),
+        Some("shop"),
         &agent,
         "visit.txt",
         "text/plain",
@@ -161,68 +153,69 @@ async fn visit(test: &TestDatabase, apart: bool) -> Visit {
     )
     .await;
     assert_eq!(status, 200, "{body}");
-    Visit { app, child, agent_id, agent, local_id }
+    Visit { app, shop, agent_id, agent, local_id }
 }
 
 impl Visit {
-    /// Khách cha xoá tài khoản của nhân sự. `by`: quản trị viên chưa đăng nhập lần nào (phiên cũ hết hạn khi đồng hồ đã qua hai ngày).
+    /// Khách nền tảng xoá tài khoản của nhân sự. `by`: quản trị viên chưa đăng nhập lần nào (phiên cũ hết hạn khi đồng hồ đã qua hai ngày).
     async fn delete_account(&self, by: &str) {
         let email = format!("{by}@people.example");
-        let by = super::usable::kit::admin_login_in(&self.app, "parent", &email, PASSWORD).await;
+        let by = super::usable::kit::admin_login_in(&self.app, "default", &email, PASSWORD).await;
         let path = format!("/auth/users/{}", self.agent_id);
-        let (status, body) = call(&self.app, Method::DELETE, &path, &by, "parent", None).await;
+        let (status, body) = call(&self.app, Method::DELETE, &path, &by, "default", None).await;
         assert!(status.is_success(), "{status:?} {body}");
     }
 
-    /// Số ghi chú, số file của nhân sự đó ở khách con.
+    /// Số ghi chú, số file của nhân sự đó ở khách `shop`.
     async fn left(&self) -> [i64; 2] {
         [
-            rows(&self.child, "notes_note", "owner_id", self.agent_id).await,
-            rows(&self.child, "files_file", "owner_id", self.agent_id).await,
+            rows(&self.shop, "notes_note", "owner_id", self.agent_id).await,
+            rows(&self.shop, "files_file", "owner_id", self.agent_id).await,
         ]
     }
 
-    /// Những người mà event xoá tài khoản đã ghi ở khách con, mỗi event một lần.
+    /// Những người mà event xoá tài khoản đã ghi ở khách `shop`, mỗi event một lần.
     async fn told(&self) -> Vec<String> {
-        let of_child = "SELECT subject FROM auth_events WHERE name = 'auth.user_deleted' AND tenant_id = :tenant";
-        let read = self.child.db().read_latest();
-        let found: Vec<(String,)> = read.sql(of_child).all().await.unwrap();
+        let of_shop = "SELECT subject FROM auth_events WHERE name = 'auth.user_deleted' AND tenant_id = :tenant";
+        let read = self.shop.db().read_latest();
+        let found: Vec<(String,)> = read.sql(of_shop).all().await.unwrap();
         found.into_iter().map(|(subject,)| subject).collect()
     }
 }
 
 /// Người đó còn để lại đồng ý, yêu cầu xoá, hạn chế ở module `privacy`.
-async fn visitor_leaves_everything(apart: bool) {
+#[tokio::test]
+async fn nguoi_cua_nen_tang_de_lai_ghi_chu_va_file() {
     TestDatabase::run(async |test| {
-        let visit = visit(test, apart).await;
-        let (app, child, agent_id, agent) =
-            (&visit.app, &visit.child, visit.agent_id, visit.agent.as_str());
+        let visit = visit(test).await;
+        let (app, shop, agent_id, agent) =
+            (&visit.app, &visit.shop, visit.agent_id, visit.agent.as_str());
         let purpose = json!({"key": "offers", "name": "Offers", "notice": "We send offers.", "data_kinds": ["email"]});
-        let purpose = made(app, "/privacy/purposes", "dpo", "child", purpose).await["id"].clone();
+        let purpose = made(app, "/privacy/purposes", "dpo", "shop", purpose).await["id"].clone();
         let path = format!("/privacy/me/consents/{}", purpose.as_str().unwrap());
         let yes = Some(json!({"granted": true, "notice_version": 1}));
-        let (status, body) = call(app, Method::PUT, &path, agent, "child", yes).await;
+        let (status, body) = call(app, Method::PUT, &path, agent, "shop", yes).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         for kind in ["delete", "restrict"] {
             let body = json!({"kind": kind, "details": "Please."});
-            made(app, "/privacy/me/requests", agent, "child", body).await;
+            made(app, "/privacy/me/requests", agent, "shop", body).await;
         }
         // Người vào từ khách khác xem được dữ liệu của mình ở khách này, dù tài khoản không ở đây.
-        let export = app.modules().personal_data().export(child, agent_id).await.unwrap();
+        let export = app.modules().personal_data().export(shop, agent_id).await.unwrap();
         assert_eq!((&export["auth"], export["notes"].as_array().unwrap().len()), (&Value::Null, 1));
 
         let left = async || {
             let [notes, files] = visit.left().await;
-            [notes, files, rows(child, "privacy_consent_state", "user_id", agent_id).await]
+            [notes, files, rows(shop, "privacy_consent_state", "user_id", agent_id).await]
         };
         hours(app, 48).await;
-        assert_eq!(left().await, [1, 1, 1], "tài khoản gốc còn");
+        assert_eq!(left().await, [1, 1, 1], "tài khoản của họ còn");
         assert_eq!(requests(app, agent_id).await["delete"].0, "received");
 
         visit.delete_account("second").await;
         hours(app, 48).await;
-        assert_eq!(left().await, [0, 0, 0], "mọi module của khách con đã dọn");
-        assert_eq!(rows(child, "notes_note", "owner_id", visit.local_id).await, 1);
+        assert_eq!(left().await, [0, 0, 0], "mọi module của khách `shop` đã dọn");
+        assert_eq!(rows(shop, "notes_note", "owner_id", visit.local_id).await, 1);
         let closed = requests(app, agent_id).await;
         let (status, evidence) = &closed["delete"];
         assert_eq!(status, "completed");
@@ -241,51 +234,32 @@ async fn visitor_leaves_everything(apart: bool) {
 }
 
 /// Người đó chỉ để lại ghi chú và file, không dòng nào ở `privacy`: lượt quét vẫn tìm ra, vì các module kia nêu họ.
-async fn visitor_leaves_nothing_in_privacy(apart: bool) {
+#[tokio::test]
+async fn nguoi_chi_de_lai_ghi_chu_va_file() {
     TestDatabase::run(async |test| {
-        let visit = visit(test, apart).await;
+        let visit = visit(test).await;
         for (table, column) in [
             ("privacy_consent", "user_id"),
             ("privacy_consent_state", "user_id"),
             ("privacy_request", "user_id"),
             ("privacy_subject", "subject_id"),
         ] {
-            assert_eq!(rows(&visit.child, table, column, visit.agent_id).await, 0, "{table}");
+            assert_eq!(rows(&visit.shop, table, column, visit.agent_id).await, 0, "{table}");
         }
         hours(&visit.app, 48).await;
-        assert_eq!((visit.left().await, visit.told().await), ([1, 1], vec![]), "tài khoản gốc còn");
+        assert_eq!((visit.left().await, visit.told().await), ([1, 1], vec![]), "tài khoản của họ còn");
         visit.delete_account("second").await;
         hours(&visit.app, 48).await;
         assert_eq!(visit.left().await, [0, 0]);
-        assert_eq!(rows(&visit.child, "notes_note", "owner_id", visit.local_id).await, 1);
+        assert_eq!(rows(&visit.shop, "notes_note", "owner_id", visit.local_id).await, 1);
         hours(&visit.app, 72).await;
         let once = [format!("auth.user:{}", visit.agent_id)];
         assert_eq!(visit.told().await, once, "những đêm sau không báo lại");
-        let listed = visit.app.people_with_data(&visit.child).await.unwrap();
+        let listed = visit.app.people_with_data(&visit.shop).await.unwrap();
         assert!(!listed.contains(&visit.agent_id) && listed.contains(&visit.local_id));
     })
     .await
     .unwrap();
-}
-
-#[tokio::test]
-async fn nguoi_chi_de_lai_ghi_chu_va_file() {
-    visitor_leaves_nothing_in_privacy(false).await;
-}
-
-#[tokio::test]
-async fn nguoi_chi_de_lai_ghi_chu_va_file_o_database_rieng() {
-    visitor_leaves_nothing_in_privacy(true).await;
-}
-
-#[tokio::test]
-async fn nguoi_khach_cha_de_lai_ghi_chu_va_file() {
-    visitor_leaves_everything(false).await;
-}
-
-#[tokio::test]
-async fn nguoi_khach_cha_de_lai_ghi_chu_va_file_o_database_rieng() {
-    visitor_leaves_everything(true).await;
 }
 
 /// ID người nhận của một chia sẻ do người chia gõ vào, có thể là ID của bất kỳ thứ gì: lượt quét không coi nó là một người đã mất tài khoản.

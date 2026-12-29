@@ -133,7 +133,7 @@ impl<'a> TestAppBuilder<'a> {
     /// Adds tenant `slug` on the app's database (shared placement `main`). Turns on multi-tenant mode.
     pub fn tenant(mut self, slug: &str) -> Self {
         self.multi = true;
-        self.tenants.push((slug.to_owned(), false, None));
+        self.tenants.push((slug.to_owned(), false));
         self
     }
 
@@ -141,16 +141,7 @@ impl<'a> TestAppBuilder<'a> {
     /// of the same kind, cleaned up with the test). Turns on multi-tenant mode.
     pub fn tenant_dedicated(mut self, slug: &str) -> Self {
         self.multi = true;
-        self.tenants.push((slug.to_owned(), true, None));
-        self
-    }
-
-    /// Adds tenant `slug` as a child of tenant `parent` (declared before it, or `default`) — the tenant tree
-    /// of the organization tree; `dedicated`: on its own database like [`tenant_dedicated`](Self::tenant_dedicated).
-    /// Turns on multi-tenant mode.
-    pub fn child_tenant(mut self, slug: &str, parent: &str, dedicated: bool) -> Self {
-        self.multi = true;
-        self.tenants.push((slug.to_owned(), dedicated, Some(parent.to_owned())));
+        self.tenants.push((slug.to_owned(), true));
         self
     }
 
@@ -321,7 +312,7 @@ impl<'a> TestAppBuilder<'a> {
         if !self.tenants.is_empty() || !self.placements.is_empty() {
             let placements =
                 host_bridge::placements(&modules, &registry).map_err(|e| fail("placements", e))?;
-            let dedicated = self.tenants.iter().filter(|(_, dedicated, _)| *dedicated);
+            let dedicated = self.tenants.iter().filter(|(_, dedicated)| *dedicated);
             let names = dedicated.map(|(slug, ..)| slug).chain(&self.placements);
             for name in names {
                 let url = self.test.extra_database().await.map_err(|e| fail("placement", e))?;
@@ -333,20 +324,8 @@ impl<'a> TestAppBuilder<'a> {
             let admin = modules
                 .api::<TenantAdmin>()
                 .ok_or_else(|| fail("tenants", "the kernel did not start its tenant service"))?;
-            for (slug, dedicated, parent) in &self.tenants {
-                let parent_id = match parent {
-                    None => None,
-                    Some(parent) => Some(
-                        registry
-                            .tenant_by_slug(parent)
-                            .await
-                            .map_err(|e| fail("child tenant", e))?
-                            .id()
-                            .as_uuid(),
-                    ),
-                };
+            for (slug, dedicated) in &self.tenants {
                 let input = NewTenant::new(slug.clone(), slug.clone())
-                    .parent_id(parent_id)
                     .placement(dedicated.then(|| slug.clone()));
                 let actor = autoxide_kernel::event::Actor::system();
                 admin.create(actor, input).await.map_err(|e| fail("tenant", e))?;

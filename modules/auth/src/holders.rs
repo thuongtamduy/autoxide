@@ -1,5 +1,5 @@
 //! Bản cài `PermissionHolders` của kernel mà module công bố: ai giữ một permission ở một nút (luật ở
-//! `role::service::holders`; ở đây chỉ ghép rào quyền của khách), và ai là thành viên của một nút ([`members`]).
+//! `role::service::holders`), và ai là thành viên của một nút ([`members`]).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -14,15 +14,12 @@ use autoxide_kernel::unstable::access::{
 use autoxide_kernel::unstable::tenancy::ensure_serving;
 use uuid::Uuid;
 
-use crate::guardrail::GuardrailService;
 use crate::role::entity::UserRoleRow;
 use crate::role::{Chains, RoleService};
 use crate::user::entity::{SERVICE, UserRow};
 
 pub(crate) struct Holders {
     pub roles: Arc<RoleService>,
-    /// Rào quyền tối đa khách cấp trên đặt: permission ngoài rào không ai giữ.
-    pub guardrails: Arc<GuardrailService>,
 }
 
 #[autoxide_kernel::async_trait]
@@ -33,17 +30,8 @@ impl PermissionHolders for Holders {
         query: &HolderQuery,
         page: &PageRequest,
     ) -> Result<Page<Holder>, Error> {
-        let allowed = self.guardrails.allowed(tenant.id()).await?;
         let all_staff = self.roles.mfa_policy().all_staff(tenant).await?;
-        crate::role::holders(
-            tenant,
-            self.roles.catalog(),
-            allowed.as_deref(),
-            query,
-            page,
-            all_staff,
-        )
-        .await
+        crate::role::holders(tenant, self.roles.catalog(), query, page, all_staff).await
     }
 
     async fn members(
@@ -64,10 +52,9 @@ impl PermissionHolders for Holders {
         let Some(permission) = query.permission else {
             return member_reach(tenant, query, page).await;
         };
-        let allowed = self.guardrails.allowed(tenant.id()).await?;
         let all_staff = self.roles.mfa_policy().all_staff(tenant).await?;
         let catalog = self.roles.catalog();
-        crate::role::reach(tenant, catalog, allowed.as_deref(), permission, query, page, all_staff)
+        crate::role::reach(tenant, catalog, permission, query, page, all_staff)
             .await
     }
 }

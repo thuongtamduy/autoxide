@@ -61,7 +61,6 @@ impl<'a> Owners<'a> {
         let answer = crate::role::grantable(
             &transaction,
             self.tenant,
-            self.service.roles.catalog(),
             principal,
             pair,
             true,

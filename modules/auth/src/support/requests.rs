@@ -395,8 +395,8 @@ impl SupportService {
         let mut approved = decision.status == APPROVED;
         let mut refusal = decision.reason.clone();
         if approved {
-            // Quyền của người duyệt LÚC BẤM DUYỆT, kernel giữ lại (đã qua rào của khách cha, điều kiện membership của
-            // request đó). Không dựng lại ở đây: ngoài request thì điều kiện IP / giờ coi như thoả và không có rào.
+            // Quyền của người duyệt LÚC BẤM DUYỆT, kernel giữ lại (đã qua điều kiện membership của request
+            // đó). Không dựng lại ở đây: ngoài request thì điều kiện IP / giờ coi như thoả.
             // Không có bản kernel giữ (hay khác người quyết) → coi như không đủ quyền (phía chặt).
             // Đọc trên kết nối ghi: bản sao đọc có thể chưa kịp có cột vừa ghi lúc bấm duyệt.
             let read = tenant.db().begin_write().await?;

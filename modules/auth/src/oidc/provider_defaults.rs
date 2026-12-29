@@ -44,7 +44,6 @@ impl ProviderService {
         let problems = crate::role::grant_problems(
             latest,
             tenant,
-            &self.catalog,
             principal,
             "default_",
             org,

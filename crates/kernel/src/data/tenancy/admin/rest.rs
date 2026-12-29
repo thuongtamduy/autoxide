@@ -73,8 +73,8 @@ async fn list_tenants(
         (status = 201, description = "The tenant, ready to use.", body = Data<Tenant>),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing permission `kernel.tenants.manage` (`permission_denied`), or not an account of the platform tenant (`tenant_platform_only`).", body = Problem),
-        (status = 404, description = "No such placement or parent; code `tenant_placement_not_found` or `tenant_not_found`.", body = Problem),
-        (status = 409, description = "The slug is taken (`tenant_slug_taken`), the installation runs one tenant (`tenant_single_mode`), the placement has migrations to apply (`tenant_placement_behind`), the parent is not set up yet, deleted or set aside to be deleted (`tenant_parent_unavailable`) or being deleted (`tenant_provisioning_busy`), or the parent is at the deepest level of the tenant tree (`tenant_too_deep`).", body = Problem),
+        (status = 404, description = "No such placement (`tenant_placement_not_found`).", body = Problem),
+        (status = 409, description = "The slug is taken (`tenant_slug_taken`), the installation runs one tenant (`tenant_single_mode`), or the placement has migrations to apply (`tenant_placement_behind`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -186,8 +186,6 @@ pub(crate) struct TenantRef {
 pub(crate) struct ListTenantsInput {
     /// Only tenants in this state: `provisioning`, `active`, `suspended`, `abandoned` or `deleted`.
     status: Option<String>,
-    /// Only children of this tenant.
-    parent_id: Option<Uuid>,
     /// Only read-only tenants (`true`) or writable ones (`false`).
     read_only: Option<bool>,
     /// Only tenants whose placement is of this kind: `shared` or `dedicated`.
@@ -251,7 +249,7 @@ pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
         .read_only(),
         Tool::new(
             "list_tenants",
-            "List the tenants of the platform, newest first (platform staff only); filter by state, parent, \
+            "List the tenants of the platform, newest first (platform staff only); filter by state, \
              placement, subscription or use of their limits, and add related records with `expand`.",
             move |_tenant: TenantContext, principal: Principal, input: ListTenantsInput| {
                 let list = list.clone();
@@ -263,7 +261,6 @@ pub(crate) fn tools(admin: Arc<TenantAdmin>) -> Vec<Tool> {
                     // Ghi đủ mọi trường (không `..Default`): thêm bộ lọc ở REST mà quên tool thì không biên dịch được.
                     let filter = TenantFilter {
                         status: input.status,
-                        parent_id: input.parent_id,
                         read_only: input.read_only,
                         placement_kind: input.placement_kind,
                         schema_state: input.schema_state,

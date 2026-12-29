@@ -15,7 +15,6 @@ async fn reached(
     services: &Services,
     tenant: &TenantContext,
     query: &ReachQuery,
-    allowed: Option<&BTreeSet<String>>,
     limit: u32,
 ) -> Reached {
     let mut found = Reached::new();
@@ -24,7 +23,7 @@ async fn reached(
         let got = match query.permission {
             Some(permission) => {
                 let catalog = services.roles.catalog();
-                crate::role::reach(tenant, catalog, allowed, permission, query, &page, false).await
+                crate::role::reach(tenant, catalog, permission, query, &page, false).await
             }
             None => super::member_tests::provider(services).reach(tenant, query, &page).await,
         }
@@ -66,8 +65,6 @@ async fn bang_hoi_tung_nut() {
             let parents: Vec<usize> = (1..7).map(|index| random.next(index)).collect();
             let units = tree(&services, tenant.id(), &parents).await;
             random_people(&tenant, &mut random, &units).await;
-            let allowed: Option<BTreeSet<String>> =
-                random.chance(50).then(|| ["notes.read".to_owned()].into());
             // Mọi nút (gốc đầu danh sách), và mọi nút trừ gốc.
             for asked in [&units[..], &units[1..]] {
                 for (inherited, below) in
@@ -83,11 +80,11 @@ async fn bang_hoi_tung_nut() {
                             one.inherited = inherited;
                             one.below = below;
                             let people =
-                                all_holders(&services, &tenant, one, allowed.as_ref(), 50).await;
+                                all_holders(&services, &tenant, one, 50).await;
                             lists.push((*unit, people.iter().map(|h| h.user_id).collect()));
                         }
                         let expected = by_person(lists);
-                        let got = reached(&services, &tenant, &query, allowed.as_ref(), 3).await;
+                        let got = reached(&services, &tenant, &query, 3).await;
                         assert_eq!(
                             got,
                             expected,
@@ -107,7 +104,7 @@ async fn bang_hoi_tung_nut() {
                         one.below = below;
                         lists.push((*unit, super::member_tests::member_ids(&tenant, one).await));
                     }
-                    let got = reached(&services, &tenant, &query, None, 3).await;
+                    let got = reached(&services, &tenant, &query, 3).await;
                     assert_eq!(got, by_person(lists), "thành viên, hạt {seed}, nhánh dưới {below}");
                 }
             }

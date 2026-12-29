@@ -14,8 +14,6 @@ audit.verify_chains
 auth.bench_seed
 auth.cleanup
 auth.credential_tenant
-auth.delegation
-auth.guardrails
 auth.home_tenant
 auth.platform
 auth.role_activations

@@ -358,7 +358,6 @@ impl RoleService {
             && !grantable(
                 &transaction,
                 tenant,
-                &self.catalog,
                 authority,
                 (root_of(tenant.id()).as_uuid(), id),
                 true,
@@ -379,11 +378,8 @@ impl RoleService {
         if let Some(authority) = authority {
             let mut rules = permissions_of(&transaction, [id]).await?;
             let held = rules.remove(&id).unwrap_or_default();
-            let unrailed =
-                grants::unrailed_of(&transaction, tenant, &self.catalog, authority).await?;
-            let covering = grants::Covering::new(authority, unrailed.as_ref());
             if let Some(permission) =
-                grants::rules_beyond(covering, root_of(tenant.id()), &held, &permissions)
+                grants::rules_beyond(authority, root_of(tenant.id()), &held, &permissions)
             {
                 transaction.rollback().await?;
                 tracing::warn!(role_id = %id, permission, "role change beyond the editor refused");
@@ -512,7 +508,7 @@ impl RoleService {
         if let Some(authority) = authority {
             let take = [(root_of(tenant.id()).as_uuid(), id)];
             if let Err(error) =
-                require_grantable(&transaction, tenant, &self.catalog, authority, &[], &take).await
+                require_grantable(&transaction, tenant, authority, &[], &take).await
             {
                 transaction.rollback().await?;
                 return Err(error);

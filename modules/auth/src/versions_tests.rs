@@ -1,5 +1,5 @@
 //! `If-Match` / `If-None-Match` (MCP: `version`) của các lệnh xoá, thay role và membership, luật kích hoạt, số điện thoại: bản
-//! ghi đã đổi từ lúc người gọi đọc thì 412, không ghi gì. Rào quyền: `guardrail_cache_tests.rs`. Cả SQLite và Postgres.
+//! ghi đã đổi từ lúc người gọi đọc thì 412, không ghi gì. Cả SQLite và Postgres.
 
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{OrgId, OrgTree};

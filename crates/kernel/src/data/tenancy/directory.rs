@@ -15,7 +15,7 @@ use sea_orm::sea_query::{Alias, Expr, Query};
 use sea_orm::{ConnectionTrait as _, ExprTrait as _};
 
 use super::registry::homes::TenantHomes;
-use super::registry::{ChildTenant, FileStore};
+use super::registry::FileStore;
 use super::{DatabaseRegistry, PlacementId, TenancyMode, TenantContext, TenantId};
 use crate::database::Database;
 use crate::error::Error;
@@ -373,32 +373,6 @@ impl TenantDirectory {
         self.registry.mode()
     }
 
-    /// The ancestor tenants of tenant `id`, parent first (IDs only, no data).
-    #[autoxide_macros::unstable_pub]
-    pub async fn tenant_ancestors(&self, id: TenantId) -> Result<Vec<TenantId>, Error> {
-        self.registry.tenant_ancestors(id).await
-    }
-
-    /// Which of the tenants `ids` were erased for good (IDs only, no data). Asked before opening tenants that may be long gone: an erased
-    /// one keeps its row in the register, but the database it was in may not exist any more, so opening it can fail for ever.
-    #[autoxide_macros::unstable_pub]
-    pub async fn erased_tenants(
-        &self,
-        ids: &[TenantId],
-    ) -> Result<std::collections::HashSet<TenantId>, Error> {
-        self.registry.erased_tenants(ids).await
-    }
-
-    /// One page of the descendant tenants of tenant `id` (IDs and names only, no data), in tree order: each tenant
-    /// right after its parent, the children of one parent by tenant id.
-    #[autoxide_macros::unstable_pub]
-    pub async fn tenant_descendants_page(
-        &self,
-        id: TenantId,
-        page: &crate::pagination::PageRequest,
-    ) -> Result<crate::pagination::Page<ChildTenant>, Error> {
-        self.registry.tenant_descendants_page(id, page).await
-    }
 }
 
 /// One database of the installation (the control database or a placement), from

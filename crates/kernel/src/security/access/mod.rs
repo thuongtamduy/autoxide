@@ -93,8 +93,7 @@ pub struct Principal {
     /// Kind of actor from the credential (API key `agent`, `service`…).
     kind: ActorKind,
     /// Permissions banned by a role (deny wins over allow): removed from `grants`; the names are
-    /// kept so the error states the reason (`denied_by_role`) rather than "missing". Permissions outside the
-    /// tenant's guardrail are also removed, with the reason `outside_guardrail`.
+    /// kept so the error states the reason (`denied_by_role`) rather than "missing".
     denied: Arc<BTreeMap<String, &'static str>>,
     /// IP ranges allowed to call (the API key declares `allowed_ips`); `None`: any address.
     networks: Option<Arc<Vec<crate::config::IpRange>>>,
@@ -245,7 +244,7 @@ impl Principal {
         self.fence.filter(|org| *org != root_of(self.tenant))
     }
 
-    /// Marks the route into the current tenant (delegation, support).
+    /// Marks the route into the current tenant (support).
     pub fn with_access(mut self, access: AccessPath) -> Self {
         self.access = access;
         self
@@ -291,16 +290,6 @@ impl Principal {
     ) -> Self {
         let denied: BTreeSet<String> = denied.into_iter().collect();
         self.remove(|name| denied.contains(name), DENIED_BY_ROLE, catalog)
-    }
-
-    /// Keeps only the permissions inside the tenant's guardrail (like AWS SCPs): the parent tenant /
-    /// platform sets the maximum permissions for a child tenant, and no role of the child tenant — including
-    /// `admin` — can exceed it. `allowed`: `None` when the tenant has no guardrail.
-    #[must_use]
-    #[autoxide_macros::unstable_pub]
-    pub fn within(self, allowed: Option<&BTreeSet<String>>, catalog: &PermissionCatalog) -> Self {
-        let Some(allowed) = allowed else { return self };
-        self.remove(|name| !allowed.contains(name), OUTSIDE_GUARDRAIL, catalog)
     }
 
     /// Removes every permission selected by `drop`, recording `reason` for later errors.
@@ -377,22 +366,16 @@ impl Principal {
         ))
     }
 
-    /// The permission `name` is banned by a role or lies outside the tenant's guardrail.
+    /// The permission `name` is banned by a role.
     pub fn is_denied(&self, name: &str) -> bool {
         self.denied.get(name).is_some_and(|reason| *reason != AWAITING_MFA)
-    }
-
-    /// The permission `name` lies outside the tenant's guardrail (and no role of the caller bans it): nobody
-    /// in this tenant can hold it, so lifting a ban on it opens nothing.
-    pub fn outside_guardrail(&self, name: &str) -> bool {
-        self.denied.get(name) == Some(&OUTSIDE_GUARDRAIL)
     }
 
     /// Records that the permissions `pending` come from a role requiring two-step sign-in that the caller has
     /// not set up yet (so the role is held back). Nothing is granted or removed: a missing permission among them
     /// is then refused with 403 `mfa_enrollment_required` instead of `permission_denied`, telling the caller to
     /// turn on two-step sign-in. Apply after `without` and before narrowing to an API key or an
-    /// OAuth grant ([`only`](Self::only), `within_scope`); a ban or the guardrail still wins.
+    /// OAuth grant ([`only`](Self::only), `within_scope`); a ban still wins.
     #[must_use]
     pub fn awaiting_mfa(mut self, pending: impl IntoIterator<Item = String>) -> Self {
         let mut all = (*self.denied).clone();
@@ -420,7 +403,7 @@ impl Principal {
     }
 
     /// Error 403 `permission_denied` for `permission`, with the `reason` `denied_by_role`,
-    /// `outside_guardrail`, `read_only` or `missing`; 403 `mfa_enrollment_required` when the permission waits
+    /// `read_only` or `missing`; 403 `mfa_enrollment_required` when the permission waits
     /// for two-step sign-in ([`awaiting_mfa`](Self::awaiting_mfa)).
     fn refuse(&self, permission: &Permission) -> Error {
         let reason = self.denied.get(permission.name).copied().unwrap_or("missing");
@@ -675,8 +658,6 @@ impl Principal {
 
 /// Reason of `permission_denied`: a role of the caller bans the permission.
 const DENIED_BY_ROLE: &str = "denied_by_role";
-/// Reason of `permission_denied`: the permission lies outside the guardrail the parent tenant set for this tenant.
-const OUTSIDE_GUARDRAIL: &str = "outside_guardrail";
 
 fn permission_denied(permission: &Permission) -> Error {
     Error::forbidden(

@@ -1,4 +1,4 @@
-//! Xoá hẳn khách khi bên khác chen vào: khách được mở lại, khách con tạo thêm, khoá của khách tạo giữa chừng, kho khoá đang bị
+//! Xoá hẳn khách khi bên khác chen vào: khách được mở lại, khoá của khách tạo giữa chừng, kho khoá đang bị
 //! giữ. Bên xoá đã mất khách thì không xoá gì nữa. Chạy trên cả SQLite và Postgres.
 
 use std::pin::Pin;
@@ -369,64 +369,6 @@ async fn no_key_is_created_for_a_tenant_being_erased() {
         assert_eq!(key, TenantKeyState::Ready);
         change(&app, "b", "suspended").await.unwrap();
         change(&app, "b", "active").await.unwrap();
-    })
-    .await
-    .unwrap();
-}
-
-/// Khách còn khách con thì chưa xoá hẳn được, kể cả khi khách con tạo cùng lúc; xoá khách con trước thì được.
-#[tokio::test]
-async fn no_tenant_is_left_below_an_erased_one() {
-    for ahead in [0, 2, 4, 8, 16, 32, 64] {
-        TestDatabase::run(async |test| {
-            let app = app(TestApp::builder(test), None).await;
-            let admin = app.api::<TenantAdmin>().unwrap();
-            let above = create(&app, NewTenant::new("above", "A")).await;
-            settle(&app).await;
-            change(&app, "above", "suspended").await.unwrap();
-            let new = NewTenant::new("child", "C").parent_id(Some(above));
-            let mut creating = Box::pin(admin.create(Actor::system(), new));
-            let erase = || admin.erase(Actor::system(), "above", "Closed.");
-            let (created, erased) = if stall(creating.as_mut(), ahead).await {
-                (Ok(()), erase().await.map(|_| ()))
-            } else {
-                let (created, erased) = tokio::join!(&mut creating, erase());
-                (created.map(|_| ()), erased.map(|_| ()))
-            };
-            drop(creating);
-            match (created, erased) {
-                (Ok(()), Err(error)) => {
-                    assert_eq!(error.code(), "tenant_has_children");
-                    change(&app, "child", "suspended").await.unwrap();
-                    admin.erase(Actor::system(), "child", "Closed.").await.unwrap();
-                    erase().await.unwrap();
-                }
-                (Err(error), Ok(())) => assert!(
-                    ["tenant_parent_unavailable", "tenant_provisioning_busy"]
-                        .contains(&error.code()),
-                    "{error:?}"
-                ),
-                both => panic!("{ahead}: {both:?}"),
-            }
-        })
-        .await
-        .unwrap();
-    }
-}
-
-/// Khách dựng dở của bản cũ còn khách con: lần xoá bị từ chối và không đổi gì, khách không thành `abandoned`.
-#[tokio::test]
-async fn a_refused_erasure_leaves_an_unfinished_parent_as_it_was() {
-    TestDatabase::run(async |test| {
-        let app = app(TestApp::builder(test), None).await;
-        let above = create(&app, NewTenant::new("above", "A")).await;
-        create(&app, NewTenant::new("child", "C").parent_id(Some(above))).await;
-        settle(&app).await;
-        sql(&app, "UPDATE kernel_tenants SET status = 'provisioning' WHERE slug = 'above'").await;
-        let admin = app.api::<TenantAdmin>().unwrap();
-        let refused = admin.erase(Actor::system(), "above", "Closed.").await.unwrap_err();
-        assert_eq!(refused.code(), "tenant_has_children");
-        assert_eq!(status(&app, "above").await, "provisioning");
     })
     .await
     .unwrap();

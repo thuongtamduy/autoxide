@@ -41,7 +41,6 @@ pub(crate) use self::consent::{AuthorizeQuery, Decision, DecisionResult, Request
 pub(crate) use self::grants::{GrantView, grant_active};
 pub(crate) use self::grants::{forget_user_in, revoke_user_grants_in};
 pub(crate) use self::tokens::{ACCESS_PREFIX, RevokeForm, TokenForm, TokenResponse};
-use crate::guardrail::GuardrailService;
 use crate::role::RoleService;
 
 /// Đường dẫn của các endpoint, dưới `/api/v1/auth` (metadata ghép với issuer).
@@ -71,7 +70,6 @@ pub(crate) struct OAuthService {
     pub issuer: String,
     pub tenants: TenantDirectory,
     pub roles: Arc<RoleService>,
-    pub guardrails: Arc<GuardrailService>,
     pub catalog: PermissionCatalog,
     pub outbox: Outbox,
     pub clients: ClientDirectory,
@@ -84,7 +82,6 @@ impl OAuthService {
         public_url: Option<&str>,
         tenants: TenantDirectory,
         roles: Arc<RoleService>,
-        guardrails: Arc<GuardrailService>,
         catalog: PermissionCatalog,
         outbox: Outbox,
     ) -> Result<Option<Self>, Error> {
@@ -102,7 +99,6 @@ impl OAuthService {
             issuer,
             tenants,
             roles,
-            guardrails,
             catalog,
             outbox,
             clients,
@@ -314,7 +310,7 @@ pub(crate) fn token_digest(token: &str) -> String {
 /// Người duyệt / quản lý grant phải là phiên đăng nhập của người làm nhân sự (không API key, không token OAuth).
 pub(crate) fn require_person(principal: &Principal) -> Result<(), Error> {
     crate::access::require_session(principal)?;
-    // Cho phép client làm thay mình là việc của chính người đó, trong khách của mình: không qua uỷ quyền, hỗ trợ hay
+    // Cho phép client làm thay mình là việc của chính người đó, trong khách của mình: không qua hỗ trợ hay
     // nhân sự nền tảng vào khách khác.
     if principal.realm() == autoxide_kernel::access::Realm::EndUser
         || principal.operator_from().is_some()

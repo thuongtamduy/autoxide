@@ -135,8 +135,8 @@ pub struct TestAppBuilder<'a> {
     provided: Vec<Provision>,
     users: HashMap<String, Principal>,
     multi: bool,
-    /// Extra tenants declared: (slug, has its own database, slug of the parent tenant).
-    tenants: Vec<(String, bool, Option<String>)>,
+    /// Extra tenants declared: (slug, has its own database).
+    tenants: Vec<(String, bool)>,
     /// Dedicated placements with no tenant yet (to create one on).
     placements: Vec<String>,
     /// Tenant users: (slug, token, caller).

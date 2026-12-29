@@ -43,7 +43,7 @@ pub trait AccountLockOut: Send + Sync {
 
 /// Whether a person deleted their account, answered by the module that owns accounts. For a module that keeps data about
 /// people under their user id and must know whether that person asked to be forgotten: an account may live in another tenant
-/// than the data (staff of a parent tenant or of the platform, who work here through a delegation or a support grant).
+/// than the data (staff of the platform, who work here through a support grant).
 ///
 /// A user id is in one of three states, and only the second lets anything be deleted:
 ///
@@ -113,7 +113,7 @@ pub trait AccountPresence: Send + Sync {
     ) -> Result<(), Error>;
 
     /// Whether `user_id` belongs in `tenant` now: they have an account in it, or may enter it with an account of another
-    /// tenant (a delegation or a support grant in force).
+    /// tenant (a support grant in force).
     async fn belongs(&self, tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error>;
 }
 

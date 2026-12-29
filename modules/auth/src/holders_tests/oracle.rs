@@ -134,16 +134,10 @@ async fn khop_voi_require_that() {
                 tree(&services, tenant.id(), &parents).await
             };
             let users = random_people(&tenant, &mut random, &units).await;
-            let allowed: Option<BTreeSet<String>> = random
-                .chance(50)
-                .then(|| ["notes.read".to_owned(), "notes.write".to_owned()].into());
             let read = tenant.db().read_latest();
             let mut principals = Vec::new();
             for user in &users {
-                principals.push((
-                    *user,
-                    real_principal(&services, &tenant, *user, allowed.as_ref()).await,
-                ));
+                principals.push((*user, real_principal(&services, &tenant, *user).await));
             }
             let kinds: Vec<(Uuid, bool)> = {
                 let rows = read.find::<UserRow>().all().await.unwrap();
@@ -165,7 +159,7 @@ async fn khop_voi_require_that() {
                             query = query.including_below();
                         }
                         let listed: BTreeSet<Uuid> =
-                            all_holders(&services, &tenant, query, allowed.as_ref(), 3)
+                            all_holders(&services, &tenant, query, 3)
                                 .await
                                 .into_iter()
                                 .map(|h| h.user_id)
@@ -192,7 +186,7 @@ async fn khop_voi_require_that() {
                         if inherited && !below {
                             let query = HolderQuery::new(permission, *unit);
                             let people: BTreeSet<Uuid> =
-                                all_holders(&services, &tenant, query, allowed.as_ref(), 50)
+                                all_holders(&services, &tenant, query, 50)
                                     .await
                                     .into_iter()
                                     .map(|h| h.user_id)

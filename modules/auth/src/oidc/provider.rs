@@ -258,7 +258,7 @@ impl ProviderService {
         // Nhà cung cấp tự liên kết tài khoản theo quyền của người cấu hình,
         // không theo phạm vi key: API key không được thêm hay sửa nó (pentest 2026-11).
         crate::access::require_session(principal)?;
-        // Người cấu hình được ghi lại và quyền của họ ở khách này quyết việc tự liên kết: người vào bằng uỷ quyền / hỗ
+        // Người cấu hình được ghi lại và quyền của họ ở khách này quyết việc tự liên kết: người vào bằng hỗ
         // trợ không có tài khoản ở đây.
         crate::access::require_home_account(principal)?;
         let mut problems = Vec::new();

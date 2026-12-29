@@ -33,9 +33,6 @@ enum Action {
         /// Placement (database) for its data; `main` when omitted.
         #[arg(long)]
         placement: Option<String>,
-        /// Parent tenant (id), for chains.
-        #[arg(long)]
-        parent: Option<uuid::Uuid>,
     },
     /// List the tenants, newest first.
     List,
@@ -126,8 +123,8 @@ async fn execute(
                 }
             }
         }
-        Action::Create { slug, name, placement, parent } => {
-            let input = NewTenant::new(slug, name).parent_id(parent).placement(placement);
+        Action::Create { slug, name, placement } => {
+            let input = NewTenant::new(slug, name).placement(placement);
             Ok(line(&admin.create(Actor::system(), input).await?))
         }
         Action::List => {

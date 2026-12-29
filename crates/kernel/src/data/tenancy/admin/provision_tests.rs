@@ -100,12 +100,10 @@ async fn provisioning(registry: &DatabaseRegistry) -> Uuid {
         slug: "late".to_owned(),
         name: "Late".to_owned(),
         status: TenantStatus::Provisioning.as_str().to_owned(),
-        parent_id: None,
         placement_id: MAIN_PLACEMENT.as_uuid(),
         created_at: at,
         updated_at: at,
         read_only: false,
-        path: crate::tenancy::admin::tenant_path(None, id),
     })
     .exec()
     .await

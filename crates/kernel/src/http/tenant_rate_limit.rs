@@ -250,10 +250,8 @@ mod tests {
             .in_tenant(home)
             .operating(target);
         assert_eq!(budget_tenant(&staff), None);
-        let support = user.clone().with_access(AccessPath::Support(Uuid::from_u128(3)));
+        let support = user.with_access(AccessPath::Support(Uuid::from_u128(3)));
         assert_eq!(budget_tenant(&support), None);
-        let delegated = user.with_access(AccessPath::Delegation(Uuid::from_u128(4)));
-        assert_eq!(budget_tenant(&delegated).map(SignedInTenant::id), Some(target));
     }
 
     #[test]

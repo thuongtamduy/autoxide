@@ -28,7 +28,6 @@ pub(super) fn service(services: &Services) -> OidcService {
         client: OidcClient::new(false).unwrap(),
         users: services.users.clone(),
         roles: services.roles.clone(),
-        guardrails: crate::testing::guardrails(services),
         sessions: services.sessions.clone(),
         outbox: Outbox::standalone("auth", crate::events::all()),
         secrets,

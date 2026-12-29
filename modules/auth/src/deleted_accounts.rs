@@ -13,7 +13,7 @@
 //! Lần xoá là yêu cầu gửi tới MỘT khách (bên kiểm soát), nên chỉ tính cho:
 //!
 //! - **chính khách đó**;
-//! - **khách mà nhân sự của nó vào làm** ([`Realm::Staff`](autoxide_kernel::access::Realm)): khách con, mọi khách với nhân sự nền
+//! - **khách mà nhân sự của nó vào làm** ([`Realm::Staff`](autoxide_kernel::access::Realm)): mọi khách, với nhân sự nền
 //!   tảng. Ở đó họ chỉ là người của khách nhà. Trừ khi dữ liệu hai khách từng ở chung một chỗ (`TenantDirectory::data_shared_until` có ở cả hai): hai
 //!   bên là hai bên kiểm soát, dữ liệu về người đó có thể đã sang bằng lượt tách hay gộp của bản 0.9 chứ không do họ vào làm. Tài khoản tạo sau lúc đó
 //!   thì chắc chắn do vào làm.
@@ -24,7 +24,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use autoxide_kernel::db::{Queries as _, Record, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{TenantContext, TenantDirectory, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantDirectory};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::tenancy::TenantHomes;
 use uuid::Uuid;
@@ -178,7 +178,7 @@ pub(crate) async fn disprove(
     tenant: &TenantContext,
     proofs: &[DeletedAccountRow],
 ) -> Result<(), Error> {
-    for place in Homes::of(tenants, tenant).await?.open(tenants, tenant).await? {
+    for place in places(tenants, tenant)? {
         let key = TenantKey::new(place.id());
         let here: Vec<_> = proofs.iter().filter(|proof| proof.tenant_id == key).collect();
         if here.is_empty() {
@@ -227,13 +227,11 @@ pub(crate) async fn counting_for(
     tenant: &TenantContext,
     user_ids: &[Uuid],
 ) -> Result<Counting, Error> {
-    let homes = Homes::of(tenants, tenant).await?;
-    let opened = homes.open(tenants, tenant).await?;
     let asked = DeletedAccountRow::USER_ID.is_in(user_ids.iter().copied());
     let read = tenant.db().read_latest();
     let here = read.find::<DeletedAccountRow>().filter(asked.clone()).all().await?;
     let mut visitors = Vec::new();
-    for home in opened.iter().filter(|home| home.id() != tenant.id()) {
+    for home in places(tenants, tenant)?.into_iter().filter(|home| home.id() != tenant.id()) {
         let read = home.db().read_latest();
         let staff = DeletedAccountRow::STAFF.eq(true);
         let found = read.find::<DeletedAccountRow>().filter(asked.clone()).filter(staff);
@@ -277,40 +275,14 @@ pub(crate) async fn counting_for(
     Ok(Counting { people, proofs })
 }
 
-/// Các khách mà người có tài khoản ở đó vào một khách được: khách cha các cấp (khách nền tảng thì vào mọi khách, không kể ở
-/// đây).
-pub(crate) struct Homes {
-    /// Chưa bị xoá hẳn: ở khách đã xoá hẳn không còn ai, và database của nó có thể không còn để mở.
-    pub living: Vec<TenantId>,
-}
-
-impl Homes {
-    pub(crate) async fn of(
-        tenants: &TenantDirectory,
-        tenant: &TenantContext,
-    ) -> Result<Self, Error> {
-        let all = tenants.tenant_ancestors(tenant.id()).await?;
-        let erased = tenants.erased_tenants(&all).await?;
-        let living = all.into_iter().filter(|home| !erased.contains(home)).collect();
-        Ok(Homes { living })
+/// Mọi khách có thể giữ dấu tính cho `tenant`: chính nó và khách nền tảng (nhân sự của nó vào được mọi khách).
+fn places(tenants: &TenantDirectory, tenant: &TenantContext) -> Result<Vec<TenantContext>, Error> {
+    let platform = tenants.platform_tenant(&PLATFORM)?;
+    let mut places = vec![tenant.clone()];
+    if platform.id() != tenant.id() {
+        places.push(platform);
     }
-
-    /// Mọi nơi có thể giữ dấu tính cho `tenant`: chính nó, các khách nhà còn sống, khách nền tảng.
-    async fn open(
-        &self,
-        tenants: &TenantDirectory,
-        tenant: &TenantContext,
-    ) -> Result<Vec<TenantContext>, Error> {
-        let mut opened = vec![tenant.clone()];
-        for home in &self.living {
-            opened.push(tenants.open_other_tenant(*home, &HOME_TENANT).await?);
-        }
-        let platform = tenants.platform_tenant(&PLATFORM)?;
-        if opened.iter().all(|place| place.id() != platform.id()) {
-            opened.push(platform);
-        }
-        Ok(opened)
-    }
+    Ok(places)
 }
 
 /// Tài khoản tạo sau `since`, giờ đọc từ ID của nó. Không biết một trong hai thì coi như không.

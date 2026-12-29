@@ -215,7 +215,7 @@ impl RoleService {
     }
 }
 
-/// Thân của [`RoleService::lasting_principal_on`], cho service không giữ `RoleService` (uỷ quyền). `all_staff`: khách
+/// Thân của [`RoleService::lasting_principal_on`], cho service không giữ `RoleService`. `all_staff`: khách
 /// bắt mọi nhân sự bật MFA (`MfaPolicy::all_staff`).
 pub(crate) async fn lasting_principal_on<H: Handle<Access = InTenant>>(
     connection: &H,
@@ -374,7 +374,7 @@ impl RoleService {
             return Err(crate::user::user_not_found(target));
         }
         let target = self.principal(tenant, target).await?;
-        if super::grants::covers_all(&read, tenant, &self.catalog, actor, &target).await? {
+        if super::grants::covers_all(&read, tenant, actor, &target).await? {
             return Ok(());
         }
         Err(target_has_more_permissions())
@@ -438,7 +438,7 @@ pub(crate) async fn role_grants(
     if ids.is_empty() {
         return Ok(std::collections::HashMap::new());
     }
-    // Bản vừa commit: kết quả quyết quyền (vào khách con, hỗ trợ), bản sao trễ có thể còn luật cũ của role.
+    // Bản vừa commit: kết quả quyết quyền (vào khách bằng hỗ trợ), bản sao trễ có thể còn luật cũ của role.
     let read = tenant.db().read_latest();
     let rows = read.find::<RoleRow>().filter(RoleRow::ID.is_in(ids.iter().copied())).all().await?;
     let mut permissions = permissions_of(&read, rows.iter().map(|row| row.id)).await?;

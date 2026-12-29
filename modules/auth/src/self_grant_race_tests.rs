@@ -18,7 +18,7 @@ use crate::testing::Services;
 /// Số vòng đua: mỗi vòng một role và một lời mời mới.
 const ROUNDS: usize = 32;
 
-/// Quản trị viên `root`; ada giữ thường trực `manager` (quản lý role, mời người; không có `auth.delegations.read`).
+/// Quản trị viên `root`; ada giữ thường trực `manager` (quản lý role, mời người; không có `auth.scim.read`).
 /// Trả header `Authorization` của root và của ada.
 async fn setup(app: &TestApp, services: &Services) -> (String, String) {
     let tenant = &services.tenant;
@@ -61,11 +61,11 @@ async fn invite_self(app: &TestApp, services: &Services, ada: &str, role: Uuid) 
     crate::testing::last_token(services)
 }
 
-/// Role `role` có `auth.delegations.read` không, và ada có giữ nó không.
+/// Role `role` có `auth.scim.read` không, và ada có giữ nó không.
 async fn outcome(services: &Services, ada: Uuid, role: Uuid) -> (bool, bool) {
     let tenant = &services.tenant;
     let found = services.roles.get(tenant, role).await.unwrap();
-    let widened = found.permissions.iter().any(|name| name == "auth.delegations.read");
+    let widened = found.permissions.iter().any(|name| name == "auth.scim.read");
     let held = services.roles.user_roles(tenant, ada).await.unwrap();
     (widened, held.iter().any(|held| held.id == role))
 }
@@ -86,7 +86,7 @@ async fn tu_nhan_role_dong_thoi_voi_sua_role_khong_vuot_quyen_lau_dai() {
             let widen = RoleInput {
                 name,
                 description: String::new(),
-                permissions: vec!["auth.roles.read".to_owned(), "auth.delegations.read".to_owned()],
+                permissions: vec!["auth.roles.read".to_owned(), "auth.scim.read".to_owned()],
                 grants: Vec::new(),
                 denies: Vec::new(),
                 requires_mfa: false,
