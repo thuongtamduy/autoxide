@@ -21,10 +21,10 @@ use autoxide_kernel::response::Problem;
 use autoxide_kernel::routes;
 use autoxide_kernel::secret::{constant_time_eq, hex, hmac_sha256};
 use autoxide_kernel::tenancy::{
-    DEFAULT_TENANT, OptionalTenant, TenantContext, TenantId, link_token, split_link_token,
+    OptionalTenant, TenantContext, TenantId, link_token, split_link_token,
 };
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::tenancy::ensure_serving;
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, ensure_serving};
 use uuid::Uuid;
 
 use crate::api::{Category, Channel, NotificationKind};

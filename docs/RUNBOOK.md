@@ -51,10 +51,9 @@ notifications. Fix: read the `error` in the log (wrong or rotated URL, database 
 the placement database or its URL, then run `autoxide migrate up --all` if tables are missing. No restart is needed.
 Errors of the control (`main`) database are not counted here; they stop the worker round as usual.
 
-`privacy_deletions_held_total` (`reason`): deleting the data of someone who deleted their account has waited for over a day; it counts
-once per retry (hourly). `modules`: a module keeps failing on the `auth.user_deleted` event — read `last_error` of its delivery in
-the log or in `kernel_event_deliveries`, and fix that module. `tenants_moving`: a tenant move, split or merge has not finished —
-finish or abort it. Alert when `increase(privacy_deletions_held_total[3h]) > 0`: the law sets a deadline for a request to delete.
+`privacy_deletions_held_total`: deleting the data of someone who deleted their account has waited for over a day; it counts
+once per retry (hourly). A module keeps failing on the `auth.user_deleted` event — read `last_error` of its delivery in
+the log or in `kernel_event_deliveries`, and fix that module. Alert when `increase(privacy_deletions_held_total[3h]) > 0`: the law sets a deadline for a request to delete.
 
 ## Server down or no worker
 
@@ -260,8 +259,7 @@ No command restores one tenant into a live shared database (it would overwrite n
 - **Shared database**: restore into a temporary installation (empty database and storage, same `AUTOXIDE_SECRET_KEY`):
   `autoxide restore ./restore-dir`, `autoxide doctor`, `autoxide serve`. Read the tenant's data there (API, or
   `POST /api/v1/kernel/tenants/{id}/exports` with `kernel.data.export`, then `GET …/exports/{export_id}/content`) and put
-  back what was lost through the live API (records, revisions, trash, CSV [imports](guides/bulk-import.md) where the module has them). After a
-  large loss, [move the tenant](OPERATIONS.md#moving-a-tenant-to-another-database) to its own placement.
+  back what was lost through the live API (records, revisions, trash, CSV [imports](guides/bulk-import.md) where the module has them).
 - Run the module's checks (`autoxide task <module>.<task>`) and tell the tenant what was restored and what is lost.
 
 ## An upgrade failed or went wrong

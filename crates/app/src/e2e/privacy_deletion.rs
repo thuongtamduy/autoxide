@@ -1,13 +1,11 @@
 //! Xoá tài khoản và khoá tài khoản nhìn từ mọi module thật: người của khách cha để lại ghi chú, file ở khách con thì mọi module của khách con
-//! xoá phần của mình khi tài khoản gốc mất, và yêu cầu xoá chỉ đóng sau đó; đồng ý gửi bằng một phiên vừa bị cắt không được ghi; lượt dời khách
-//! đã bỏ cuộc không giữ việc dọn lại mãi. Cả SQLite và Postgres.
+//! xoá phần của mình khi tài khoản gốc mất, và yêu cầu xoá chỉ đóng sau đó; đồng ý gửi bằng một phiên vừa bị cắt không được ghi. Cả SQLite và Postgres.
 
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::accounts::{AccountLockOut, AccountPresence};
+use autoxide_kernel::unstable::accounts::AccountLockOut;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};

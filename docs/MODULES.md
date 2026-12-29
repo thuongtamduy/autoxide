@@ -13,7 +13,7 @@ contracts themselves. The core keeps the general ones (mail, SMS, push, file sto
 | Area | What | Details |
 | --- | --- | --- |
 | Data | SQLite and PostgreSQL from one code base; migrations per module; copy between the two (`autoxide copy`) | [`DEPLOY.md`](DEPLOY.md) |
-| Tenancy | Tenants, settings per tenant and per unit, placements (a tenant on its own database), split and merge, custom domains, plans and feature flags | [`OPERATIONS.md`](OPERATIONS.md#settings-and-state-of-each-tenant), [plans](guides/plans.md), [feature flags](guides/feature-flags.md) |
+| Tenancy | Tenants, settings per tenant and per unit, placements (a tenant on its own database), custom domains, plans and feature flags | [`OPERATIONS.md`](OPERATIONS.md#settings-and-state-of-each-tenant), [plans](guides/plans.md), [feature flags](guides/feature-flags.md) |
 | API | REST under `/api/v1` with OpenAPI, one envelope, keyset pagination, `ETag` / `If-Match`, `Idempotency-Key`, errors as RFC 9457 with stable `code` (English or Vietnamese by `Accept-Language`), rate limits | [guides](guides/README.md), [errors](guides/errors.md), [`error-codes.md`](error-codes.md) |
 | Agents | MCP endpoint at `/mcp` (tools, resources, prompts, OAuth sign-in), `/llms.txt`; GraphQL at `/api/v1/graphql` projected from the REST API; real-time events (SSE) | [MCP](guides/mcp.md), [GraphQL](guides/graphql.md), [events](guides/realtime-events.md) |
 | Background | Job queue and schedules in the database (no Redis), retries with backoff, failed jobs kept (`autoxide jobs`); events through an outbox; API and worker processes (`AUTOXIDE_PROCESS_ROLE`) | [`RUNBOOK.md`](RUNBOOK.md) |
@@ -151,9 +151,7 @@ the module is used, so while off it still:
 
 - includes its part in a person's data export (`GET /api/v1/auth/me/export`, subject access requests) and deletes or
   anonymizes that person's data when an account is deleted;
-- on tenant erasure deletes the tenant's rows (except tables kept by law); includes them in a tenant export; moves them
-  with a tenant on move, split or merge (its migrations are applied to its tables on both databases first, only where it
-  already has tables);
+- on tenant erasure deletes the tenant's rows (except tables kept by law); includes them in a tenant export;
 - `files` reads its configuration and opens its storage, so deleting an account deletes stored content; if the storage
   cannot be opened the deletion is retried (nothing is reported done while content remains);
 - before tenant erasure, deletes what it keeps outside the tenant's database and storage (`BeforeTenantErased`); if that

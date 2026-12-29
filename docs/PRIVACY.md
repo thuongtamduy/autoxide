@@ -14,10 +14,10 @@ texts. A request or breach keeps the version in force on the day it was received
    Article 9). New text = new immutable **version** (`POST /purposes/{id}/notices`). By default a new version
    requires consent again (`reconsent: true`): consents to earlier versions stop counting, since the person did not
    know the new content (Article 9, clause 2). `reconsent: false` is for wording fixes only, refused when the version
-   adds data kinds, adds sensitive data, or the notice in use came from a merged tenant.
+   adds data kinds, adds sensitive data, or the notice in use came from another tenant (merged into this one by a 0.9 release).
 2. Anyone can read the notice in use without signing in: `GET /notices/{key}` (the tenant of the request) returns only
    `purpose`, `version`, `text`, `sensitive` and `legal_basis`; a purpose that is off, unknown, or whose notice cannot take consent
-   (published by a merged tenant, or its key changed since) is `404 privacy.purpose_not_found`.
+   (published by such another tenant, or its key changed since) is `404 privacy.purpose_not_found`.
    Other modules read it with `SubjectConsents::current_notice` ([below](#people-without-an-account)) before recording a consent with its version.
 3. A person answers for themselves: `PUT /me/consents/{purpose_id}` with `granted` and the `notice_version` read.
    Consent must name the version in use (else `409 privacy.notice_outdated`); withdrawing always works. Silence is never
@@ -145,8 +145,8 @@ entered by staff.
   - Kind `contact` takes no `value`: its id is known, so the modules are always asked, also with `skip_modules`.
   - If a module fails, the answer is `503 kernel.subject_data_failed` naming it, and the subject and their requests stay
     as they were: send the same call again to finish (an AI agent needs a new approval, the first one is used).
-  - When nobody knows the value any more, or it can no longer be checked (a subject of a merged tenant, a root key
-    removed), `{"skip_modules": true}` acts on this module only. For a merged tenant, resolve the value again in this
+  - When nobody knows the value any more, or it can no longer be checked (a root key removed, a subject that came from another tenant in a merge by a 0.9
+    release), `{"skip_modules": true}` acts on this module only. In the second case resolve the value again in this
     tenant and erase that subject too: this reaches the modules.
   - A person can be registered twice, when a root key was rotated without keeping the old one and it was put back later.
     With `value` (and always for kind `contact`) both registrations are covered; with `skip_modules` an `email` or
@@ -323,33 +323,27 @@ Whoever has an account again after such a restore did not leave: once the job se
 Restoring the same tenant once more, from a backup taken after the deletion, brings back the deletion as well: what the person recorded in other
 tenants between the two restores is then erased.
 
-Since a split a person may have an account in both tenants. Deleting one is not leaving: they may go on working in either tenant with the
-other, and that one may go with its tenant, which nobody asked for. So only the deletion of the **last** account counts, never an earlier one,
-also not once the last one is deleted too. What a tenant that saw an earlier one recorded after it stays until someone asks. Whether the deleted account was the last one is asked of every tenant right after the deletion.
-When that is not possible (a tenant is being moved, a database does not answer) it stays unknown, since an account missing later may have
-gone with its tenant: what is left of the person stays, and staff erase on request. A tenant that never took part in a split or a merge
-has nobody to ask.
-
 A deletion is a request to **one** tenant, the controller that received it. It counts:
 
-- in the tenant that carried it out, for what it held then; not for what a merge brings it later;
-- in a tenant split off **after** the deletion, which holds a part of that data;
-- for staff, in the tenants they may work in with that account: child tenants, sandboxes, and every tenant for platform staff. Only
-  while neither such a tenant nor one above it was split or merged since: a split or a merge changes who works where and whose data is
-  where. What an earlier deletion had not reached by then stays until someone asks.
+- in the tenant that carried it out;
+- for staff, in the tenants they may work in with that account: child tenants, sandboxes, and every tenant for platform staff.
 
 Someone who dropped a spare account here and went on working here with the one of the parent tenant did not ask to have that later work
 erased: when they leave the parent, it stays. The record of a deletion goes with the tenant that keeps it: once that tenant is erased, the
 other tenants the person worked in no longer act on it.
 
-It does not count in a tenant split off **before** it, even one that is a child of the tenant it left, nor when the tenant it left has
-since been merged into another and the account is deleted there. Since the split the two are
-separate controllers of what each holds: the split transfers data for the new tenant to go on processing it (Law 91/2025,
-Article 17, clause 1, point c), and each carries out the requests it receives (Article 4, clause 5; Article 14). The law does not
-make the first tenant pass a later request on: who answers data subjects is settled in the transfer agreement (Decree 356/2025,
-Article 7, clause 1, point e). So the server erases nothing in the other tenant, and does not tell it who left. The one exception
-is a member of staff whose account is newer, by more than a day, than the last split or merge of either tenant or of a tenant above it: they can
-only have worked there.
+**Tenants that a 0.9 release split or merged.** There one person may have an account in two tenants, and both may hold data about someone who never worked
+in the other. So, for these tenants only:
+
+- the deletion of an account counts only when it was the person's **last** one, asked of every tenant right after it. When a database does not
+  answer at that moment it stays unknown, and an earlier deletion never counts, also not once the last account is deleted too;
+- when both the tenant that had a staff account and the one the person worked in took part in a split or a merge, the deletion does not count in the
+  second, unless the account was created more than a day after the later of the two runs. They are separate controllers of what each holds: a split transferred
+  data for the new tenant to go on processing it (Law 91/2025, Article 17, clause 1, point c), and each carries out the requests it receives (Article 4, clause 5;
+  Article 14). The law does not make the first tenant pass a later request on: who answers data subjects is settled in the transfer
+  agreement (Decree 356/2025, Article 7, clause 1, point e).
+
+What such a deletion does not reach stays until the person asks.
 
 **When such a person asks this tenant** (or the other tenant passes their request on, as agreed), staff record it with their user id
 and carry it out: `POST /subjects/resolve` `{"kind": "user", "value": "<user id>"}`, `POST /requests` (`kind: delete`), then
@@ -360,19 +354,13 @@ otherwise: delete the account). It covers what this tenant holds now. While the 
 the request is not kept as the proof of a deletion: if they come back and later delete that account, what is recorded
 here in between stays until they ask here again.
 
-**Before a split or a merge** the same sweep runs for the tenants involved, while they are still served, and the run waits until every
-module erased its part: afterwards the deletion no longer counts for the rows that left or arrived. If the sweep cannot be sure (as
-below), nothing changes: a run started through the API waits and tries again every few minutes, one started with the command stops with
-the reason and is resumed by hand. While the module `privacy` is turned off there is no such sweep.
-
 The job:
 
 - asks about each person once a night, however many modules hold their data, in pages by user id;
 - never touches a person without an account (`email`, `phone`, `contact`);
 - does not record the event again for a person while a module still has to handle the previous one;
 - goes on without a module that cannot answer, then fails, so it is retried and shows up among the failed jobs;
-- changes nothing while it cannot be sure: the database of a tenant does not answer, or a tenant is being moved, split or
-  merged (a move whose job gave up holds nothing back).
+- changes nothing while it cannot be sure: the database of a tenant does not answer.
 
 The proof of a deletion or of such a request is a row with the user id alone (`auth_deleted_account`): no name, no address. It is kept as long as the
 tenant. Deletions carried out before release 0.9.2 have no such row, so what is left about those people counts as unknown.
@@ -397,8 +385,8 @@ backup are gone; nobody deleted them, so nothing about their owners is erased. A
 delete them again.
 
 A deletion
-held for over a day, by a move or by a module that cannot finish its part, logs a warning and counts in the metric
-`privacy_deletions_held_total` (`reason`: `tenants_moving`, `modules`). Meanwhile a withdrawal through a link and what staff record for a person this tenant already holds data under are
+held for over a day by a module that cannot finish its part logs a warning and counts in the metric
+`privacy_deletions_held_total`. Meanwhile a withdrawal through a link and what staff record for a person this tenant already holds data under are
 accepted, and checked again once the answer is known.
 
 Closing a `delete` request stores **evidence** on it (in the `privacy.request_updated` event and the person's export):
@@ -427,8 +415,8 @@ consents given, with the proof of who gave them, for 3 years in case of a disput
 the period existed the 3 years count from the upgrade that brought it, or from the night the daily job finds their
 [deletion](#people-whose-account-is-gone). Staff cannot record an answer, a request, a birth date or a representative for a
 user id whose account was deleted, nor for one nobody here knows (`404 privacy.subject_not_found`). Someone whose account is not
-in this tenant (staff of the parent tenant working here through a delegation, platform staff with a support grant, a customer who
-came with a split) can be recorded while they may enter this tenant, and otherwise as long as a module of this tenant holds data
+in this tenant (staff of the parent tenant working here through a delegation, platform staff with a support grant, a customer whose data
+came with a split by a 0.9 release) can be recorded while they may enter this tenant, and otherwise as long as a module of this tenant holds data
 about them. What another module records for
 a deleted account is found by the daily job.
 
@@ -563,19 +551,10 @@ an answer a guardian gave,
 `contact_email` when someone else made the request or nobody confirmed the address, `contact_confirm_reason`. Ids of staff
 are not given, here or under `/me`.
 
-## Splitting and merging tenants
+## Purposes from a merged tenant
 
-- **Split**: every privacy record (dossiers included) stays with the source tenant; so does the legal-entity profile; the new
-  tenant is another controller and declares its own purposes and asks for consent again. From then on a request, or an account
-  deletion, at one of the two tenants does not reach [the other](#people-whose-account-is-gone).
-- **Merge**: purposes, notices, consent history, requests, breaches and dossiers move to the receiving tenant (open
-  deadlines keep their reminders); current consents do not (consent to one controller is not consent to another). An imported
-  purpose shows `inherited: true` and takes no new consent until the receiver publishes its own notice version. A
-  `key` declared in both is reported by the merge plan: first turn the purpose off and change its key at the tenant
-  being merged (`PATCH /purposes/{id}`). The legal-entity profile does not move: the receiving tenant keeps its own.
-  Subjects move too, so a user's birth date follows them on a merge. On a **split** subjects stay with the source
-  tenant: record the birth date of a child again in the new tenant, or they count as an adult there; an email or phone subject is hashed with the merged tenant's
-  key and is not found again by its value (a new lookup registers a new subject, with no consent).
+A purpose that a merge by a 0.9 release brought from another tenant shows `inherited: true`: consent to one controller is not consent to
+another, so it takes no new consent until this tenant publishes its own notice version.
 
 ## Reminders
 

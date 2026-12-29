@@ -93,7 +93,7 @@ Each kind has a list endpoint (`path`) and a change feed (`changes`):
 
 1. **First time:** read the list ([conventions](../openapi.json)), then `GET <changes>` without cursor; keep the `cursor` of the last change applied.
 2. **Catch up:** `GET <changes>?cursor=…` until `pagination.next_cursor` is `null`. Each item is the record **as it is now** (safe to reapply) or `deleted: true` (also when access was lost).
-3. **`410 sync_cursor_expired`:** the cursor is older than retention (`AUTOXIDE_SYNC_RETENTION_DAYS`) or than a split / merge of the tenant — drop the local copy, start at 1.
+3. **`410 sync_cursor_expired`:** the cursor is older than retention (`AUTOXIDE_SYNC_RETENTION_DAYS`) — drop the local copy, start at 1.
 4. **Offline writes:** queue each with its own `idempotency_key` and the record's `version` (`ETag`); send the queue with `POST /api/v1/kernel/sync/batch`:
 
 ```json

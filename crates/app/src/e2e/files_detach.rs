@@ -352,7 +352,7 @@ async fn nguoi_tai_len_phai_co_tai_khoan_o_khach() {
         let records = app.api::<dyn Records>().unwrap();
         let record = RecordKey::new(KIND, Uuid::now_v7()).unwrap();
         for (user, accepted) in [(lan, true), (stranger, false), (Uuid::now_v7(), false)] {
-            let file = NewFile::new(&user.to_string(), "invoice.txt", "text/plain", "x".to_owned());
+            let file = NewFile::new(user.to_string(), "invoice.txt", "text/plain", "x".to_owned());
             let file = file.uploaded_by(user);
             match records.files().store(&tenant, Actor::system(), &record, file).await {
                 Ok(_) => assert!(accepted, "{user}"),

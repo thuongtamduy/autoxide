@@ -221,7 +221,7 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 | `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |
 | `autoxide_kernel::i18n` | declaring translations |
 | `autoxide_kernel::program` | `name`, `command` (the running program's name in messages that name a command) |
-| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `RequestDomain` (the tenant's own domain a request came through), `Relocation` with `OnSplit` and `CombineRow` (how the module's tables and waiting jobs travel on a split or merge), `CrossTenant`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting`, `SettingGuard` with `ProposedSetting`, `SettingChanged`; links in mail: `link_token`, `split_link_token`, `OptionalTenant`, `TenantDirectory` (`resolve_link_token`, `link_tenants` with `LinkTenants`, `ensure_writable`, `module_enabled`), `SiteLinks` (`link`); `CallerScope` and `UnitScope` (who asks a search source or a figure, and about which units) |
+| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `RequestDomain` (the tenant's own domain a request came through), `CrossTenant`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting`, `SettingGuard` with `ProposedSetting`, `SettingChanged`; links in mail: `link_token`, `split_link_token`, `OptionalTenant`, `TenantDirectory` (`resolve_link_token`, `ensure_writable`, `module_enabled`), `SiteLinks` (`link`); `CallerScope` and `UnitScope` (who asks a search source or a figure, and about which units) |
 | `autoxide_kernel::find` | Global search: `FinderSource`, `Found`, `SearchQuery`, `SearchFilter`, `SearchOp` |
 | `autoxide_kernel::figures` | Overview figures: `FigureSource`, `Figure`, `FigureValue` |
 | `autoxide_kernel::mail` | `Mailer` (`send`, `send_in`, `rate`), `Mail`, `MailPriority`, `MailRate`, `MailRecheck`, `MailTemplate`, `Rendered`, `DELIVERY_FAILED` |
@@ -231,7 +231,7 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 | `autoxide_kernel::antispam` | `SpamGuard` (`check`), `Submission`, `Limits`, `Checked` (`claim`, `retry_after`), `Verdict`, `Claim`: spam protection of a public form |
 | `autoxide_kernel::throttle` | `Throttle` (`new`, `with_lock`, `hit`, `refund`, `clear`), `Outcome`, `address_key`: limits counted per key |
 | `autoxide_kernel::{database, graphql}` | `Database` (the handle a test gets from `TestDatabase::connect`; opening one is internal); `Relation` (`Manifest::graphql`) |
-| `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the MCP client (`mcp::McpClient` and its request / result types), the fake users (`FakeUsers`), the fakes of stable contracts (`FakeTenantSettings`, `FakeMailer`, `FakeAccountVerification`), the test-only handles `all_tenants` and `control_plane`, the module checks (`leak_check`, `branch_leak_check`, `cursor_leak_check`, `schema_snapshot`, `schema_ownership_violations`, `schema_tenancy_violations`, `relocation_violations`, `module_openapi`, `check_openapi_snapshot`), `TEST_DATABASE_URL` |
+| `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the MCP client (`mcp::McpClient` and its request / result types), the fake users (`FakeUsers`), the fakes of stable contracts (`FakeTenantSettings`, `FakeMailer`, `FakeAccountVerification`), the test-only handles `all_tenants` and `control_plane`, the module checks (`leak_check`, `branch_leak_check`, `cursor_leak_check`, `schema_snapshot`, `schema_ownership_violations`, `schema_tenancy_violations`, `module_openapi`, `check_openapi_snapshot`), `TEST_DATABASE_URL` |
 | `autoxide` | `Autoxide` |
 | `autoxide_files` | `module`; in `api`: `Files` (`find`, `open`, `public_files`, `public_now`), `FileInfo`, `OpenedFile`, `PublicFile`, `PublicThumbnail`, `Attachments` (`attach`, `detach`, `list`, `open`), `RecordKey`, `RecordFiles` (`new`, `dormant`, `store` with `NewFile`, `withdraw`, `hide`, `show`, `keep`, `unkeep`, `hold_evidence`, `evidence`, `open_evidence`, `release_evidence`) with `Which`, `Stopped`, `Shown`, `Kept`, `Held`, `Evidence`, `Scanner`, `ScanVerdict`, `ScanError` |
 | `autoxide_notifications` | `module`; in `api`: `Notifier` (`declare`, `notify`), `NotificationKind`, `NotificationTemplate`, `Variable`, `Category`, `Channel`, `Notification`, `Reason`, `Recipient`, `HolderGroup`, `HolderUnits` with `UnitShare` and `MAX_UNITS`, `Outcome`, `Skipped`, `SkipReason`; `testing::FakeNotifier` |
@@ -283,9 +283,7 @@ The unstable tier holds:
 - provider connector contracts (`sms`, `push`); features still settling (`sync`, operations helpers `find`, `work`,
   `connections`, `approvals`);
 - `unstable::tenancy`: multi-tenancy outside the stable list (tenant administration and statuses, `DEFAULT_TENANT`,
-  placements, `DatabaseRegistry`, running a split or merge and the parts of `Relocation` for tables a module copies itself or
-  whose rows it maps (`RelocateTable`, `MergeRemap`, `RelocationCheck`, `SwitchHook`), organization-tree settings,
-  sandboxes, moves, domains, sites) and the doors of `TenantDirectory` to other tenants
+  placements, `DatabaseRegistry`, organization-tree settings, sandboxes, domains, sites) and the doors of `TenantDirectory` to other tenants
   ([Tenant isolation](#tenant-isolation-in-the-rust-api));
 - `unstable::module` (registry `Modules`, client-configuration sections, `navigation`); `unstable::config` (the
   kernel's `Config`, `ConfigSource`, configuration errors and value types such as `IpRange`);
@@ -354,9 +352,8 @@ A module reaches its handed tenant's data through `tenant.db()` and its own cont
   `TenantDirectory` (`open_other_tenant`, `platform_tenant`, `every_tenant`, `every_database`,
   `shared_file_store`, `every_file_store`: feature `unstable`), from `context.kernel::<TenantDirectory>()` or
   `DormantContext::tenants()`;
-- the tenant named by the token of a link: `TenantDirectory::resolve_link_token`, and `link_tenants`, which also gives the
-  tenants that received its data in a split or merge (stable). They open whichever tenant the token names, so in power it equals opening a tenant by ID: safe only because the module proves the raw part
-  of the token in that tenant before it reads or writes anything else. Check that when reviewing a module that uses them.
+- the tenant named by the token of a link: `TenantDirectory::resolve_link_token` (stable). It opens whichever tenant the token names, so in power it equals opening a tenant by ID: safe only because the module proves the raw part
+  of the token in that tenant before it reads or writes anything else. Check that when reviewing a module that uses it.
 
 A `CrossTenant` reason (`autoxide_kernel::tenancy::CrossTenant`: key `<module>.<reason>` and a sentence) must be
 declared in `Manifest::cross_tenant`; an undeclared reason is refused at call time, and every use is counted in

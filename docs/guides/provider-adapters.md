@@ -111,8 +111,7 @@ the tenant can test the account from the settings page. Report each use with
 ## 4. Receive webhooks
 
 Every tenant has its own address at your module, and it cannot be guessed. Declare the webhook; do not write a route. The
-kernel limits the size and the rate, finds the tenant, stores each notification once, follows the tenant through a split or a
-merge, and never logs the body. You write how to check a request and what to store.
+kernel limits the size and the rate, finds the tenant, stores each notification once, and never logs the body. You write how to check a request and what to store.
 
 ```rust
 use autoxide_kernel::inbound::{
@@ -133,7 +132,7 @@ context.inbound_webhook(EVENTS, Arc::new(Events { accounts }))?;
 #[autoxide_kernel::async_trait]
 impl InboundReceiver for Events {
     async fn check(&self, tenant: &TenantContext, request: &InboundRequest) -> Result<InboundCheck, Error> {
-        // Unset: `provider.not_configured`, which the kernel takes as "not this tenant".
+        // Unset: `provider.not_configured`, which the kernel takes as refused.
         let secret = self.accounts.require(tenant, &WEBHOOK_SECRET).await?;
         let wanted = hex(&hmac_sha256(secret.as_str().as_bytes(), request.body())); // the RAW body
         let given = request.headers().get("x-acme-signature").unwrap_or_default();
@@ -155,23 +154,10 @@ impl InboundReceiver for Events {
   key at all cannot be connected safely.
 - **The id is the provider's** (`event_id`, `transaction_id`), the same each time it sends the notification. One already
   received gets the first answer again, for 30 days (`REMEMBERED_DAYS`). It is remembered per address: when a tenant may paste a
-  second address for the same account (after a merge), also keep the provider's id unique in your own table. When the provider
+  second address for the same account, also keep the provider's id unique in your own table. When the provider
   signs the time of sending, refuse an old one in `check`.
-- **After a split** both tenants may hold the same secret, and the tenant that issued the address is asked first. When the
-  request is about a record you have, look for it and answer `Refused` where it is not: the kernel then asks the other tenant.
-- **Settings do not travel** in a split or a merge (the plan names the partner accounts). Until the receiving tenant sets the
-  provider's secret, the provider gets `503 inbound.not_accepted` and sends again. One tenant holds one account per connection:
-  after merging two tenants with an account each, move the second one's webhook to the first at the provider.
-- **Which address was called**: `request.issued_by()`, the tenant the address was made for. After a merge the addresses of both
-  tenants lead to the receiving one.
-  - One account per tenant, as above, and ids no other account of that provider uses: you do not need it. Keep the provider's
-    id unique on its own.
-  - Accounts that may number their records alike, or a module that keeps the secrets of several accounts itself: store it with
-    each record, unique together with the provider's id. On its own the id would refuse the merge of two tenants that hold the
-    same one. Then do not move an account's webhook to another address: its notifications would look like another account's.
-  - For a record you make yourself before the provider answers, store the tenant of the address the provider has, which after a
-    split may be the tenant the branch left.
-  - `issued_by()` may be another tenant: never show it to people.
+- **Several accounts of one provider**: keep the provider's id unique in your own table together with the account when accounts may number
+  their records alike.
 - **Errors make the provider send again**; a success is always `2xx`. `refusal()` replaces the `401` of a refused request for a
   provider that expects its own wording.
 - A handshake or a test ping: `InboundCheck::Answer`. Notifications in the query string: `also_get()`.

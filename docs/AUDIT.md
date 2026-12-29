@@ -91,8 +91,7 @@ among failed events after 10 attempts.
 - Fields an event declares `hashed` (emails of people without an account in invitations, verified phone numbers) are
   stored only as a keyed hash per tenant: `hmac:<hex>`, HMAC-SHA256 with a key derived from the server's root key for
   that tenant. The same value gives the same hash within a tenant (entries can be matched), another value or tenant
-  another hash; a new root key gives new hashes, and entries copied to another tenant by a split or merge keep the
-  hash of the tenant they came from. Entries an older version wrote with a plain SHA-256 (`sha256:`) have their data
+  another hash; a new root key gives new hashes. Entries an older version wrote with a plain SHA-256 (`sha256:`) have their data
   removed by the data upgrade `u0003_unkeyed_hashes`, which keeps the chain checkable (a signed proof per entry); as
   when an account is deleted, the entry keeps who did what, when and the request origin, but loses `access` (it lies in
   `details`). A
