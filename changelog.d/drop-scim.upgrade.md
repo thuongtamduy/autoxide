@@ -12,18 +12,26 @@
   - **Deleted by the migration `m0020_drop_scim`:** SCIM tokens, groups and their members, the rules that give a
     role to a group, the provider's own ids of people (`userName`, `externalId`), and which roles came from a group.
     Note the rules first if you want to give the same roles by hand (`GET /api/v1/auth/scim/group-mappings`). A
-    rollback brings the tables back empty, and does not give `auth.scim.*` back to roles, API keys and guardrails.
+    rollback brings the tables back empty and does not put `auth.scim.*` back into roles, API keys and guardrails,
+    neither what they gave nor what they denied: someone with a wide role who was denied `auth.scim.*` can use SCIM
+    in the old release until you deny it again.
   - **Someone who leaves the company is no longer disabled for you.** Disable the account
-    (`PATCH /api/v1/auth/users/{id}` with `{"disabled": true}`), also when they can no longer sign in at the identity
-    provider: sessions and API keys do not ask it.
-  - The permissions `auth.scim.*` are taken out of roles, API keys and guardrails; nobody gains anything by it. An
-    API key that held nothing else can do nothing now: revoke it.
+    (`PATCH /api/v1/auth/users/{id}` with `{"disabled": true}`), also when they can no longer sign in at the
+    identity provider: sessions and API keys do not ask it.
+  - The permissions `auth.scim.*` are taken out of roles, API keys and guardrails. An API key that held nothing else
+    can do nothing now: revoke it.
+  - **Someone who holds a role with every permission (`admin`) and was denied only `auth.scim.*` becomes a full
+    administrator:** no permission is added, but nothing is denied any more, so they can give the role `admin`, act
+    on other administrators and mark emergency accounts. Before the upgrade look for roles whose
+    `denies` name `auth.scim.*` (`GET /api/v1/auth/roles`); deny their holders something else, or take the wide role
+    away, if they must not be one.
   - Plans that list the feature `auth.scim`: take it out (`PATCH /api/v1/kernel/plans/{id}`), a plan that still
     lists it is refused the next time its features are saved. Webhook endpoints that name an `auth.scim_*` event get
     no new ones: take the name out too. An OAuth client that asks for a scope `auth.scim.*` is refused: take it out
     of the client's request.
-  - **Audit log:** entries SCIM made keep the actor kind `scim`, and the filter `actor_kind=scim` still finds them.
-    Entries of the events `auth.scim_*` no longer show `before`, `after` and `details` to anyone, as for any event
-    the server does not know: export them before the upgrade if you need to look up who got a role through which
-    group (`GET /api/v1/audit/export?actor_kind=scim`, and `action=auth.scim_group_mapped` for the rules). The
-    content stays stored.
+  - **Audit log:** entries SCIM made keep the actor kind `scim`, and the filter `actor_kind=scim` still finds them;
+    the request log (`GET /api/v1/kernel/devtools/requests`) refuses that value now. Entries of the events
+    `auth.scim_*` no longer show `before`, `after` and `details` to anyone, as for any event the server does not
+    know: export them before the upgrade if you need to look up who got a role through which group
+    (`GET /api/v1/audit/export?actor_kind=scim`, and `action=auth.scim_group_mapped` for the rules). The content
+    stays stored.

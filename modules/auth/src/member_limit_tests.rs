@@ -224,3 +224,31 @@ async fn xac_nhan_loi_khac_khong_bi_nuot() {
     .await
     .unwrap();
 }
+
+/// Lần đổi role hỏng SAU khi đã giữ chỗ (role không có thật) thì chỗ được trả.
+#[tokio::test]
+async fn doi_role_hong_sau_khi_giu_cho_thi_tra_cho() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test).await;
+        let roles = crate::role::RoleService::new(
+            setup.services.roles.catalog().clone(),
+            autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
+        )
+        .with_entitlements(setup.app.modules().entitlements());
+        let tenant = &setup.tenant;
+        let who = NewUser {
+            email: "ghost@alpha.example".to_owned(),
+            name: "Ghost".to_owned(),
+            password: None,
+        };
+        let who = setup.services.users.create(tenant, Actor::system(), who).await.unwrap().id;
+        let slot = crate::role::member_reference(who);
+        let missing = uuid::Uuid::now_v7();
+        let error =
+            roles.set_user_roles(tenant, Actor::system(), who, vec![missing]).await.unwrap_err();
+        assert!(!crate::role::has_membership(tenant, who).await.unwrap(), "{error:?}");
+        assert!(!setup.plan.used().contains(&slot), "chỗ kẹt ở người không có role: {error:?}");
+    })
+    .await
+    .unwrap();
+}

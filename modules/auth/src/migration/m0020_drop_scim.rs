@@ -28,10 +28,12 @@ impl autoxide_kernel::migration::Migration for Migration {
     }
 
     // Tên permission không còn trong danh mục thì không cho quyền gì, nhưng để lại thì sửa role hay rào quyền có nó
-    // bị từ chối ("không có permission này") và chỉ người toàn quyền mới trao được role đó. Bỏ tên không bao giờ mở
-    // thêm quyền: role hay API key hết permission thì không làm được gì, rào rỗng là không cho gì (không phải "không
-    // rào"). Lần cấp cho client OAuth và lần vào hỗ trợ giữ nguyên danh sách: đó là hồ sơ của điều đã được duyệt, và
-    // tên lạ ở đó bị bỏ qua lúc dùng.
+    // bị từ chối ("không có permission này") và chỉ người toàn quyền mới trao được role đó. Bỏ tên không cho thêm
+    // permission nào: role hay API key hết permission thì không làm được gì, rào rỗng là không cho gì (không phải
+    // "không rào"). Người giữ role toàn quyền mà chỉ bị cấm permission của SCIM thì từ đây là người toàn quyền (có đủ
+    // mọi permission còn lại), nên trao được role `admin` và tác động được lên admin khác; giữ dòng cấm lại cũng
+    // không khác, vì tên lạ bị bỏ qua lúc tính quyền. Ghi chú nâng cấp nêu rõ. Lần cấp cho client OAuth và lần vào hỗ
+    // trợ giữ nguyên danh sách: đó là hồ sơ của điều đã được duyệt, và tên lạ ở đó bị bỏ qua lúc dùng.
     fn up(&self, plan: &mut Plan) {
         for name in REMOVED {
             plan.sql(format!("DELETE FROM auth_role_permission WHERE permission = '{name}'"));

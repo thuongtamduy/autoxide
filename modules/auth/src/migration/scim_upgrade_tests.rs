@@ -1,9 +1,13 @@
 //! Nâng từ bản 0.9.1 (theo `crates/app/migration-releases.json`) qua `m0020_drop_scim` trên dữ liệu có SCIM: tài
-//! khoản và role SCIM đã cấp còn nguyên, sáu bảng mất, permission của SCIM rời role, API key và rào quyền mà không mở
-//! thêm quyền nào; lùi về 0.9.1 rồi nâng lại cho cùng kết quả. Cả SQLite và Postgres.
+//! khoản và role SCIM đã cấp còn nguyên, sáu bảng mất, permission của SCIM rời role, API key và rào quyền mà không cho
+//! thêm permission nào; lùi về 0.9.1 rồi nâng lại cho cùng kết quả. Cả SQLite và Postgres.
 
+use autoxide_kernel::access::Permission;
 use autoxide_kernel::database::Database;
+use autoxide_kernel::event::Outbox;
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::access::PermissionCatalog;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::{TestDatabase, all_tenants};
 use uuid::Uuid;
@@ -212,6 +216,107 @@ async fn check(database: &Database, seeded: &Seeded) {
         let gone = read.sql(&format!("SELECT id FROM {table}")).all::<(Uuid,)>().await;
         assert!(gone.is_err(), "{table}");
     }
+}
+
+/// Tính quyền thật của một người, với danh mục permission của module này cộng `more` (permission bản cũ còn có).
+fn roles(more: &[&'static str]) -> crate::role::RoleService {
+    let mut permissions = crate::permissions::all();
+    permissions.extend(more.iter().map(|name| Permission::new(name, "Of the old release.")));
+    let catalog = PermissionCatalog::new(vec![("auth", permissions)]).unwrap();
+    crate::role::RoleService::new(catalog, Outbox::standalone("auth", crate::events::all()))
+}
+
+/// Người giữ role toàn quyền cùng một role chỉ cấm `denies`, ở khách mặc định.
+async fn denied(database: &Database, email: &str, denies: &[&str]) -> Uuid {
+    let (user, now) = (Uuid::now_v7(), Timestamp::now());
+    let tenant = TenantContext::default_on(database.clone());
+    let tx = tenant.db().begin_write().await.unwrap();
+    tx.sql(
+        "INSERT INTO auth_user (tenant_id, id, email, name, created_at, updated_at) \
+         VALUES (:tenant, :id, :email, 'Eve', :at, :at)",
+    )
+    .bind("id", user)
+    .bind("email", email.to_owned())
+    .bind("at", now)
+    .execute()
+    .await
+    .unwrap();
+    for everything in [true, false] {
+        let role = Uuid::now_v7();
+        tx.sql(
+            "INSERT INTO auth_role (tenant_id, id, name, description, all_permissions, created_at, updated_at) \
+             VALUES (:tenant, :id, :name, '', :everything, :at, :at)",
+        )
+        .bind("id", role)
+        .bind("name", format!("{email} {everything}"))
+        .bind("everything", everything)
+        .bind("at", now)
+        .execute()
+        .await
+        .unwrap();
+        tx.sql(
+            "INSERT INTO auth_user_role (tenant_id, id, user_id, role_id, org_id, created_at) \
+             VALUES (:tenant, :id, :user, :role, :org, :at)",
+        )
+        .bind("id", Uuid::now_v7())
+        .bind("user", user)
+        .bind("role", role)
+        .bind("org", tenant.id().as_uuid())
+        .bind("at", now)
+        .execute()
+        .await
+        .unwrap();
+        for name in denies.iter().filter(|_| !everything) {
+            tx.sql(
+                "INSERT INTO auth_role_permission (tenant_id, id, role_id, permission, effect) \
+                 VALUES (:tenant, :id, :role, :name, 'deny')",
+            )
+            .bind("id", Uuid::now_v7())
+            .bind("role", role)
+            .bind("name", (*name).to_owned())
+            .execute()
+            .await
+            .unwrap();
+        }
+    }
+    tx.commit().await.unwrap();
+    user
+}
+
+/// Người giữ role toàn quyền mà chỉ bị cấm permission của SCIM: trước khi nâng đã có mọi permission còn lại, sau khi nâng
+/// không có thêm permission nào nhưng được tính là toàn quyền (ghi chú nâng cấp nêu rõ). Người còn bị cấm thứ khác thì
+/// không.
+#[tokio::test]
+async fn nguoi_toan_quyen_chi_bi_cam_scim_thi_tro_thanh_toan_quyen() {
+    let every = || {
+        let mut names: Vec<String> =
+            crate::permissions::all().iter().map(|one| one.name().to_owned()).collect();
+        names.sort();
+        names
+    };
+    let scim = ["auth.scim.read", "auth.scim.manage"];
+    TestDatabase::run_upgrade(
+        crate::module(),
+        RELEASED,
+        async |database| {
+            let only = denied(database, "eve@example.com", &scim).await;
+            let more = [scim[0], scim[1], "auth.roles.manage"];
+            let more = denied(database, "mallory@example.com", &more).await;
+            let tenant = TenantContext::default_on(database.clone());
+            let before = roles(&scim).principal(&tenant, only).await.unwrap();
+            assert!(!before.has_all_permissions());
+            assert_eq!(before.permissions(), every());
+            (only, more)
+        },
+        async |database, (only, more)| {
+            let tenant = TenantContext::default_on(database.clone());
+            assert!(roles(&[]).principal(&tenant, *only).await.unwrap().has_all_permissions());
+            let still = roles(&[]).principal(&tenant, *more).await.unwrap();
+            assert!(!still.has_all_permissions() && !still.allows("auth.roles.manage"));
+        },
+    )
+    .await
+    .unwrap();
 }
 
 #[tokio::test]

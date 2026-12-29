@@ -29,3 +29,44 @@ fn copy<T: Clone + Send + Sync + 'static>(from: &Extensions, to: &mut Extensions
         to.insert(value.clone());
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::{ClientIp, ForwardedHost, OAuthResources, OriginGrant};
+    use crate::tenancy::sandbox::headers::SandboxSlot;
+
+    // Mỗi thứ lớp ngoài gắn mà lời gọi bên trong cần: mất một cái thì lệnh trong lô đồng bộ tra sai khách (host sau
+    // proxy), mất quyết định về origin, không báo sandbox hay tự chờ chỗ chính lô đang giữ.
+    #[test]
+    fn giu_du_phan_loi_goi_ben_trong_can_va_bo_phan_con_lai() {
+        #[derive(Clone)]
+        struct Unlisted;
+
+        let mut outer = Extensions::new();
+        let address = std::net::SocketAddr::from(([192, 0, 2, 7], 4711));
+        outer.insert(ForwardedHost("shop.example".to_owned()));
+        outer.insert(OriginGrant::Listed);
+        outer.insert(OAuthResources(Arc::new(crate::http::oauth::ProtectedResources::new(
+            None,
+            None,
+            Vec::new(),
+        ))));
+        outer.insert(SandboxSlot::default());
+        outer.insert(crate::http::detached::SlotHeld);
+        outer.insert(axum::extract::ConnectInfo(address));
+        outer.insert(Unlisted);
+
+        let kept = kept_extensions(&outer);
+
+        assert_eq!(kept.get::<ForwardedHost>().unwrap().0, "shop.example");
+        assert!(matches!(kept.get::<OriginGrant>(), Some(OriginGrant::Listed)));
+        assert!(kept.get::<OAuthResources>().is_some());
+        assert!(kept.get::<SandboxSlot>().is_some());
+        assert!(kept.get::<crate::http::detached::SlotHeld>().is_some());
+        let connection = kept.get::<axum::extract::ConnectInfo<std::net::SocketAddr>>();
+        assert_eq!(connection.unwrap().0, address);
+        assert!(kept.get::<Unlisted>().is_none());
+        assert!(kept.get::<ClientIp>().is_none());
+    }
+}
