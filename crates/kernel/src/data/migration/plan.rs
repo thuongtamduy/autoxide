@@ -56,6 +56,9 @@ pub trait Migration: Send + Sync {
     ///
     /// A database of an older release, which lacks more than this migration, is refused as well: the tables are not yet what
     /// the check expects, so the release before this migration has to run first. An installation that was interrupted goes on.
+    ///
+    /// **Only the first migration a release adds to a module may carry one.** Further down, a database on which only this
+    /// module is behind looks like an interrupted installation: the migrations before this one are applied, then it refuses.
     fn refuse(&self) -> Option<Box<dyn DataStep>> {
         None
     }

@@ -27,7 +27,7 @@
   (`autoxide tenant read-only <tenant>`), before upgrading. Plans left in the
   kernel from before that module still count: start the previous version without it to change them.
 - Roles and API keys of your own that hold `kernel.plans.read` or `kernel.plans.manage`: give them `kernel.limits.read` or
-  `kernel.limits.manage`. Webhooks and handlers of `kernel.plan_changed` / `kernel.tenant_plan_changed`: subscribe to
+  `kernel.limits.manage`. A role that **denies** one of the old names denies the new one after the upgrade; nothing to do. Webhooks and handlers of `kernel.plan_changed` / `kernel.tenant_plan_changed`: subscribe to
   `kernel.limits_changed`. Remove `AUTOXIDE_JOBS_BLOCKED_DELAY_SECONDS` from the configuration.
 - Rolling back builds one plan with every module and feature that carries the current levels; the plans of before are not
   restored.

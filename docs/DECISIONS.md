@@ -2673,6 +2673,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Vì: bật lại ngầm thì API key / token SCIM đã cấp dùng lại được và job của module tắt chạy, có khi vì khách chưa trả
   tiền; máy không biết lý do, người vận hành phải chọn (tạm khoá khách hay mở gói) khi còn bản cũ. Ghi "không
   giới hạn" vào chỗ thiếu mức thì gỡ trần gửi thư, trần gọi API của khách đó.
+- **Role cấm `kernel.plans.*` thì sau khi nâng cấm `kernel.limits.*`** (29/12/2026, do AI chọn; `auth/m0022_limit_denials`); dòng
+  CHO PHÉP tên cũ thì không chuyển, người vận hành tự trao. Vì: tên permission không còn trong danh mục bị bỏ qua lúc tính
+  quyền, nên dòng cấm mất tác dụng là nới quyền, còn dòng cho phép mất tác dụng chỉ là bớt quyền. Đổi tên một permission
+  về sau cũng phải chuyển dòng cấm như vậy.
 - **Chỉ nhân sự khách nền tảng quản lý khách và hạn mức** (`require_platform`), vì admin khách nào cũng có mọi permission.
   `contribute::<dyn TenantSeed>` phải idempotent (tạo khách chạy lại được).
 - **`auth.user_deleted` luôn tới module đăng ký đúng tên đó**, kể cả khách chỉ đọc hay module bị máy chủ tắt, thử lại

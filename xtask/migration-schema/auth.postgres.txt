@@ -1141,3 +1141,5 @@
 - table auth_scim_groups
 - table auth_scim_tokens
 - table auth_scim_users
+
+## m0022_limit_denials (no schema change)

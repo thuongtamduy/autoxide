@@ -135,6 +135,7 @@ async fn token(State(state): State<Arc<HttpState>>, body: Body) -> Reply {
     responses(
         (status = 200, description = "Revoked (or nothing to revoke)."),
         (status = 400, description = "RFC 6749 error: `invalid_request` (no `token`).", body = crate::oauth::ErrorBody),
+        (status = 404, description = "OAuth sign-in is off on this server (`invalid_request`).", body = crate::oauth::ErrorBody),
     )
 )]
 async fn revoke(State(state): State<Arc<HttpState>>, body: Body) -> Reply {

@@ -42,7 +42,11 @@
   `--parallel` from `upgrade`. `upgrade` no longer exits with `3` or reports `partial`, and `upgrade --json` has a new shape.
 - **Roles and API keys that list a removed permission** (`kernel.tenants.move`, `kernel.tenants.relocate`, `kernel.relocations.request`,
   `kernel.placements.read`, `kernel.sandboxes.*`, `auth.delegations.*`, `auth.guardrails.*`) keep working; the name grants nothing. Leave it
-  out when you next save one, or the save answers 422 `unknown`.
+  out when you next save one, or the save answers 422 `unknown`; until then only a full administrator can give such a role to someone.
+- **Someone who had every permission except some of those becomes a full administrator:** no permission is added, but nothing is held
+  back any more, so they can give the role `admin` and act on other administrators. Before the upgrade look for roles whose `denies`
+  name only those (`GET /api/v1/auth/roles`), held together with a role that has every permission. If the person must not be a full
+  administrator, deny something else too, or take the wide role away.
 - **Webhook receivers** that read `sandbox` in the body, and clients that read the header `Autoxide-Sandbox`: neither is sent any more.
 - `rollback --to` brings the removed tables and columns back empty: sandboxes, delegations and guardrails of before are not restored, merged
   tenants stay `abandoned`, and the server no longer knows which tenants were split or merged. If you need any of that, restore the

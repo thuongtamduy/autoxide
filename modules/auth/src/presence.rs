@@ -113,7 +113,8 @@ impl AccountPresence for Presence {
         tenant: &TenantContext,
         principal: &Principal,
     ) -> Result<(), Error> {
-        // Người vào từ khách khác: phiên và key của họ ở database khác, không đọc được trong transaction này.
+        // Người vào từ khách khác (hỗ trợ): phiên của họ là dòng của khách nhà, transaction của khách này không đọc tới. Request
+        // đã qua bước xác thực thì chạy nốt; request sau bị từ chối.
         if principal.operator_from().is_some() || principal.tenant_id() != tenant.id() {
             return Ok(());
         }

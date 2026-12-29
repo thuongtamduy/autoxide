@@ -42685,6 +42685,16 @@
             },
             "description": "The tenant is read-only: its data can only be read (`tenant_read_only`)."
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorResponse"
+                }
+              }
+            },
+            "description": "OAuth sign-in is off on this server (`invalid_request`)."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },

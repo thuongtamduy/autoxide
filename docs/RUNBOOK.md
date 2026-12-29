@@ -258,7 +258,7 @@ errors, database addresses included, are in the command's log.
 | --- | --- | --- |
 | `refused` (1) | Nothing changed; old servers keep working | Fix what it names (release too old, `--confirm` a manual step, `kernel.database_newer`, failed backup), rerun |
 | `failed` (1) | A migration failed; earlier ones stay applied | Keep old servers stopped; fix, rerun (applied ones are skipped), or follow `rollback` |
-| `failed` (1), naming moves, splits or merges, sandboxes, guardrails, placements or plans | Nothing changed | [Upgrading from 0.9](#upgrading-from-09): start the 0.9.1 servers again, do there what the error lists, upgrade again |
+| `refused` (1), naming moves, splits or merges, sandboxes, guardrails, placements or plans | Nothing changed, no backup taken | [Upgrading from 0.9](#upgrading-from-09): do on the 0.9.1 servers what the message lists, upgrade again |
 | done, but misbehaving | — | Stop servers; with the new binary `autoxide rollback --to <earlier> --dry-run`, then `--yes` ([rollback](OPERATIONS.md#rolling-back-to-an-earlier-release)). If it refuses, restore the upgrade's backup (`backup` in the report) |
 
 ### Upgrading from 0.9
@@ -271,7 +271,8 @@ and **stops, with the database unchanged**, while something of the table below e
    0.9.0 when something of the table below exists.
 2. **While the 0.9.1 servers run**, do what the table says.
 3. **Stop every 0.9 server and worker.** This upgrade is not a rolling one: 0.9 cannot work on the upgraded database.
-4. `autoxide upgrade` with the new binary, then start the new servers. If it stops, the 0.9.1 servers can start again on the same
+4. `autoxide upgrade` with the new binary, then start the new servers (`--dry-run` tells whether it would stop, also while the 0.9.1
+   servers still run). If it stops, the 0.9.1 servers can start again on the same
    database: finish what the error lists there, stop them, upgrade again.
 
 | Left in 0.9 | Find it | End it on 0.9.1 | Why the upgrade does not do it for you |
@@ -281,9 +282,10 @@ and **stops, with the database unchanged**, while something of the table below e
 | A copy of a tenant left on another placement | the error | `autoxide tenant purge-copy <tenant> --placement <placement>` (database gone for good: [below](#a-copy-on-a-placement-whose-database-is-gone)) | Nothing would know about the copy any more |
 | A tenant left half-made by a failed split | the error | Erase it: `POST /api/v1/kernel/tenants/{id}/erase` | as above |
 | A sandbox | `GET /api/v1/kernel/tenants/{id}/sandboxes` | In its tenant, or as platform staff with `kernel.tenants.manage`: `DELETE /api/v1/kernel/sandboxes/{id}` | A sandbox holds mail and webhooks back; as an ordinary tenant it would send them for real |
-| A guardrail | `GET /api/v1/auth/guardrails` in each tenant with child tenants | The tenant that set it: `DELETE /api/v1/auth/guardrails/{tenant_id}` | Without it people in the child tenant can do more: someone who may decide that has to |
+| A guardrail | `GET /api/v1/auth/guardrails` in each tenant with child tenants | The tenant that set it: `DELETE /api/v1/auth/guardrails/{tenant_id}`. That tenant was merged into another one: erase it (`POST /api/v1/kernel/tenants/{id}/erase`) | Without it people in the child tenant can do more: someone who may decide that has to |
 | A tenant on a placement other than `main` | `GET /api/v1/kernel/tenants?expand=placement` | `autoxide tenant move <tenant> --to main`, then `tenant purge-copy` if a copy is left. Only an active tenant moves: resume a suspended one, move it, suspend it again; erase an abandoned one | Its data is in a database the new release does not open |
 | As above, and the tenant came from a split, or was split | the error (`share ids with`) | `tenant move … --to main` fails: a split keeps the ids of the roles in both tenants. Merge one into the other (`autoxide tenant merge <tenant> --into <other> --under-org <unit> --reason <text>`), then erase the merged one. Without merging, suspend a tenant before you erase it. They cannot stay two tenants on the new release | as above |
+| A tenant still `moving` or `maintenance` that no move, split or merge holds | the error | No command changes it. Find out why, back up, then on the main database: `UPDATE kernel_tenants SET status = 'active' WHERE slug = '<tenant>'` | The new release has no such status |
 | A plan of a tenant that leaves out a module or a feature | the error | Suspend the tenants that must not get it, then set `modules` and `features` of the plan to `["*"]`: `PATCH /api/v1/kernel/plans/{plan}` ([changelog](../CHANGELOG.md)) | Every module is on for every tenant afterwards: API keys issued earlier would work again |
 | A plan without a level that the default plan has | the error | Add the level to the plan (a number, or `null` for no limit); `PATCH` replaces the whole `limits` map | "No level" was decided by the server's configuration, which the upgrade cannot see |
 
@@ -306,6 +308,8 @@ These do not stop the upgrade, but change:
   child tenant's events to the address someone of the parent tenant chose. In each former child tenant, go through
   `GET /api/v1/webhooks` and delete those it does not want; the audit log says who created each. Links handed out before (shared files,
   a finished data export) work until they expire or are revoked.
+- **Dead-letter jobs `kernel.record_tenant_event`** (`autoxide jobs failed` on 0.9.1) are events about a tenant that never reached it; nothing
+  runs them afterwards. Retry them on 0.9.1 when the audit log of those tenants must have them.
 - **Events recorded through a delegation and not delivered before the upgrade** appear in the audit log as `support` access.
 
 #### A copy on a placement whose database is gone

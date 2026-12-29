@@ -4,7 +4,7 @@
 //!    (`kernel.database_newer`).
 //! 2. Đoán bản đang cài từ bảng phát hành nhúng (`releases.rs`), kiểm bảng tương thích (`compatibility.rs`): bản quá
 //!    cũ hay còn bước tay chưa `--confirm` thì từ chối, không đổi gì.
-//! 3. Đếm migration chờ; `--dry-run` dừng ở đây. Không có gì chờ: xong.
+//! 3. Đếm migration chờ, hỏi chúng có từ chối database này không (`Migration::refuse`); `--dry-run` dừng ở đây. Không có gì chờ: xong.
 //! 4. Sao lưu database kèm kho file (`autoxide backup`) — BÊN TRONG lệnh, trước migration đầu tiên. Không sao lưu được
 //!    thì dừng, trừ khi có `--no-backup`. `--backup recent`: không sao lưu mà đòi bản sao lưu định kỳ đủ mới. Cài mới
 //!    (chưa có migration nào) thì không có gì để sao lưu.
@@ -280,6 +280,14 @@ async fn locked(
             backups::fresh_install_warning(std::path::Path::new(backups::DIRECTORY))
     {
         add_message(&mut report, warning);
+    }
+    // Migration từ chối database này (còn việc chỉ bản cũ làm được): báo ngay, cả khi `--dry-run`, không đợi sao lưu xong.
+    if has_work && let Err(error) = context.migrator.check(context.database).await {
+        return Ok(Report {
+            outcome: Outcome::Refused,
+            message: Some(clean(&error.to_string())),
+            ..report
+        });
     }
     if arguments.dry_run {
         return Ok(report);

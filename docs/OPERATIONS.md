@@ -272,7 +272,7 @@ One server without a balancer: keep drain `0`.
 
 | Option / output | Meaning |
 | --- | --- |
-| `--dry-run` | Prints the plan, only reads; current servers keep serving |
+| `--dry-run` | Prints the plan and whether the upgrade would refuse this database, only reads; current servers keep serving |
 | `--json` `outcome` | `up_to_date`, `planned`, `done`, `failed`, `refused`; also `from`, `to`, `message` (why it refused or failed, or a warning), `pending` and `applied` (migrations), `backup`, `recent_backup` (`id`, `storage_prefix`, `finished_at`), `doctor_failed`, `rollback`, `pruned_backups` (`--keep`) |
 | exit 0 / 1 / 2 | done or nothing to do / refused or failed / invalid configuration |
 

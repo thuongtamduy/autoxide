@@ -245,3 +245,49 @@ async fn chay_lai_sau_khi_hong() {
     .await
     .unwrap();
 }
+
+/// Database còn thứ chỉ bản 0.9 xử lý được: `--dry-run` nói ngay, chạy thật từ chối trước khi sao lưu, không đổi gì và
+/// không chỉ đường quay về.
+#[tokio::test]
+async fn migration_tu_choi_thi_bao_truoc_khi_sao_luu() {
+    TestDatabase::run(async |test| {
+        let dir = scratch("left-over");
+        let setup = settings(test.url(), &dir);
+        let migrator = setup.modules.migrator().unwrap();
+        autoxide_testkit::prepare_from_template(&setup.config.database, &migrator).await;
+        let database = Database::connect(&setup.config.database).await.unwrap();
+        migrator.up(&database).await.unwrap();
+        let auth: Vec<String> =
+            migrator.names().into_iter().filter(|name| name.starts_with("auth/")).collect();
+        let first = auth.iter().position(|name| name == "auth/m0019_flat_tenants").unwrap();
+        let count = auth.len() - first;
+        migrator.down(&database, "auth", u32::try_from(count).unwrap()).await.unwrap();
+        database
+            .write()
+            .execute_unprepared(
+                "INSERT INTO auth_tenant_guardrails \
+                 (id, tenant_id, set_by_tenant_id, max_permissions, updated_by, updated_at) \
+                 SELECT id, id, id, '[]', id, created_at FROM kernel_tenants",
+            )
+            .await
+            .unwrap();
+
+        let backup = dir.join("backup");
+        for dry_run in [true, false] {
+            let backup_dir = Some(backup.clone());
+            let arguments = Arguments { dry_run, backup_dir, ..Arguments::default() };
+            let report = upgrade(test, &dir, &arguments).await;
+            assert_eq!(report.outcome, Outcome::Refused, "{report:?}");
+            let message = report.message.clone().unwrap_or_default();
+            assert!(message.contains("DELETE /api/v1/auth/guardrails/"), "{message}");
+            assert!(!message.contains("Retry later"), "{message}");
+            assert!(report.rollback.is_empty() && report.backup.is_none(), "{report:?}");
+            assert!(!backup.exists(), "không sao lưu cho lần nâng sẽ bị từ chối");
+            assert_eq!(migrator.pending(&database).await.unwrap().len(), count);
+        }
+        database.close().await.unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    })
+    .await
+    .unwrap();
+}

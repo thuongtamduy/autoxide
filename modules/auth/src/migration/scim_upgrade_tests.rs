@@ -194,10 +194,15 @@ async fn check(database: &Database, seeded: &Seeded) {
 
 /// Tính quyền thật của một người, với danh mục permission của module này cộng `more` (permission bản cũ còn có).
 fn roles(more: &[&'static str]) -> crate::role::RoleService {
-    let mut permissions = crate::permissions::all();
     // Câu mô tả không dùng tới: mượn một câu test đã có bản dịch.
-    permissions.extend(more.iter().map(|name| Permission::new(name, "Read notes.")));
-    let catalog = PermissionCatalog::new(vec![("auth", permissions)]).unwrap();
+    let of = |module: &str| {
+        let own = more.iter().filter(move |name| name.split('.').next() == Some(module));
+        own.map(|name| Permission::new(name, "Read notes.")).collect::<Vec<_>>()
+    };
+    let mut permissions = crate::permissions::all();
+    permissions.extend(of("auth"));
+    let catalog =
+        PermissionCatalog::new(vec![("auth", permissions), ("kernel", of("kernel"))]).unwrap();
     crate::role::RoleService::new(catalog, Outbox::standalone("auth", crate::events::all()))
 }
 
@@ -288,6 +293,65 @@ async fn nguoi_toan_quyen_chi_bi_cam_scim_thi_tro_thanh_toan_quyen() {
             assert!(roles(&[]).principal(&tenant, *only).await.unwrap().has_all_permissions());
             let still = roles(&[]).principal(&tenant, *more).await.unwrap();
             assert!(!still.has_all_permissions() && !still.allows("auth.roles.manage"));
+        },
+    )
+    .await
+    .unwrap();
+}
+
+/// Người bị cấm sửa gói thì sau khi nâng vẫn bị cấm sửa hạn mức (thứ thay gói) và không thành người toàn quyền, kể cả khi
+/// role còn dòng mang tên mới; lùi lại thì dòng cấm trở về tên cũ. Dòng CHO PHÉP tên cũ không thành quyền mới.
+#[tokio::test]
+async fn cam_sua_goi_thanh_cam_sua_han_muc() {
+    const PLANS: [&str; 2] = ["kernel.plans.read", "kernel.plans.manage"];
+    const LIMITS: [&str; 2] = ["kernel.limits.read", "kernel.limits.manage"];
+    TestDatabase::run_upgrade(
+        crate::module(),
+        RELEASED,
+        async |database| {
+            let kept_out = denied(database, "eve@example.com", &PLANS).await;
+            let allowed = denied(database, "bob@example.com", &["auth.roles.manage"]).await;
+            let tx = all_tenants(database).begin_write().await.unwrap();
+            let named = "(SELECT id FROM auth_role WHERE name = :name)";
+            let tenant = TenantContext::default_on(database.clone()).id().as_uuid();
+            for (role, permission) in [
+                // Còn từ lần nâng trước rồi lùi: dòng cấm phải thắng, không vướng index unique.
+                ("eve@example.com false", LIMITS[1]),
+                ("bob@example.com false", PLANS[1]),
+            ] {
+                tx.sql(&format!(
+                    "INSERT INTO auth_role_permission (tenant_id, id, role_id, permission, effect) \
+                     VALUES (:tid, :id, {named}, :permission, 'allow')"
+                ))
+                .bind("tid", tenant)
+                .bind("id", Uuid::now_v7())
+                .bind("name", role.to_owned())
+                .bind("permission", permission.to_owned())
+                .execute()
+                .await
+                .unwrap();
+            }
+            tx.commit().await.unwrap();
+            (kept_out, allowed)
+        },
+        async |database, (kept_out, _)| {
+            let tenant = TenantContext::default_on(database.clone());
+            let principal = roles(&LIMITS).principal(&tenant, *kept_out).await.unwrap();
+            assert!(!principal.has_all_permissions());
+            for name in LIMITS {
+                assert!(!principal.allows(name), "{name}");
+            }
+            let rows: Vec<(String, String)> = all_tenants(database)
+                .read()
+                .sql(
+                    "SELECT permission, effect FROM auth_role_permission \
+                     WHERE permission LIKE 'kernel.%' ORDER BY permission",
+                )
+                .all()
+                .await
+                .unwrap();
+            let expected = [(LIMITS[1], "deny"), (LIMITS[0], "deny"), (PLANS[1], "allow")];
+            assert_eq!(rows, expected.map(|(name, effect)| (name.to_owned(), effect.to_owned())));
         },
     )
     .await

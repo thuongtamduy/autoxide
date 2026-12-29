@@ -246,12 +246,15 @@ async fn a_tenant_reopened_during_its_erasure_is_not_erased_later() {
 async fn an_erasure_that_lost_its_tenant_deletes_nothing_more() {
     // Số vòng khách mở lại được đúng lúc lần xoá đang treo (có vòng nó treo khi đang giữ khoá ghi, có vòng nó đã xong).
     let tried = AtomicUsize::new(0);
-    for at in (1..=12).chain((14..=80).step_by(6)) {
+    // Vòng 0 treo ở một điểm cố định (việc của module, không giữ khoá nào) nên lúc nào cũng thử được; các vòng sau treo theo số
+    // lần chờ, chỗ nào thì tuỳ tốc độ máy.
+    for at in (0..=12).chain((14..=80).step_by(6)) {
         TestDatabase::run(async |test| {
             let store = KeyStore::new();
             let files = Arc::new(MemoryStorage::default());
             let builder = store.of(test).provide::<dyn Storage>(files.clone());
-            let app = app(builder, None).await;
+            let pause = (at == 0).then(|| Arc::new(Pause::default()));
+            let app = app(builder, pause.clone()).await;
             settle(&app).await;
             let a = tenant(&app, "a").await;
             add_item(&a, None, "before").await;
@@ -260,7 +263,12 @@ async fn an_erasure_that_lost_its_tenant_deletes_nothing_more() {
             change(&app, "a", "suspended").await.unwrap();
             let admin = app.api::<TenantAdmin>().unwrap();
             let mut erase = Box::pin(admin.erase(Actor::system(), "a", "Closed."));
-            if stall(erase.as_mut(), at).await {
+            if let Some(pause) = &pause {
+                tokio::select! {
+                    done = erase.as_mut() => panic!("the erasure did not wait: {done:?}"),
+                    () = pause.entered.notified() => {}
+                }
+            } else if stall(erase.as_mut(), at).await {
                 return;
             }
             let keys = app.api::<DataKeys>().unwrap();
@@ -272,7 +280,14 @@ async fn an_erasure_that_lost_its_tenant_deletes_nothing_more() {
                 put(&*files, &format!("{prefix}after.jpg")).await;
                 keys.tenant_key_state(a.database(), a.id()).await.ok()
             };
-            let Some(Some(key)) = unless_blocked(&app, reopened).await else { return };
+            let key = if let Some(pause) = &pause {
+                let key = reopened.await.expect("a stalled erasure lets its tenant be reopened");
+                pause.go.notify_one();
+                key
+            } else {
+                let Some(Some(key)) = unless_blocked(&app, reopened).await else { return };
+                key
+            };
             erase.await.unwrap_err();
             assert_eq!(status(&app, "a").await, "active", "{at}");
             let left = items(a.database(), a.id()).await;

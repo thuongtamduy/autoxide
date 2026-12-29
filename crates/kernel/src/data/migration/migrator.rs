@@ -246,6 +246,12 @@ impl Migrator {
         self.up_where(database, &|_, _| true).await
     }
 
+    /// Whether [`up`](Self::up) would refuse ([`Migration::refuse`]), without changing anything: for a plan shown to a
+    /// person, and before a long backup.
+    pub async fn check(&self, database: &Database) -> Result<(), MigrationError> {
+        self.refuse_early(database, &|_, _| true).await
+    }
+
     /// Like [`up`](Self::up), for a database that can be thrown away (the scratch copy of a backup being restored, a test): one of any older
     /// release is migrated in one go, and each migration runs its check ([`Migration::refuse`]) only at its own place. A
     /// refusal leaves it half-migrated.
@@ -354,9 +360,12 @@ impl Migrator {
                     next = next.name(),
                 )));
             }
-            next.refuse(database)
-                .await
-                .map_err(|error| failure(set.module, "cannot apply migrations", &error))?;
+            next.refuse(database).await.map_err(|error| {
+                // Câu chung của lỗi nội bộ ("thử lại sau") sai ở đây: chỉ nêu lý do từ chối.
+                let reason = std::error::Error::source(&error)
+                    .map_or_else(|| error.to_string(), ToString::to_string);
+                failure(set.module, "cannot apply migrations", &reason)
+            })?;
         }
         Ok(())
     }

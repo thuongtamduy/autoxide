@@ -13189,6 +13189,7 @@ export interface paths {
         200: void;
         400: OAuthErrorResponse;
         403: Problem;
+        404: OAuthErrorResponse;
         429: Problem;
         default: Problem;
       };

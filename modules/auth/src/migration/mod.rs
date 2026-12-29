@@ -21,6 +21,7 @@ mod m0018_expiry_notices;
 mod m0019_flat_tenants;
 mod m0020_deleted_accounts;
 mod m0021_drop_scim;
+mod m0022_limit_denials;
 #[cfg(test)]
 mod scim_upgrade_tests;
 #[cfg(test)]
@@ -51,5 +52,6 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(m0019_flat_tenants::Migration),
         Box::new(m0020_deleted_accounts::Migration),
         Box::new(m0021_drop_scim::Migration),
+        Box::new(m0022_limit_denials::Migration),
     ]
 }
