@@ -28,9 +28,9 @@ it): with `--all-targets` it reuses what a `--workspace` build compiled.
 ## Rules that decide most reviews
 
 1. **Both databases.** Anything that touches the database (migrations, queries, tests, CLI commands…) works on SQLite
-   and PostgreSQL; never skip a test for one. Locally run the tests you touch on SQLite; CI runs PostgreSQL (`ci.yml`
-   dispatched on your branch with `databases=all`, and the `develop` → `main` pull request), and nothing reaches `main`
-   before it is green. Run PostgreSQL locally only to debug a failure that only it shows.
+   and PostgreSQL; never skip a test for one. Locally run the tests you touch on SQLite; CI runs PostgreSQL (on
+   pull requests into `main`; maintainers can also dispatch `ci.yml` on a branch with `databases=all`), and nothing
+   reaches `main` before it is green. Run PostgreSQL locally only to debug a failure that only it shows.
 2. **Layers.** A handler only reads input, calls a service and returns an envelope; logic lives in the service layer.
    REST and MCP tools share the service.
 3. **Modules own their tables.** No reading, writing or joining another module's tables, no cross-module foreign key

@@ -20,11 +20,15 @@
     identity provider: sessions and API keys do not ask it.
   - The permissions `auth.scim.*` are taken out of roles, API keys and guardrails. An API key that held nothing else
     can do nothing now: revoke it.
-  - **Someone who holds a role with every permission (`admin`) and was denied only `auth.scim.*` becomes a full
-    administrator:** no permission is added, but nothing is denied any more, so they can give the role `admin`, act
-    on other administrators and mark emergency accounts. Before the upgrade look for roles whose
-    `denies` name `auth.scim.*` (`GET /api/v1/auth/roles`); deny their holders something else, or take the wide role
-    away, if they must not be one.
+  - **Someone who had every permission except `auth.scim.*` becomes a full administrator:** no permission is added,
+    but nothing is held back any more, so they can give the role `admin`, act on other administrators and mark
+    emergency accounts. Look for them before the upgrade and change what follows if they must not be one:
+    - a role whose `denies` name `auth.scim.*` (`GET /api/v1/auth/roles`), held together with a role that has every
+      permission: deny something else, or take the wide role away;
+    - the same denial at home, for someone who enters another tenant with every permission through a delegation or a
+      support grant: revoke that delegation or grant;
+    - a child tenant whose guardrail (`max_permissions`) lists every permission except `auth.scim.*`: its
+      administrators are full ones now; leave another permission out.
   - Plans that list the feature `auth.scim`: take it out (`PATCH /api/v1/kernel/plans/{id}`), a plan that still
     lists it is refused the next time its features are saved. Webhook endpoints that name an `auth.scim_*` event get
     no new ones: take the name out too. An OAuth client that asks for a scope `auth.scim.*` is refused: take it out
@@ -32,6 +36,7 @@
   - **Audit log:** entries SCIM made keep the actor kind `scim`, and the filter `actor_kind=scim` still finds them;
     the request log (`GET /api/v1/kernel/devtools/requests`) refuses that value now. Entries of the events
     `auth.scim_*` no longer show `before`, `after` and `details` to anyone, as for any event the server does not
-    know: export them before the upgrade if you need to look up who got a role through which group
-    (`GET /api/v1/audit/export?actor_kind=scim`, and `action=auth.scim_group_mapped` for the rules). The content
-    stays stored.
+    know: export them, in each tenant that used SCIM, once `events_pending` is 0 and before you stop the old
+    release, if you need to look up who got a role through which group: `GET /api/v1/audit/export` with
+    `actor_kind=scim` for what SCIM did, and with `action` set to `auth.scim_group_mapped`,
+    `auth.scim_group_unmapped` and `auth.scim_group_updated` for what administrators did. The content stays stored.

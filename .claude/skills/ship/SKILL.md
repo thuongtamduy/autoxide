@@ -72,7 +72,7 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
      `origin/develop` mới nhất: gộp lần lượt mọi nhánh của đợt, gỡ xung đột một lần (giữ ý của cả hai bên; xung đột
      baseline `xtask/*.txt` thì lấy bản `develop` rồi áp đúng phần giảm; xung đột hợp đồng thì hỏi điều phối),
      `cargo xtask sdk` nếu đổi API, `cargo xtask check`, `regen --check`, chạy lại test của cả đợt trên SQLite,
-     dispatch CI cả hai database trên nhánh gom, rồi `git push origin HEAD:develop` **một lần** và theo CI; CI đỏ thì
+     dispatch CI cả hai database trên nhánh gom, chờ xanh, rồi `git push origin HEAD:develop` **một lần** và theo CI; CI đỏ thì
      sửa trên nhánh gom rồi push lại. Đợt chỉ có một nhánh mà gốc vẫn là đầu `develop` thì điều phối đẩy thẳng SHA đó
      lên `develop` (fast-forward), không cần phiên gom.
 - **Phiên điều phối:** giao việc (vùng file không chồng nhau), giữ PR lô vào `main`, sửa khi CI đỏ, lưu trữ phiên
@@ -108,7 +108,7 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
      (`gh api -X PUT repos/<owner>/<repo>/pulls/<số>/ccr/auto_merge -f merge_method=merge`) rồi làm tiếp, không ngồi chờ
      CI. `main` bắt check `ci-ok` xanh nên GitHub chỉ gộp khi CI xanh.
   4. Gộp xong thì đưa nhánh lô vào danh sách nhánh chủ dự án xoá.
-  Lỗi chỉ-Postgres lộ ở PR lô, nên chốt lô 1–2 lần mỗi ngày hay sau một cụm việc lớn. Lô đỏ
+  PR lô kiểm lại PostgreSQL trên bản đã gộp, nên chốt lô 1–2 lần mỗi ngày hay sau một cụm việc lớn. Lô đỏ
   không chặn phiên khác: các đợt vẫn gộp vào `develop` như thường, chỉ sửa lỗi của đợt đó rồi đưa lên nhánh lô
   (chủ dự án).
 - **CI ba mức** (chủ dự án, 10/12/2026; `scripts/ci-full-run.sh`):

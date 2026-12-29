@@ -11,5 +11,6 @@ use reqwest as _;
 use rustls as _;
 use simd_adler32 as _;
 use subtle as _;
+use thiserror as _;
 use tokio_rustls as _;
 use tracing_subscriber as _;

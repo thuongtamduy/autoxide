@@ -12,12 +12,12 @@ Otherwise delete this section and say why in one line. -->
 - Needs independent review? <!-- yes / no (why not) -->
 - Result: <!-- passed / blocking defects remain / not reviewed yet -->
 - Blocking defects found, fixed and re-reviewed: <!-- list, or "none" -->
-- Deferred (non-blocking): <!-- list with links, or "none" -->
+- Deferred (non-blocking): <!-- how many, or "none"; never list open defects in a public pull request -->
 
 ## Checklist
 
 - [ ] `./gate.sh --quick` is green (CI runs PostgreSQL; the full `./gate.sh` is for releases)
-- [ ] New code has tests that run on both databases (run yours on PostgreSQL locally while working)
+- [ ] New code has tests that run on both databases (locally on SQLite; CI runs PostgreSQL)
 - [ ] `README.md` and `README.vi.md` changed together (or neither)
 - [ ] User-visible change has a `changelog.d/<name>.<section>.md` fragment (`CHANGELOG.md` untouched)
 - [ ] API or setting changed: `cargo xtask regen` run

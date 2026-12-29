@@ -39,7 +39,7 @@ mod tests {
     // Mỗi thứ lớp ngoài gắn mà lời gọi bên trong cần: mất một cái thì lệnh trong lô đồng bộ tra sai khách (host sau
     // proxy), mất quyết định về origin, không báo sandbox hay tự chờ chỗ chính lô đang giữ.
     #[test]
-    fn giu_du_phan_loi_goi_ben_trong_can_va_bo_phan_con_lai() {
+    fn giu_phan_cua_lop_ngoai_va_bo_thu_khong_khai() {
         #[derive(Clone)]
         struct Unlisted;
 
@@ -55,6 +55,7 @@ mod tests {
         outer.insert(SandboxSlot::default());
         outer.insert(crate::http::detached::SlotHeld);
         outer.insert(axum::extract::ConnectInfo(address));
+        outer.insert(ClientIp(Some(address.ip())));
         outer.insert(Unlisted);
 
         let kept = kept_extensions(&outer);
@@ -67,6 +68,6 @@ mod tests {
         let connection = kept.get::<axum::extract::ConnectInfo<std::net::SocketAddr>>();
         assert_eq!(connection.unwrap().0, address);
         assert!(kept.get::<Unlisted>().is_none());
-        assert!(kept.get::<ClientIp>().is_none());
+        assert_eq!(kept.get::<ClientIp>().unwrap().0, Some(address.ip()));
     }
 }

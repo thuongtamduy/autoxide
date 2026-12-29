@@ -1500,7 +1500,7 @@ module in `examples/external-module/bookmarks` tests with the stable contract on
 
 ## What a module can cover
 
-MCP is required: `cargo autoxide check` refuses an endpoint without its tool. The other areas are optional: add one
+MCP is required: what an endpoint does has a tool with the same permission (rule `mcp-parity`). The other areas are optional: add one
 when the people who use the module need it.
 
 | Area | Covered when | Extension point |
@@ -1525,7 +1525,7 @@ which must not break the main operation.
 - [ ] Every handler and tool requires a declared permission; units: `ScopedPermission`, `principal.scope`,
       `require_write_at` in the transaction
 - [ ] Logic only in the service; each write records its event in the same transaction
-- [ ] Every route documented (summary, permission, every response); MCP tools for what agents should do
+- [ ] Every route documented (summary, permission, every response)
 - [ ] Error codes prefixed and translated
 - [ ] Personal data exported, deleted on `USER_DELETED`, also when dormant; data about people without an account through
       `SubjectData`
