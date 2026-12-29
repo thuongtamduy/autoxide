@@ -244,6 +244,40 @@ fn chu_the_cua_minh_gom_role_va_nut_ca_khi_chua_hieu_luc() {
     assert!(admin.is_own_subject(&ShareSubject::Org(root_of(tenant(7)))));
 }
 
+// Giới hạn chia sẻ theo một người khác: chỉ role cả hai có, hạn sớm hơn, và "của mình" là hợp của hai bên.
+#[test]
+fn chia_se_sau_khi_gioi_han_theo_phan_chat_hon() {
+    let role = |n: u128| Uuid::from_u128(20 + n);
+    let soon = crate::time::Timestamp::now() + Duration::from_hours(1);
+    let later = soon + Duration::from_hours(1);
+    let temporary = |held: [u128; 2], until, own: [u128; 2]| {
+        holding(&[(SCOPED_READ, unit(1), Scope::Unit)])
+            .with_roles(held.map(role))
+            .with_temporary_access(
+                Some(until),
+                false,
+                own.map(role),
+                own.map(|n| unit(n).as_uuid()),
+            )
+    };
+    let mut both = temporary([1, 2], later, [3, 4]);
+    assert!(!both.keeps_shares_of(&temporary([1, 5], later, [3, 4])));
+    both.narrow_sharing_to(&temporary([1, 5], soon, [4, 6]));
+    assert_eq!(both.roles(), [role(1)]);
+    assert_eq!(both.self_share(), SelfShare::Until(soon));
+    for own in [3, 4, 6] {
+        assert!(both.is_own_subject(&ShareSubject::Role(role(own))), "{own}");
+        assert!(both.is_own_subject(&ShareSubject::Org(unit(own))), "{own}");
+    }
+    assert!(!both.is_own_subject(&ShareSubject::Role(role(7))));
+    // Key chỉ bản ghi đã chọn không giữ mọi chia sẻ của người không bị rào.
+    let plain = holding(&[(SCOPED_READ, unit(1), Scope::Unit)]).with_roles([role(1)]);
+    let selected =
+        plain.clone().via_api_key(user()).with_record_fence([SCOPED_READ.name().to_owned()]);
+    assert!(plain.keeps_shares_of(&plain.clone()));
+    assert!(!selected.keeps_shares_of(&plain));
+}
+
 #[test]
 fn xac_nhan_lai_bao_so_phut_cua_cua_so() {
     const DROP: Permission =

@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
-use super::{Grant, Grants, OrgTarget, Permission, Principal, Scope, org_out_of_scope};
+use super::{Grant, Grants, OrgTarget, Permission, Principal, Scope, org_out_of_scope, who_lacks};
 use crate::error::Error;
 use crate::tenancy::{OrgId, OrgTree, TenantId, root_of};
 
@@ -281,6 +281,13 @@ impl Principal {
         })
     }
 
+    /// [`reach`](Self::reach) for a list: the refusal when there is no grant, or the permission needs a recent sign-in.
+    pub(super) fn reach_or_refuse(&self, permission: &Permission) -> Result<Reach, Error> {
+        let reach = self.reach(permission).ok_or_else(|| self.refuse(permission))?;
+        self.fresh_for(permission)?;
+        Ok(reach)
+    }
+
     /// The single decision function for READING one record: whether the caller may use `permission` on `target`.
     /// [`require_at`](Self::require_at) turns the result into an error; lists use
     /// [`scope`](Self::scope), generated from the same rule. A write narrows depth `own` further
@@ -338,8 +345,7 @@ impl Principal {
         org: Expr,
         owner: Option<Expr>,
     ) -> Result<Condition, Error> {
-        let reach = self.reach(permission).ok_or_else(|| self.refuse(permission))?;
-        self.fresh_for(permission)?;
+        let reach = self.ask(|who| who.reach_or_refuse(permission))?;
         if self.fenced_out(permission) {
             // Nhóm "một trong" rỗng: không dòng nào khớp.
             return Ok(Condition::any());
@@ -361,8 +367,7 @@ impl Principal {
         U: crate::db::DbValue,
     {
         let permission = permission.as_ref();
-        let reach = self.reach(permission).ok_or_else(|| self.refuse(permission))?;
-        self.fresh_for(permission)?;
+        let reach = self.ask(|who| who.reach_or_refuse(permission))?;
         if self.fenced_out(permission) {
             return Ok(crate::db::Cond::any());
         }
@@ -427,6 +432,21 @@ impl Principal {
         target: OrgTarget,
         purpose: Purpose,
     ) -> Result<(), Error> {
+        let Err(refused) = self.require_alone(db, permission, target, purpose).await else {
+            return Ok(());
+        };
+        let Some(alone) = self.alone() else { return Err(refused) };
+        Err(who_lacks(refused, alone.require_alone(db, permission, target, purpose).await))
+    }
+
+    // `require_for` cho riêng principal này, không hỏi ai đứng sau nó.
+    async fn require_alone<D: crate::db::Executor>(
+        &self,
+        db: &D,
+        permission: &Permission,
+        target: OrgTarget,
+        purpose: Purpose,
+    ) -> Result<(), Error> {
         match self.decide(db, permission, target, purpose).await? {
             Decision::Allow => Ok(()),
             Decision::Missing => Err(self.refuse(permission)),
@@ -444,12 +464,14 @@ impl Principal {
         permission: &P,
     ) -> Result<(), Error> {
         let permission = permission.as_ref();
-        self.require(permission)?;
-        if self.holds_at_root(permission.name()) {
-            Ok(())
-        } else {
-            Err(org_out_of_scope(root_of(self.tenant_id()), permission))
-        }
+        self.ask(|who| {
+            who.require(permission)?;
+            if who.holds_at_root(permission.name()) {
+                Ok(())
+            } else {
+                Err(org_out_of_scope(root_of(who.tenant_id()), permission))
+            }
+        })
     }
 
     /// Whether [`require_at_root`](Self::require_at_root) lets the caller pass for `permission`.

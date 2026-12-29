@@ -295,7 +295,13 @@ async fn duong_dan_dai_hon_cot_summary_van_ghi_duoc() {
         assert_eq!(asked.status_code(), StatusCode::ACCEPTED, "{}", asked.json());
         let summary = asked.json()["data"]["summary"].as_str().unwrap().to_owned();
         assert_eq!(summary.chars().count(), 600);
-        assert!(summary.starts_with("DELETE /api/v1/kernel/domains/aaa"));
+        assert!(
+            summary.starts_with("DELETE /api/v1/kernel/domains/aaa") && summary.ends_with("a…")
+        );
+        // Người duyệt vẫn thấy đủ đường dẫn.
+        let shown = asked.json()["data"]["details"]["fields"][0].clone();
+        assert_eq!(shown["name"], "@path");
+        assert_eq!(shown["value"], json!(path).to_string());
         let again = app.delete(&path).token("robot").send().await.unwrap();
         assert_eq!(again.json()["data"]["id"], asked.json()["data"]["id"]);
     })

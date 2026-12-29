@@ -19,17 +19,21 @@
   every check it makes as it runs (what a role it gives holds, a second permission, a record shared with one of them, "someone
   of this tenant") is asked of them too. It also runs with no permission, role or shared record the agent did not have when it
   asked, and stays inside the unit its API key was bound to then. When the agent holds now what falls outside, the answer is
-  403 `kernel.approval_too_narrow` and nothing is done. A 403 of an approved command is not kept for its
-  `Idempotency-Key`: the agent asks again with the same one.
+  403 `kernel.approval_too_narrow` and nothing is done; what the agent itself lacks keeps its own error, whoever approved. A
+  403 or 404 of an approved command is not kept for its `Idempotency-Key`: the agent asks again with the same one.
+- A command that needs no permission of its own (`POST /api/v1/kernel/shares`, `DELETE /api/v1/kernel/exports/{id}`,
+  `PUT /api/v1/privacy/me/consents/{purpose_id}`), approved by the agent's owner, runs with no more than the owner could do when
+  they approved it, like every other command.
+- `POST /api/v1/auth/support-grants` sent by an AI agent answers 403 `kernel.approval_too_narrow` when only the approver lacks what
+  the role holds; 422 (`exceeds_own`) stays the answer when the agent lacks it.
 - Inviting people and setting a tenant's guardrail for a child tenant are approved by someone
   of that tenant. A file is handled by an agent when its owner approved, or someone who may handle it with
   `files.manage`.
 - `invited_by` of an invitation an AI agent sent is the person who approved it: their permissions count again when it is
   accepted.
 - `Principal::behind`, `each_behind` and `refusal_about` (feature `unstable`): ask a rule that is not a permission of the
-  agent and of the person who approved its command. `BEYOND_CALLER`: the reason of a 403 that means "you hold less than
-  this needs" and names no permission; `auth.role_beyond_you` and `auth.target_has_more_permissions` carry it
-  (`reason`: `beyond_caller`).
+  agent and of the person who approved its command. `Principal::ask`, `Principal::alone` and `who_lacks`: a rule about how
+  much the caller holds answers for whoever lacks it.
 - The rules of module `auth` about one's own account (lasting roles from a temporary one, its activation rule, memberships with
   conditions, support access for oneself) also count the person who approved the agent's command.
 - A request of platform staff to enter a tenant (`auth.support_access`): someone who holds

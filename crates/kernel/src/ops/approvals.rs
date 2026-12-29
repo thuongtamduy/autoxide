@@ -132,8 +132,8 @@ impl crate::event::Event for ApprovalDecided {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Pending(pub(crate) Uuid);
 
-/// Marker on a refusal of the gate itself, or a 403 of an approved command: it did nothing, and the same request may well be
-/// accepted later (the approval was still waiting; someone else approves). The idempotency layer does not keep it.
+/// Marker on a refusal of the gate itself, or a 403 or 404 of an approved command: it did nothing, and the same request may well
+/// be accepted later (the approval was still waiting; someone else approves). The idempotency layer does not keep it.
 #[derive(Debug, Clone, Copy)]
 struct Refused;
 
@@ -480,20 +480,13 @@ async fn checked(
         // duyệt thì lần gửi lại không rộng hơn, và thứ người duyệt không tự làm được thì handler từ chối. Handler đọc
         // `Principal` đã xác thực từ extension của request.
         // Người duyệt đã xác nhận lại lúc duyệt (`decide`): việc đòi xác nhận riêng trong service không chặn key của agent.
-        let agent = principal.clone();
         let bounded =
             within_approved(&tenant, principal, &requester, approver, approval, catalog).await?;
-        parts.extensions.insert(crate::tenancy::request::Authenticated(bounded.clone()));
-        let response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
-        if response.status() == StatusCode::FORBIDDEN {
-            // Lượt duyệt đã dùng, và người khác duyệt thì có thể được: không giữ câu này theo `Idempotency-Key`, để agent xin lại
-            // cùng key thì thành một yêu cầu mới.
-            let refused = response.extensions().get::<Arc<Error>>().map(Arc::as_ref);
-            let mut response =
-                match refused.and_then(|refused| too_narrow(refused, &agent, &bounded)) {
-                    Some(error) => error.into_response(),
-                    None => response,
-                };
+        parts.extensions.insert(crate::tenancy::request::Authenticated(bounded));
+        let mut response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
+        // Bị từ chối vì quyền (404: có bản ghi, nhưng ngoài tầm của một trong hai người): lượt duyệt đã dùng, và người khác
+        // duyệt thì có thể được, nên không giữ câu này theo `Idempotency-Key` — xin lại cùng key thành một yêu cầu mới.
+        if matches!(response.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND) {
             response.extensions_mut().insert(Refused);
             return Ok(response);
         }
@@ -523,45 +516,27 @@ async fn checked(
     Ok(response)
 }
 
-/// Why the approved command was refused with 403 `refused`: `Some` when the refusal asks for something `agent` holds now and
-/// `bounded` (what the command ran as) does not, i.e. the agent had it not when it asked, or the approver does not have it.
-//
-// Agent tự nó thiếu permission đó, hay lời từ chối không phải về quyền (bản ghi khoá, ngoài giờ…), thì câu của handler đúng rồi:
-// xin người khác duyệt cũng không chạy được.
-fn too_narrow(refused: &Error, agent: &Principal, bounded: &Principal) -> Option<Error> {
-    if crate::http::idempotency::is_retryable(refused) {
-        return None;
-    }
-    let mut names = crate::access::named_permissions(refused).peekable();
-    let lost = if names.peek().is_some() {
-        names.any(|name| !bounded.keeps_permission_of(agent, name))
-    } else {
-        refused.reason() == Some(crate::access::BEYOND_CALLER) && !bounded.keeps_grants_of(agent)
-    };
-    lost.then(|| crate::access::approval_too_narrow(refused.code()))
-}
-
-/// `principal` (the agent resending an approved command) narrowed to what it could do when it asked (`requester`, see
+/// `now` (the agent resending an approved command) narrowed to what it could do when it asked (`requester`, see
 /// [`requester_snapshot`]; empty for a request recorded before that was kept), then also to what `approver` may do.
 async fn within_approved(
     tenant: &TenantContext,
-    mut principal: Principal,
+    now: Principal,
     requester: &str,
-    approver: Approver,
+    approver: Principal,
     approval: crate::access::CommandApproval,
     catalog: Option<&crate::access::PermissionCatalog>,
 ) -> Result<Principal, Error> {
     // Lệnh sắp chạy trong phần chung này: cây tổ chức đọc bản vừa commit (đơn vị vừa chuyển nhánh).
     let latest = tenant.reading_latest();
+    let mut agent = now.clone();
     if !requester.is_empty() {
         let asked: crate::access::PrincipalSnapshot =
             serde_json::from_str(requester).map_err(Error::internal)?;
-        principal = common(&latest, principal, &asked.restore(), catalog).await?;
+        agent = common(&latest, agent, &asked.restore(), catalog).await?;
     }
-    Ok(match approver {
-        Approver::Owner => principal.approved_by_person(approval),
-        Approver::Person(approver) => common(&latest, principal.clone(), &approver, catalog)
-            .await?
-            .approved_between(approval, principal, *approver),
-    })
+    let both = common(&latest, agent.clone(), &approver, catalog).await?;
+    Ok(both.approved_between(approval, now, agent, approver))
 }
+
+#[cfg(test)]
+mod rules_tests;

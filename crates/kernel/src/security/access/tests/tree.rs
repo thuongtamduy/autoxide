@@ -4,6 +4,7 @@
 //
 // Cây của khách mặc định: gốc R; A dưới R; A1 dưới A; B dưới R.
 
+use super::super::decision::Purpose;
 use super::super::*;
 use crate::config::{Config, ConfigReader, ConfigSource};
 use crate::database::Database;
@@ -266,6 +267,78 @@ async fn own_ghi_ban_ghi_chia_se_duoc() {
     .unwrap();
 }
 
+// Key gắn một nhánh, giới hạn theo người cũng gắn một nhánh: rào hẹp hơn của hai bên; hai nhánh rời nhau thì không còn gì.
+#[tokio::test]
+async fn gioi_han_giu_rao_hep_hon() {
+    TestDatabase::run(async |test| {
+        let tree = tree(test).await;
+        let catalog = PermissionCatalog::new(vec![("notes", vec![READ, WRITE])]).unwrap();
+        let wide = holding(&[(READ, tree.a, Scope::Subtree), (READ, tree.b, Scope::Subtree)]);
+        let fenced = |fence: Option<OrgId>| match fence {
+            Some(unit) => wide.clone().via_api_key(user()).with_fence(unit),
+            None => wide.clone(),
+        };
+        let (a, a1, b) = (Some(tree.a), Some(tree.a1), Some(tree.b));
+        for (own, limit, kept) in [
+            (None, a, a),
+            (a, None, a),
+            (a, a, a),
+            (a, a1, a1),
+            (a1, a, a1),
+            (a, b, None),
+            (a1, b, None),
+        ] {
+            let both = fenced(own).bounded_by(&tree.tenant, &fenced(limit), &catalog).await;
+            let both = both.unwrap();
+            assert_eq!(both.allows(READ.name()), kept.is_some(), "{own:?} {limit:?}");
+            if kept.is_some() {
+                assert_eq!(both.fence(), kept, "{own:?} {limit:?}");
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+// Đọc cả trang một lần trả lời y hệt hỏi từng bản ghi, với mọi độ sâu, rào và loại bản ghi (có chủ, chủ trống, không có chủ).
+#[tokio::test]
+async fn ca_trang_tra_loi_nhu_tung_ban_ghi() {
+    TestDatabase::run(async |test| {
+        let tree = tree(test).await;
+        let db = crate::db::Raw::of(tree.tenant.database().read());
+        let units = [tree.a, tree.a1, tree.b, org()];
+        let targets: Vec<OrgTarget> = units
+            .into_iter()
+            .flat_map(|unit| {
+                [
+                    OrgTarget::unowned(unit),
+                    OrgTarget::owned(unit, None),
+                    OrgTarget::owned(unit, Some(user())),
+                    OrgTarget::owned(unit, Some(Uuid::from_u128(2))),
+                ]
+            })
+            .collect();
+        for scope in [Scope::Own, Scope::Unit, Scope::Subtree, Scope::Tenant] {
+            for fence in [None, Some(tree.a), Some(tree.a1), Some(tree.b)] {
+                let mut caller = holding(&[(READ, tree.a, scope)]);
+                if let Some(unit) = fence {
+                    caller = caller.via_api_key(user()).with_fence(unit);
+                }
+                // `Reach` nhớ đơn vị đã tra: mỗi cách hỏi một bản riêng.
+                let page = caller.reach(&READ).unwrap();
+                let page = page.covers_read_many(&db, &targets).await.unwrap();
+                for (target, listed) in targets.iter().zip(page) {
+                    let one = caller.reach(&READ).unwrap();
+                    let one = one.covers(&db, *target, Purpose::Read).await.unwrap();
+                    assert_eq!(listed, one, "{scope:?} {fence:?} {target:?}");
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn gioi_han_theo_ban_chup_voi_nhanh() {
     TestDatabase::run(async |test| {
@@ -282,6 +355,20 @@ async fn gioi_han_theo_ban_chup_voi_nhanh() {
         assert!(!dropped.allows(READ.name()));
         let dropped = outside.bounded_by(&tree.tenant, &branch, &catalog).await.unwrap();
         assert!(!dropped.allows(READ.name()));
+        // Cùng một người, nay có cả nhánh gốc: "bản ghi của mình" lúc chụp vẫn giữ, theo cả hai chiều; của người khác thì không.
+        let root = holding(&[(READ, root_of(DEFAULT_TENANT), Scope::Subtree)]);
+        let own = holding(&[(READ, tree.a, Scope::Own)]);
+        let mine = vec![Grant::new(tree.a, Scope::Own)];
+        let kept = root.clone().bounded_by(&tree.tenant, &own, &catalog).await.unwrap();
+        assert_eq!(kept.grant_map().unwrap()[READ.name()], mine);
+        let kept = own.clone().bounded_by(&tree.tenant, &root, &catalog).await.unwrap();
+        assert_eq!(kept.grant_map().unwrap()[READ.name()], mine);
+        let theirs = Principal::with_grants(
+            Uuid::from_u128(2),
+            [(READ.name().to_owned(), Grant::new(tree.a, Scope::Own))],
+        );
+        let kept = root.bounded_by(&tree.tenant, &theirs, &catalog).await.unwrap();
+        assert!(!kept.allows(READ.name()));
         // Nhánh lồng nhau: giữ nhánh hẹp hơn.
         let deeper = holding(&[(READ, tree.a1, Scope::Subtree)]);
         let kept = branch.bounded_by(&tree.tenant, &deeper, &catalog).await.unwrap();

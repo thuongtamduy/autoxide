@@ -160,3 +160,47 @@ async fn pham_vi_rong_them_giua_luc_chay() {
     .await
     .unwrap();
 }
+
+/// Agent xoá bản xuất của người khác: chủ agent tự duyệt thì họ cũng phải quản lý được các bản xuất từ lúc duyệt; chính agent
+/// không thấy bản xuất thì trả lời như với mọi người gọi.
+#[tokio::test]
+async fn agent_xoa_ban_xuat_cua_nguoi_khac() {
+    const ALL: [&str; 2] = ["lab.read", "kernel.exports.manage"];
+    TestDatabase::run(async |test| {
+        let bench = bench(test).await;
+        let users = bench.app.users().clone();
+        let delete = async |id: &str, approval: Option<&str>| {
+            let mut request =
+                bench.app.request(Method::DELETE, &format!("{BASE}/{id}")).token("robot");
+            if let Some(approval) = approval {
+                request = request.header("autoxide-approval", approval);
+            }
+            let answer = request.send().await.unwrap();
+            let body = serde_json::from_str::<Value>(&answer.text()).unwrap_or_default();
+            (answer.status_code(), body)
+        };
+        for (agent, owner, code) in [
+            (&ALL[..], &["lab.read"][..], "kernel.approval_too_narrow"),
+            (&["lab.read"][..], &["lab.read"][..], "export_not_found"),
+            (&ALL[..], &ALL[..], ""),
+        ] {
+            let export = bench.create("bob").await.1;
+            let id = export["data"]["id"].as_str().unwrap();
+            let robot = person(ADA, agent).via_api_key(Uuid::from_u128(9));
+            users.set("robot", robot.with_actor_kind(ActorKind::Agent));
+            users.set("ada", person(ADA, owner));
+            let (status, asked) = delete(id, None).await;
+            assert_eq!(status, StatusCode::ACCEPTED, "{asked}");
+            let approval = asked["data"]["id"].as_str().unwrap();
+            let approve = format!("/api/v1/kernel/approvals/{approval}/approve");
+            let decided = bench.app.post(&approve).token("ada").send().await.unwrap();
+            assert_eq!(decided.status_code(), StatusCode::OK, "{}", decided.text());
+            let (_, ran) = delete(id, Some(approval)).await;
+            assert_eq!(ran["code"].as_str().unwrap_or_default(), code, "{ran}");
+            let left = bench.send(Method::GET, "boss", &format!("/{id}")).await.0;
+            assert_eq!(left == StatusCode::NOT_FOUND, code.is_empty());
+        }
+    })
+    .await
+    .unwrap();
+}

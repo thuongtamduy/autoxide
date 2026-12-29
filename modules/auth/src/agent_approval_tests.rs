@@ -3,6 +3,7 @@
 
 mod home_account;
 mod own_account;
+mod who_lacks;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{OrgId, OrgTree};
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;

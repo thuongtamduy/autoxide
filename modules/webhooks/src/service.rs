@@ -4,7 +4,6 @@
 use autoxide_kernel::time::Timestamp;
 use std::collections::{BTreeMap, HashMap};
 
-use autoxide_kernel::access::Decision;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Col, Executor, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
@@ -687,13 +686,8 @@ async fn visible<D: Executor>(
     org: Option<Uuid>,
     hidden: impl FnOnce() -> Error,
 ) -> Result<(), Error> {
-    match principal.check(db, &WEBHOOKS_MANAGE, scope::target(tenant, org)).await? {
-        Decision::Allow => Ok(()),
-        Decision::Missing => {
-            Err(principal.may_attempt(&WEBHOOKS_MANAGE).err().unwrap_or_else(hidden))
-        }
-        _ => Err(hidden()),
-    }
+    let seen = principal.require_at(db, &WEBHOOKS_MANAGE, scope::target(tenant, org)).await;
+    seen.map_err(|error| if error.code() == "org_out_of_scope" { hidden() } else { error })
 }
 
 /// `scheme://host[:port]` của `url`, bỏ đường dẫn, query, thông tin đăng nhập.

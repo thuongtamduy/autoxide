@@ -415,15 +415,14 @@ impl ExportService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<ExportRunRow, Error> {
-        tenant
-            .db()
-            .read_latest()
-            .find::<ExportRunRow>()
-            .filter(ExportRunRow::ID.eq(id))
-            .one()
-            .await?
-            .filter(|row| row.created_by == principal.user_id() || principal.has(&EXPORTS_MANAGE))
-            .ok_or_else(|| export_not_found(id))
+        let latest = tenant.db().read_latest();
+        let row = latest.find::<ExportRunRow>().filter(ExportRunRow::ID.eq(id)).one().await?;
+        let row = row.ok_or_else(|| export_not_found(id))?;
+        principal.ask(|who| {
+            let sees = row.created_by == who.user_id() || who.has(&EXPORTS_MANAGE);
+            if sees { Ok(()) } else { Err(export_not_found(id)) }
+        })?;
+        Ok(row)
     }
 
     pub(crate) async fn get(

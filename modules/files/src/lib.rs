@@ -361,6 +361,9 @@ impl Module for FilesModule {
 }
 
 #[cfg(test)]
+mod agent_tests;
+
+#[cfg(test)]
 mod list_tests;
 
 #[cfg(test)]

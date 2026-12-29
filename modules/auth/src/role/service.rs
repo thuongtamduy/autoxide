@@ -2,6 +2,7 @@
 //! của một người dùng.
 
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::access::who_lacks;
 use std::collections::{BTreeSet, HashMap};
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
@@ -292,7 +293,7 @@ impl RoleService {
     }
 
     /// Như `update` (đường chỉ có trong test), do `principal` làm (REST, MCP): không thêm, nới hay mở cấm permission mà
-    /// chính họ không có (PT-9, [`grants::rules_beyond`]).
+    /// chính họ không có (PT-9, [`grants::rules_within`]).
     pub(crate) async fn update_as(
         &self,
         tenant: &TenantContext,
@@ -347,18 +348,14 @@ impl RoleService {
         if let Some(authority) = authority
             && current.requires_mfa
             && !requires_mfa
-            && !grantable(
-                &transaction,
-                tenant,
-                &self.catalog,
-                authority,
-                (root_of(tenant.id()).as_uuid(), id),
-                true,
-            )
-            .await?
         {
-            transaction.rollback().await?;
-            return Err(role_beyond_you(root_of(tenant.id()).as_uuid(), id));
+            let give = [(root_of(tenant.id()).as_uuid(), id)];
+            if let Err(error) =
+                require_grantable(&transaction, tenant, &self.catalog, authority, &give, &[]).await
+            {
+                transaction.rollback().await?;
+                return Err(error);
+            }
         }
         if let Some(authority) = authority
             && let Some(holder) =
@@ -373,13 +370,15 @@ impl RoleService {
             let held = rules.remove(&id).unwrap_or_default();
             let unrailed =
                 grants::unrailed_of(&transaction, tenant, &self.catalog, authority).await?;
-            let covering = grants::Covering::new(authority, unrailed.as_ref());
-            if let Some(permission) =
-                grants::rules_beyond(covering, root_of(tenant.id()), &held, &permissions)
-            {
+            let within = |covering: grants::Covering<'_>| {
+                grants::rules_within(covering, root_of(tenant.id()), &held, &permissions)
+            };
+            if let Err(refused) = within(grants::Covering::new(authority, unrailed.as_ref())) {
                 transaction.rollback().await?;
-                tracing::warn!(role_id = %id, permission, "role change beyond the editor refused");
-                return Err(grants::permission_beyond_you(&permission));
+                tracing::warn!(role_id = %id, "role change beyond the editor refused");
+                // Agent chỉ có API key hay grant OAuth nên không có phần "quyền lâu dài chưa qua rào" (`unrailed_of`).
+                let Some(alone) = authority.alone() else { return Err(refused) };
+                return Err(who_lacks(refused, within(grants::Covering::of(alone))));
             }
             let loosens_mfa = current.requires_mfa && !requires_mfa;
             if let Err(error) = self

@@ -310,11 +310,11 @@ pub(crate) fn self_loosens(
     })
 }
 
-/// Một trong `users` có membership giới hạn (điều kiện, role đủ điều kiện) VÀ đang giữ role `role_id`: người
+/// Người đầu tiên trong `users` có membership giới hạn (điều kiện, role đủ điều kiện) VÀ đang giữ role `role_id`: người
 /// đó không sửa role này — nới nó là giữ lại quyền của lần kích hoạt có hạn sau khi hết hạn, hay ra ngoài điều kiện.
 pub(crate) async fn restricted_holder<H: Handle<Access = InTenant>>(
     connection: &H,
-    users: &std::collections::BTreeSet<Uuid>,
+    users: &[Uuid],
     role_id: Uuid,
 ) -> Result<Option<Uuid>, Error> {
     for user_id in users {

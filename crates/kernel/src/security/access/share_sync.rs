@@ -25,8 +25,7 @@ impl Principal {
         org: Expr,
         owner: Option<Expr>,
     ) -> Result<Condition, Error> {
-        let reach = self.reach(permission).ok_or_else(|| self.refuse(permission))?;
-        self.fresh_for(permission)?;
+        let reach = self.ask(|who| who.reach_or_refuse(permission))?;
         let relations = kind.relations_giving(permission);
         let now = Timestamp::now();
         // Câu con đọc `kernel_shares` của đúng khách (cùng database với bảng của module).

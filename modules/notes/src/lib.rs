@@ -24,6 +24,8 @@ mod service;
 mod tools;
 
 #[cfg(test)]
+mod agent_tests;
+#[cfg(test)]
 mod branch_tests;
 #[cfg(test)]
 mod content_tests;

@@ -197,8 +197,11 @@ impl TenantSandboxes {
             .await?
             .ok_or_else(|| sandbox_not_found(id))?;
         let mine = row.sandbox_of == Some(tenant.id().as_uuid());
-        let staff = require_platform(principal).is_ok() && principal.has(&TENANTS_MANAGE);
-        if mine || staff { Ok(row) } else { Err(sandbox_not_found(id)) }
+        principal.ask(|who| {
+            let staff = require_platform(who).is_ok() && who.has(&TENANTS_MANAGE);
+            if mine || staff { Ok(()) } else { Err(sandbox_not_found(id)) }
+        })?;
+        Ok(row)
     }
 
     /// A page of (not deleted) sandboxes of tenant `source_id`, newest first.

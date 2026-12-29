@@ -1,6 +1,6 @@
-- A command an AI agent sends is checked against the tenant's plan before its approval: a command the plan refuses
-  (`module_not_enabled`, `tenant_read_only`, `quota_exhausted`) no longer uses an approval up nor asks a person. MCP
-  tools check in the same order.
+- A command an AI agent sends is checked against the tenant's state and limits before its approval: a command they refuse
+  (`tenant_read_only`, `quota_exhausted`) no longer uses an approval up nor asks a person. MCP tools check in the same
+  order.
 - A byte that is not ASCII in `X-Forwarded-For`, `Forwarded` or `X-Forwarded-Host` no longer hides the part the trusted
   proxy added to the same line: rate limits and the request log keep the client's own address.
 - A `,` or `;` inside a quoted value of `Forwarded` no longer starts a new element, and an empty `for=` written by the
