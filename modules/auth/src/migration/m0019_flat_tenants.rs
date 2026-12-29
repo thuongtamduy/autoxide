@@ -101,7 +101,7 @@ impl DataStep for GuardrailsLeft {
             .map(|(limited, setter)| {
                 format!(
                     "tenant `{setter}` limits tenant `{limited}` (`DELETE /api/v1/auth/guardrails/{limited}`, called \
-                     with an account of tenant `{setter}`)"
+                     with an account of tenant `{setter}`; if that tenant is suspended, make it active for this)"
                 )
             })
             .collect();

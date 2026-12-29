@@ -302,14 +302,25 @@ impl Migrator {
                 continue;
             }
             let applied = applied_names(set, database.fresh_connection()).await?;
-            // Chỉ migration chưa áp đầu tiên: các migration trước nó đã áp nên bảng đúng như phần kiểm mong đợi.
-            let Some(next) = set
-                .entries()
-                .into_iter()
-                .find(|entry| !applied.contains(entry.name()) && wanted(set.module, entry.name()))
-            else {
-                continue;
-            };
+            // Phần kiểm chỉ chạy được khi mọi migration trước nó đã áp: bảng đúng như nó mong đợi.
+            let mut pending = set.entries().into_iter().filter(|entry| {
+                !applied.contains(entry.name()) && wanted(set.module, entry.name())
+            });
+            let Some(next) = pending.next() else { continue };
+            // Database mới tinh không có gì để kiểm. Database của bản cũ hơn bản ngay trước thì dừng ở đây: để nó chạy tới
+            // giữa chừng mới từ chối là lúc bản cũ không còn mở được database.
+            if !applied.is_empty()
+                && let Some(checked) = pending.find(Entry::refuses)
+            {
+                return Err(MigrationError::new(format!(
+                    "module `{module}`: migration `{checked}` first checks what the release just before it left, and this \
+                     database is older than that release (`{next}` is not applied either). Nothing was changed: upgrade to \
+                     that release first, then to this one",
+                    module = set.module,
+                    checked = checked.name(),
+                    next = next.name(),
+                )));
+            }
             next.refuse(database)
                 .await
                 .map_err(|error| failure(set.module, "cannot apply migrations", &error))?;
@@ -431,6 +442,11 @@ impl Entry {
             (Entry::Upgrade(_), _) => return false,
         }
         true
+    }
+
+    /// The migration carries a check ([`Migration::refuse`]).
+    fn refuses(&self) -> bool {
+        matches!(self, Entry::Schema(migration) if migration.refuse().is_some())
     }
 
     /// The migration's check alone, in a transaction that is rolled back.

@@ -54,8 +54,8 @@ pub trait Migration: Send + Sync {
     /// (a refusal then leaves a database the earlier release still opens) and once more at the start of this migration, in
     /// its transaction. Only reads. Say in the error what to do, and with which release. Default: none.
     ///
-    /// The early run is skipped when an earlier migration of the module is not applied either: the tables are not yet
-    /// what the check expects.
+    /// A database that already has migrations of the module, but not every one before this, is refused as well: the tables
+    /// are not yet what the check expects, so the release before this migration has to run first.
     fn refuse(&self) -> Option<Box<dyn DataStep>> {
         None
     }

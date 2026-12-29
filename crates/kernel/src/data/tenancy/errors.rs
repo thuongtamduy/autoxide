@@ -32,7 +32,7 @@ pub(crate) fn tenant_read_only() -> Error {
 pub(crate) fn tenant_maintenance(seconds: u64) -> Error {
     Error::unavailable(
         "tenant_maintenance",
-        "The data of this tenant is under maintenance. Retry in {seconds} seconds.",
+        "This tenant is still being prepared. Retry in {seconds} seconds.",
     )
     .with_param("seconds", seconds)
     .with_retry_after(seconds)

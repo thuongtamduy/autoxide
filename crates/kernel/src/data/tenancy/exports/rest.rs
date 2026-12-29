@@ -119,7 +119,7 @@ pub(crate) fn routes(exports: Arc<TenantExports>) -> OpenApiRouter {
         (status = 201, description = "The export, `pending`; `Location` is its status.", body = Data<TenantExport>),
         (status = 401, description = "Not signed in (code `unauthorized` or the code of the authentication module), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`). An API key or OAuth client cannot take a copy of the data: `step_up_not_delegable`.", body = Problem),
-        (status = 503, description = "The tenant is still being prepared, or its database is being upgraded; code `tenant_maintenance`.", body = Problem),
+        (status = 503, description = "The tenant is still being prepared; code `tenant_maintenance`.", body = Problem),
         (status = 404, description = "No such tenant you may export; code `tenant_not_found`.", body = Problem),
     )
 )]
@@ -150,7 +150,7 @@ async fn request_export(
         (status = 200, description = "One page of exports, newest first.", body = crate::pagination::Page<TenantExport>),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`).", body = Problem),
-        (status = 503, description = "The tenant is still being prepared, or its database is being upgraded; code `tenant_maintenance`.", body = Problem),
+        (status = 503, description = "The tenant is still being prepared; code `tenant_maintenance`.", body = Problem),
         (status = 404, description = "No such tenant you may export; code `tenant_not_found`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )
@@ -180,7 +180,7 @@ async fn list_exports(
         (status = 200, description = "The export.", body = Data<TenantExport>),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`).", body = Problem),
-        (status = 503, description = "The tenant is still being prepared, or its database is being upgraded; code `tenant_maintenance`.", body = Problem),
+        (status = 503, description = "The tenant is still being prepared; code `tenant_maintenance`.", body = Problem),
         (status = 404, description = "No such tenant or export; code `tenant_not_found` or `kernel.export_not_found`.", body = Problem),
     )
 )]
@@ -211,7 +211,7 @@ async fn get_export(
         (status = 200, description = "The export, `cancelled`.", body = Data<TenantExport>),
         (status = 401, description = "Not signed in; code `unauthorized` or the code of the authentication module.", body = Problem),
         (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or someone else asked for the export (`kernel.export_not_yours`), or the tenant is suspended (`tenant_suspended`).", body = Problem),
-        (status = 503, description = "The tenant is still being prepared, or its database is being upgraded; code `tenant_maintenance`.", body = Problem),
+        (status = 503, description = "The tenant is still being prepared; code `tenant_maintenance`.", body = Problem),
         (status = 404, description = "No such tenant or export; code `tenant_not_found` or `kernel.export_not_found`.", body = Problem),
         (status = 409, description = "The export already ended (`ready`, `failed`, `expired`); code `kernel.export_not_cancellable`.", body = Problem),
     )
@@ -241,7 +241,7 @@ async fn cancel_export(
         (status = 200, description = "The file.", body = String, content_type = "application/x-ndjson"),
         (status = 401, description = "Not signed in (code `unauthorized` or the code of the authentication module), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`). An API key or OAuth client cannot take a copy of the data: `step_up_not_delegable`.", body = Problem),
-        (status = 503, description = "The tenant is still being prepared, or its database is being upgraded; code `tenant_maintenance`.", body = Problem),
+        (status = 503, description = "The tenant is still being prepared; code `tenant_maintenance`.", body = Problem),
         (status = 404, description = "No such tenant or export; code `tenant_not_found` or `kernel.export_not_found`.", body = Problem),
         (status = 409, description = "The export is not `ready`; code `kernel.export_not_ready`.", body = Problem),
     )
@@ -277,7 +277,7 @@ async fn download_export(
         (status = 200, description = "The link.", body = Data<TenantExportLink>),
         (status = 401, description = "Not signed in (code `unauthorized` or the code of the authentication module), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing both `kernel.data.export` and `kernel.tenants.operate` (`permission_denied`), or platform staff targeting another tenant without having entered it under a support access grant (`kernel.export_needs_tenant_access`), or the tenant is suspended (`tenant_suspended`). An API key or OAuth client cannot take a copy of the data: `step_up_not_delegable`.", body = Problem),
-        (status = 503, description = "The tenant is still being prepared, or its database is being upgraded; code `tenant_maintenance`.", body = Problem),
+        (status = 503, description = "The tenant is still being prepared; code `tenant_maintenance`.", body = Problem),
         (status = 404, description = "No such tenant or export; code `tenant_not_found` or `kernel.export_not_found`.", body = Problem),
         (status = 409, description = "The export is not `ready`; code `kernel.export_not_ready`.", body = Problem),
     )
@@ -318,7 +318,7 @@ struct LinkQuery {
         (status = 403, description = "The tenant is suspended; code `tenant_suspended`.", body = Problem),
         (status = 404, description = "The link is wrong, replaced or expired; code `kernel.export_link_invalid`.", body = Problem),
         (status = 409, description = "The export was deleted after its retention days; code `kernel.export_not_ready`.", body = Problem),
-        (status = 503, description = "The tenant is still being prepared, or its database is being upgraded; code `tenant_maintenance`.", body = Problem),
+        (status = 503, description = "The tenant is still being prepared; code `tenant_maintenance`.", body = Problem),
     )
 )]
 async fn download_by_link(

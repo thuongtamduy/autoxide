@@ -123,7 +123,7 @@ impl TenantHint {
 pub struct SignedInTenant(super::TenantId);
 
 impl SignedInTenant {
-    /// The tenant `principal` acts in (its own, or one that delegated work to it); `None` for platform staff
+    /// The tenant `principal` acts in; `None` for platform staff
     /// operating in another tenant and for support access, which never use the tenant's budget (so support
     /// can help a tenant that is at its limit).
     pub fn of(principal: &Principal) -> Option<Self> {

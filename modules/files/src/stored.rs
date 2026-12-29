@@ -62,8 +62,8 @@ impl RecordFiles {
     /// Writes to the storage and commits a transaction of its own: never call it inside a write transaction of the module.
     /// Refused content: a validation error, `files.type_not_allowed` or `files.type_mismatch`; an uploader without an account:
     /// `files.uploader_unknown`; storage full:
-    /// `limit_exceeded`. When the `files` module is turned off: `503 files.not_running`. While the tenant's
-    /// database is being upgraded: `503 tenant_maintenance`; try again. Only work that is not a request or a job of the tenant
+    /// `limit_exceeded`. When the `files` module is turned off: `503 files.not_running`. While the tenant
+    /// is still being prepared: `503 tenant_maintenance`; try again. Only work that is not a request or a job of the tenant
     /// can meet this.
     ///
     /// ```no_run

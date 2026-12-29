@@ -1,9 +1,9 @@
 - **Stop every server and worker of 0.9 before you upgrade; this is not a rolling upgrade.** 0.9 cannot work on the upgraded
   database. On Kubernetes, scale the `Deployment` to `0` before you apply the upgrade `Job`. On a release older than 0.9, upgrade to
-  0.9.1 first.
+  0.9.1 first: this release stops otherwise.
 - **Every tenant now lives in the one database (`DATABASE_URL`), and tenants are equals.** Clean up what the removed features left
   **before you stop 0.9.1**: this release cannot. `autoxide upgrade` (and `migrate up`) checks first and stops, with the database
-  unchanged, while one of these is left, and names each. You can then start 0.9.1 again, finish, stop it, and upgrade again
+  unchanged, while one of these is left, and names them (guardrails last, once the others are done). You can then start 0.9.1 again, finish, stop it, and upgrade again
   ([steps](https://github.com/thuongtamduy/autoxide/blob/main/docs/RUNBOOK.md#upgrading-from-09)):
   - a move of a tenant that is not over: `tenant move <tenant> --to <placement>` resumes it, `tenant move <tenant> --abort` gives it up;
   - a split or merge that is not over: `tenant split --resume <id>` or `tenant merge --resume <id>`. A request to split or merge that
@@ -17,9 +17,11 @@
   - a guardrail: the tenant that set it removes it with `DELETE /api/v1/auth/guardrails/{tenant_id}`. Without it people in the child
     tenant can do more, so someone who may decide that has to;
   - a tenant on a placement other than `main`: `tenant move <tenant> --to main`, then `tenant purge-copy` if a copy is left. Resume a
-    suspended tenant, move it, and suspend it again; erase an abandoned one.
+    suspended tenant, move it, and suspend it again; erase an abandoned one. A tenant that came from a split (or was split) cannot move
+    next to the other one, because both use the same role ids: merge one into the other and erase the merged one, or stay on 0.9.x.
 
-  The databases those tenants had are not touched: delete them yourself once you no longer need them, and the scheduled backups made of them
+  The databases those tenants had are not touched: delete them yourself once you no longer need them (a tenant erased there
+  left the records the law makes you keep, such as its audit log), and the scheduled backups made of them
   (`kernel/backups/<placement>/` in the file storage), which nothing prunes any more. Restore one of those backups with the 0.9.1 binary.
 
   To keep databases per tenant, sandboxes or parent and child tenants, stay on 0.9.x.
@@ -27,6 +29,7 @@
   longer enter the former child tenant. List them on 0.9 (`GET /api/v1/auth/delegations`) and give whoever still needs to get in an account
   in that tenant. When one of them later deletes the account they have in the former parent tenant, what they left in the former child
   tenant is erased only when they ask that tenant.
+- An AI agent's command that someone of a former parent tenant approved, and the agent did not run yet, has to be approved again.
 - **Remove the settings that are gone** from your configuration: `AUTOXIDE_TENANCY_MAX_OPEN_DATABASES`,
   `AUTOXIDE_TENANCY_WRITE_CONNECTIONS`, `AUTOXIDE_TENANCY_READ_CONNECTIONS`, `AUTOXIDE_TENANCY_SQLITE_DIR`,
   `AUTOXIDE_WORKER_PLACEMENTS`, `AUTOXIDE_UNCHECKED_PLACEMENTS`, `AUTOXIDE_METRICS_MAX_DATABASE_LABELS`, `AUTOXIDE_TENANCY_SANDBOX_DAYS`, `AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS`.

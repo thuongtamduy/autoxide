@@ -151,7 +151,7 @@ impl InboundWebhook {
     /// `Retry-After`, until a minute has passed. It takes the place of the server's limit per address
     /// (`AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE`), so that a provider that sends for many tenants from one address is not held back
     /// for one by the others. That limit still counts what this one does not: requests whose token is not genuine, those above
-    /// this limit, and those the tenant cannot take now (its database is being upgraded, or it was deleted).
+    /// this limit, and those the tenant cannot take now (it is still being prepared, or it was deleted).
     #[must_use]
     pub const fn per_minute(mut self, requests: u32) -> Self {
         self.per_minute = requests;

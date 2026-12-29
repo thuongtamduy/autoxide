@@ -192,7 +192,7 @@ pub const TENANT_RATE_LIMIT_PER_MINUTE: Setting = Setting::new(
      answered with 429 `tenant_rate_limited` and a `Retry-After` header, so one busy tenant cannot \
      crowd out the others. A plan may set its own level with the limit `kernel.api_rate_per_minute` \
      (where `0` blocks every request of the tenant). Only signed-in callers are counted, against \
-     the tenant they act in (their own, or one that delegated work to them): requests without a \
+     the tenant they act in: requests without a \
      valid credential (public pages, inbound webhooks), platform staff operating in a tenant and \
      support access only meet the limit per address. `0` here turns it off \
      (unless a plan sets a level). Counted like the limit per API key \

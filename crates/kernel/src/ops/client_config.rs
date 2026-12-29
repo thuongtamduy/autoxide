@@ -153,7 +153,7 @@ pub(crate) fn routes(configs: ClientConfigs) -> OpenApiRouter {
         (status = 200, description = "The settings, by module.", body = Data<ClientConfigResponse>),
         (status = 403, description = "The tenant of the request is suspended; code `tenant_suspended`.", body = Problem),
         (status = 500, description = "Unexpected server error.", body = Problem),
-        (status = 503, description = "The tenant of the request is under maintenance; code `tenant_maintenance`.", body = Problem),
+        (status = 503, description = "The tenant of the request is still being prepared; code `tenant_maintenance`.", body = Problem),
     )
 )]
 async fn get_client_config(

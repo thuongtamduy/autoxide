@@ -257,3 +257,34 @@ async fn gui_dong_thoi_dung_tran_cua_khach() {
     .await
     .unwrap();
 }
+
+/// Tài khoản đã hết hạn mức của chính nó không được chạm bộ đếm chung toàn máy chủ của một số
+/// bất kỳ. Đếm bậc chung trước thì nhiều request song song của một tài khoản đủ khoá số đó với mọi khách.
+#[tokio::test]
+async fn tai_khoan_het_han_muc_khong_cham_tran_chung() {
+    use autoxide_kernel::tenancy::TenantId;
+    use autoxide_kernel::unstable::tenancy::TenantStatus;
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let sms = Arc::new(FakeSmsSender::new());
+        let phones = phones(&services, &sms);
+        let b = TenantContext::new(
+            TenantId::from_uuid(Uuid::now_v7()),
+            "b",
+            "b",
+            TenantStatus::Active,
+            services.database.clone(),
+        );
+        let ada = person(&services.users, &b, "ada@b.example").await;
+        for round in 0..crate::phone::SENDS_PER_HOUR {
+            phones.start(&b, ada, &format!("+8498765432{round}"), Language::En).await.unwrap();
+        }
+        let before = crate::testing::count_rows(&services.database, "auth_throttle").await;
+        let refused = phones.start(&b, ada, NUMBER, Language::En).await.unwrap_err();
+        assert_eq!(refused.code(), "auth.phone_code_throttled");
+        let after = crate::testing::count_rows(&services.database, "auth_throttle").await;
+        assert_eq!(after, before, "the counter shared by every tenant was touched");
+    })
+    .await
+    .unwrap();
+}

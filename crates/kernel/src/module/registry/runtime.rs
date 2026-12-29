@@ -243,7 +243,7 @@ impl Modules {
         &self.events
     }
 
-    /// A worker that runs the jobs of every module on every database of the database registry, `concurrency`
+    /// A worker that runs the jobs of every module of the database, `concurrency`
     /// jobs at once per module. Call after [`start`](Self::start). A wrong declaration (a job kind not
     /// belonging to the declaring module, two runners for one kind, a schedule for a job kind nobody runs) is
     /// a startup error.
@@ -448,8 +448,8 @@ impl Modules {
         receivers
     }
 
-    /// The event dispatcher: reads the event tables of every module that emits events on every database of
-    /// the database registry, delivering to the subscriptions of every module. Call after
+    /// The event dispatcher: reads the event tables of every module that emits events,
+    /// delivering to the subscriptions of every module. Call after
     /// [`start`](Self::start). Subscribing to an event nobody declares is a startup error.
     pub fn dispatcher(&self) -> Result<Dispatcher, ModuleError> {
         let databases = self.started()?;
@@ -612,7 +612,7 @@ impl Modules {
     }
 
     /// Like [`migrator`](Self::migrator), except that the turned-off modules named in `dormant` get their
-    /// migrations on every database, not only where they are installed: the target of a copy, a backup or a
+    /// migrations also where they are not installed: the target of a copy, a backup or a
     /// restore must receive the tables of the turned-off modules its source holds ([`dormant_installed`]).
     ///
     /// [`dormant_installed`]: Self::dormant_installed

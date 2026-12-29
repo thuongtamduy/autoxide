@@ -399,3 +399,41 @@ async fn tu_choi_truoc_khi_doi_bat_ky_module_nao() {
     .await
     .unwrap();
 }
+
+/// Migration có phần kiểm KHÔNG đứng đầu danh sách chờ (nâng
+/// thẳng từ bản cũ hơn bản ngay trước) thì phần kiểm vẫn phải chạy trước khi module nào đổi gì.
+#[tokio::test]
+async fn phan_kiem_khong_dung_dau_van_chay_truoc() {
+    TestDatabase::run(async |test| {
+        let database = connect(test).await;
+        let create = || -> Box<dyn Migration> {
+            Box::new(CreateTable { name: "m0001_create_old", table: "rooms_old" })
+        };
+        let mut first = notes();
+        first.truncate(1);
+        let before = vec![
+            ModuleMigrations::new("notes", first),
+            ModuleMigrations::new("rooms", vec![create()]),
+        ];
+        Migrator::new(before).unwrap().up(&database).await.unwrap();
+        {
+            use autoxide_kernel::unstable::db::SqlQueries as _;
+            let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+            let insert = write.sql("INSERT INTO rooms_old (id) VALUES (:id)");
+            insert.bind("id", uuid::Uuid::from_u128(1)).execute().await.unwrap();
+            write.commit().await.unwrap();
+        }
+        // `m0001a_between` là migration của một bản ở giữa: nó, không phải `m0002_drop_old`, là cái chờ đầu tiên.
+        let between = CreateTable { name: "m0001a_between", table: "rooms_between" };
+        let rooms: Vec<Box<dyn Migration>> = vec![create(), Box::new(between), Box::new(DropOld)];
+        let sets =
+            vec![ModuleMigrations::new("notes", notes()), ModuleMigrations::new("rooms", rooms)];
+        let after = Migrator::new(sets).unwrap();
+        after.up(&database).await.unwrap_err();
+        let pending = after.pending(&database).await.unwrap();
+        let names: Vec<_> = pending.iter().map(|state| state.name.clone()).collect();
+        assert_eq!(names, ["m0002_create_draft", "m0001a_between", "m0002_drop_old"]);
+    })
+    .await
+    .unwrap();
+}

@@ -11,7 +11,7 @@ use super::BACKUP_JOB;
 
 pub const INTERVAL_HOURS: Setting = Setting::new(
     "AUTOXIDE_BACKUP_INTERVAL_HOURS",
-    "Back up every database automatically every this many hours (1 to 720) into the file storage \
+    "Back up the database automatically every this many hours (1 to 720) into the file storage \
      (module `files`, a directory or S3) under `kernel/backups/`; `0` turns scheduled backups \
      off. The `doctor` command warns when the newest backup is older than twice this.",
 )

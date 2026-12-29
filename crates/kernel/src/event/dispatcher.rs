@@ -564,10 +564,11 @@ fn decode(
     })
 }
 
-/// The entry path read from the outbox's two columns; an old row (with no value) is direct.
+/// The entry path read from the outbox's two columns; an old row (with no value) is direct. `delegation`, written by 0.9
+/// for someone of a parent tenant, reads as support: a person from outside the tenant, never one of its own.
 fn access_of(kind: Option<&str>, id: Option<Uuid>) -> crate::access::AccessPath {
     match (kind, id) {
-        (Some("support"), Some(id)) => crate::access::AccessPath::Support(id),
+        (Some("support" | "delegation"), Some(id)) => crate::access::AccessPath::Support(id),
         (Some("automation"), Some(id)) => crate::access::AccessPath::Automation(id),
         (Some("oauth_grant"), Some(id)) => crate::access::AccessPath::OAuthGrant(id),
         _ => crate::access::AccessPath::Direct,

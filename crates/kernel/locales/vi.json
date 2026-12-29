@@ -302,7 +302,7 @@
   "tenant_domain_revoked": "Tên miền này đã bị gỡ khỏi khách hàng nên không đổi được nữa. Thêm lại bằng `POST /api/v1/kernel/domains`.",
   "tenant_domain_taken": "Tên miền `{domain}` đã thuộc một khách hàng khác.",
   "tenant_erase_provisioning": "Khách vẫn đang được dựng, hoặc một việc khác đang xoá dữ liệu của khách ({by}). Hãy xoá lại khi việc đó xong: lượt dựng hay lượt xoá dừng giữa chừng được coi là xong sau 10 phút kể từ lần cuối nó tiến triển.",
-  "tenant_maintenance": "Dữ liệu của khách hàng này đang được bảo trì. Thử lại sau {seconds} giây.",
+  "tenant_maintenance": "Khách hàng này còn đang được dựng. Thử lại sau {seconds} giây.",
   "tenant_mismatch": "Thông tin đăng nhập này không dùng được ở khách hàng mà yêu cầu nêu (header `Autoxide-Tenant` hay tên miền): đó không phải khách hàng của nó, hoặc không có khách hàng đó. Nêu đúng khách hàng của mình, hoặc bỏ header.",
   "tenant_domains_unavailable": "Lúc này không đọc được tên miền của các khách hàng. Thử lại sau giây lát.",
   "tenant_origin_mismatch": "Yêu cầu này đến từ trang web trên tên miền của khách hàng khác. Trang trên tên miền của một khách hàng chỉ được gọi API cho chính khách hàng đó: gọi từ trang của khách hàng đó, hoặc thêm origin của trang vào AUTOXIDE_HTTP_CORS_ORIGINS.",

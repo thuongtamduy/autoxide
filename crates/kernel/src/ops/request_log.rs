@@ -26,7 +26,7 @@
 //!   are always logged. MCP resource and prompt reads are not logged (they hold no tenant data).
 //!   A call kept from the tenant ([`Principal::is_concealed`]) is never logged.
 //! - Retention `AUTOXIDE_REQUEST_LOG_DAYS` (default 14, `0` turns it off): each row carries `expires_at`; the
-//!   writer task deletes the expired rows of every database at startup and then every hour, whether or not the
+//!   writer task deletes the expired rows at startup and then every hour, whether or not the
 //!   database receives new rows. With `0` nothing is logged, and the rows logged before are deleted once at startup.
 
 use crate::time::Timestamp;
@@ -67,7 +67,7 @@ pub const DEVTOOLS_MANAGE: Permission = Permission::new(
 const QUEUE: usize = 10_000;
 /// Maximum rows per write.
 const BATCH: usize = 200;
-/// Expired rows of every database are deleted at startup and then this often.
+/// Expired rows are deleted at startup and then this often.
 const PRUNE_EVERY: StdDuration = StdDuration::from_secs(3600);
 /// How long the row of a call under a support grant or a "view as" session waits for room in a full
 /// queue before it is dropped. A full queue means the database writes slower than calls arrive; the writer frees
@@ -236,7 +236,7 @@ pub struct RequestLog {
 impl RequestLog {
     /// Turns the log on: `None` when `days == 0`, after starting a task that deletes the rows logged before (the
     /// log is off: nothing is kept). The writer task runs until every clone is dropped; it also deletes expired rows
-    /// of every database at startup and then every hour. `reads`: which successful reads are kept
+    /// at startup and then every hour. `reads`: which successful reads are kept
     /// (`AUTOXIDE_REQUEST_LOG_READS`).
     pub fn start(registry: DatabaseRegistry, days: u16, reads: RequestLogReads) -> Option<Self> {
         if days == 0 {

@@ -3,6 +3,7 @@
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 
+use crate::access::{AccessPath, Principal};
 use crate::config::{Config, ConfigReader, ConfigSource};
 use crate::database::Database;
 use crate::db::{GlobalTx, SqlQueries as _};
@@ -404,6 +405,75 @@ async fn khach_o_database_rieng_thi_dung_nang_cap() {
         assert_eq!(homes.all::<(Uuid,)>().await.unwrap(), [(MAIN_PLACEMENT,)]);
         write.commit().await.unwrap();
         old.migrator.up(&old.database).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+// Tách chép role với nguyên ID: dời khách đã tách về database của khách kia thì bản 0.9 báo trùng khoá, nên không được chỉ
+// người vận hành làm vậy. Hai khách tách từ cùng một khách cũng thế, kể cả khi khách đó không còn.
+#[tokio::test]
+async fn khach_da_tach_khong_duoc_bao_doi_ve_main() {
+    TestDatabase::run(async |test| {
+        let old = Old::new(test).await;
+        let (acme, north) =
+            (old.tenant("acme", "active").await, old.tenant("north", "active").await);
+        let south = old.tenant("south", "active").await;
+        old.relocated("split", "done", (acme, north), Timestamp::now()).await;
+        old.relocated("split", "done", (acme, south), Timestamp::now()).await;
+        old.run(
+            "UPDATE kernel_tenants SET placement_id = \
+             (SELECT id FROM kernel_placements WHERE name = 'other') WHERE slug = 'north'",
+        )
+        .await;
+        let found = "tenant `north` is in the database of placement `other`: ";
+        for others in ["`acme`, `south`", "`south`"] {
+            old.refused(&format!("{found}a split made it share ids with {others}, so 0.9 cannot"))
+                .await;
+            old.refused("(`tenant merge north --into <tenant> --under-org <unit>`, both active)")
+                .await;
+            old.run("UPDATE kernel_tenants SET status = 'deleted' WHERE slug = 'acme'").await;
+        }
+        // Không còn khách nào chung ID: dời được.
+        old.run("UPDATE kernel_tenants SET status = 'merged' WHERE slug = 'south'").await;
+        old.refused(&format!("{found}`tenant move north --to main`")).await;
+    })
+    .await
+    .unwrap();
+}
+
+// Lệnh của agent do người của khách cha duyệt ở 0.9 mà chưa dùng: người đó không còn quyền ở khách này, nên lượt duyệt hết
+// hiệu lực. Lượt duyệt của người trong khách giữ nguyên.
+#[tokio::test]
+async fn luot_duyet_cua_nguoi_vao_bang_uy_quyen_het_hieu_luc() {
+    TestDatabase::run(async |test| {
+        let old = Old::new(test).await;
+        let tenant = old.tenant("child", "active").await;
+        let write = old.write().await;
+        let snapshot = |access: AccessPath| {
+            let principal = Principal::new(Uuid::now_v7(), ["notes.write".to_owned()]).with_access(access);
+            serde_json::to_string(&principal.snapshot()).unwrap()
+        };
+        let inside = snapshot(AccessPath::Direct);
+        let outside = snapshot(AccessPath::Support(Uuid::now_v7()));
+        let delegated = outside.replace("\"support\"", "\"delegation\"");
+        assert_ne!(outside, delegated);
+        for (name, decider) in [("a", inside), ("b", outside), ("c", delegated)] {
+            let sql = "INSERT INTO kernel_approval_requests (id, tenant_id, requested_by, summary, body_hash, \
+                       permissions, status, expires_at, created_at, decider) \
+                       VALUES (:id, :tenant, :id, :name, :name, '[]', 'approved', :now, :now, :decider)";
+            let insert = write.sql(sql).bind("id", Uuid::now_v7()).bind("tenant", tenant);
+            let insert = insert.bind("name", name.to_owned()).bind("now", Timestamp::now());
+            insert.bind("decider", decider).execute().await.unwrap();
+        }
+        write.commit().await.unwrap();
+        old.migrator.up(&old.database).await.unwrap();
+        let write = old.write().await;
+        let sql = "SELECT summary, status FROM kernel_approval_requests ORDER BY summary";
+        let left = write.sql(sql).all::<(String, String)>().await.unwrap();
+        let row = |name: &str, status: &str| (name.to_owned(), status.to_owned());
+        assert_eq!(left, [row("a", "approved"), row("b", "approved"), row("c", "expired")]);
+        write.commit().await.unwrap();
     })
     .await
     .unwrap();

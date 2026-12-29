@@ -102,7 +102,7 @@ fn documented(
         (status = 404, description = "No tenant has this address; code `inbound.webhook_unknown`.", body = Problem),
         (status = 413, description = "The body is larger than this webhook accepts; code `payload_too_large`.", body = Problem),
         (status = 429, description = "Too many requests from this address; code `inbound.rate_limited`.", body = Problem),
-        (status = 503, description = "The tenant's database is being upgraded; code `tenant_maintenance`. Send again.", body = Problem),
+        (status = 503, description = "The tenant is still being prepared; code `tenant_maintenance`. Send again.", body = Problem),
     )
 )]
 async fn receive_webhook(
@@ -132,7 +132,7 @@ async fn receive_webhook(
         (status = 403, description = "The tenant's plan does not include the module; code `module_not_enabled`. Or the tenant is read-only; code `tenant_read_only`.", body = Problem),
         (status = 404, description = "No tenant has this address; code `inbound.webhook_unknown`.", body = Problem),
         (status = 429, description = "Too many requests from this address; code `inbound.rate_limited`.", body = Problem),
-        (status = 503, description = "The tenant's database is being upgraded; code `tenant_maintenance`. Send again.", body = Problem),
+        (status = 503, description = "The tenant is still being prepared; code `tenant_maintenance`. Send again.", body = Problem),
     )
 )]
 async fn receive_webhook_get(

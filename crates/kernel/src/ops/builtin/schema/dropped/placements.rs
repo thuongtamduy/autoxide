@@ -1,6 +1,8 @@
 //! Placements (a tenant in a database of its own): every tenant now lives in the installation's one database, so the
 //! upgrade stops while a tenant is anywhere else instead of losing sight of its data.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use uuid::Uuid;
 
 use super::super::{MAIN_PLACEMENT, seed_main_placement};
@@ -46,6 +48,7 @@ pub(super) async fn elsewhere(db: &MigrationDb<'_>, todo: &mut Vec<String>) -> R
         .bind("main", MAIN_PLACEMENT)
         .all::<(Uuid, String, String, Uuid, Option<String>)>()
         .await?;
+    let related = split_relatives(db).await?;
     for (id, tenant, status, placement, name) in tenants {
         let place = name.unwrap_or_else(|| placement.to_string());
         let to_main = format!("`tenant move {tenant} --to main`");
@@ -57,6 +60,18 @@ pub(super) async fn elsewhere(db: &MigrationDb<'_>, todo: &mut Vec<String>) -> R
             ),
             "provisioning" | "abandoned" | "merged" => format!("delete it for good ({erase})"),
             _ => to_main,
+        };
+        // Tách giữ nguyên ID của dòng chép (role…): hai khách của một lượt tách không nằm chung một database được, nên lệnh
+        // dời về `main` của bản 0.9 hỏng vì trùng khoá.
+        let relatives =
+            related.get(&id).filter(|_| matches!(status.as_str(), "active" | "suspended"));
+        let way = match relatives {
+            Some(relatives) => format!(
+                "a split made it share ids with {relatives}, so 0.9 cannot move it into the same database: merge one into \
+                 the other (`tenant merge {tenant} --into <tenant> --under-org <unit>`, both active) and then delete the \
+                 merged one for good ({erase}), delete it without merging if its data is no longer needed, or stay on 0.9"
+            ),
+            None => way,
         };
         todo.push(format!("tenant `{tenant}` is in the database of placement `{place}`: {way}"));
     }
@@ -77,6 +92,52 @@ pub(super) async fn elsewhere(db: &MigrationDb<'_>, todo: &mut Vec<String>) -> R
         ));
     }
     Ok(())
+}
+
+/// For each tenant with data that finished splits tie to other tenants with data (directly or through a third one): their
+/// slugs, for the message.
+async fn split_relatives(db: &MigrationDb<'_>) -> Result<BTreeMap<Uuid, String>, Error> {
+    let splits = db
+        .sql(
+            "SELECT source_tenant_id, target_tenant_id FROM kernel_relocations \
+             WHERE kind = 'split' AND state = 'done' AND target_tenant_id IS NOT NULL ORDER BY id",
+        )
+        .all::<(Uuid, Uuid)>()
+        .await?;
+    // Mỗi nhóm: các khách nối với nhau qua các lượt tách.
+    let mut groups: Vec<BTreeSet<Uuid>> = Vec::new();
+    for (source, target) in splits {
+        let mut joined = BTreeSet::from([source, target]);
+        groups.retain(|group| {
+            let apart = group.is_disjoint(&joined);
+            if !apart {
+                joined.extend(group);
+            }
+            apart
+        });
+        groups.push(joined);
+    }
+    let living: BTreeMap<Uuid, String> = db
+        .sql("SELECT id, slug FROM kernel_tenants WHERE status NOT IN ('deleted', 'merged')")
+        .all::<(Uuid, String)>()
+        .await?
+        .into_iter()
+        .collect();
+    let mut related = BTreeMap::new();
+    for group in &groups {
+        for id in group.iter().filter(|id| living.contains_key(*id)) {
+            let others: Vec<String> = group
+                .iter()
+                .filter(|other| *other != id)
+                .filter_map(|other| living.get(other))
+                .map(|slug| format!("`{slug}`"))
+                .collect();
+            if !others.is_empty() {
+                related.insert(*id, others.join(", "));
+            }
+        }
+    }
+    Ok(related)
 }
 
 /// Queued work of the removed feature: nothing runs it any more.

@@ -448,15 +448,12 @@ impl PhoneService {
         user_id: Uuid,
         number: &PhoneNumber,
     ) -> Result<Vec<(Throttle, TenantContext, String)>, Error> {
-        // Bậc chung toàn máy chủ đếm ở khách nền tảng (một bộ đếm cho mọi khách, dù khách ở database nào): ai tạo được
+        // Bậc chung toàn máy chủ đếm ở khách nền tảng (một bộ đếm cho mọi khách): ai tạo được
         // nhiều khách cũng không nhân được số SMS gửi tới một số (SMS pumping). Khoá là số, không mang khách.
+        // Đứng cuối: một tài khoản hay một khách đã hết hạn mức của mình không chạm được tới nó, nên không gửi dồn dập để khoá
+        // số của người khác với mọi khách.
         let platform = self.tenants.platform_tenant(&crate::cross_tenant::PLATFORM)?;
         let levels = [
-            (
-                self.server_per_number,
-                platform,
-                format!("phone-code:server-number:{}", number.as_str()),
-            ),
             (SENDS_PER_HOUR, tenant.clone(), format!("phone-code:user:{user_id}")),
             (
                 SENDS_PER_NUMBER_PER_HOUR,
@@ -466,6 +463,11 @@ impl PhoneService {
             // Trần tổng của khách: nhiều tài khoản xin mã cho nhiều số khác nhau (mỗi số, mỗi tài khoản đều chưa chạm
             // trần) vẫn không đẩy được hoá đơn SMS của nhà vận hành lên quá mức này mỗi giờ.
             (self.tenant_per_hour, tenant.clone(), "phone-code:tenant".to_owned()),
+            (
+                self.server_per_number,
+                platform,
+                format!("phone-code:server-number:{}", number.as_str()),
+            ),
         ];
         let mut counted = Vec::new();
         for (limit, counted_in, key) in levels {

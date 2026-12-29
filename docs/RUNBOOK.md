@@ -267,7 +267,8 @@ Release 0.10 keeps every tenant in one database (`DATABASE_URL`) and makes all t
 tenants, no placements, no moves, splits or merges. It cannot finish or clean up what those left, so the upgrade checks first
 and **stops, with the database unchanged**, while something of the table below exists. The error names each item.
 
-1. **On a release older than 0.9?** Upgrade to 0.9.1 first; also from 0.9.0 when something of the table below exists.
+1. **On a release older than 0.9?** Upgrade to 0.9.1 first (the upgrade stops otherwise, with the database unchanged); also from
+   0.9.0 when something of the table below exists.
 2. **While the 0.9.1 servers run**, do what the table says.
 3. **Stop every 0.9 server and worker.** This upgrade is not a rolling one: 0.9 cannot work on the upgraded database.
 4. `autoxide upgrade` with the new binary, then start the new servers. If it stops, the 0.9.1 servers can start again on the same
@@ -282,6 +283,14 @@ and **stops, with the database unchanged**, while something of the table below e
 | A sandbox | `GET /api/v1/kernel/tenants/{id}/sandboxes` | In its tenant: `DELETE /api/v1/kernel/sandboxes/{id}` | A sandbox holds mail and webhooks back; as an ordinary tenant it would send them for real |
 | A guardrail | `GET /api/v1/auth/guardrails` in each tenant with child tenants | The tenant that set it: `DELETE /api/v1/auth/guardrails/{tenant_id}` | Without it people in the child tenant can do more: someone who may decide that has to |
 | A tenant on a placement other than `main` | `GET /api/v1/kernel/tenants?expand=placement` | `autoxide tenant move <tenant> --to main`, then `tenant purge-copy` if a copy is left. Only an active tenant moves: resume a suspended one, move it, suspend it again; erase an abandoned one | Its data is in a database the new release does not open |
+| As above, and the tenant came from a split, or was split | the error (`share ids with`) | `tenant move … --to main` fails: a split keeps the ids of the roles in both tenants. Merge one into the other (`autoxide tenant merge <tenant> --into <other> --under-org <unit> --reason <text>`), then erase the merged one. They cannot stay two tenants on the new release | as above |
+
+Module `auth` checks guardrails after the kernel checked the rest: when both have something left, the second error comes once the
+first list is done.
+
+**Before you delete the database of a former placement:** a tenant erased there keeps the records the law makes you keep (the audit
+log, documents) in that database, and the new release does not read them. Keep the database, or a backup of it, until their retention
+period is over.
 
 Rather keep tenants on databases of their own, sandboxes or parent and child tenants? Stay on 0.9.x.
 

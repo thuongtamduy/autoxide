@@ -132,12 +132,12 @@ pub(crate) fn routes(state: BacklogState) -> OpenApiRouter {
     OpenApiRouter::new().routes(routes!(get_backlog)).with_state(Arc::new(state))
 }
 
-/// See the job and event backlogs of every database.
+/// See the job and event backlogs.
 ///
 /// Requires `kernel.ops.read`, as staff of the platform tenant. Counts what waits in the job queue
 /// and the event outbox of each module, the dead-letter queue, the connections in use and the
-/// newest scheduled backup of every database — the figures behind the alerts in
-/// `deploy/prometheus/autoxide-alerts.yml`. Counts cover every tenant on a database.
+/// newest scheduled backup — the figures behind the alerts in
+/// `deploy/prometheus/autoxide-alerts.yml`. Counts cover every tenant.
 #[utoipa::path(
     get,
     path = "/ops/backlog",
@@ -145,7 +145,7 @@ pub(crate) fn routes(state: BacklogState) -> OpenApiRouter {
     operation_id = "get_ops_backlog",
     security(("bearer" = [])),
     responses(
-        (status = 200, description = "The backlog of every database.", body = Data<OpsBacklog>),
+        (status = 200, description = "The backlogs.", body = Data<OpsBacklog>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `kernel.ops.read` (`permission_denied`), or not staff of the platform tenant (`tenant_platform_only`).", body = Problem),
     )
@@ -163,7 +163,7 @@ pub(crate) fn tools(state: BacklogState) -> Vec<Tool> {
         Tool::new(
             "ops_backlog",
             "See the job and event backlogs, the dead-letter queue, the database connections and \
-             the newest backup of every database (platform staff only). Use it to find out why \
+             the newest backup (platform staff only). Use it to find out why \
              mail, webhooks or reports are late.",
             move |_tenant: crate::tenancy::TenantContext, principal: Principal, _: NoInput| {
                 let state = state.clone();
