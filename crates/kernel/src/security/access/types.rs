@@ -22,8 +22,6 @@ pub struct Permission {
     pub(super) risk: Risk,
     /// Applies to data that has `org_id`: a role can grant it with a depth narrower than `tenant`.
     pub(super) scoped: bool,
-    /// Its commands weigh everything the caller holds ([`Permission::weighing_caller`]).
-    pub(super) weighs_caller: bool,
 }
 
 // Độ sâu của một quyền trong cây tổ chức (như "access level" của Dynamics 365). Thứ tự
@@ -309,24 +307,12 @@ pub struct ScopedPermission(Permission);
 impl ScopedPermission {
     /// Like [`Permission::new`], for data at a unit.
     pub const fn new(name: &'static str, description: &'static str) -> Self {
-        ScopedPermission(Permission {
-            name,
-            description,
-            risk: default_risk(name),
-            scoped: true,
-            weighs_caller: false,
-        })
+        ScopedPermission(Permission { name, description, risk: default_risk(name), scoped: true })
     }
 
     /// Sets the risk level, like [`Permission::with_risk`].
     pub const fn with_risk(self, risk: Risk) -> Self {
         ScopedPermission(self.0.with_risk(risk))
-    }
-
-    /// Like [`Permission::weighing_caller`].
-    #[autoxide_macros::unstable_pub]
-    pub const fn weighing_caller(self) -> Self {
-        ScopedPermission(self.0.weighing_caller())
     }
 
     /// The declaration as a plain [`Permission`] (for lists that hold both kinds: the manifest, a share kind).
@@ -374,13 +360,7 @@ impl Permission {
     /// Risk level derived from the name: `….read` is [`Risk::Read`], anything else is [`Risk::Write`];
     /// otherwise set it with [`with_risk`](Self::with_risk).
     pub const fn new(name: &'static str, description: &'static str) -> Self {
-        Permission {
-            name,
-            description,
-            risk: default_risk(name),
-            scoped: false,
-            weighs_caller: false,
-        }
+        Permission { name, description, risk: default_risk(name), scoped: false }
     }
 
     /// Whether it was declared as a [`ScopedPermission`] (a role can grant it at depth `own`, `unit`, `subtree`). A
@@ -390,26 +370,9 @@ impl Permission {
         self.scoped
     }
 
-    /// Whether it was declared with [`weighing_caller`](Self::weighing_caller).
-    pub(crate) const fn weighs_caller(&self) -> bool {
-        self.weighs_caller
-    }
-
     /// Sets the risk level, e.g. `Permission::new("notes.purge", "…").with_risk(Risk::Destructive)`.
     pub const fn with_risk(mut self, risk: Risk) -> Self {
         self.risk = risk;
-        self
-    }
-
-    /// The commands under this permission compare everything the caller holds with what they touch, not only this
-    /// permission: they give access to others ("only what you have yourself") or act on another person's account.
-    /// Whoever approves such a command of an AI agent holds everything the agent holds, at least as widely.
-    //
-    // Permission lệnh khai không nói hết lệnh đòi gì: "trao role" đòi người trao có mọi quyền của role. Chỉ so permission
-    // khai thì người duyệt duyệt được việc chính họ làm thì bị từ chối.
-    #[autoxide_macros::unstable_pub]
-    pub const fn weighing_caller(mut self) -> Self {
-        self.weighs_caller = true;
         self
     }
 

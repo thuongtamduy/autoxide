@@ -303,3 +303,141 @@ async fn nhan_su_nen_tang_vao_khach_khac() {
     .await
     .unwrap();
 }
+
+/// Lệnh đòi thêm permission mà endpoint không khai: người duyệt không có nó thì lệnh không chạy, câu trả lời nói rõ là người
+/// duyệt thiếu; người có đủ duyệt thì chạy.
+#[tokio::test]
+async fn nguoi_duyet_thieu_thu_endpoint_khong_khai() {
+    TestDatabase::run(async |test| {
+        let id = Uuid::from_u128;
+        let all = |user| {
+            let grants =
+                [KEEP, OPEN].map(|p| (p.name().to_owned(), Grant::new(root(), Scope::Tenant)));
+            Principal::with_grants(id(user), grants)
+        };
+        let app = TestApp::builder(test)
+            .principal("robot", keyed(all(9), None, ActorKind::Agent))
+            .principal("few", holds(1, &KEEP, root(), Scope::Tenant))
+            .principal("both", all(2))
+            // Giữ `vault.open` ở nhánh: chỉ thua agent ở chỗ không giữ ở gốc.
+            .principal(
+                "branch",
+                Principal::with_grants(
+                    id(3),
+                    [(KEEP, root()), (OPEN, unit(71))]
+                        .map(|(p, org)| (p.name().to_owned(), Grant::new(org, Scope::Tenant))),
+                ),
+            )
+            .module(Vault)
+            .build()
+            .await
+            .unwrap();
+        tree(&app).await;
+        let mut answers = Vec::new();
+        for (who, what) in [("few", "kow"), ("branch", "koroot"), ("both", "kow")] {
+            let path = format!("/api/v1/vault/k/{what}/{}/-", unit(71).as_uuid());
+            let ask = app.post(&path).token("robot").send().await.unwrap();
+            let id = ask.json()["data"]["id"].as_str().unwrap().to_owned();
+            let approve = format!("/api/v1/kernel/approvals/{id}/approve");
+            let approved = app.post(&approve).token(who).send().await.unwrap();
+            assert_eq!(approved.status_code(), StatusCode::OK, "{}", approved.text());
+            let ran = app
+                .post(&path)
+                .token("robot")
+                .header("Autoxide-Approval", &id)
+                .send()
+                .await
+                .unwrap();
+            answers.push((ran.status_code(), ran.json()));
+        }
+        for (answer, reason) in answers.iter().zip(["permission_denied", "org_out_of_scope"]) {
+            assert_eq!(answer.0, StatusCode::FORBIDDEN);
+            assert_eq!(answer.1["code"], "kernel.approval_beyond_approver", "{}", answer.1);
+            assert!(answer.1["detail"].as_str().unwrap().contains(reason), "{}", answer.1);
+        }
+        assert_eq!(answers[2].0, StatusCode::OK, "{}", answers[2].1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Agent chỉ với tới bản ghi của chủ nó (`own`), người duyệt phủ cả cây bằng `subtree` hay nhiều nhánh ghép lại: lệnh chạy.
+#[tokio::test]
+async fn nguoi_phu_ca_cay_duyet_lenh_own() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .principal(
+                "robot",
+                keyed(holds(9, &OPEN, unit(71), Scope::Own), None, ActorKind::Agent),
+            )
+            .principal("chief", holds(1, &OPEN, root(), Scope::Subtree))
+            .principal(
+                "parts",
+                Principal::with_grants(
+                    Uuid::from_u128(2),
+                    [(root(), Scope::Unit), (unit(71), Scope::Subtree), (unit(72), Scope::Subtree)]
+                        .map(|(org, scope)| (OPEN.name().to_owned(), Grant::new(org, scope))),
+                ),
+            )
+            .module(Vault)
+            .build()
+            .await
+            .unwrap();
+        tree(&app).await;
+        app.users().set("branch", holds(3, &OPEN, unit(71), Scope::Subtree));
+        let own = |org| holds(9, &OPEN, org, Scope::Own);
+        for (who, owner, fence, expected) in [
+            ("chief", "9", None, StatusCode::OK),
+            ("parts", "9", None, StatusCode::OK),
+            ("chief", "1", None, StatusCode::FORBIDDEN),
+            // Key gắn nhánh 71: phủ nhánh đó là đủ.
+            ("branch", "9", Some(unit(71)), StatusCode::OK),
+        ] {
+            let org = fence.map_or(unit(71), |_| root());
+            app.users().set("robot", keyed(own(org), fence, ActorKind::Agent));
+            let path = format!("/api/v1/vault/o/ow/{}/{owner}_{who}", unit(71).as_uuid());
+            let ask = app.post(&path).token("robot").send().await.unwrap();
+            let id = ask.json()["data"]["id"].as_str().unwrap().to_owned();
+            let approve = format!("/api/v1/kernel/approvals/{id}/approve");
+            let approved = app.post(&approve).token(who).send().await.unwrap();
+            assert_eq!(approved.status_code(), StatusCode::OK, "{}", approved.text());
+            let ran = app
+                .post(&path)
+                .token("robot")
+                .header("Autoxide-Approval", &id)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(ran.status_code(), expected, "{who} {owner}: {}", ran.text());
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// `own` của người khác không thành "bản ghi của mình", và phần bị cắt khỏi gốc vẫn ở ngoài gốc sau khi chụp lại.
+#[tokio::test]
+async fn phan_chung_voi_nguoi_khac() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).module(Vault).build().await.unwrap();
+        let t = app.default_tenant();
+        tree(&app).await;
+        let catalog = PermissionCatalog::new(vec![("vault", vec![KEEP, OPEN])]).unwrap();
+        let wide = holds(9, &OPEN, root(), Scope::Tenant);
+        let other = holds(1, &OPEN, unit(71), Scope::Own);
+        let both = wide.clone().bounded_by(&t, &other, &catalog).await.unwrap();
+        assert!(!can(&other, &t, &("ow", unit(71), "9")).await);
+        assert!(!can(&both, &t, &("ow", unit(71), "9")).await, "{}", show(&both));
+        let every = Principal::with_all_permissions(Uuid::from_u128(9));
+        let both = every.bounded_by(&t, &other, &catalog).await.unwrap();
+        assert!(!can(&both, &t, &("ow", unit(71), "9")).await, "{}", show(&both));
+
+        let low = holds(9, &KEEP, unit(71), Scope::Tenant);
+        let cut =
+            holds(9, &KEEP, root(), Scope::Tenant).bounded_by(&t, &low, &catalog).await.unwrap();
+        assert!(cut.require(&KEEP).is_ok() && cut.require_at_root(&KEEP).is_err());
+        assert!(cut.snapshot().restore().require_at_root(&KEEP).is_err());
+    })
+    .await
+    .unwrap();
+}

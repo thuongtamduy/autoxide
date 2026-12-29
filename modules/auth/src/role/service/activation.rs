@@ -198,7 +198,7 @@ impl RoleService {
         // nó). Người giữ role đó thường trực (vd admin đặt luật cho `admin`) thì được.
         let holds = transaction
             .find::<UserRoleRow>()
-            .filter(UserRoleRow::USER_ID.eq(actor.user_id()))
+            .filter(UserRoleRow::USER_ID.is_in(super::behind(actor)))
             .filter(UserRoleRow::ROLE_ID.eq(role_id))
             .filter(UserRoleRow::ELIGIBLE.eq(true))
             .exists()

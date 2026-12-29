@@ -505,7 +505,10 @@ pub(crate) fn visible(
 /// xác nhận lại, kể cả khi người gọi qua cổng nhờ `files.upload`.
 pub(crate) fn reaches(principal: &Principal, owner: Uuid) -> Result<bool, Error> {
     // Thứ không còn chủ (`NO_OWNER`, tài khoản người tải lên đã xoá) không bao giờ khớp người gọi nào.
-    if owner != NO_OWNER && owner == principal.user_id() && principal.has(&FILES_UPLOAD) {
+    // Lệnh của agent: "của mình" là của cả người duyệt; người khác duyệt thì phải có `files.manage`.
+    let own = owner == principal.user_id()
+        && principal.approval().is_none_or(|approval| approval.approved_by == owner);
+    if owner != NO_OWNER && own && principal.has(&FILES_UPLOAD) {
         return Ok(true);
     }
     if !principal.has(&FILES_MANAGE) {

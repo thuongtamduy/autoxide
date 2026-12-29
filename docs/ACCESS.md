@@ -97,7 +97,8 @@ Create / use / revoke / rate limits: [`guides/api-keys.md`](guides/api-keys.md).
   `auth.api_keys.approve` calls `POST /all-api-keys/{id}/approve`; a key cannot approve.
 - `kind` `human` (default) / `service` / `agent`. An `x-approval: agent` endpoint answers an agent key 202 with an
   approval request ([flow](guides/mcp.md#commands-that-wait-for-a-person)). One approval = one run, valid 24 hours,
-  that credential only (409 `kernel.approval_invalid`), never reaching further than the agent did when it asked, and,
+  that credential only (409 `kernel.approval_invalid`), never reaching further than the agent did when it asked or than
+  the approver does (403 `kernel.approval_beyond_approver`: the approval is used up, ask again), and,
   where the endpoint takes `If-Match`, for that version of the record, or for "no record yet" with `If-None-Match: *`
   where it takes that (412 `kernel.approval_outdated`). The approver must still be able to approve when the agent
   resends (409 `kernel.approval_approver_revoked`, the approval expires). MCP
@@ -189,9 +190,9 @@ widely (403 `kernel.approval_out_of_scope`): one grant covering each agent grant
 together covering its branch; `subtree` at the root covers the tenant; an agent's `own` grant (its owner's records at
 every unit) is covered only by the same person's `own` at that unit or reach over the whole tree. A permission the
 agent holds at the root is decided by someone who holds it at the root, scoped or not: to let a branch decide, give the
-agent the permission at that branch or bind its key to it (`org_id`). When the command's permission weighs its caller
-(`weighing_caller`: giving access to others, acting on another person's account), all of this holds for every permission
-of the agent, and the rules about one's own account count the approver too. Module-raised
+agent the permission at that branch or bind its key to it (`org_id`). Whatever else
+the command checks as it runs (what a role it gives holds, a second permission) is checked for what agent and approver
+both hold, and the rules about one's own account count the approver too. Module-raised
 requests (role activation, support access) need a person of the same tenant, entered directly, with step-up, not the
 requester (403 `kernel.approval_self`), checked against the approver's permissions at decision time (that request's
 guardrail and membership conditions applied).
@@ -263,9 +264,8 @@ Walk-through: [`MODULE_GUIDE.md`](MODULE_GUIDE.md); example: `modules/notes` (`s
 - **Risk**: `Permission::with_risk(Risk::…)` (`read`, `write`, `destructive`, `sensitive_data`, `money`); default from
   the name (`….read` → `read`, else `write`). For a `sensitive_data` action handing out access call
   `principal.require_fresh(&P)?`.
-- **Weighing the caller**: a permission whose commands compare everything the caller holds with what they hand out or
-  touch is declared `.weighing_caller()` (feature `unstable`): the approver of an AI agent's command then holds what the
-  agent holds.
+- **Rules that are not permissions** ("the caller's own", "not for yourself"): an approved agent command also counts who
+  approved it (`principal.approval()`: `approved_by`, `from_outside`); permissions are already narrowed to theirs.
 - **Field classes**: `#[schema(extensions(("x-data-class" = json!("personal"))))]`; mask in the service (never the
   handler) unless `principal.sees_personal(&READ_PERSONAL)?` (`sees_personal_at` per unit), with
   `autoxide_kernel::privacy` (`mask_email`, `mask_phone`, `mask_url`, `mask_text`; `SensitiveReads::record` for the

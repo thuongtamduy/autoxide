@@ -53,7 +53,7 @@ const PASSING_STATES: [&str; 2] = ["tenant_read_only", "module_not_enabled"];
 /// Whether `error` is temporary for the idempotency layer: a server error, a temporary status (429, 408, 425), a
 /// refusal by a passing state of the plan, or a challenge the caller answers and retries (`step_up_required`,
 /// `insufficient_scope`). A run that ended so is not kept.
-pub(super) fn is_retryable(error: &Error) -> bool {
+pub(crate) fn is_retryable(error: &Error) -> bool {
     PASSING_STATES.contains(&error.code())
         || error.challenge().is_some_and(answerable)
         || StatusCode::from_u16(error.kind().status())

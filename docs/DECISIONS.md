@@ -1309,13 +1309,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Phần chung của hai lần xét quyền (`Principal::bounded_by`) cũng ở gốc chỉ khi cả hai bên ở gốc: quyền có thêm sau lúc xin
   không đưa lệnh đã duyệt lên gốc. Grant giữ nguyên là phần chung đúng về bản ghi, "không tính là ở gốc" ghi riêng
   (`Principal::off_root`): dời grant về nút khác thì có lúc rộng ra (`own`), có lúc mất nhánh (`subtree`).
-- **Lệnh xét cả người gọi thì người duyệt phủ MỌI quyền của agent:** permission khai `weighing_caller()` (trao quyền cho
-  người khác, đụng tài khoản người khác: hầu hết permission quản trị của `auth`) thì bản chụp lúc xin giữ đủ quyền của
-  agent, người duyệt phủ hết và lần chạy bị cắt theo hết. Vì: handler của chúng so mọi quyền của người gọi ("chỉ cấp thứ
-  mình có"), so riêng permission khai thì người duyệt duyệt được việc chính họ bị từ chối. Không chọn cách chạy lại phép
-  kiểm của handler với quyền người duyệt: mỗi handler phải tự nhớ, quên là hở. Khai ở permission vì gate đọc được trước khi
-  handler chạy. Luật "không tự làm cho chính mình" của `auth` (quyền lâu dài, membership có điều kiện, tự cho mình vào
-  khách) tính cả người duyệt (`role::behind`).
+- **Lệnh đã duyệt chạy với phần chung của ba bên:** agent lúc này, agent lúc xin, người duyệt lúc này (người vào từ khách
+  khác: như lúc họ duyệt) (`within_approved`, `Principal::bounded_by`). Vì: lúc duyệt chỉ biết permission endpoint khai;
+  handler còn xét thêm (quyền của role được trao, địa chỉ ngoài, bản ghi của ai), nên xét trên phần chung thì không ai duyệt
+  được việc chính họ bị từ chối. Bị từ chối vì người duyệt thiếu: 403 `kernel.approval_beyond_approver`, lượt duyệt đã dùng,
+  agent xin lại. Không chọn khai trước ở permission "lệnh này xét cả người gọi": quên khai là hở, mà khai thì chặn cả người
+  duyệt được (tạo tài khoản dịch vụ không trao gì). Phần chung không viết được bằng grant thì bỏ (phía chặt), vd `own` của
+  agent với một nhánh của người duyệt. Luật "của mình", "không tự làm cho chính mình", "chỉ người của chính khách" không phải
+  permission nên phần chung không thấy: nơi có luật xét thêm người duyệt qua `Principal::approval` (`auth`: `role::behind`,
+  rào khách con; `files`: file của mình).
   Yêu cầu và phạm vi của agent đọc cùng một câu, lúc quyết thì qua kết nối ghi: thiếu phạm vi nghĩa là "yêu cầu cũ, không so",
   nên đọc riêng trên bản sao trễ sẽ nới quyền người duyệt. Cây tổ chức lúc quyết, lúc dùng lượt duyệt và lúc
   cắt quyền của agent theo phạm vi lúc xin cũng đọc bản vừa commit.

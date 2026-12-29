@@ -457,14 +457,8 @@ impl Principal {
         branches
     }
 
-    /// The same caller (tenant, credential, fences) holding `grants` instead.
-    pub(crate) fn holding(mut self, grants: impl IntoIterator<Item = (String, Grant)>) -> Self {
-        self.grants = Principal::with_grants(self.user_id, grants).grants;
-        self
-    }
-
     /// Whether this caller, narrowed from `other`, lost nothing of it: every grant, the fences, the roles of record shares.
-    pub(super) fn covers_grants_of(&self, other: &Principal) -> bool {
+    pub(crate) fn covers_grants_of(&self, other: &Principal) -> bool {
         let grants = match (&self.grants, &other.grants) {
             (Grants::All, _) => true,
             (Grants::Only(_), Grants::All) => false,

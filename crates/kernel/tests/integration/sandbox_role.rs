@@ -176,3 +176,56 @@ async fn xoa_sandbox_dang_dung_cho_job_dung_roi_xoa() {
     .await
     .unwrap();
 }
+
+/// Xoá sandbox của khách khác là việc của người quản lý khách ở khách nền tảng: người chỉ có `kernel.sandboxes.manage` duyệt
+/// cho agent thì sandbox còn nguyên.
+#[tokio::test]
+async fn xoa_sandbox_cua_khach_khac_theo_quyen_nguoi_duyet() {
+    use autoxide_kernel::access::{ActorKind, Principal};
+    const BOTH: [&str; 2] = ["kernel.sandboxes.manage", "kernel.tenants.manage"];
+    TestDatabase::run(async |test| {
+        let robot = Principal::new(Uuid::from_u128(9), BOTH.map(str::to_owned))
+            .via_api_key(Uuid::from_u128(10))
+            .with_actor_kind(ActorKind::Agent);
+        let app = TestApp::builder(test)
+            .multi_tenant()
+            .tenant("acme")
+            .user_in("acme", "owner", 1, &["kernel.sandboxes.manage"])
+            .principal("robot", robot)
+            .user("few", 5, &["kernel.sandboxes.manage"])
+            .user("staff", 6, &BOTH)
+            .build()
+            .await
+            .unwrap();
+        let acme = app.tenant("acme").await.unwrap().id();
+        let made = app
+            .post(&format!("/api/v1/kernel/tenants/{acme}/sandboxes"))
+            .token("owner")
+            .json(json!({"name": "Box", "role_id": Uuid::now_v7()}))
+            .send()
+            .await
+            .unwrap();
+        assert!(made.status_code().is_success(), "{}", made.text());
+        let id = made.json()["data"]["id"].as_str().unwrap().to_owned();
+        while app.run_jobs().await.unwrap() > 0 {}
+        let path = format!("/api/v1/kernel/sandboxes/{id}");
+        for (who, expected) in [("few", StatusCode::NOT_FOUND), ("staff", StatusCode::NO_CONTENT)] {
+            let asked = app.request(Method::DELETE, &path).token("robot").send().await.unwrap();
+            assert_eq!(asked.status_code(), StatusCode::ACCEPTED, "{}", asked.text());
+            let approval = asked.json()["data"]["id"].as_str().unwrap().to_owned();
+            let approve = format!("/api/v1/kernel/approvals/{approval}/approve");
+            let approved = app.post(&approve).token(who).send().await.unwrap();
+            assert_eq!(approved.status_code(), StatusCode::OK, "{}", approved.text());
+            let ran = app
+                .request(Method::DELETE, &path)
+                .token("robot")
+                .header("Autoxide-Approval", &approval)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(ran.status_code(), expected, "{who}: {}", ran.text());
+        }
+    })
+    .await
+    .unwrap();
+}

@@ -590,3 +590,49 @@ async fn upload_file_gan_tran_qua_mcp() {
     .await
     .unwrap();
 }
+
+/// "File của mình" là của cả người duyệt: người chỉ có `files.upload` không duyệt cho agent của người khác xoá hẳn file của họ;
+/// chủ file, hay người có `files.manage`, duyệt thì xoá được.
+#[tokio::test]
+async fn xoa_han_file_theo_quyen_cua_nguoi_duyet() {
+    use autoxide_kernel::access::{ActorKind, Principal};
+    use autoxide_testkit::http::Method;
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let tenant = app.tenant("a").await.unwrap();
+        let person = |id: u128, permission: &str| {
+            Principal::new(Uuid::from_u128(id), [permission.to_owned()]).in_tenant(tenant.id())
+        };
+        let robot = person(0xada, "files.upload")
+            .via_api_key(Uuid::from_u128(77))
+            .with_actor_kind(ActorKind::Agent);
+        app.users().set("robot", robot);
+        for (who, done) in [("eve", false), ("ada", true)] {
+            let id = uploaded(&app, "ada", b"mine").await;
+            let path = format!("/api/v1/files/{id}");
+            let gone = app.request(Method::DELETE, &path).token("ada").send().await.unwrap();
+            assert!(gone.status_code().is_success(), "{}", gone.text());
+            let purge = async |who: &str, approval: Option<&str>| {
+                let path = format!("/api/v1/files/trash/{id}");
+                let mut request = app.request(Method::DELETE, &path).token(who);
+                if let Some(id) = approval {
+                    request = request.header("Autoxide-Approval", id);
+                }
+                request.send().await.unwrap()
+            };
+            let asked = purge("robot", None).await;
+            assert_eq!(asked.status_code(), StatusCode::ACCEPTED, "{}", asked.text());
+            let approval = asked.json()["data"]["id"].as_str().unwrap().to_owned();
+            if !done {
+                assert_eq!(purge(who, None).await.status_code(), StatusCode::NOT_FOUND);
+            }
+            let approve = format!("/api/v1/kernel/approvals/{approval}/approve");
+            let approved = app.post(&approve).token(who).send().await.unwrap();
+            assert_eq!(approved.status_code(), StatusCode::OK, "{}", approved.text());
+            let ran = purge("robot", Some(&approval)).await;
+            assert_eq!(ran.status_code().is_success(), done, "{who}: {}", ran.text());
+        }
+    })
+    .await
+    .unwrap();
+}

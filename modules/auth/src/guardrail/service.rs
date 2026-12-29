@@ -202,6 +202,8 @@ impl GuardrailService {
         caller.require(&GUARDRAILS_MANAGE)?;
         if caller.operator_from().is_some()
             || !matches!(caller.access(), autoxide_kernel::access::AccessPath::Direct)
+            // Lệnh của agent: người duyệt cũng phải là người của khách này.
+            || caller.approval().is_some_and(|approval| approval.from_outside)
         {
             return Err(not_a_child(child));
         }

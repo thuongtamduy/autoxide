@@ -1,5 +1,7 @@
-//! Người duyệt lệnh của agent chỉ duyệt được việc chính họ làm được: lệnh của `auth` xét mọi quyền của người gọi (trao quyền,
-//! đụng tài khoản người khác), và các luật "không tự làm cho mình" tính cả người duyệt. Cả SQLite và Postgres.
+//! Lệnh của agent đã duyệt không làm được việc mà chính người duyệt không tự làm được: `auth` xét mọi quyền của người gọi (trao
+//! quyền, đụng tài khoản người khác), và các luật "không tự làm cho mình" tính cả người duyệt. Cả SQLite và Postgres.
+
+mod own_account;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{OrgId, OrgTree};
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
@@ -79,7 +81,7 @@ impl Shop {
         format!("Bearer {}", key["data"]["key"].as_str().unwrap())
     }
 
-    /// Người `approver` tự làm `method path` → `alone`; duyệt cho agent rồi agent gửi lại → `through`.
+    /// `about`: bản ghi lấy ETag, rỗng khi không có. Người `approver` tự làm `method path` → `alone`; duyệt cho agent rồi agent gửi lại → `through`.
     async fn both_ways(
         &self,
         about: &str,
@@ -89,8 +91,13 @@ impl Shop {
         path: &str,
         body: Option<Value>,
     ) -> (StatusCode, StatusCode, StatusCode) {
-        let (_, headers, _) = call(&self.app, "GET", about, Some(&self.admin), None).await;
-        let tag = headers["etag"].to_owned();
+        let tag = match about {
+            "" => "*".to_owned(),
+            about => {
+                let (_, headers, _) = call(&self.app, "GET", about, Some(&self.admin), None).await;
+                headers["etag"].to_owned()
+            }
+        };
         let headers = [("authorization", agent), ("if-match", tag.as_str())];
         let (status, _, asked) = call_with(&self.app, method, path, &headers, body.clone()).await;
         assert_eq!(status, StatusCode::ACCEPTED, "{asked}");
@@ -115,14 +122,21 @@ impl Shop {
             ("if-match", tag.as_str()),
             ("autoxide-approval", id.as_str()),
         ];
-        let (through, _, _) = call_with(&self.app, method, path, &headers, body).await;
+        let (through, _, answer) = call_with(&self.app, method, path, &headers, body).await;
+        // Người duyệt hẹp hơn agent: nói rõ là họ thiếu, không bảo agent thiếu.
+        if through == StatusCode::FORBIDDEN
+            && !answer["code"].as_str().unwrap().starts_with("auth.")
+        {
+            assert_eq!(answer["code"], "kernel.approval_beyond_approver", "{answer}");
+            assert!(answer["detail"].as_str().unwrap().contains("`auth."), "{answer}");
+        }
         (alone, decided.status_code(), through)
     }
 }
 
 const LEAD: &str = "auth.users.manage";
 
-/// Trưởng nhánh B không xoá được người của nhánh A, nhưng duyệt cho agent của trưởng nhánh A xoá thì được.
+/// Trưởng nhánh B không xoá được người của nhánh A: duyệt cho agent của trưởng nhánh A xoá cũng không.
 #[tokio::test]
 async fn truong_nhanh_khac_khong_duyet_xoa_nguoi_cua_nhanh_nay() {
     TestDatabase::run(async |test| {
@@ -146,8 +160,8 @@ async fn truong_nhanh_khac_khong_duyet_xoa_nguoi_cua_nhanh_nay() {
             )
             .await;
         assert_eq!(alone, StatusCode::FORBIDDEN);
-        assert_eq!((decided, through), (StatusCode::FORBIDDEN, StatusCode::CONFLICT));
-        // Người phủ mọi quyền của agent thì duyệt được.
+        assert_eq!((decided, through), (StatusCode::OK, StatusCode::FORBIDDEN));
+        // Chính chủ agent, xoá được người đó, duyệt thì lệnh chạy (404: họ vừa tự xoá xong).
         let path = format!("/users/{victim}");
         let (alone, decided, through) = shop
             .both_ways(
@@ -196,57 +210,50 @@ async fn khong_duyet_trao_role_rong_hon_minh() {
             )
             .await;
         assert_eq!(alone, StatusCode::FORBIDDEN);
-        assert_eq!((decided, through), (StatusCode::FORBIDDEN, StatusCode::CONFLICT));
+        assert_eq!((decided, through), (StatusCode::OK, StatusCode::FORBIDDEN));
     })
     .await
     .unwrap();
 }
 
-/// Người đang giữ quyền TẠM (role đủ điều kiện vừa kích hoạt) không duyệt để agent biến nó thành quyền thường trực của
-/// chính mình; quản trị viên khác duyệt đúng lệnh đó thì được.
+/// Phạm vi của role được trao so với quyền người duyệt như khi họ tự mời; agent có thêm quyền không liên quan thì không cản ai.
 #[tokio::test]
-async fn khong_duyet_de_agent_cho_minh_quyen_thuong_truc() {
+async fn moi_nguoi_theo_quyen_cua_nguoi_duyet() {
+    const INVITE: &str = "auth.invitations.manage";
     TestDatabase::run(async |test| {
         let shop = shop(test).await;
-        let manager = shop.role("manager", &["auth.roles.manage", "auth.users.read"], json!([])).await;
-        let plain = shop.role("plain", &["auth.users.read"], json!([])).await;
-        let rule = json!({"max_minutes": 60, "requires_approval": false});
-        let path = format!("/roles/{manager}/activation");
-        let (status, _, set) = call(&shop.app, "PUT", &path, Some(&shop.admin), Some(rule)).await;
-        assert_eq!(status, StatusCode::OK, "{set}");
-        let eve = shop.person("eve", shop.root, &plain).await;
-        let root = shop.root.as_uuid();
-        let eligible = json!({"memberships": [{"org_id": root, "role_ids": [manager], "eligible_role_ids": [manager]}]});
-        let path = format!("/users/{eve}/memberships");
-        let (status, _, set) = call(&shop.app, "PUT", &path, Some(&shop.admin), Some(eligible)).await;
-        assert_eq!(status, StatusCode::OK, "{set}");
-        let own = shop.sign_in("eve").await;
-        let active = json!({"role_id": manager, "org_id": root, "reason": "Fix a broken role", "minutes": 30});
-        let (status, _, set) = call(&shop.app, "POST", "/me/role-activations", Some(&own), Some(active)).await;
-        assert_eq!(status, StatusCode::CREATED, "{set}");
-        let agent = shop.agent(&shop.admin, &["auth.roles.manage", "auth.users.read"]).await;
-        let lasting = json!({"memberships": [{"org_id": root, "role_ids": [manager]}]});
-        let another = json!({"memberships": [{"org_id": root, "role_ids": [manager, plain], "eligible_role_ids": [manager]}]});
-        for body in [&lasting, &another] {
-            let (alone, decided, through) =
-                shop.both_ways(&format!("/users/{eve}"), &agent, &own, "PUT", &path, Some(body.clone())).await;
-            assert_eq!(alone, StatusCode::FORBIDDEN);
-            assert_eq!((decided, through), (StatusCode::OK, StatusCode::FORBIDDEN), "{body}");
-        }
-        // Sửa role thường mình đang giữ thành có quyền tạm đó: cũng là giữ lại nó.
-        let both = json!({"memberships": [{"org_id": root, "role_ids": [manager, plain], "eligible_role_ids": [manager]}]});
-        let (status, _, set) =
-            call(&shop.app, "PUT", &path, Some(&shop.admin), Some(both)).await;
-        assert_eq!(status, StatusCode::OK, "{set}");
-        let wider = json!({"name": "plain", "permissions": ["auth.users.read", "auth.roles.manage"]});
-        let role = format!("/roles/{plain}");
+        let at = |scope: &str| json!([{"permission": INVITE, "scope": scope}]);
+        let whole = shop.role("whole", &[], at("tenant")).await;
+        let tree = shop.role("tree", &["auth.service_accounts.manage"], at("subtree")).await;
+        shop.person("chief", shop.root, &tree).await;
+        shop.person("lead-a", shop.a, &tree).await;
+        shop.person("lead-b", shop.b, &tree).await;
+        let invite = |who: &str, org: OrgId, role: &str| {
+            json!({"email": format!("{who}@new.example"), "org_id": org.as_uuid(), "role_ids": [role]})
+        };
+        let agent = shop.agent(&shop.admin, &[INVITE, "auth.service_accounts.manage", "auth.scim.manage"]).await;
+        let chief = shop.sign_in("chief").await;
+        let refused = (StatusCode::FORBIDDEN, StatusCode::OK, StatusCode::FORBIDDEN);
+        let body = invite("x1", shop.root, &whole);
+        assert_eq!(shop.both_ways("", &agent, &chief, "POST", "/invitations", Some(body)).await, refused);
+        // Tạo tài khoản dịch vụ không trao quyền gì: thiếu `auth.scim.manage` của agent không cản người duyệt.
+        let account = json!({"name": "svc"});
         let (alone, decided, through) =
-            shop.both_ways(&role, &agent, &own, "PUT", &role, Some(wider)).await;
-        assert_eq!(alone, StatusCode::FORBIDDEN);
-        assert_eq!((decided, through), (StatusCode::OK, StatusCode::FORBIDDEN));
-        let (_, decided, through) =
-            shop.both_ways(&format!("/users/{eve}"), &agent, &shop.admin, "PUT", &path, Some(lasting)).await;
-        assert_eq!((decided, through), (StatusCode::OK, StatusCode::PRECONDITION_FAILED));
+            shop.both_ways("", &agent, &chief, "POST", "/service-accounts", Some(account)).await;
+        assert_eq!((alone, decided, through), (StatusCode::CREATED, StatusCode::OK, StatusCode::CREATED));
+        // Agent ở nhánh A: trưởng nhánh B không duyệt được, trưởng nhánh A thì được (409: họ vừa tự mời xong).
+        let lead = shop.sign_in("lead-a").await;
+        let branch = shop.agent(&lead, &[INVITE, "auth.service_accounts.manage"]).await;
+        let body = invite("x2", shop.a, &tree);
+        let (_, decided, through) = shop
+            .both_ways("", &branch, &shop.sign_in("lead-b").await, "POST", "/invitations", Some(body.clone()))
+            .await;
+        assert_eq!((decided, through), (StatusCode::FORBIDDEN, StatusCode::CONFLICT));
+        let body = invite("x3", shop.a, &tree);
+        let (alone, decided, through) =
+            shop.both_ways("", &branch, &lead, "POST", "/invitations", Some(body)).await;
+        assert_eq!((alone, decided), (StatusCode::CREATED, StatusCode::OK));
+        assert_ne!(through, StatusCode::FORBIDDEN);
     })
     .await
     .unwrap();

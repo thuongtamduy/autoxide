@@ -12,17 +12,19 @@
   permission is not scoped to units; otherwise 403 `kernel.approval_out_of_scope`. An approved command keeps the root out
   of reach when the agent did not hold the permission there as it asked.
 - `Principal::bounded_by` (feature `unstable`), and with it `PrincipalSnapshot::recheck`: the result holds a permission
-  at the root (`require_at_root`) only when both sides do. An export or import set up by someone who has since moved
+  at the root (`require_at_root`) only when both sides do, and an `own` grant only when it is the caller's own; reach over
+  the whole tree keeps the other side's `own`. An export or import set up by someone who has since moved
   from the root to a branch reports the narrower access.
-- An AI agent's command that gives access to others or acts on another person's account (roles, memberships, users,
-  invitations, SCIM, sign-in providers, delegations, support grants, service accounts, API keys, passkeys, identity
-  verifications) is decided by someone who holds everything the agent holds, at least as widely; otherwise 403
-  `kernel.approval_out_of_scope`, which names the missing permission. The approved command runs with no permission the
-  agent did not have when it asked, and stays inside the unit its API key was bound to then.
-- The rules of module `auth` about one's own account (lasting roles from a temporary one, memberships with conditions,
-  support access for oneself) also count the person who approved the agent's command.
-- `Permission::weighing_caller` and `ScopedPermission::weighing_caller` (feature `unstable`): declares a permission whose
-  commands compare everything the caller holds, so the approval step asks the approver for all of it.
+- An AI agent's approved command runs with no more than the person who approved it may do: every check it makes as it
+  runs (what a role it gives holds, a second permission) counts them too. When they hold less than it needs, it answers
+  403 `kernel.approval_beyond_approver`, does nothing, and the agent asks again (the same `Idempotency-Key` works). It
+  also runs with no permission the agent did not have when it asked, and stays inside the unit its API key was bound to
+  then.
+- `CommandApproval::from_outside`: the approver came in from another tenant (delegation, support, platform staff).
+- A tenant's guardrail for a child tenant set by an AI agent is approved by someone of that tenant. A file only its owner
+  may handle with `files.upload` is handled by an agent only when the owner, or someone with `files.manage`, approved.
+- The rules of module `auth` about one's own account (lasting roles from a temporary one, its activation rule, memberships with
+  conditions, support access for oneself) also count the person who approved the agent's command.
 - A request of platform staff to enter a tenant (`auth.support_access`): someone who holds
   `auth.support_access.approve` only at a branch gets 403 `kernel.approval_out_of_scope` and the request stays pending;
   it is no longer closed as rejected (`approver_out_of_scope`).
