@@ -156,19 +156,19 @@ pub(super) fn may_decide(principal: &Principal, approval: &ApprovalView) -> bool
 pub(super) enum Approver {
     /// The agent's own owner, for a command that needs no permission.
     Owner,
-    /// Someone of the tenant, with their permissions now.
-    Member(Principal),
-    /// Someone who came in from another tenant, as they were when they decided.
-    Outside(Principal),
+    /// Someone else: of the tenant, with what they could do both when they decided and now; or who came in from another
+    /// tenant, as they were when they decided.
+    Person(Box<Principal>),
 }
 
 /// The person who approved the agent's command `approval`, when they could still approve it, asked when the agent sends the
 /// command: an active account, still holding what [`may_decide`] and [`uncovered`] ask. `decider` is who they were
-/// when they decided (`None`: approved before that was kept). Someone who came in from another tenant (delegation, support,
-/// platform staff) is not asked again.
+/// when they decided (`None`: approved before that was kept): the command gets no more than that either. Someone who came in
+/// from another tenant (delegation, support, platform staff) is not asked again.
 //
 // Quyền THƯỜNG TRỰC (`principal_of`), không phải "lúc này": người duyệt ngoài giờ làm việc lúc agent gửi lại thì lần duyệt vẫn
-// đứng. Người vào từ khách khác chỉ có quyền qua lối vào của một request (`Authenticator::enter`, xét cả địa chỉ máy của họ);
+// đứng. Nhưng quyền thường trực gồm cả role mà điều kiện (giờ, địa chỉ) lúc duyệt không cho họ dùng, nên cắt thêm theo bản chụp
+// lúc duyệt: duyệt không cho agent thứ họ không tự làm được ngay lúc đó. Người vào từ khách khác chỉ có quyền qua lối vào của một request (`Authenticator::enter`, xét cả địa chỉ máy của họ);
 // không có request của họ thì kernel không có cách hỏi, nên giữ quyết định của họ — giới hạn ghi ở DECISIONS.
 pub(super) async fn approver_still_decides(
     authenticator: Option<&dyn crate::access::Authenticator>,
@@ -183,13 +183,15 @@ pub(super) async fn approver_still_decides(
     if approval.permissions.is_empty() {
         return Ok(Some(Approver::Owner));
     }
-    if let Some(decider) = decider {
-        let decider: crate::access::PrincipalSnapshot =
-            serde_json::from_str(decider).map_err(Error::internal)?;
-        let decider = decider.restore();
-        if came_from_elsewhere(&decider) {
-            return Ok(Some(Approver::Outside(decider)));
-        }
+    let decider = decider
+        .map(serde_json::from_str::<crate::access::PrincipalSnapshot>)
+        .transpose()
+        .map_err(Error::internal)?
+        .map(|decider| decider.restore());
+    if let Some(decider) = &decider
+        && came_from_elsewhere(decider)
+    {
+        return Ok(Some(Approver::Person(Box::new(decider.clone()))));
     }
     // Không có ai để hỏi thì không coi là còn quyền (phía chặt).
     let (Some(authenticator), Some(approver)) = (authenticator, approval.decided_by) else {
@@ -202,7 +204,38 @@ pub(super) async fn approver_still_decides(
     let latest = tenant.reading_latest();
     let still = may_decide(&approver, approval)
         && uncovered(catalog, &latest, &approver, approval, requester).await?.is_none();
-    Ok(still.then_some(Approver::Member(approver)))
+    if !still {
+        return Ok(None);
+    }
+    let approver = match decider {
+        Some(decider) => common(&latest, approver, &decider, catalog).await?,
+        None => approver,
+    };
+    Ok(Some(Approver::Person(Box::new(approver))))
+}
+
+/// What `principal` and `limit` may both do: the permissions, and the roles records are shared with.
+pub(super) async fn common(
+    tenant: &TenantContext,
+    principal: Principal,
+    limit: &Principal,
+    catalog: Option<&crate::access::PermissionCatalog>,
+) -> Result<Principal, Error> {
+    // Chưa đặt catalog: catalog rỗng — `bounded_by` coi tên lạ là theo phạm vi, tức mọi permission đều bị cắt theo bản
+    // chụp (đúng doc `Extras::permissions`).
+    let empty;
+    let catalog = match catalog {
+        Some(catalog) => catalog,
+        None => {
+            empty = crate::access::PermissionCatalog::new(Vec::new()).map_err(|problems| {
+                Error::internal(format!("empty permission catalog: {problems:?}"))
+            })?;
+            &empty
+        }
+    };
+    let mut both = principal.bounded_by(tenant, limit, catalog).await?;
+    both.narrow_sharing_to(limit);
+    Ok(both)
 }
 
 /// Whether `principal` came into this tenant from another one: platform staff, delegation or support.

@@ -162,10 +162,12 @@ impl ScimService {
             .into_iter()
             .filter(|person| *person != principal.user_id());
         let own = (direct || support).then(|| principal.user_id());
+        let mut about = principal.user_id();
         for person in own.into_iter().chain(approver) {
             if !problems.is_empty() {
                 break;
             }
+            about = person;
             let lasting = if support && person == principal.user_id() {
                 None
             } else {
@@ -186,7 +188,7 @@ impl ScimService {
         }
         if let Err(error) = crate::role::refuse_grants(problems) {
             transaction.rollback().await?;
-            return Err(error);
+            return Err(principal.refusal_about(about, error));
         }
         // Nút ngừng hoạt động: không đặt luật cấp role ở đó (`org_frozen`), như khi gán tay.
         let unit = OrgId::from_uuid(org_id);

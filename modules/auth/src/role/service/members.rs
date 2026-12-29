@@ -195,7 +195,7 @@ impl RoleService {
                 && holds_conditions(&transaction, user_id).await?
             {
                 transaction.rollback().await?;
-                return Err(own_conditions());
+                return Err(authority.refusal_about(user_id, own_conditions()));
             }
             let take: Vec<(Uuid, Uuid)> =
                 held.difference(&role_ids).map(|role| (root, *role)).collect();
@@ -459,14 +459,14 @@ impl RoleService {
             && self_loosens(&held, &wanted, &conditions_of, root_of(tenant.id()).as_uuid())
         {
             transaction.rollback().await?;
-            return Err(own_conditions());
+            return Err(actor.refusal_about(user_id, own_conditions()));
         }
         // Không ai tự biến role đủ điều kiện của mình thành role thường (bỏ qua kích hoạt, duyệt).
         if acts_for(actor, user_id)
             && self_activates(&held, &wanted, &eligible_of, root_of(tenant.id()).as_uuid())
         {
             transaction.rollback().await?;
-            return Err(own_eligible_role());
+            return Err(actor.refusal_about(user_id, own_eligible_role()));
         }
         // Tự đổi membership của mình: mọi dòng thêm hay đổi, và mọi dòng gỡ, còn phải nằm trong quyền lâu dài đọc lại
         // ở đây (xem `require_own_lasting`).

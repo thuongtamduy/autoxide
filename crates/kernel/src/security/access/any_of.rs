@@ -5,6 +5,19 @@
 use super::{Permission, Principal};
 use crate::error::Error;
 
+/// Between the names of the `permission` parameter when an error names several.
+//
+// "`, `": danh sách vẫn nằm gọn trong cặp dấu `…` của câu (cả bản dịch).
+const LISTED: &str = "`, `";
+
+/// The permissions a refusal names (its `permission` parameter); empty when it names none.
+pub(crate) fn named_permissions(refused: &Error) -> impl Iterator<Item = &str> {
+    refused
+        .params()
+        .filter(|(name, _)| *name == "permission")
+        .flat_map(|(_, names)| names.split(LISTED))
+}
+
 impl Principal {
     /// `Ok` when the caller has at least one of `permissions` (at any depth) and can use one of those it has: like
     /// [`Principal::require`], a high-risk permission (destructive, money) needs a recent sign-in (step-up), so the
@@ -66,8 +79,7 @@ impl Principal {
             return self.refuse_named(first);
         }
         let reason = self.denied.get(first).copied().unwrap_or("missing");
-        // Ngăn bằng "`, `" để danh sách vẫn nằm gọn trong cặp dấu `…` của câu (cả bản dịch).
-        let listed = std::iter::once(first).chain(others).collect::<Vec<_>>().join("`, `");
+        let listed = std::iter::once(first).chain(others).collect::<Vec<_>>().join(LISTED);
         let error = Error::forbidden(
             "permission_denied",
             "This action needs one of the permissions `{permission}`. Ask an administrator for a role \

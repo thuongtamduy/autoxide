@@ -164,7 +164,7 @@ impl Principal {
     /// Narrows what shares see of the caller (a snapshot checked again, [`PrincipalSnapshot::recheck`](super::PrincipalSnapshot::recheck))
     /// to what `current` (the same person now) also holds: only the roles both hold, the earlier end and the
     /// conditions of temporary access of either.
-    pub(super) fn narrow_sharing_to(&mut self, current: &Principal) {
+    pub(crate) fn narrow_sharing_to(&mut self, current: &Principal) {
         let now = &current.sharing;
         // Role bị gỡ khỏi người đó thì bản ghi chia sẻ cho role đó không còn tới job.
         self.sharing.roles.retain(|role| now.roles.contains(role));
@@ -250,8 +250,7 @@ impl Principal {
         target: OrgTarget,
     ) -> Result<Option<RecordAccess>, Error> {
         let permission = permission.as_ref();
-        let source =
-            self.source_on(db, permission, (kind, id), target, Purpose::Read).await?.ok().flatten();
+        let source = self.source_on(db, permission, (kind, id), target).await?.ok().flatten();
         // Chia sẻ thắng phạm vi: người vừa có phạm vi vừa được chia sẻ được đối xử như người chủ bản ghi chọn (thấy
         // bản đủ). Chỉ ở đây, không ở `source_on`: `check_on` / `require_on` chỉ cần "được hay không", khỏi tốn câu.
         // Bản ghi phạm vi phủ đã nằm trong rào nhánh của key (`Reach::covers` áp rào), nên không kiểm rào lại.
@@ -285,6 +284,28 @@ impl Principal {
         }
         let permission = permission.as_ref();
         let db = &crate::db::Via::of(db);
+        let mut sources: Option<Vec<Option<RecordAccess>>> = None;
+        // Lệnh đã duyệt: mỗi người đứng sau đều phải với tới bản ghi; nguồn là của người gọi.
+        for who in self.behind() {
+            let theirs = who.sources_of(db, permission, kind, records).await?;
+            sources = Some(match sources {
+                None => theirs,
+                Some(first) => {
+                    first.into_iter().zip(theirs).map(|(first, theirs)| theirs.and(first)).collect()
+                }
+            });
+        }
+        Ok(sources.unwrap_or_default())
+    }
+
+    // `access_on_many` cho riêng người này.
+    async fn sources_of(
+        &self,
+        db: &crate::db::Via<'_>,
+        permission: &Permission,
+        kind: &ShareKind,
+        records: &[(Uuid, OrgTarget)],
+    ) -> Result<Vec<Option<RecordAccess>>, Error> {
         let Some(reach) = self.reach(permission) else { return Ok(vec![None; records.len()]) };
         self.fresh_for(permission)?;
         let relations = kind.relations_giving(permission);
@@ -363,16 +384,40 @@ impl Principal {
         target: OrgTarget,
         purpose: Purpose,
     ) -> Result<Decision, Error> {
-        Ok(match self.source_on(db, permission, record, target, purpose).await? {
-            Err(missing) => missing,
-            Ok(Some(_)) => Decision::Allow,
-            Ok(None) => Decision::OutOfScope,
-        })
+        // Lệnh đã duyệt: hỏi riêng từng người đứng sau. Phần chung của hai người không nói được "bản ghi này được chia sẻ cho
+        // ai": agent tới bản ghi nhờ chia sẻ, người duyệt tới nhờ phạm vi (hay ngược lại) đều là được.
+        for who in self.behind() {
+            let decision =
+                decision_of(&who.source_alone(db, permission, record, target, purpose).await?);
+            if decision != Decision::Allow {
+                return Ok(decision);
+            }
+        }
+        Ok(Decision::Allow)
     }
 
-    // Quyết định duy nhất, kèm NGUỒN của quyền: `Err(Missing)` khi thiếu permission, `Ok(None)` khi ngoài phạm vi,
-    // `Ok(Some(nguồn))` khi được. `check_on`, `require_on` và `access_on` cùng gọi hàm này, nên không thể lệch nhau.
+    // Nguồn quyền ĐỌC của người gọi, khi mọi người đứng sau lệnh đều với tới bản ghi.
     async fn source_on<D: crate::db::Executor>(
+        &self,
+        db: &D,
+        permission: &Permission,
+        record: (&ShareKind, Uuid),
+        target: OrgTarget,
+    ) -> Result<Result<Option<RecordAccess>, Decision>, Error> {
+        let mut first = None;
+        for who in self.behind() {
+            let source = who.source_alone(db, permission, record, target, Purpose::Read).await?;
+            if decision_of(&source) != Decision::Allow {
+                return Ok(source);
+            }
+            first = first.or(Some(source));
+        }
+        Ok(first.unwrap_or(Err(Decision::Missing)))
+    }
+
+    // Quyết định duy nhất cho một người, kèm NGUỒN của quyền: `Err(Missing)` khi thiếu permission, `Ok(None)` khi ngoài phạm
+    // vi, `Ok(Some(nguồn))` khi được. `check_on`, `require_on` và `access_on` cùng gọi hàm này, nên không thể lệch nhau.
+    async fn source_alone<D: crate::db::Executor>(
         &self,
         db: &D,
         permission: &Permission,
@@ -427,11 +472,16 @@ impl Principal {
         target: OrgTarget,
         purpose: Purpose,
     ) -> Result<(), Error> {
-        match self.decide_on(db, permission, record, target, purpose).await? {
-            Decision::Allow => Ok(()),
-            Decision::Missing => Err(self.refuse(permission)),
-            Decision::OutOfScope => Err(org_out_of_scope(target.org, permission)),
+        for (position, who) in self.behind().into_iter().enumerate() {
+            let source = who.source_alone(db, permission, record, target, purpose).await?;
+            let refused = match decision_of(&source) {
+                Decision::Allow => continue,
+                Decision::Missing => who.refuse(permission),
+                Decision::OutOfScope => org_out_of_scope(target.org, permission),
+            };
+            return Err(if position == 0 { refused } else { super::behind::of_approver(refused) });
         }
+        Ok(())
     }
 
     /// [`require_on`](Self::require_on) for WRITING the record: depth `own` reaches the caller's own records only
@@ -479,6 +529,28 @@ impl Principal {
             self.tenant_id(),
             "scope_on: the request's tenant is the caller's"
         );
+        let mut condition = crate::db::Cond::all();
+        for who in self.behind() {
+            condition = condition.with(who.scope_alone(tenant, permission, kind, id, org, owner)?);
+        }
+        Ok(condition)
+    }
+
+    // `scope_on` cho riêng người này.
+    fn scope_alone<R, T, U>(
+        &self,
+        tenant: &TenantContext,
+        permission: &Permission,
+        kind: &ShareKind,
+        id: crate::db::Col<R, Uuid>,
+        org: crate::db::Col<R, T>,
+        owner: Option<crate::db::Col<R, U>>,
+    ) -> Result<crate::db::Cond<R>, Error>
+    where
+        R: crate::db::Record,
+        T: crate::db::DbValue,
+        U: crate::db::DbValue,
+    {
         let reach = self.reach(permission).ok_or_else(|| self.refuse(permission))?;
         self.fresh_for(permission)?;
         let relations = kind.relations_giving(permission);
@@ -511,6 +583,14 @@ impl Principal {
             };
         }
         Ok(condition)
+    }
+}
+
+fn decision_of(source: &Result<Option<RecordAccess>, Decision>) -> Decision {
+    match source {
+        Err(missing) => *missing,
+        Ok(Some(_)) => Decision::Allow,
+        Ok(None) => Decision::OutOfScope,
     }
 }
 

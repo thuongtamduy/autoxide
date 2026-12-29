@@ -10,6 +10,7 @@ mod access_many;
 mod agent_api;
 mod antispam;
 mod approvals_approver;
+mod approvals_behind;
 mod approvals_cover;
 mod approvals_details;
 mod approvals_keyless;

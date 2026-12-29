@@ -135,8 +135,6 @@ pub struct CommandApproval {
     pub approved_by: Uuid,
     /// When the agent asked: what changed since then, the person who approved may not have known.
     pub requested_at: Timestamp,
-    /// They came in from another tenant (delegation, support, platform staff), not as someone of this tenant.
-    pub from_outside: bool,
 }
 
 impl Principal {
@@ -259,19 +257,11 @@ impl Principal {
         self.fresh_named(name)
     }
 
-    /// Marks an agent's command a person approved (the approval layer, after the approver re-confirmed): the
-    /// command's own [`require_fresh`](Self::require_fresh) lets the agent's credential through.
-    #[must_use]
-    pub(crate) fn approved_by_person(mut self, approval: CommandApproval) -> Self {
-        self.approved = Some(approval);
-        self
-    }
-
     /// The approval this command runs with: an AI agent asked, a person approved it (`x-approval`). `None`: the
     /// command needed none. Keep who approved with the record the command writes.
     #[autoxide_macros::unstable_pub]
     pub fn approval(&self) -> Option<&CommandApproval> {
-        self.approved.as_ref()
+        self.approved.as_deref().map(|approved| &approved.approval)
     }
 
     /// Whether a re-confirmation asked now would pass (recent and strong enough, or not asked at all): kept in a
@@ -391,7 +381,6 @@ mod tests {
             id: Uuid::from_u128(5),
             approved_by: Uuid::from_u128(6),
             requested_at: Timestamp::now(),
-            from_outside: false,
         };
         let approved = key.approved_by_person(approval);
         assert!(approved.require_fresh(&READ).is_ok(), "lệnh đã duyệt");

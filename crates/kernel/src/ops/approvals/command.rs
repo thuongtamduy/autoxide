@@ -272,11 +272,6 @@ pub(super) async fn consume(
     if tenant.database().write().execute(&update).await?.rows_affected() != 1 {
         return Ok(None);
     }
-    let approval = CommandApproval {
-        id,
-        approved_by,
-        requested_at: request.created_at,
-        from_outside: matches!(approver, Approver::Outside(_)),
-    };
+    let approval = CommandApproval { id, approved_by, requested_at: request.created_at };
     Ok(Some(Used { requester: requester.unwrap_or_default(), approval, approver }))
 }

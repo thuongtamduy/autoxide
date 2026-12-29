@@ -14,6 +14,11 @@ pub(crate) fn behind(actor: &Principal) -> BTreeSet<Uuid> {
         .collect()
 }
 
+/// Người chịu trách nhiệm cho thứ `actor` để lại và xét tiếp về sau (lời mời): người đã duyệt khi là lệnh của agent.
+pub(crate) fn answerable(actor: &Principal) -> Uuid {
+    actor.approval().map_or_else(|| actor.user_id(), |approval| approval.approved_by)
+}
+
 /// `user_id` đứng sau việc của `actor` ([`behind`]).
 pub(crate) fn acts_for(actor: &Principal, user_id: Uuid) -> bool {
     behind(actor).contains(&user_id)
@@ -198,13 +203,15 @@ impl RoleService {
             return Ok(());
         }
         let lasting = self.lasting_principal_on(connection, tenant, user_id).await?;
-        require_grantable(connection, tenant, &self.catalog, &lasting, give, &[]).await?;
+        require_grantable(connection, tenant, &self.catalog, &lasting, give, &[])
+            .await
+            .map_err(|error| authority.refusal_about(user_id, error))?;
         let root = root_of(tenant.id());
         let mut rules = permissions_of(connection, take.iter().map(|(_, role)| *role)).await?;
         for (org_id, role_id) in take {
             let held = rules.remove(role_id).unwrap_or_default();
             if opens_beyond(Covering::of(&lasting), root, &held, &RoleRules::default()).is_some() {
-                return Err(role_beyond_you(*org_id, *role_id));
+                return Err(authority.refusal_about(user_id, role_beyond_you(*org_id, *role_id)));
             }
         }
         Ok(())
@@ -238,7 +245,8 @@ impl RoleService {
         for holder in holders {
             let lasting = self.lasting_principal_on(connection, tenant, holder).await?;
             self.lasting_opens(connection, tenant, &lasting, role_id, before, after, loosens_mfa)
-                .await?;
+                .await
+                .map_err(|error| authority.refusal_about(holder, error))?;
         }
         Ok(())
     }
@@ -533,6 +541,7 @@ pub(crate) fn role_beyond_you(org_id: impl ToString, role_id: impl ToString) -> 
          widely; you cannot give it or take it away this way. Ask someone who holds every \
          permission of that role at that unit.",
     )
+    .with_reason(autoxide_kernel::unstable::access::BEYOND_CALLER)
     .with_param("role_id", role_id)
     .with_param("org_id", org_id)
 }

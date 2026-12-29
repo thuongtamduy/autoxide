@@ -45,18 +45,25 @@ pub(crate) fn session_required() -> Error {
 
 /// Việc tạo ra thứ sống bằng quyền LÚC NÀY của chính người làm ở khách này (token SCIM, lời mời, bảo lãnh thành viên
 /// SCIM): người vào khách bằng uỷ quyền của khách cha hay lần cấp hỗ trợ không có tài khoản ở đây, nên thứ họ tạo không
-/// bao giờ dùng được — từ chối ngay với lý do rõ. Kiểm ở service layer để REST và MCP cùng chặn.
+/// bao giờ dùng được — từ chối ngay với lý do rõ. Lệnh của agent: người duyệt cũng phải là người của khách này. Kiểm ở
+/// service layer để REST và MCP cùng chặn.
 pub(crate) fn require_home_account(principal: &Principal) -> Result<(), Error> {
-    if principal.access() != autoxide_kernel::access::AccessPath::Direct
-        || principal.operator_from().is_some()
-    {
-        return Err(Error::forbidden(
+    principal.each_behind(|who| {
+        if is_home(who) {
+            return Ok(());
+        }
+        Err(Error::forbidden(
             "auth.home_account_required",
             "Only a staff account of this tenant can do this; you entered it through a delegation or support \
              access. Sign in with an account of this tenant.",
-        ));
-    }
-    Ok(())
+        ))
+    })
+}
+
+/// Người của chính khách này, vào thẳng (không qua uỷ quyền, hỗ trợ hay "vào khách" của nhân sự nền tảng).
+pub(crate) fn is_home(principal: &Principal) -> bool {
+    principal.access() == autoxide_kernel::access::AccessPath::Direct
+        && principal.operator_from().is_none()
 }
 
 pub(crate) struct RequestAuthenticator {

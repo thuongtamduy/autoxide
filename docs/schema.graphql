@@ -3943,6 +3943,9 @@ type InvitationResponse {
 	email: String
 	expires_at: String
 	id: ID
+	"""
+	Who invited: their permissions count again when it is accepted. For an AI agent's invitation, who approved it.
+	"""
 	invited_by: ID
 	name: String
 	"""

@@ -607,7 +607,16 @@ async fn xoa_han_file_theo_quyen_cua_nguoi_duyet() {
             .via_api_key(Uuid::from_u128(77))
             .with_actor_kind(ActorKind::Agent);
         app.users().set("robot", robot);
-        for (who, done) in [("eve", false), ("ada", true)] {
+        // Có `files.manage` bên cạnh `files.upload`: tự xoá được file của người khác, nên duyệt cho agent xoá cũng được.
+        app.users().set(
+            "keeper",
+            Principal::new(
+                Uuid::from_u128(0xbee),
+                ["files.upload", "files.manage"].map(str::to_owned),
+            )
+            .in_tenant(tenant.id()),
+        );
+        for (who, done) in [("eve", false), ("ada", true), ("keeper", true)] {
             let id = uploaded(&app, "ada", b"mine").await;
             let path = format!("/api/v1/files/{id}");
             let gone = app.request(Method::DELETE, &path).token("ada").send().await.unwrap();
@@ -631,6 +640,9 @@ async fn xoa_han_file_theo_quyen_cua_nguoi_duyet() {
             assert_eq!(approved.status_code(), StatusCode::OK, "{}", approved.text());
             let ran = purge("robot", Some(&approval)).await;
             assert_eq!(ran.status_code().is_success(), done, "{who}: {}", ran.text());
+            if !done {
+                assert_eq!(ran.json()["code"], "kernel.approval_too_narrow", "{}", ran.text());
+            }
         }
     })
     .await

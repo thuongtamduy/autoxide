@@ -201,11 +201,11 @@ impl RoleService {
             .filter(UserRoleRow::USER_ID.is_in(super::behind(actor)))
             .filter(UserRoleRow::ROLE_ID.eq(role_id))
             .filter(UserRoleRow::ELIGIBLE.eq(true))
-            .exists()
+            .one()
             .await?;
-        if holds {
+        if let Some(own) = holds {
             transaction.rollback().await?;
-            return Err(own_eligible_role());
+            return Err(actor.refusal_about(own.user_id, own_eligible_role()));
         }
         if let Err(error) =
             require_grantable(&transaction, tenant, &self.catalog, actor, &[(root, role_id)], &[])

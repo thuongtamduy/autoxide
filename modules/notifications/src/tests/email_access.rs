@@ -257,7 +257,7 @@ async fn nguoi_thieu_send_external_duyet_thi_thu_khong_di() {
         assert_eq!(approved.status_code(), StatusCode::OK, "{}", approved.text());
         let refused = send("robot", Some(id)).await.unwrap();
         assert_eq!(refused.status_code(), StatusCode::FORBIDDEN, "{}", refused.text());
-        assert_eq!(refused.json()["code"], "kernel.approval_beyond_approver");
+        assert_eq!(refused.json()["code"], "kernel.approval_too_narrow");
         run_jobs(&fx.app).await;
         assert!(fx.mails.sent().is_empty());
         // Xin lại cùng `Idempotency-Key`: là một yêu cầu mới, không phải câu từ chối vừa rồi.

@@ -109,6 +109,9 @@ pub(super) async fn email_fixture(test: &TestDatabase) -> Email {
         .provide::<dyn Users>(users)
         .provide::<dyn Mailer>(mailer)
         .provide::<dyn Files>(files)
+        .provide::<dyn autoxide_kernel::unstable::idempotency::IdempotencyStore>(Arc::new(
+            autoxide_testkit::MemoryIdempotencyStore::default(),
+        ))
         .module(crate::module())
         .build()
         .await

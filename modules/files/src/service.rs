@@ -493,11 +493,19 @@ pub(crate) fn visible(
     file: Option<FileRecord>,
     id: Uuid,
 ) -> Result<FileRecord, Error> {
-    if !principal.has(&FILES_UPLOAD) && !principal.has(&FILES_MANAGE) {
-        principal.require(&FILES_UPLOAD)?;
-    }
+    // Lệnh của agent: người duyệt cũng phải với tới file bằng quyền của riêng họ (của họ, hay `files.manage`).
+    principal.each_behind(|who| {
+        if who.has(&FILES_UPLOAD) || who.has(&FILES_MANAGE) {
+            Ok(())
+        } else {
+            who.require(&FILES_UPLOAD)
+        }
+    })?;
     let file = file.ok_or_else(|| file_not_found(id))?;
-    if reaches(principal, file.owner_id)? { Ok(file) } else { Err(file_not_found(id)) }
+    principal.each_behind(|who| {
+        if reaches(who, file.owner_id)? { Ok(()) } else { Err(file_not_found(id)) }
+    })?;
+    Ok(file)
 }
 
 /// Người gọi với tới thứ của `owner` (file, lượt tải lên): của chính mình (còn `files.upload`), hay có `files.manage`.
@@ -505,10 +513,7 @@ pub(crate) fn visible(
 /// xác nhận lại, kể cả khi người gọi qua cổng nhờ `files.upload`.
 pub(crate) fn reaches(principal: &Principal, owner: Uuid) -> Result<bool, Error> {
     // Thứ không còn chủ (`NO_OWNER`, tài khoản người tải lên đã xoá) không bao giờ khớp người gọi nào.
-    // Lệnh của agent: "của mình" là của cả người duyệt; người khác duyệt thì phải có `files.manage`.
-    let own = owner == principal.user_id()
-        && principal.approval().is_none_or(|approval| approval.approved_by == owner);
-    if owner != NO_OWNER && own && principal.has(&FILES_UPLOAD) {
+    if owner != NO_OWNER && owner == principal.user_id() && principal.has(&FILES_UPLOAD) {
         return Ok(true);
     }
     if !principal.has(&FILES_MANAGE) {

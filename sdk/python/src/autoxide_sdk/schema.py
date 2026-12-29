@@ -4125,6 +4125,7 @@ class InvitationResponse(TypedDict):
 
     id: str
 
+    #: Who invited: their permissions count again when it is accepted. For an AI agent's invitation, who approved it.
     invited_by: NotRequired[str | None]
 
     name: str

@@ -200,13 +200,10 @@ impl GuardrailService {
     /// `auth.guardrails.manage`; `child` phải là khách cấp dưới của khách đó.
     async fn require_parent_of(&self, caller: &Principal, child: Uuid) -> Result<(), Error> {
         caller.require(&GUARDRAILS_MANAGE)?;
-        if caller.operator_from().is_some()
-            || !matches!(caller.access(), autoxide_kernel::access::AccessPath::Direct)
-            // Lệnh của agent: người duyệt cũng phải là người của khách này.
-            || caller.approval().is_some_and(|approval| approval.from_outside)
-        {
-            return Err(not_a_child(child));
-        }
+        // Lệnh của agent: người duyệt cũng phải là người của khách này.
+        caller.each_behind(|who| {
+            if crate::access::is_home(who) { Ok(()) } else { Err(not_a_child(child)) }
+        })?;
         let ancestors = self.tenants.tenant_ancestors(TenantId::from_uuid(child)).await?;
         if ancestors.contains(&caller.tenant_id()) {
             return Ok(());

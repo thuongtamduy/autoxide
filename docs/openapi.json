@@ -7058,6 +7058,7 @@
                 "type": "string"
               },
               "invited_by": {
+                "description": "Who invited: their permissions count again when it is accepted. For an AI agent's invitation, who approved it.",
                 "format": "uuid",
                 "type": [
                   "string",
@@ -15845,6 +15846,7 @@
             "type": "string"
           },
           "invited_by": {
+            "description": "Who invited: their permissions count again when it is accepted. For an AI agent's invitation, who approved it.",
             "format": "uuid",
             "type": [
               "string",
@@ -23621,6 +23623,7 @@
                   "type": "string"
                 },
                 "invited_by": {
+                  "description": "Who invited: their permissions count again when it is accepted. For an AI agent's invitation, who approved it.",
                   "format": "uuid",
                   "type": [
                     "string",

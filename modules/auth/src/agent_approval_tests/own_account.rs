@@ -56,7 +56,10 @@ async fn khong_giu_lai_quyen_tam() {
         let path = format!("{me}/memberships");
         let lasting = json!({"memberships": [{"org_id": root, "role_ids": [manager]}]});
         let another = json!({"memberships": [{"org_id": root, "role_ids": [manager, plain], "eligible_role_ids": [manager]}]});
-        for body in [&lasting, &another] {
+        // Role khác mang đúng quyền tạm đó, giữ thường trực.
+        let twin = shop.role("twin", &MANAGE, json!([])).await;
+        let twin = json!({"memberships": [{"org_id": root, "role_ids": [manager, twin], "eligible_role_ids": [manager]}]});
+        for body in [&lasting, &another, &twin] {
             let answer = shop.both_ways(&me, &agent, &own, "PUT", &path, Some(body.clone())).await;
             assert_eq!(answer, REFUSED, "{body}");
         }
@@ -128,9 +131,9 @@ async fn quyen_tam_khong_dat_anh_xa_scim() {
         let rule = json!({"group_id": group["id"], "org_id": root, "role_id": temp});
         let path = "/scim/group-mappings";
         let answer = shop.both_ways("", &agent, &own, "POST", path, Some(rule.clone())).await;
-        // 422: role trong thân không trao được bằng quyền tạm.
+        // 422: role trong thân không trao được bằng quyền tạm; người duyệt bị từ chối thì agent được bảo xin người khác.
         let refused = StatusCode::UNPROCESSABLE_ENTITY;
-        assert_eq!(answer, (refused, StatusCode::OK, refused));
+        assert_eq!(answer, (refused, StatusCode::OK, StatusCode::FORBIDDEN));
         let (alone, decided, through) =
             shop.both_ways("", &agent, &shop.admin, "POST", path, Some(rule)).await;
         assert_eq!((alone, decided), (StatusCode::CREATED, StatusCode::OK));
@@ -165,7 +168,7 @@ async fn khong_duyet_cho_minh_vao_khach() {
             let ran = s.app.post("/api/v1/auth/support-grants").token(&agent).header("autoxide-approval", &id).json(grant).send().await.unwrap();
             assert_eq!(ok.status_code(), StatusCode::OK, "{}", ok.text());
             if own {
-                assert_eq!(ran.json()["errors"][0]["code"], "self", "{}", ran.text());
+                assert_eq!(ran.json()["code"], "kernel.approval_too_narrow", "{}", ran.text());
             } else {
                 assert_eq!(ran.status_code(), StatusCode::CREATED, "{}", ran.text());
             }
@@ -208,6 +211,12 @@ async fn quyen_tam_khong_uy_quyen_duoc() {
         let root = grand.id().as_uuid();
         let r = post(Method::PUT, format!("{auth}/users/{temp}/memberships"), &boss, None, Some(json!({"memberships": [{"org_id": root, "role_ids": [role.id], "eligible_role_ids": [role.id]}]}))).await;
         assert_eq!(r.0, StatusCode::OK, "{}", r.1);
+        // Giữ thường trực nhưng có điều kiện (giờ): uỷ quyền là thoát điều kiện đó.
+        let limited = person(&services, &grand, "limited@grand.example").await;
+        let always = json!({"hours": {"days": [1,2,3,4,5,6,7], "from": "00:00", "to": "24:00", "time_zone": "UTC"}});
+        let r = post(Method::PUT, format!("{auth}/users/{limited}/memberships"), &boss, None, Some(json!({"memberships": [{"org_id": root, "role_ids": [role.id], "conditions": always}]}))).await;
+        assert_eq!(r.0, StatusCode::OK, "{}", r.1);
+        let limited_in = sign_in(&app, "grand", "limited@grand.example").await;
         let temp_in = sign_in(&app, "grand", "temp@grand.example").await;
         let lasting_in = sign_in(&app, "grand", "lasting@grand.example").await;
         let r = post(Method::POST, format!("{auth}/me/role-activations"), &temp_in, None, Some(json!({"role_id": role.id, "org_id": root, "reason": "Open the child tenant", "minutes": 30}))).await;
@@ -216,7 +225,7 @@ async fn quyen_tam_khong_uy_quyen_duoc() {
         let k = post(Method::POST, format!("{auth}/api-keys"), &boss, None, Some(key)).await;
         assert_eq!(k.0, StatusCode::CREATED, "{}", k.1);
         let agent = k.1["data"]["key"].as_str().unwrap().to_owned();
-        for (temporary, who) in [(true, &temp_in), (false, &lasting_in)] {
+        for (temporary, who) in [(true, &temp_in), (true, &limited_in), (false, &lasting_in)] {
             let body = json!({"child_tenant_id": parent.id().as_uuid(), "role_id": role.id, "reason": "Work for the child"});
             let asked = post(Method::POST, format!("{auth}/delegations"), &agent, None, Some(body.clone())).await;
             let id = asked.1["data"]["id"].as_str().unwrap().to_owned();
@@ -225,6 +234,9 @@ async fn quyen_tam_khong_uy_quyen_duoc() {
             assert_eq!(ok.0, StatusCode::OK, "{}", ok.1);
             let expected = if temporary { StatusCode::FORBIDDEN } else { StatusCode::CREATED };
             assert_eq!(ran.0, expected, "{}", ran.1);
+            if temporary {
+                assert_eq!(ran.1["code"], "kernel.approval_too_narrow", "{}", ran.1);
+            }
         }
     }).await.unwrap();
 }
@@ -281,7 +293,7 @@ async fn nguoi_tu_khach_khac_khong_duyet_dat_rao() {
         assert_eq!(decided, StatusCode::OK, "{b}");
         let (through, b) = send(Method::PUT, rail.clone(), &agent, None, Some(&id), Some(cut.clone())).await;
         assert_eq!(through, alone, "{b}");
-        assert!(!through.is_success(), "{b}");
+        assert_eq!(b["code"], "kernel.approval_too_narrow", "{b}");
         // Người của chính khách đó duyệt thì đặt được.
         let (_, asked) = send(Method::PUT, rail.clone(), &agent, None, None, Some(cut.clone())).await;
         let id = asked["data"]["id"].as_str().unwrap().to_owned();
@@ -291,4 +303,51 @@ async fn nguoi_tu_khach_khac_khong_duyet_dat_rao() {
         let (through, b) = send(Method::PUT, rail, &agent, None, Some(&id), Some(cut)).await;
         assert!(through.is_success(), "{b}");
     }).await.unwrap();
+}
+
+/// Lời mời của agent do người chỉ có quyền tạm duyệt, gửi tới chính họ: nhận nó là tự gán role, nên không nhận được; lời mời tới
+/// người khác thì nhận được như thường.
+#[tokio::test]
+async fn khong_duyet_loi_moi_cho_chinh_minh() {
+    const INVITE: [&str; 2] = ["auth.invitations.manage", "auth.users.read"];
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let temp = shop.role("temp", &INVITE, json!([])).await;
+        let plain = shop.role("other", &["auth.users.read"], json!([])).await;
+        let (eve, own) = shop.temporary("eve", &temp).await;
+        let mate = shop.person("mate", shop.root, &plain).await;
+        let mate_in = shop.sign_in("mate").await;
+        let agent = shop.agent(&shop.admin, &INVITE).await;
+        for (email, id, session, taken) in
+            [("eve@example.com", eve, &own, false), ("mate@example.com", mate, &mate_in, true)]
+        {
+            let invite = json!({"email": email, "org_id": shop.root.as_uuid(), "role_ids": [temp]});
+            let path = "/invitations";
+            let headers = [("authorization", agent.as_str())];
+            let (_, _, asked) =
+                call_with(&shop.app, "POST", path, &headers, Some(invite.clone())).await;
+            let approval = asked["data"]["id"].as_str().unwrap();
+            let approve = format!("/api/v1/kernel/approvals/{approval}/approve");
+            let approved =
+                shop.app.post(&approve).header("authorization", &own).send().await.unwrap();
+            assert_eq!(approved.status_code(), StatusCode::OK, "{}", approved.text());
+            let headers = [("authorization", agent.as_str()), ("autoxide-approval", approval)];
+            let (status, _, made) =
+                call_with(&shop.app, "POST", path, &headers, Some(invite)).await;
+            assert_eq!(status, StatusCode::CREATED, "{made}");
+            assert_eq!(made["data"]["invited_by"], json!(eve), "{made}");
+            let worker =
+                shop.app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+            while worker.run_once().await.unwrap() > 0 {}
+            let token = json!({"token": crate::testing::last_token(&shop.services)});
+            let (status, _, answer) =
+                call(&shop.app, "POST", "/invitations/accept", Some(session), Some(token)).await;
+            assert_eq!(status.is_success(), taken, "{email}: {answer}");
+            let tenant = &shop.services.tenant;
+            let lasting = shop.services.roles.lasting_principal(tenant, id).await.unwrap().unwrap();
+            assert_eq!(lasting.allows("auth.invitations.manage"), taken, "{email}");
+        }
+    })
+    .await
+    .unwrap();
 }

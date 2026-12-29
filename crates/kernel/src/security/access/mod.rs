@@ -25,6 +25,7 @@ use axum::http::request::Parts;
 use uuid::Uuid;
 
 mod any_of;
+pub(crate) mod behind;
 pub(crate) mod recheck;
 mod snapshot;
 pub use recheck::{ACTOR_REVOKED, CREDENTIAL_REVOKED, PERMISSION_REVOKED, Recheck, Rights};
@@ -51,7 +52,9 @@ mod verification;
 // Phần ngoài tập ổn định: trong kernel vẫn gọi `crate::access::…`; bên ngoài đi qua
 // `autoxide_kernel::unstable::access::…` (feature `unstable`).
 pub(crate) use crate::ops::shares::Shares;
+pub(crate) use any_of::named_permissions;
 pub(crate) use authenticator::Authenticator;
+pub(crate) use behind::{BEYOND_CALLER, approval_too_narrow};
 pub(crate) use bound::{covered, within_fence};
 pub(crate) use catalog::{PermissionCatalog, PermissionConflict};
 pub use decision::Decision;
@@ -123,7 +126,7 @@ pub struct Principal {
     session: Option<Uuid>,
     /// An agent's command a person approved (approval layer): the approver confirmed it was them, so the command's
     /// own re-confirmation ([`Principal::require_fresh`]) does not refuse the agent's credential.
-    approved: Option<CommandApproval>,
+    approved: Option<Arc<behind::Approved>>,
     /// The call came through the MCP endpoint ([`Principal::via_mcp`]); set by the kernel's MCP layer only.
     via_mcp: bool,
     /// Permissions whose grants at the tenant's root do not count as held there ([`Principal::holds_at_root`]): what a
@@ -459,6 +462,11 @@ impl Principal {
 
     /// Whether this caller, narrowed from `other`, lost nothing of it: every grant, the fences, the roles of record shares.
     pub(crate) fn covers_grants_of(&self, other: &Principal) -> bool {
+        self.keeps_grants_of(other) && self.keeps_shares_of(other)
+    }
+
+    /// [`covers_grants_of`](Self::covers_grants_of) without what is shared with the caller.
+    pub(crate) fn keeps_grants_of(&self, other: &Principal) -> bool {
         let grants = match (&self.grants, &other.grants) {
             (Grants::All, _) => true,
             (Grants::Only(_), Grants::All) => false,
@@ -466,7 +474,7 @@ impl Principal {
                 theirs.keys().all(|name| self.keeps_permission_of(other, name))
             }
         };
-        grants && self.fence == other.fence && self.keeps_shares_of(other)
+        grants && self.fence == other.fence
     }
 
     /// Whether this caller, narrowed from `other`, still holds `permission` as `other` does (or `other` does not hold it).

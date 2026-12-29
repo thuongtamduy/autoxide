@@ -191,7 +191,7 @@ impl DelegationService {
         }
         // Người có membership giới hạn (điều kiện, role đủ điều kiện) không uỷ quyền role chính mình giữ:
         // uỷ quyền mở cho người giữ role đó (kể cả mình) quyền ở khách con, còn mãi sau lần kích hoạt có hạn.
-        if crate::role::conditions::restricted_holder(
+        if let Some(holder) = crate::role::conditions::restricted_holder(
             &transaction,
             &crate::role::behind(principal),
             input.role_id,
@@ -199,7 +199,7 @@ impl DelegationService {
         .await?
         {
             transaction.rollback().await?;
-            return Err(crate::role::conditions::own_conditions());
+            return Err(principal.refusal_about(holder, crate::role::conditions::own_conditions()));
         }
         // Uỷ quyền role chính mình giữ mở quyền đó cho cả mình ở khách con: phải nằm trong quyền LÂU DÀI của mình đọc lại
         // trong transaction — không dựa vào quyền tạm hay quyền vừa bị gỡ của bản nạp lúc xác thực.
@@ -224,7 +224,8 @@ impl DelegationService {
             .await?;
             if !self.covers_role(&lasting, None, parent_root, granted) {
                 transaction.rollback().await?;
-                return Err(crate::role::role_beyond_you(parent_root.as_uuid(), input.role_id));
+                let error = crate::role::role_beyond_you(parent_root.as_uuid(), input.role_id);
+                return Err(principal.refusal_about(person, error));
             }
         }
         transaction.insert(row.clone()).exec().await?;

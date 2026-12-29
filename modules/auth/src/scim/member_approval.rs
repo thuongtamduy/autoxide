@@ -51,7 +51,7 @@ impl ScimService {
             && crate::role::conditions::holds_conditions(&transaction, user_id).await?
         {
             transaction.rollback().await?;
-            return Err(crate::role::conditions::own_conditions());
+            return Err(principal.refusal_about(user_id, crate::role::conditions::own_conditions()));
         }
         // Khoá dòng người dùng NGAY sau dòng nhóm, trước mọi dòng khác của người đó (thứ tự khoá cố định, tránh
         // deadlock với xoá tài khoản trên Postgres), rồi so email người duyệt đã thấy với email hiện tại: người duyệt

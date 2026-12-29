@@ -2690,6 +2690,7 @@ export type Data_InvitationResponse = {
     email: string;
     expires_at: string;
     id: string;
+    /** Who invited: their permissions count again when it is accepted. For an AI agent's invitation, who approved it. */
     invited_by?: string | null;
     name: string;
     /** The unit the roles apply at. */
@@ -5916,6 +5917,7 @@ export type InvitationResponse = {
   email: string;
   expires_at: string;
   id: string;
+  /** Who invited: their permissions count again when it is accepted. For an AI agent's invitation, who approved it. */
   invited_by?: string | null;
   name: string;
   /** The unit the roles apply at. */
@@ -8622,6 +8624,7 @@ export type Page_InvitationResponse = {
     email: string;
     expires_at: string;
     id: string;
+    /** Who invited: their permissions count again when it is accepted. For an AI agent's invitation, who approved it. */
     invited_by?: string | null;
     name: string;
     /** The unit the roles apply at. */
