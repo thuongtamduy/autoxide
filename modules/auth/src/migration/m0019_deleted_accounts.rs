@@ -1,7 +1,7 @@
 //! `auth_deleted_account`: that an account was deleted, by its id alone. The only proof the nightly sweep of the data of people whose
 //! account is gone acts on: an account that is merely not found (its tenant was erased, a backup was restored) proves nothing.
-//! `auth_merge_received`: when the tenant last received the rows of a merged one, kept with them: a main database restored from an older backup
-//! does not know of that merge.
+//! `auth_merge_received`: the merged tenants whose rows the tenant holds, and when they came, kept with the rows: a main database restored from an
+//! older backup does not know of those merges.
 
 use autoxide_kernel::migration::prelude::*;
 
@@ -33,8 +33,9 @@ impl autoxide_kernel::migration::Migration for Migration {
         plan.create_table(
             Table::new("auth_merge_received")
                 .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("merged_tenant_id"))
                 .column(schema::timestamp_with_time_zone("received_at"))
-                .primary_key(["tenant_id"]),
+                .primary_key(["tenant_id", "merged_tenant_id"]),
         );
     }
 

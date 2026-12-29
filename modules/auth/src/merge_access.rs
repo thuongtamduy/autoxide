@@ -455,7 +455,8 @@ impl RelocationCheck for MergeAccess {
         context: &RelocationContext,
         receiving: &TenantTx,
     ) -> Result<(), Error> {
-        crate::deleted_accounts::after_merge(receiving, context.target_tenant()).await
+        let (tenant, merged) = (context.target_tenant(), context.source_tenant());
+        crate::deleted_accounts::after_merge(receiving, tenant, merged).await
     }
 }
 

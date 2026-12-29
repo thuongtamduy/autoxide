@@ -519,8 +519,13 @@ mod tests {
         assert_eq!(seen.error.as_deref(), Some(QUEUE_WITHHELD));
         let busy = TenantRelocation {
             error: Some("tenant_move_busy: 2 job(s) or event(s)".to_owned()),
-            ..relocation
+            ..relocation.clone()
         };
         assert_eq!(for_tenant(busy, &[]).error.as_deref(), Some(QUEUE_WITHHELD));
+        // Lượt hết hạn khi còn chờ: mã nằm bên trong câu.
+        let late =
+            "tenancy.relocation_expired: it waited for: tenant_move_busy: 3 jobs are waiting";
+        let late = TenantRelocation { error: Some(late.to_owned()), ..relocation };
+        assert_eq!(for_tenant(late, &[]).error.as_deref(), Some(QUEUE_WITHHELD));
     }
 }
