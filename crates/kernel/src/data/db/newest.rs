@@ -22,7 +22,7 @@ impl<H: Handle, R: Record> Find<'_, H, R> {
     /// A `UNION ALL` with one branch per key that picks the newest primary key — `WHERE key = ? ORDER BY newest
     /// DESC, id DESC LIMIT 1` — and an outer fetch of those rows by primary key, so the cost is one index seek per
     /// key, however many rows each key has (a `MAX … GROUP BY` reads them all). Back it with an index on
-    /// (`tenant_id`, `key`, `newest`). The record needs a primary key. The filters of this query (the handle's tenant
+    /// (`tenant_id`, `key`, `newest`, primary key). The record needs a primary key. The filters of this query (the handle's tenant
     /// included) apply to every branch.
     ///
     /// On a handle of every tenant (`sweep_all_tenants`) there is no tenant filter: the row is the newest *across all
