@@ -147,7 +147,7 @@ impl RecordsState {
     ) -> Result<Page<RecordType>, Error> {
         let types: Vec<RecordType> = self
             .resources
-            .types()
+            .listed()?
             .into_iter()
             .filter_map(|kind| {
                 let module = kind.split_once('.').map_or(kind, |(module, _)| module);

@@ -89,7 +89,7 @@ impl<T> Registrations<T> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
     use super::*;
 
@@ -115,5 +115,23 @@ mod tests {
         assert_eq!(list.read(Vec::len).map_err(code), Err("shutting_down".to_owned()));
         assert!(list.change(|list| list.push(held.clone())).is_err());
         assert_eq!(Arc::strong_count(&held), 1);
+    }
+
+    // Thứ module góp, lúc bị huỷ, đọc lại chính sổ đang giữ nó: không treo vì khoá.
+    #[test]
+    fn huy_phan_da_gop_doc_lai_duoc_chinh_so() {
+        type Book = Registrations<Vec<ReadsBack>>;
+        struct ReadsBack(Arc<Book>, Arc<Mutex<Vec<String>>>);
+        impl Drop for ReadsBack {
+            fn drop(&mut self) {
+                let answer = self.0.read(Vec::len).map_err(|error| error.code().to_owned());
+                self.1.lock().unwrap().push(format!("{answer:?}"));
+            }
+        }
+        let (book, seen) = (Arc::new(Book::default()), Arc::new(Mutex::new(Vec::new())));
+        let part = ReadsBack(book.clone(), seen.clone());
+        assert!(book.change(|parts| parts.push(part)).is_ok());
+        book.release();
+        assert_eq!(*seen.lock().unwrap(), ["Err(\"shutting_down\")"]);
     }
 }

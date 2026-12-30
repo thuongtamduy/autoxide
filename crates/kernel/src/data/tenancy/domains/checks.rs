@@ -121,7 +121,7 @@ impl TenantDomains {
         asked: Asked,
     ) -> Result<DomainRow, Error> {
         // Tra DNS NGOÀI mọi transaction: gọi mạng có thể chậm.
-        let probe = self.probe(&row.domain, &row.verification_token).await;
+        let probe = self.probe(&row.domain, &row.verification_token).await?;
         let now = Timestamp::now();
         let plane = plane(database);
         let tx = owner(&plane, &row).begin_write().await?;
@@ -212,7 +212,7 @@ impl TenantDomains {
             return self.lost_race(database, row, Timestamp::now()).await;
         }
         // Tra DNS NGOÀI mọi transaction: gọi mạng có thể chậm.
-        let probe = self.probe(&row.domain, &row.verification_token).await;
+        let probe = self.probe(&row.domain, &row.verification_token).await?;
         let now = Timestamp::now();
         match probe {
             Probe::Found => {
@@ -296,16 +296,12 @@ impl TenantDomains {
     }
 
     /// Looks up the TXT record of `domain`, compared with `token`.
-    async fn probe(&self, domain: &str, token: &str) -> Probe {
+    async fn probe(&self, domain: &str, token: &str) -> Result<Probe, Error> {
         let name = format!("{CHALLENGE_PREFIX}.{domain}");
         let expected = format!("{CHALLENGE_VALUE_PREFIX}{token}");
-        let lookup = match self.dns.get() {
-            Ok(lookup) => lookup,
-            Err(error) => {
-                return Probe::Unreachable(format!("DNS lookup failed: {}", error.message()));
-            }
-        };
-        match tokio::time::timeout(LOOKUP_TIMEOUT, lookup.txt(&name)).await {
+        // Chương trình đang dừng: trả lỗi, không ghi vào tên miền như thể DNS hỏng.
+        let lookup = self.dns.get()?;
+        Ok(match tokio::time::timeout(LOOKUP_TIMEOUT, lookup.txt(&name)).await {
             Ok(Ok(values)) if values.iter().any(|value| value.trim() == expected) => Probe::Found,
             Ok(Ok(values)) if values.is_empty() => {
                 Probe::Missing(format!("No TXT record found at {name}."))
@@ -321,7 +317,7 @@ impl TenantDomains {
                 "DNS lookup timed out after {} seconds.",
                 LOOKUP_TIMEOUT.as_secs()
             )),
-        }
+        })
     }
 }
 

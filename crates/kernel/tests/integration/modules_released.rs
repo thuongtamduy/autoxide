@@ -14,6 +14,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::figures::{Figure, FigureSource, FigureValue};
 use autoxide_kernel::find::{FinderSource, Found, SearchQuery};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_kernel::privacy::{DataProcessors, PersonalData, Processor, Subject, SubjectData};
 use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::{
@@ -29,7 +30,7 @@ use autoxide_kernel::unstable::resource::{
 use autoxide_kernel::unstable::storage::{Storage, StoredFile};
 use autoxide_kernel::unstable::tenancy::{
     BeforeTenantErased, DnsTxtLookup, OrgNodes, OrgSetting, OrgSettingStore, SettingRule,
-    SettingSystem, StoredOrgSetting, TenantAdmin,
+    SettingSystem, StoredOrgSetting, TenantAdmin, TenantDomains,
 };
 use autoxide_kernel::unstable::work::{WorkItem, WorkSource};
 use autoxide_testkit::http::Method;
@@ -386,6 +387,11 @@ async fn module_da_dung_thi_lan_luu_bi_tu_choi_khong_bo_qua_bo_kiem() {
         let admin = app.api::<TenantAdmin>().unwrap();
         let registry = app.registry().clone();
         let shares = app.api::<Shares>().unwrap();
+        let resources = app.modules().resources();
+        let personal = app.modules().personal_data();
+        let domains = app.api::<TenantDomains>().unwrap();
+        let actor = autoxide_kernel::event::Actor::system;
+        let domain = domains.add(actor(), &tenant, "shop.example.org").await.unwrap();
         let before = shares.shared_permissions();
         drop(app);
 
@@ -423,7 +429,6 @@ async fn module_da_dung_thi_lan_luu_bi_tu_choi_khong_bo_qua_bo_kiem() {
         );
 
         // Gieo dữ liệu đầu của khách thiếu module, xoá khách mà không gọi hook hay bỏ sót file: đều không được.
-        let actor = autoxide_kernel::event::Actor::system;
         let provisioned = admin.provision(actor(), "acme").await;
         assert_eq!(provisioned.map(drop).map_err(code), stopped());
         // Chia sẻ: key "chỉ các bản ghi đã chọn" vẫn bị đóng với đúng các permission đó (danh sách rỗng là mở hết), và không
@@ -435,6 +440,25 @@ async fn module_da_dung_thi_lan_luu_bi_tu_choi_khong_bo_qua_bo_kiem() {
         let prepared = shares.prepare_for_key(&tenant, &owner, &records).await;
         assert_eq!(prepared.map(drop).map_err(code), stopped());
         assert_eq!(registry.shared_storage().map(drop).map_err(code), stopped());
+
+        // Đọc: không trả danh sách rỗng như thật.
+        let request = axum::http::Request::get("/api/v1/kernel/records/types")
+            .header("authorization", "Bearer admin")
+            .header("autoxide-tenant", "acme")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let answer = router.clone().oneshot(request).await.unwrap();
+        assert_eq!(answer.status(), axum::http::StatusCode::SERVICE_UNAVAILABLE);
+        assert!(resources.knows("knot.item"));
+        let badges = resources.badges(&tenant, "knot.item", "1", &owner).await;
+        assert_eq!(badges.map(drop).map_err(code), stopped());
+        assert_eq!(personal.modules().map(drop).map_err(code), stopped());
+        // Không ghi vào tên miền như thể DNS của khách hỏng.
+        let verified = domains.verify(actor(), &tenant, domain.id).await;
+        assert_eq!(verified.map(drop).map_err(code), stopped());
+        let page = PageRequest::first(10, Order::Asc);
+        let after = domains.list(&tenant, &page).await.unwrap().data;
+        assert_eq!(after, [domain]);
     })
     .await
     .unwrap();

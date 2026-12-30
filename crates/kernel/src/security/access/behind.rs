@@ -28,6 +28,14 @@ struct People {
 }
 
 impl Principal {
+    /// The caller of a command that waits for a person: nothing asks this credential to re-confirm, since the person who
+    /// approves it does. For the checks before asking; it does not make the command approved.
+    #[must_use]
+    pub(crate) fn confirmed_by_approver(mut self) -> Self {
+        self.step_up = self.step_up.map(super::StepUp::not_enforced);
+        self
+    }
+
     /// Marks an agent's command a person approved (the approval layer, after the approver re-confirmed): nothing asks the
     /// agent's credential to re-confirm, neither [`require_fresh`](Self::require_fresh) nor a sensitive permission. Which
     /// permissions the tenant marked as sensitive stays known.
@@ -35,10 +43,10 @@ impl Principal {
     // Client OAuth mang chính sách xác nhận lại của khách mà không bao giờ xác nhận được: còn hỏi thì lệnh đã duyệt vẫn bị từ
     // chối, xin lại bao nhiêu lần cũng vậy.
     #[must_use]
-    pub(crate) fn approved_by_person(mut self, approval: CommandApproval) -> Self {
-        self.step_up = self.step_up.map(super::StepUp::not_enforced);
-        self.approved = Some(Arc::new(Approved { approval, people: None }));
-        self
+    pub(crate) fn approved_by_person(self, approval: CommandApproval) -> Self {
+        let mut approved = self.confirmed_by_approver();
+        approved.approved = Some(Arc::new(Approved { approval, people: None }));
+        approved
     }
 
     /// [`approved_by_person`](Self::approved_by_person) for a caller that is the common part of `agent` (what `now`, the

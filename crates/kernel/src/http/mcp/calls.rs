@@ -99,7 +99,7 @@ fn check_quota(
 }
 
 /// The checks a call must pass before anything runs — and before the user is asked for missing input: the
-/// permission and its re-confirmation (step-up), the tenant's read-only state, its request quota, then the approval MCP
+/// permission and its re-confirmation (step-up; for a call the MCP endpoint asks approval for, the approver's), the tenant's read-only state, its request quota, then the approval MCP
 /// cannot ask for (an agent calling a tool of `requires_approval_for_agent`). Same refusals in the same order as REST: an agent is not sent to ask a person for a command the quota
 /// refuses anyway.
 pub(crate) async fn precheck(
@@ -111,7 +111,13 @@ pub(crate) async fn precheck(
     budget: Option<SignedInTenant>,
 ) -> Result<(), Error> {
     // Như REST: permission nhạy cảm cần xác nhận lại gần đây (step-up), không chỉ "có permission".
-    tool.authorize(principal)?;
+    let wait = tool.wait_for(principal, arguments);
+    match wait {
+        // Lệnh chờ người duyệt: chính người duyệt xác nhận lại (`approvals::decide` đòi với mọi lệnh). Đòi ở đây thì client OAuth
+        // (không bao giờ xác nhận được) không xin nổi, và phiên cũ đi trong lúc chờ thì lượt đã duyệt không dùng được.
+        Wait::AskHere => tool.authorize(&principal.clone().confirmed_by_approver())?,
+        Wait::No | Wait::AskOverRest => tool.authorize(principal)?,
+    }
     let module = tool.name().split('.').next().unwrap_or_default();
     // Thứ tự như REST: khách chỉ đọc (REST từ chối ngay lúc lấy khách của request; tool đọc và tool đánh dấu
     // `allowed_while_read_only` vẫn chạy), hết lượng request; duyệt của agent sau cùng.
@@ -119,7 +125,7 @@ pub(crate) async fn precheck(
         return Err(crate::tenancy::errors::tenant_read_only());
     }
     check_quota(entitlements, module, budget)?;
-    match tool.wait_for(principal, arguments) {
+    match wait {
         Wait::AskOverRest => Err(tool.approval_required()),
         // Chờ duyệt ngay ở MCP: hỏi người dùng cho đủ đầu vào trước, xin duyệt sau (`call_tool`).
         Wait::No | Wait::AskHere => Ok(()),

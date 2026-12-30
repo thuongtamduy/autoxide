@@ -4,8 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::panic::AssertUnwindSafe;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
 
 use futures_util::FutureExt as _;
 use serde_json::Value;
@@ -13,6 +12,7 @@ use uuid::Uuid;
 
 use super::{PeoplePage, PersonalData, RetentionPolicy, Subject, SubjectData};
 use crate::error::Error;
+use crate::module::Registrations;
 use crate::tenancy::TenantContext;
 
 /// How long one module may take for one page of [`PersonalDataExport::people`].
@@ -23,50 +23,43 @@ type Part<T> = (&'static str, Arc<T>, bool);
 
 /// The parts of one kind (`T`: [`PersonalData`] or [`SubjectData`]), one per module.
 struct Parts<T: ?Sized> {
-    // Ghi chỉ lúc khởi động; đọc mỗi lần xuất / xoá. `RwLock` của thư viện chuẩn: không bao
-    // giờ giữ khoá qua một `await` (chép danh sách ra rồi mới gọi).
-    parts: RwLock<Vec<Part<T>>>,
-    /// Set by [`release`](Self::release): reading after it would silently miss every module's part.
-    released: AtomicBool,
+    // Ghi chỉ lúc khởi động; đọc mỗi lần xuất / xoá, chép danh sách ra rồi mới gọi. Đọc sau khi thả là lỗi: trả thiếu
+    // phần của module là sai.
+    parts: Registrations<Vec<Part<T>>>,
 }
 
 // Viết tay: `#[derive(Default)]` đòi `T: Default`, điều một `dyn Trait` không bao giờ có.
 impl<T: ?Sized> Default for Parts<T> {
     fn default() -> Self {
-        Parts { parts: RwLock::default(), released: AtomicBool::default() }
+        Parts { parts: Registrations::default() }
     }
 }
 
 impl<T: ?Sized> Parts<T> {
     fn release(&self) {
-        self.released.store(true, Ordering::Release);
-        self.parts.write().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+        self.parts.release();
     }
 
     fn insert(&self, module: &'static str, part: Arc<T>, dormant: bool) -> Result<(), Error> {
-        let mut parts = self.parts.write().map_err(|_| poisoned())?;
-        if parts.iter().any(|(name, _, _)| *name == module) {
-            return Err(Error::internal(format!(
-                "module `{module}` registers personal data twice; register it once"
-            )));
-        }
-        parts.push((module, part, dormant));
-        Ok(())
+        self.parts.change(|parts| {
+            if parts.iter().any(|(name, _, _)| *name == module) {
+                return Err(Error::internal(format!(
+                    "module `{module}` registers personal data twice; register it once"
+                )));
+            }
+            parts.push((module, part, dormant));
+            Ok(())
+        })?
     }
 
     fn modules(&self) -> Result<Vec<&'static str>, Error> {
-        let parts = self.parts.read().map_err(|_| poisoned())?;
-        Ok(parts.iter().map(|(name, _, _)| *name).collect())
+        self.parts.read(|parts| parts.iter().map(|(name, _, _)| *name).collect())
     }
 
     /// The parts to ask for `tenant`, in registration order: a turned-off module only when the tenant's database has
     /// its tables.
     async fn of(&self, tenant: &TenantContext) -> Result<Vec<(&'static str, Arc<T>)>, Error> {
-        let parts = self.parts.read().map_err(|_| poisoned())?.clone();
-        // Sổ đã dọn (chương trình đã bị bỏ): kết quả thiếu phần của module là sai, nên báo lỗi thay vì trả thiếu.
-        if self.released.load(Ordering::Acquire) {
-            return Err(crate::module::stopped());
-        }
+        let parts = self.parts.read(Vec::clone)?;
         let mut asked = Vec::with_capacity(parts.len());
         for (module, part, dormant) in parts {
             // Module đang tắt mà database của khách chưa từng có bảng của nó: không có dữ liệu.
@@ -332,10 +325,6 @@ fn without_account(subject: &Subject) -> Result<Subject, Error> {
         )),
         _ => subject.normalized(),
     }
-}
-
-fn poisoned() -> Error {
-    Error::internal("the personal data registry is unusable after a panic")
 }
 
 /// Registry of every module's retention periods (gathered once at startup, after `configure`). Cheap to clone.

@@ -13,12 +13,13 @@
 // kernel không đọc bảng của module.
 
 use std::collections::HashMap;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::Arc;
 
 use uuid::Uuid;
 
 use crate::access::Principal;
 use crate::error::Error;
+use crate::module::Registrations;
 use crate::tenancy::TenantContext;
 
 /// Readable names of one module's records.
@@ -40,7 +41,7 @@ type LabelEntry = (&'static str, &'static str, Arc<dyn RecordLabels>);
 
 /// Field name → the module that names its IDs. Cheap to clone: every clone sees the same registry.
 #[derive(Clone, Default)]
-pub(crate) struct LabelSources(Arc<RwLock<Vec<LabelEntry>>>);
+pub(crate) struct LabelSources(Arc<Registrations<Vec<LabelEntry>>>);
 
 /// A field name: lowercase letters, digits and `_`, starting with a letter.
 fn is_field(name: &str) -> bool {
@@ -50,7 +51,7 @@ fn is_field(name: &str) -> bool {
 
 impl LabelSources {
     pub(crate) fn release(&self) {
-        self.0.write().unwrap_or_else(PoisonError::into_inner).clear();
+        self.0.release();
     }
 
     pub(crate) fn register(
@@ -59,7 +60,7 @@ impl LabelSources {
         fields: &[&'static str],
         labels: Arc<dyn RecordLabels>,
     ) -> Result<(), Error> {
-        let mut entries = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        self.0.change(|entries| {
         // Kiểm mọi tên trước rồi mới ghi: lỗi ở tên thứ hai không để lại tên thứ nhất đã đăng ký dở.
         for (index, &field) in fields.iter().enumerate() {
             if !is_field(field) {
@@ -80,16 +81,19 @@ impl LabelSources {
         }
         entries.extend(fields.iter().map(|&field| (module, field, labels.clone())));
         Ok(())
+        })?
     }
 
     /// Who names the IDs held by field `field`.
     pub(crate) fn of(&self, field: &str) -> Option<Arc<dyn RecordLabels>> {
-        self.0
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .find(|(_, known, _)| *known == field)
-            .map(|(_, _, labels)| labels.clone())
+        // Chương trình đang dừng: nơi hỏi hiện ID trần, như khi không ai đặt tên trường này.
+        let find = |entries: &Vec<LabelEntry>| {
+            entries
+                .iter()
+                .find(|(_, known, _)| *known == field)
+                .map(|(_, _, labels)| labels.clone())
+        };
+        self.0.read(find).ok().flatten()
     }
 }
 

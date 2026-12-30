@@ -301,7 +301,7 @@ impl ExportService {
         page: &PageRequest,
     ) -> Result<Page<ExporterView>, Error> {
         let mut views = Vec::new();
-        for found in self.exporters.ready() {
+        for found in self.exporters.ready()? {
             if principal.has(&found.declared.permission()) {
                 views.push(ExporterView::from(&found));
             }
@@ -402,6 +402,7 @@ impl ExportService {
             && self
                 .exporters
                 .ready()
+                .unwrap_or_default()
                 .iter()
                 .find(|found| found.declared.key() == row.exporter)
                 .is_some_and(|found| viewer.has(&found.declared.permission()));

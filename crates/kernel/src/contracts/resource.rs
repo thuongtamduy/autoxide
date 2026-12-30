@@ -29,13 +29,13 @@ pub use labels::RecordLabels;
 
 use crate::time::Timestamp;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::Arc;
 
 use uuid::Uuid;
 
 use crate::access::Principal;
 use crate::error::Error;
+use crate::module::Registrations;
 use crate::tenancy::TenantContext;
 
 /// What an event of the owning module means for its object.
@@ -237,11 +237,9 @@ type Entry = (&'static str, Arc<dyn ResourceResolver>);
 #[derive(Clone, Default)]
 pub struct ResourceDirectory {
     // Ghi chỉ lúc khởi động; đọc mỗi lần tra. Không giữ khoá qua `await`.
-    entries: Arc<RwLock<Vec<Entry>>>,
-    badges: Arc<RwLock<Vec<BadgeEntry>>>,
+    entries: Arc<Registrations<Vec<Entry>>>,
+    badges: Arc<Registrations<Vec<BadgeEntry>>>,
     labels: LabelSources,
-    /// Set by [`release`](Self::release).
-    released: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for ResourceDirectory {
@@ -263,9 +261,8 @@ impl ResourceDirectory {
     /// is dropped. From then on every kind is [known](Self::knows) and asking about it fails: a caller that skips what
     /// nobody registered must not take the empty registry for that.
     pub(crate) fn release(&self) {
-        self.released.store(true, Ordering::Release);
-        self.entries.write().unwrap_or_else(PoisonError::into_inner).clear();
-        self.badges.write().unwrap_or_else(PoisonError::into_inner).clear();
+        self.entries.release();
+        self.badges.release();
         self.labels.release();
     }
 
@@ -305,25 +302,28 @@ impl ResourceDirectory {
                 "module `{module}` registers resource type `{kind}`; it must be `{module}.<lower_case_name>`"
             )));
         }
-        let mut entries = self.entries.write().map_err(|_| poisoned())?;
-        if entries.iter().any(|(name, _)| *name == kind) {
-            return Err(Error::internal(format!("resource type `{kind}` is registered twice")));
-        }
-        entries.push((kind, resolver));
-        Ok(())
+        self.entries.change(|entries| {
+            if entries.iter().any(|(name, _)| *name == kind) {
+                return Err(Error::internal(format!("resource type `{kind}` is registered twice")));
+            }
+            entries.push((kind, resolver));
+            Ok(())
+        })?
     }
 
     /// The registered kinds.
     pub fn types(&self) -> Vec<&'static str> {
-        self.entries
-            .read()
-            .map(|entries| entries.iter().map(|(kind, _)| *kind).collect())
-            .unwrap_or_default()
+        self.listed().unwrap_or_default()
+    }
+
+    /// Like [`types`](Self::types), but an error once the modules are gone: for an answer that shows them.
+    pub(crate) fn listed(&self) -> Result<Vec<&'static str>, Error> {
+        self.entries.read(|entries| entries.iter().map(|(kind, _)| *kind).collect())
     }
 
     /// Whether there is a resolver for kind `kind`.
     pub fn knows(&self, kind: &str) -> bool {
-        self.released.load(Ordering::Acquire) || self.types().contains(&kind)
+        self.listed().map_or(true, |kinds| kinds.contains(&kind))
     }
 
     /// Object `id` of kind `kind`. `Ok(None)` when no such object exists; an error when there is no resolver
@@ -377,15 +377,11 @@ impl ResourceDirectory {
     }
 
     fn resolver(&self, kind: &str) -> Result<Arc<dyn ResourceResolver>, Error> {
-        let resolver = {
-            let entries = self.entries.read().map_err(|_| poisoned())?;
+        let resolver = self.entries.read(|entries| {
             entries.iter().find(|(name, _)| *name == kind).map(|(_, resolver)| resolver.clone())
-        };
-        // Đọc cờ SAU khi đọc sổ: sổ vừa bị dọn giữa hai lần đọc thì cờ đã bật.
-        resolver.ok_or_else(|| match self.released.load(Ordering::Acquire) {
-            true => crate::module::stopped(),
-            false => Error::internal(format!("no module resolves resource type `{kind}`")),
-        })
+        })?;
+        resolver
+            .ok_or_else(|| Error::internal(format!("no module resolves resource type `{kind}`")))
     }
 
     /// Registers the badge computer of module `module` for kind `kind`; any module's kind is allowed
@@ -405,23 +401,24 @@ impl ResourceDirectory {
                  each lower_case letters, digits and `_`, at most 32 characters"
             )));
         }
-        let mut entries = self.badges.write().map_err(|_| poisoned())?;
-        for (owner, known, taken, _) in entries.iter() {
-            if let Some(code) = codes.iter().find(|code| *known == kind && taken.contains(code)) {
-                return Err(Error::internal(format!(
-                    "badge `{code}` of `{kind}` is registered by modules `{owner}` and `{module}`"
-                )));
+        self.badges.change(|entries| {
+            for (owner, known, taken, _) in entries.iter() {
+                let same = codes.iter().find(|code| *known == kind && taken.contains(code));
+                if let Some(code) = same {
+                    return Err(Error::internal(format!(
+                        "badge `{code}` of `{kind}` is registered by modules `{owner}` and `{module}`"
+                    )));
+                }
             }
-        }
-        entries.push((module, kind, codes, resolver));
-        Ok(())
+            entries.push((module, kind, codes, resolver));
+            Ok(())
+        })?
     }
 
     /// Every possible badge of kind `kind`, in registration order.
     pub fn badge_codes(&self, kind: &str) -> Vec<&'static str> {
         self.badges
-            .read()
-            .map(|entries| {
+            .read(|entries| {
                 entries
                     .iter()
                     .filter(|(_, known, _, _)| *known == kind)
@@ -441,14 +438,14 @@ impl ResourceDirectory {
         id: &str,
         author: &Principal,
     ) -> Result<Vec<&'static str>, Error> {
-        let sources: Vec<(&'static [&'static str], Arc<dyn BadgeResolver>)> = {
-            let entries = self.badges.read().map_err(|_| poisoned())?;
-            entries
-                .iter()
-                .filter(|(_, known, _, _)| *known == kind)
-                .map(|(_, _, codes, resolver)| (*codes, resolver.clone()))
-                .collect()
-        };
+        let sources: Vec<(&'static [&'static str], Arc<dyn BadgeResolver>)> =
+            self.badges.read(|entries| {
+                entries
+                    .iter()
+                    .filter(|(_, known, _, _)| *known == kind)
+                    .map(|(_, _, codes, resolver)| (*codes, resolver.clone()))
+                    .collect()
+            })?;
         let mut found = Vec::new();
         for (codes, resolver) in sources {
             for code in resolver.badges(tenant, id, author).await? {
@@ -461,10 +458,6 @@ impl ResourceDirectory {
         }
         Ok(found)
     }
-}
-
-fn poisoned() -> Error {
-    Error::internal("the resource directory is unusable after a panic")
 }
 
 /// One history row of a record: an event recorded about that record.

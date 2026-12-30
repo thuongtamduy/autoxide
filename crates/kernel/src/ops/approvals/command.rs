@@ -230,6 +230,19 @@ pub(super) async fn usable_of(
     row.map(|row| row.try_get("", "id").map_err(Error::from)).transpose()
 }
 
+/// Ends request `id` of a command that turned out to be approved already: nobody is to decide it as well.
+pub(super) async fn drop_waiting(tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
+    let update = SqlQuery::update()
+        .table(Alias::new(TABLE))
+        .value(Alias::new("status"), "expired")
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .and_where(Expr::col(Alias::new("status")).eq("pending"))
+        .to_owned();
+    tenant.database().write().execute(&update).await?;
+    Ok(())
+}
+
 /// How the latest identical command ended, when it was `used` or `rejected` within the last [`LIFETIME_HOURS`]: a caller
 /// that never got the answer learns that the command may have run, or why it was rejected.
 pub(super) async fn ended_before(

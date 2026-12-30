@@ -468,8 +468,14 @@ async fn checked(
         // duyệt thì lần gửi lại không rộng hơn, và thứ người duyệt không tự làm được thì handler từ chối. Handler đọc
         // `Principal` đã xác thực từ extension của request.
         // Người duyệt đã xác nhận lại lúc duyệt (`decide`): việc đòi xác nhận riêng trong service không chặn key của agent.
+        // Vào được cửa quyền của endpoint nhờ một permission thì phần chung cũng phải còn permission mở được nó: handler có thể
+        // không tự hỏi lại. (Người dùng cuối vào bằng `end_users` thì không nhờ permission nào.)
+        let by_permission = permissions.iter().any(|name| principal.allows(name));
         let bounded =
             within_approved(&tenant, principal, &requester, approver, approval, catalog).await?;
+        if by_permission {
+            bounded.require_any_named(&permissions)?;
+        }
         parts.extensions.insert(crate::tenancy::request::Authenticated(bounded));
         let mut response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
         // Bị từ chối vì quyền (404: có bản ghi, nhưng ngoài tầm của một trong hai người): lượt duyệt đã dùng, và người khác
