@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::{DELETED_AT, SoftDelete, Trashed};
 use crate::config::{ConfigReader, Invalid, Setting};
-use crate::db::{Col, Queries as _, Record, Tenant, TenantKey};
+use crate::db::{Col, Cond, Queries as _, Record, Tenant, TenantKey};
 use crate::error::{Error, ErrorKind};
 use crate::job::{JobContext, JobHandler, JobRegistration, Schedule};
 use crate::tenancy::{CrossTenant, TenantContext, TenantDirectory, TenantId};
@@ -114,9 +114,10 @@ impl Trash {
     /// trashed longer than the retention period, then calls `purge` in the tenant of the rows. `reason` is the
     /// cross-tenant reason the module declares for it (`Manifest::cross_tenant`). A run reaches the rows of every tenant,
     /// however many rows the others have. When a purge fails, the rows of that tenant are offered again after the other
-    /// tenants, in smaller and smaller parts and from a random row on, up to a number of failures: a row that cannot be
-    /// purged holds back the others for some runs at most. Rows of a tenant missing from the registry are left in place
-    /// with a warning: only the module, in the row's tenant, knows what goes with a row (content in storage…).
+    /// tenants, in smaller and smaller parts and from the newest row or a random one on, up to a number of failures: a row
+    /// that cannot be purged does not hold back the others for good, but the more such rows a tenant has, the more runs the
+    /// others may take. Rows of a tenant missing from the registry are left in place with a warning: only the module, in the
+    /// row's tenant, knows what goes with a row (content in storage…).
     pub fn purge_job<R>(
         &self,
         kind: &'static str,
@@ -151,20 +152,30 @@ struct Behind {
     failures: usize,
     /// Groups of rows left in place so far.
     groups: usize,
-    /// The row [`PurgeJob::walk`] starts at.
-    start: Uuid,
+    /// A random row among those left.
+    random: Uuid,
+    /// The last row left (rows are read by id, so the newest).
+    newest: Uuid,
 }
 
 impl Behind {
-    /// Notes `ids`, left in place. Any of the rows left may become the start, whatever their number: group `n` takes the
-    /// place of the earlier ones once in `n` times.
+    /// Notes `ids`, left in place. Any of the rows left may become the random one, whatever their number: group `n` takes
+    /// the place of the earlier ones once in `n` times.
     fn leave(&mut self, ids: &[Uuid]) {
         self.groups += 1;
         if random_below(self.groups) == 0
             && let Some(id) = ids.get(random_below(ids.len()))
         {
-            self.start = *id;
+            self.random = *id;
         }
+        self.newest = ids.last().copied().unwrap_or(self.newest);
+    }
+
+    /// The row [`PurgeJob::walk`] starts at.
+    // Nửa số lượt từ dòng mới nhất: dòng hỏng thường là dòng cũ còn lại từ các lượt trước, nên dòng lành dồn ở cuối và đi
+    // hết trong một lượt. Nửa còn lại ngẫu nhiên: cuối cũng có thể toàn dòng hỏng.
+    fn start(&self) -> Uuid {
+        if random_below(2) == 0 { self.newest } else { self.random }
     }
 }
 
@@ -259,7 +270,8 @@ where
         let before = Timestamp::now() - self.retention;
         let (id, tenant_id) = (Col::<R, Uuid>::new("id"), Col::<R, TenantKey>::new("tenant_id"));
         let deleted_at = Col::<R, Option<Timestamp>>::new(DELETED_AT);
-        let mut after: Option<Uuid> = None;
+        // Con trỏ gồm cả khách: khoá chính của bảng có thể là (khách, id), hai khách có dòng trùng id thì không bỏ sót dòng nào.
+        let mut after: Option<(TenantKey, Uuid)> = None;
         let mut failure = None;
         let mut behind: HashMap<TenantId, Behind> = HashMap::new();
         let mut missing: HashSet<TenantId> = HashSet::new();
@@ -269,12 +281,19 @@ where
         loop {
             // tenant-scope: job dọn thùng rác của cả database (một job mỗi database), xoá ở đúng khách của từng dòng.
             let mut find = read.find::<R>().only_deleted().filter(deleted_at.lt(Some(before)));
-            if let Some(after) = after {
-                find = find.filter(id.gt(after));
+            if let Some((tenant, row)) = after {
+                let further = Cond::any().with(id.gt(row)).with(tenant_id.gt(tenant));
+                find = find.filter(id.gte(row)).filter(further);
             }
-            let rows = find.order_asc(id).limit(BATCH).select((tenant_id, id)).all().await?;
+            let rows = find
+                .order_asc(id)
+                .order_asc(tenant_id)
+                .limit(BATCH)
+                .select((tenant_id, id))
+                .all()
+                .await?;
             let full = rows.len() as u64 == BATCH;
-            after = rows.last().map(|(_, id)| *id).or(after);
+            after = rows.last().copied().or(after);
             let mut by_tenant: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::new();
             for (tenant, row) in rows {
                 by_tenant.entry(tenant.as_uuid()).or_default().push(row);
@@ -319,9 +338,9 @@ where
         let mut behind: Vec<(TenantId, Behind)> = behind.into_iter().collect();
         let first = random_below(behind.len());
         behind.rotate_left(first);
-        for (tenant_id, Behind { start, .. }) in behind {
+        for (tenant_id, behind) in behind {
             let walked = match tenants.open_other_tenant(tenant_id, &self.reason).await {
-                Ok(context) => self.walk(&context, start, before).await,
+                Ok(context) => self.walk(&context, behind.start(), before).await,
                 Err(error) => Err(error),
             };
             if let Err(error) = walked {

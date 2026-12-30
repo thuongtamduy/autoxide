@@ -204,8 +204,8 @@ async fn dong_hong_khong_giu_dong_cung_lo() {
 }
 
 /// Các lô đầu của một khách lần nào cũng hỏng: dòng đứng sau, và dòng lẻ nằm giữa các dòng hỏng, vẫn được dọn sau một số lượt;
-/// khách khác được dọn ngay lượt đầu. Mỗi lượt bắt đầu ở một dòng ngẫu nhiên nên số lượt không cố định; trần 300 lượt để
-/// test không đỏ vì xui (mỗi lượt trúng với xác suất trên 1/10).
+/// khách khác được dọn ngay lượt đầu. Mỗi lượt bắt đầu ở dòng mới nhất hay một dòng ngẫu nhiên nên số lượt không cố định; trần 300 lượt để
+/// test không đỏ vì xui (mỗi lượt trúng với xác suất cỡ 1/10).
 #[tokio::test]
 async fn lo_dau_hong_mai_khong_giu_dong_dung_sau() {
     TestDatabase::run(async |test| {
@@ -246,6 +246,26 @@ async fn dong_da_di_ma_van_bao_loi_thi_khong_goi_don() {
         throw_away(&app.tenant("leaky").await.unwrap(), 1, 5_000).await;
         app.run_jobs().await.unwrap();
         assert_eq!(bins.refused.load(Ordering::SeqCst), 4);
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai khách có dòng trùng id nằm đúng ranh giới hai lô đọc: dòng của khách đứng sau không bị nhảy qua.
+#[tokio::test]
+async fn dong_trung_id_giua_hai_khach_o_ranh_gioi_lo_khong_bi_bo() {
+    TestDatabase::run(async |test| {
+        // `one` giữ 499 dòng hỏng đứng đầu, nên lô đầu luôn hết ở dòng 1000 đầu tiên trong ba dòng trùng id.
+        let bins = Bins::breaking_on(1..=499);
+        let app = app_with(test, &bins, &["one", "two", "three", "four"]).await;
+        throw_away(&app.tenant("one").await.unwrap(), 1, 499).await;
+        for slug in ["two", "three", "four"] {
+            throw_away(&app.tenant(slug).await.unwrap(), 1_000, 1).await;
+        }
+        app.run_jobs().await.unwrap();
+        for slug in ["two", "three", "four"] {
+            assert_eq!(left(&app, slug).await, Vec::<u128>::new(), "{slug}");
+        }
     })
     .await
     .unwrap();

@@ -450,8 +450,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Xoá mềm / thùng rác dùng chung** (record khai `soft_delete`; áp cho `notes`, `files`): đọc mặc định bỏ dòng đã xoá;
   `delete` xoá cả thùng rác (xoá dữ liệu cá nhân dọn cả thùng rác); unique chỉ trên dòng sống (`Index::live_only`);
   kernel dọn sau `AUTOXIDE_TRASH_RETENTION_DAYS` (30), mỗi lượt đi hết mọi dòng quá hạn chứ không đặt trần số dòng (có trần thì khách có
-  nhiều dòng cũ, hay dòng xoá không được, chiếm hết lượt của khách khác); khách hỏng ba lần thì chờ các khách khác xong, rồi được đi lại từ một
-  dòng ngẫu nhiên, chia đôi lô hỏng, tối đa 20 lần hỏng mỗi phía (dòng xoá không được không giữ mãi dòng khác của cùng
+  nhiều dòng cũ, hay dòng xoá không được, chiếm hết lượt của khách khác); khách hỏng ba lần thì chờ các khách khác xong, rồi được đi lại từ
+  dòng mới nhất hay một dòng ngẫu nhiên, chia đôi lô hỏng, tối đa 20 lần hỏng mỗi phía (dòng xoá không được không giữ mãi dòng khác của cùng
   khách; ngẫu nhiên vì không lưu chỗ dừng, khỏi thêm cột). Thùng rác (xem, khôi phục, xoá vĩnh viễn) chỉ theo phạm vi, không theo
   chia sẻ: chủ không thu hồi được chia sẻ của bản ghi đã xoá, nên người được chia mất nó tới khi nó được khôi phục. Dòng trong thùng rác vẫn tính hạn mức tới khi xoá vĩnh viễn, để
   khôi phục không cần giữ chỗ và không lệch sổ khi khôi phục đồng thời. Xoá vĩnh viễn do agent AI gọi cần người duyệt.
@@ -972,7 +972,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Idempotency và chống ghi đè
 - **`Idempotency-Key` cho `POST/PUT/PATCH/DELETE` mọi endpoint, ở lớp HTTP, chỉ request đã xác thực;** phạm vi = khách +
   người gọi (user, API key) + key; giữ 24 giờ qua trait `IdempotencyStore` của module `idempotency`. 5xx, 429 / 408, lệnh agent đang chờ duyệt, response
-  `no-store` và lời từ chối vì trạng thái khách sẽ qua (`tenant_read_only`) không lưu; lỗi 4xx được lưu và phát lại 24 giờ (sửa nguyên nhân thì dùng key mới). Chi tiết: `http/idempotency.rs`, `docs/guides/web-app.md#saving-errors-retries`.
+  `no-store` và lời từ chối vì trạng thái khách sẽ qua (`tenant_read_only`) hay
+  vì chuyện xảy ra đúng lúc đó (`kernel.share_busy`, `kernel.share_access_ended`) không lưu; lỗi 4xx được lưu và phát lại 24 giờ (sửa nguyên nhân thì dùng key mới). Chi tiết: `http/idempotency.rs`, `docs/guides/web-app.md#saving-errors-retries`.
 - **Key bắt buộc với `POST` của người đã đăng nhập** (`400 idempotency_key_required`) ở thao tác có `x-permissions`;
   endpoint công khai (OAuth, webhook…) giữ key tuỳ chọn. SDK tự sinh key cho mỗi `POST`.
   Vì: `POST` là method duy nhất không idempotent (RFC 9110 §9.2.2); `PATCH` ở đây đặt giá trị và nhận `If-Match`.
