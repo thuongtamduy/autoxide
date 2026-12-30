@@ -198,6 +198,7 @@ async fn run(
     // Đọc trước cả trăm MB chỉ để băm sẽ cho người chỉ cần đăng nhập giữ RAM máy chủ.
     let buffer_limit = limit.min(settings.body_limits.default_limit());
     let streamed = streams(limit, buffer_limit, declared);
+    let slow_body = settings.body_limits.slow_body(&request);
     let (parts, body) = request.into_parts();
     let content_type =
         parts.headers.get(header::CONTENT_TYPE).map(HeaderValue::as_bytes).unwrap_or_default();
@@ -207,17 +208,17 @@ async fn run(
         (body, format!("streamed:{length}").into_bytes(), None)
     } else {
         // Đọc thân trong giới hạn thời gian của request: client gửi nhỏ giọt không giữ được
-        // kết nối và bộ nhớ mãi.
-        let bytes = match tokio::time::timeout(
-            settings.request_timeout,
-            axum::body::to_bytes(body, buffer_limit),
-        )
-        .await
-        {
-            Ok(Ok(bytes)) => bytes,
-            Ok(Err(_)) => return Err(super::body_limit::too_large(buffer_limit)),
-            Err(_) => return Err(super::timed_out(settings.request_timeout)),
+        // kết nối và bộ nhớ mãi. Route khai `slow_body` thì theo luật tốc độ của route đó. Chưa giữ gì ở database lúc chờ.
+        let read = |body| axum::body::to_bytes(body, buffer_limit);
+        let read = match slow_body {
+            Some(longest) => {
+                super::timeout::paced(settings.request_timeout, longest, body, read).await?
+            }
+            None => tokio::time::timeout(settings.request_timeout, read(body))
+                .await
+                .map_err(|_| super::timed_out(settings.request_timeout))?,
         };
+        let bytes = read.map_err(|_| super::body_limit::too_large(buffer_limit))?;
         let mut content = b"buffered:".to_vec();
         // `/mcp`: `id` của JSON-RPC không thuộc dấu của lệnh (client đánh id mới mỗi lần thử).
         match super::mcp::fingerprint_body(parts.uri.path(), &bytes) {
@@ -249,13 +250,19 @@ async fn run(
         &[parts.method.as_str().as_bytes(), target.as_bytes(), content_type, &condition, &content],
     )
     .await?;
-    let lock = SignedDuration::try_from(settings.request_timeout + LOCK_MARGIN)
-        .map_err(Error::internal)?;
+    // Lần đầu còn có thể chạy bao lâu: khoá phải dài hơn, không thì lần gửi lại nhận lại dòng và lệnh chạy hai lần. Route
+    // khai `slow_body` (`timeout::paced`): cả lúc thân đang tới, rồi hạn thường để xử lý.
+    let running = match slow_body {
+        Some(longest) if streamed => super::timeout::longest_run(settings.request_timeout, longest),
+        // Thân đã nằm trong bộ nhớ: handler có thể chờ gần hết hạn mới đọc nó, rồi có thêm một hạn nữa.
+        Some(_) => super::timeout::longest_run(settings.request_timeout, Duration::ZERO),
+        None => settings.request_timeout,
+    };
+    let lock = SignedDuration::try_from(running + LOCK_MARGIN).map_err(Error::internal)?;
     // Hạn chót của mọi lần ghi lên dòng này (lưu, bỏ): trước khi khoá hết hạn một khoảng, để kết quả kịp lưu trước khi
     // lần gửi lại nhận lại dòng. Ghi muộn hơn thì nơi lưu tự rào (lần chạy nhận lại mang `id` mới, ghi theo `id` cũ
     // không trúng dòng nào); bỏ cuộc trước hạn thì dòng ở lại "đang chạy" như khi database hỏng.
-    let save_by =
-        tokio::time::Instant::now() + settings.request_timeout + LOCK_MARGIN - SAVE_MARGIN;
+    let save_by = tokio::time::Instant::now() + running + LOCK_MARGIN - SAVE_MARGIN;
     let begin =
         settings.store.begin(&tenant, &scope, &key, &fingerprint, Timestamp::now() + lock).await?;
     // Số đo theo kết quả của `begin`: nhãn thuộc tập nhỏ cố định.

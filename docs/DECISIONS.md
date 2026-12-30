@@ -3018,13 +3018,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: trên S3, ảnh còn metadata đi qua máy chủ thay vì thẳng từ bucket; video, PDF, tài liệu văn phòng, bản vẽ (DWG,
   DXF, DjVu) phát nguyên dù có thể mang vị trí; GeoTIFF công khai mất toạ độ bản đồ; ảnh HDR (gain map) của JPEG và ảnh
   động của điện thoại còn ảnh tĩnh thường; chứng cứ (`hold_evidence`) và `Attachments::open` của bản ghi được giao file là
-  bản gốc, module đưa nó cho người lạ thì tự chịu.
+  bản gốc, module đưa nó cho người lạ thì tự chịu; đính kèm email (`mail`) cũng là bản gốc.
 - **Phần tải lên về máy chủ không theo hạn chung của request** (30/12/2026, do AI chọn): kernel có `Routes::slow_body`, thân
-  đang tới từ 1 KiB/giây trở lên thì chưa cắt, trần là hạn của địa chỉ gửi (`AUTOXIDE_FILES_UPLOAD_LINK_SECONDS`).
+  đang tới từ 1 KiB/giây trở lên và không im quá hạn chung thì chưa cắt, trần là hạn của địa chỉ gửi (`AUTOXIDE_FILES_UPLOAD_LINK_SECONDS`).
+  Khoá của `Idempotency-Key` trên route đó dài bằng trần cộng một hạn chung, để gửi lại lúc lần đầu còn chạy không chạy
+  hai lần; đổi lại, máy chủ chết giữa chừng thì key đó bị giữ lâu bằng ấy (route thường: hạn chung cộng phần dư như cũ).
   Vì: hạn theo tốc độ để mạng chậm gửi xong mà người gửi nhỏ giọt không giữ được kết nối; không thêm cấu hình.
 - **File tạm trên ổ đĩa: khoá file cộng tuổi lần ghi cuối** (30/12/2026, do AI chọn). Bên ghi giữ `flock`; lượt dọn chỉ xoá khi
   xin được khoá VÀ lần ghi cuối quá 24 giờ theo đồng hồ của chính ổ đó.
-  Giới hạn: ổ mạng không hỗ trợ khoá file thì không dọn gì.
+  Giới hạn: ổ mạng không hỗ trợ khoá file thì không dọn gì; lượt ghi của bản cũ (chưa giữ khoá) có thể bị xoá nếu đồng hồ
+  nhảy tới hơn 24 giờ đúng lúc nó đang ghi.
 - **Link tải xuống không qua máy chủ** (`/download-url`): S3 / R2 ký sẵn, ổ đĩa trả link token về máy chủ — một cách cho
   mọi nơi lưu.
   Giới hạn: không thu hồi được nên hạn ngắn `AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS` (300); link S3 không mang được

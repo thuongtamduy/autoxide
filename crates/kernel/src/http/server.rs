@@ -239,6 +239,11 @@ where
                 if let Err(error) = stream.set_nodelay(true) {
                     tracing::warn!(error = %error, "cannot set TCP_NODELAY on a connection");
                 }
+                #[cfg(any(target_os = "linux", target_os = "android"))]
+                if let Err(error) = socket2::SockRef::from(&stream).set_tcp_notsent_lowat(UNSENT_MAX) {
+                    // Không có thì mạng rất chậm có thể bị cắt giữa một lần tải lớn; mọi thứ khác như thường.
+                    tracing::debug!(error = %error, "cannot set TCP_NOTSENT_LOWAT on a connection");
+                }
                 let router = router.clone();
                 // Handler đang chạy và lần gần nhất thân response gửi được dữ liệu trên kết nối này, để đóng kết nối
                 // nằm không hay bị client bỏ đọc — xem `idle` bên dưới.
@@ -490,9 +495,13 @@ struct Tracked {
 }
 
 // Mảnh lớn được cắt nhỏ trước khi gửi: một mảnh chỉ tính là tiến triển khi được lấy, nên mảnh vài trăm KiB (nguồn S3 hay
-// đưa) làm client chậm mà vẫn đọc đều bị coi là bỏ đọc. 32 KiB mỗi 30 giây: khoảng 1 KiB/giây, bằng mức chậm nhất lúc nhận
-// (`timeout::SLOWEST`).
+// đưa) làm mạng chậm mà vẫn nhận đều bị coi là bỏ đọc. Đi cùng `UNSENT_MAX`: không có nó thì hệ điều hành nhận trước cả MB.
 const LARGEST_PIECE: usize = 32 * 1024;
+// Số byte chưa gửi hệ điều hành được giữ cho một kết nối (`TCP_NOTSENT_LOWAT`). Mặc định bộ đệm gửi tự lớn tới vài MB: máy
+// chủ đổ đầy nó trong nháy mắt rồi không thấy tiến triển nào trong nhiều phút trên mạng chậm. Chỉ giới hạn phần CHƯA gửi;
+// phần đang bay trên mạng vẫn tự lớn theo đường truyền, nên mạng nhanh không chậm đi.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const UNSENT_MAX: u32 = 128 * 1024;
 
 impl axum::body::HttpBody for Tracked {
     type Data = bytes::Bytes;

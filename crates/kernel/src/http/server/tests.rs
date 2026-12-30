@@ -574,3 +574,33 @@ async fn khung_lon_duoc_gui_thanh_manh_nho() {
     assert_eq!(read, content);
     assert!(tracked.frame().await.is_none());
 }
+
+// Mạng chậm (cửa sổ nhận nhỏ, đọc đều): thân lớn hơn nhiều so với bộ đệm của hệ điều hành vẫn được gửi tiếp sau nhiều lần
+// `header_timeout`. Không có `TCP_NOTSENT_LOWAT` thì hệ điều hành nhận trước vài MB và kết nối bị coi là bỏ đọc.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn client_doc_cham_ma_deu_khong_bi_cat() {
+    const SIZE: usize = 64 * 1024 * 1024;
+    let router = Router::new()
+        .route("/", axum::routing::get(|| async { bytes::Bytes::from(vec![b'a'; SIZE]) }));
+    let (address, stop, server) = start(router, Duration::from_millis(400)).await;
+
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.set_recv_buffer_size(32 * 1024).unwrap();
+    let mut stream = socket.connect(address).await.unwrap();
+    stream.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await.unwrap();
+    let mut buffer = vec![0; 16 * 1024];
+    let mut read = 0;
+    // 120 lần đọc cách nhau 25 ms: hơn bảy lần `header_timeout`, chưa tới 2 MB.
+    for _ in 0..120 {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        read += stream.read(&mut buffer).await.expect("still open");
+    }
+    // Còn mở thì đọc nhanh phần còn lại là đủ cả thân.
+    let mut rest = Vec::new();
+    stream.read_to_end(&mut rest).await.unwrap();
+    assert!(read + rest.len() > SIZE, "cut after {} bytes", read + rest.len());
+
+    stop.send(()).unwrap();
+    assert_eq!(server.await.unwrap().unwrap(), Shutdown::Graceful);
+}

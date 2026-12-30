@@ -432,6 +432,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="files.file_unowned"></a>`files.file_unowned` | [409](#status-409) | File `{id}` cannot be restored: its uploader's account was deleted and no record holds it any more. It stays in the trash until it is deleted for good. |
 | <a id="files.file_withheld"></a>`files.file_withheld` | [409](#status-409) | File `{id}` cannot be made public or shared by link now: a record it is attached to is hidden (for example after a complaint). It can be again once that record is shown. |
 | <a id="files.infected"></a>`files.infected` | [409](#status-409) | File `{id}` contains a virus and is quarantined: it cannot be downloaded. |
+| <a id="files.location_not_removable"></a>`files.location_not_removable` | [409](#status-409) | Image `{id}` ({type}) cannot be given to people who are not signed in: where it was taken may be recorded in it, and that cannot be removed from this file ({reason}). Save it as JPEG, PNG, WebP or AVIF and upload that. |
 | <a id="files.not_running"></a>`files.not_running` | [503](#status-503) | This needs the `files` module, which is not running on this server. |
 | <a id="files.part_mismatch"></a>`files.part_mismatch` | [422](#status-422) | Part {number} does not match: {detail}. Send it again to the same address. |
 | <a id="files.part_too_large"></a>`files.part_too_large` | [413](#status-413) | The part is larger than {max} bytes, the largest part this server accepts. |
