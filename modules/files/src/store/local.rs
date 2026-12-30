@@ -124,7 +124,12 @@ impl LocalStore {
                     continue;
                 }
                 let key = if key_prefix.is_empty() { name } else { format!("{key_prefix}/{name}") };
-                let kind = entry.file_type().await.map_err(|error| io_error("list", error))?;
+                let kind = match entry.file_type().await {
+                    Ok(kind) => kind,
+                    // Vừa bị xoá (hay đổi tên) sau khi thư mục được đọc.
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(error) => return Err(io_error("list", error)),
+                };
                 if kind.is_dir() {
                     pending.push((entry.path(), key));
                 } else if kind.is_file() {
@@ -166,7 +171,12 @@ impl LocalStore {
                     continue;
                 }
                 let key = if key_prefix.is_empty() { name } else { format!("{key_prefix}/{name}") };
-                let kind = entry.file_type().await.map_err(|error| io_error("list", error))?;
+                let kind = match entry.file_type().await {
+                    Ok(kind) => kind,
+                    // Vừa bị xoá (hay đổi tên) sau khi thư mục được đọc.
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                    Err(error) => return Err(io_error("list", error)),
+                };
                 if kind.is_dir() {
                     pending.push((entry.path(), key));
                 } else if kind.is_file()
@@ -203,12 +213,12 @@ impl LocalStore {
 /// Tạo thư mục (và các thư mục cha còn thiếu) với quyền `0700` trên unix: chỉ người chạy máy chủ vào được. Quyền
 /// đặt ngay lúc tạo (không `chmod` sau) nên không có khoảng hở nào thư mục mở cho người khác; thư mục đã có giữ nguyên.
 /// Windows dùng quyền thừa kế của thư mục cha.
-async fn create_directories(path: &Path) -> Result<(), Error> {
+async fn create_directories(path: &Path) -> std::io::Result<()> {
     let mut builder = tokio::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
     builder.mode(0o700);
-    builder.create(path).await.map_err(|error| io_error("create directory", error))
+    builder.create(path).await
 }
 
 /// Số lần tạo lại thư mục khi nó biến mất ngay trước lúc tạo file.
@@ -218,17 +228,23 @@ const STAGE_ATTEMPTS: u32 = 5;
 async fn stage(path: &Path, parent: &Path) -> Result<(Staging, tokio::fs::File), Error> {
     let mut attempt = 1;
     loop {
-        create_directories(parent).await?;
         let staging = Staging::new(path);
-        match create_private_file(staging.path.clone()).await {
-            Ok(file) => return Ok((staging, file)),
-            Err(error)
-                if error.kind() == std::io::ErrorKind::NotFound && attempt < STAGE_ATTEMPTS =>
-            {
-                attempt += 1;
-            }
-            Err(error) => return Err(io_error("create file", error)),
+        let (what, error) = match create_directories(parent).await {
+            Ok(()) => match create_private_file(staging.path.clone()).await {
+                Ok(file) => return Ok((staging, file)),
+                Err(error) => ("create file", error),
+            },
+            Err(error) => ("create directory", error),
+        };
+        // `AlreadyExists`: thư mục còn đó lúc tạo, mất ngay lúc hệ điều hành xem lại nó có phải thư mục không.
+        let vanished = matches!(
+            error.kind(),
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::AlreadyExists
+        );
+        if !vanished || attempt >= STAGE_ATTEMPTS {
+            return Err(io_error(what, error));
         }
+        attempt += 1;
     }
 }
 

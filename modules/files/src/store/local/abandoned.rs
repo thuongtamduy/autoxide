@@ -5,7 +5,7 @@
 //!
 //! - không ai giữ khoá của file: bên ghi giữ `flock` từ lúc tạo tới sau khi đổi tên, tiến trình khác trên cùng máy cũng thấy.
 //!   Hở: ổ mạng có thể không chuyển khoá giữa hai máy — không xin được khoá thì không xoá;
-//! - lần ghi CUỐI (`mtime`) đã quá `grace`: lượt tải lên lâu tới đâu cũng ghi đều nên luôn mới. Tuổi so với `mtime` của một
+//! - lần ghi CUỐI (`mtime`) đã quá `grace`: lượt tải lên không được im quá hạn của một request nên luôn mới. Tuổi so với `mtime` của một
 //!   file vừa tạo trên chính ổ đó, nên đồng hồ máy này lệch với máy chủ file không làm sai.
 
 use std::ffi::OsStr;
@@ -21,15 +21,31 @@ use super::{LocalStore, STAGING_MARK, Staging, io_error};
 /// Thư mục mà mỗi thư mục con là của một lượt tải lên (`entity::parts_prefix`).
 const PARTS: &str = "files-parts";
 
-/// Số thứ đã dọn.
+/// Số thứ đã dọn, và số thứ không xem hay không xoá được.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Abandoned {
     pub files: u64,
     pub directories: u64,
+    pub failed: u64,
+}
+
+impl Abandoned {
+    /// Một thứ lỗi (thiếu quyền, thư mục chỉ đọc, đang được gắn): ghi log vài cái đầu rồi đi tiếp. Một mục người vận hành
+    /// để trong thư mục lưu không được làm cả lượt dọn hỏng mãi. Thứ vừa biến mất không phải lỗi.
+    fn skip(&mut self, path: &Path, error: &IoError) {
+        if error.kind() == ErrorKind::NotFound {
+            return;
+        }
+        self.failed += 1;
+        if self.failed <= 3 {
+            tracing::warn!(path = %path.display(), error = %error, "cannot clean up in the file directory");
+        }
+    }
 }
 
 impl LocalStore {
-    /// Xoá file tạm không ai đang ghi và thư mục rỗng của lượt tải lên, cũ hơn `grace`.
+    /// Xoá file tạm không ai đang ghi và thư mục rỗng của lượt tải lên, cũ hơn `grace`. Lỗi chỉ khi không đọc được chính
+    /// thư mục lưu.
     pub(in crate::store) async fn remove_abandoned(
         &self,
         grace: Duration,
@@ -43,47 +59,81 @@ impl LocalStore {
 
 fn sweep(root: &Path, grace: Duration) -> Result<Abandoned, IoError> {
     let mut removed = Abandoned::default();
-    let now = match clock(root) {
-        Ok(now) => now,
+    match fs::read_dir(root) {
+        Ok(_) => {}
         // Chưa ghi file nào: không có gì để dọn.
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(removed),
         Err(error) => return Err(error),
-    };
+    }
+    let now = clock(root);
     // `mtime` ở tương lai (đồng hồ vừa bị chỉnh lùi): coi như mới.
     let old = |modified: SystemTime| now.duration_since(modified).is_ok_and(|age| age > grace);
     let mut pending = vec![root.to_path_buf()];
     while let Some(directory) = pending.pop() {
         let entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
-            Err(error) if error.kind() == ErrorKind::NotFound => continue,
-            Err(error) => return Err(error),
+            Err(error) => {
+                removed.skip(&directory, &error);
+                continue;
+            }
         };
-        let uploads = directory.file_name() == Some(OsStr::new(PARTS));
+        let uploads = holds_uploads(root, &directory);
         for entry in entries {
-            let entry = entry?;
-            // `file_type` không đi theo symlink: không bao giờ ra ngoài thư mục lưu.
-            let kind = entry.file_type()?;
-            let path = entry.path();
-            if kind.is_dir() {
-                if uploads && remove_empty(&path, &old)? {
-                    removed.directories += 1;
-                } else {
-                    pending.push(path);
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    removed.skip(&directory, &error);
+                    break;
                 }
-            } else if kind.is_file() && is_staging(&path) && remove_unused(&path, &old)? {
-                removed.files += 1;
+            };
+            let path = entry.path();
+            // `file_type` không đi theo symlink: không bao giờ ra ngoài thư mục lưu.
+            let outcome = match entry.file_type() {
+                Ok(kind) if kind.is_dir() => match uploads {
+                    true => remove_empty(&path, &old).map(|gone| {
+                        removed.directories += u64::from(gone);
+                        if !gone {
+                            pending.push(path.clone());
+                        }
+                    }),
+                    false => {
+                        pending.push(path.clone());
+                        Ok(())
+                    }
+                },
+                Ok(kind) if kind.is_file() && is_staging(&path) => {
+                    remove_unused(&path, &old).map(|gone| removed.files += u64::from(gone))
+                }
+                Ok(_) => Ok(()),
+                Err(error) => Err(error),
+            };
+            if let Err(error) = outcome {
+                removed.skip(&path, &error);
             }
         }
     }
     Ok(removed)
 }
 
-/// Giờ của ổ đĩa: `mtime` của một file vừa tạo ở đó (mang dấu file tạm, nên sót lại cũng được dọn).
-fn clock(root: &Path) -> Result<SystemTime, IoError> {
+/// Mỗi thư mục con của `directory` là của một lượt tải lên: `files-parts/`, hay `tenants/<khách>/files-parts/`. Thư mục cùng
+/// tên ở chỗ khác là của người vận hành.
+fn holds_uploads(root: &Path, directory: &Path) -> bool {
+    let Ok(inside) = directory.strip_prefix(root) else { return false };
+    let parts: Vec<&str> = inside.iter().filter_map(OsStr::to_str).collect();
+    match parts[..] {
+        [parts] => parts == PARTS,
+        ["tenants", tenant, parts] => parts == PARTS && uuid::Uuid::try_parse(tenant).is_ok(),
+        _ => false,
+    }
+}
+
+/// Giờ của ổ đĩa: `mtime` của một file vừa tạo ở đó (mang dấu file tạm, nên sót lại cũng được dọn). Không tạo được (ổ đầy,
+/// đúng lúc cần dọn) thì dùng giờ của máy này: `grace` dài hơn mọi độ lệch thường gặp, và khoá vẫn giữ file đang ghi.
+fn clock(root: &Path) -> SystemTime {
     let probe = Staging::new(&root.join("clock"));
-    let file = OpenOptions::new().write(true).create_new(true).open(&probe.path)?;
-    file.metadata()?.modified()
-    // `probe` bị bỏ ở đây: file bị xoá.
+    let created = OpenOptions::new().write(true).create_new(true).open(&probe.path);
+    // `probe` bị bỏ ở cuối hàm: file bị xoá.
+    created.and_then(|file| file.metadata()?.modified()).unwrap_or_else(|_| SystemTime::now())
 }
 
 /// `path` là file tạm do [`Staging`] đặt tên: dấu rồi một UUID.
@@ -191,7 +241,7 @@ mod tests {
         writer.try_lock().unwrap();
 
         let removed = store.remove_abandoned(DAY).await.unwrap();
-        assert_eq!(removed, Abandoned { files: 1, directories: 0 });
+        assert_eq!(removed, Abandoned { files: 1, ..Abandoned::default() });
         assert!(!dead.exists());
         for path in [&fresh, &held, &odd, &root.join("files/kept")] {
             assert!(path.exists(), "{}", path.display());
@@ -247,14 +297,16 @@ mod tests {
         };
         store.put("files-parts/used/part", text("part")).await.unwrap();
         age(&root.join("files-parts/used"), 2 * DAY);
-        let gone = [make("files-parts/old", true), make("tenants/t/files-parts/old", true)];
+        let other = format!("tenants/{}/files-parts/old", uuid::Uuid::now_v7());
+        let gone = [make("files-parts/old", true), make(&other, true)];
         let kept = [
             make("files-parts/new", false),
             make("files-variants/old", true),
+            make("backup/files-parts/old", true),
             root.join("files-parts/used/part"),
         ];
         let removed = store.remove_abandoned(DAY).await.unwrap();
-        assert_eq!(removed, Abandoned { files: 0, directories: 2 });
+        assert_eq!(removed, Abandoned { directories: 2, ..Abandoned::default() });
         assert!(gone.iter().all(|path| !path.exists()));
         assert!(kept.iter().all(|path| path.exists()));
         fs::remove_dir_all(root).unwrap();
@@ -287,6 +339,16 @@ mod tests {
             writer.await.unwrap();
         }
         fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Mục không xem được thì được đếm, mục vừa biến mất thì không; cả hai không dừng lượt dọn. Xét thẳng chỗ ghi nhận lỗi:
+    /// máy CI chạy bằng root, không dựng được một mục thiếu quyền thật.
+    #[test]
+    fn muc_loi_duoc_bo_qua() {
+        let mut removed = Abandoned::default();
+        removed.skip(Path::new("lost+found"), &IoError::from(ErrorKind::PermissionDenied));
+        removed.skip(Path::new("gone"), &IoError::from(ErrorKind::NotFound));
+        assert_eq!(removed, Abandoned { failed: 1, ..Abandoned::default() });
     }
 
     #[tokio::test]

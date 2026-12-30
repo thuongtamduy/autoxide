@@ -89,8 +89,8 @@ impl JobHandler for CleanOrphans {
         let grace = std::time::Duration::from_secs(GRACE_HOURS as u64 * 3600);
         let abandoned = self.storage.remove_abandoned(grace).await.map(|removed| {
             if removed != Default::default() {
-                let Abandoned { files, directories } = removed;
-                tracing::info!(files, directories, "abandoned temporary files removed");
+                let Abandoned { files, directories, failed } = removed;
+                tracing::info!(files, directories, failed, "abandoned temporary files removed");
             }
         });
         self.service.clean_orphans(&self.tenants, Timestamp::now()).await?;
