@@ -2,7 +2,7 @@
 # (`client.py`), standard library only. Built with `uv build` or `python -m build`; not
 # published: projects install it from a git tag (README.md).
 [build-system]
-requires = ["uv_build>=0.13.12,<0.14"]
+requires = ["uv_build>=0.13.12,<0.15"]
 build-backend = "uv_build"
 
 [project]
