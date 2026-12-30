@@ -2,9 +2,11 @@
 //! lần, lời mời, nghi thức passkey, token / client OAuth, phiên "xem như", số điện thoại chờ mã đã hết hạn. Không có job này các bảng đó lớn mãi. Số
 //! đếm đăng nhập sai (`auth_throttle`) và token form đã dùng (`auth_antispam_nonces`) do kernel dọn mỗi giờ.
 
+use std::collections::BTreeMap;
+
 use autoxide_kernel::time::{Duration, Timestamp};
 
-use autoxide_kernel::db::{AllTenants, Col, Cond, Queries as _, Record, Tenant};
+use autoxide_kernel::db::{AllTenants, Col, Cond, Queries as _, Record, Tenant, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
 use uuid::Uuid;
@@ -98,6 +100,7 @@ impl Signups {
                 let write = sweep.begin_write().await?;
                 write
                     .delete::<PendingRegistrationRow>()
+                    .filter(PendingRegistrationRow::TENANT_ID.eq(row.tenant_id))
                     .filter(PendingRegistrationRow::USER_ID.eq(row.user_id))
                     .exec()
                     .await?;
@@ -165,11 +168,16 @@ impl JobHandler for Cleanup {
         // (`Authenticator::session_active`: hết hạn không phải bị kết thúc) — xoá ngay thì phiên "biến mất" và việc
         // dừng sau giờ dọn kế tiếp, nhất là khi khách đặt hạn không hoạt động 60 phút.
         // Hai lệnh, mỗi lệnh dùng một index (`OR` của hai cột không dùng được index nào).
-        let token = RefreshTokenRow::ID;
+        let token = (RefreshTokenRow::TENANT_ID, RefreshTokenRow::ID);
         let expired_long_ago = now - Duration::from_days(KEEP_EXPIRED_SESSION_DAYS);
         removed += delete(&sweep, token, RefreshTokenRow::EXPIRES_AT.lt(expired_long_ago)).await?;
         removed += delete(&sweep, token, RefreshTokenRow::REVOKED_AT.lt(Some(day_ago))).await?;
-        removed += delete(&sweep, ChallengeRow::ID, ChallengeRow::EXPIRES_AT.lt(now)).await?;
+        removed += delete(
+            &sweep,
+            (ChallengeRow::TENANT_ID, ChallengeRow::ID),
+            ChallengeRow::EXPIRES_AT.lt(now),
+        )
+        .await?;
         // Token đặt lại mật khẩu và xác minh email đã hết hạn hay đã dùng (bảng `auth_tokens`
         // của kernel).
         let transaction = sweep.begin_write().await?;
@@ -179,32 +187,50 @@ impl JobHandler for Cleanup {
         transaction.commit().await?;
         // Lời mời hết hạn quá lâu; event audit của nó giữ.
         let stale = now - Duration::from_days(crate::invitation::KEEP_DAYS);
-        removed += delete(&sweep, InvitationRow::ID, InvitationRow::EXPIRES_AT.lt(stale)).await?;
+        removed += delete(
+            &sweep,
+            (InvitationRow::TENANT_ID, InvitationRow::ID),
+            InvitationRow::EXPIRES_AT.lt(stale),
+        )
+        .await?;
         // Nghi thức passkey bỏ dở.
-        removed += delete(&sweep, CeremonyRow::ID, CeremonyRow::EXPIRES_AT.lt(now)).await?;
+        removed += delete(
+            &sweep,
+            (CeremonyRow::TENANT_ID, CeremonyRow::ID),
+            CeremonyRow::EXPIRES_AT.lt(now),
+        )
+        .await?;
         // Token OAuth (mã, access, refresh) hết hạn; client đăng ký động chưa từng dùng sau 30 ngày hay bỏ rơi 90 ngày
         // (client dùng lại thì tự đăng ký lại; grant đã cấp không phụ thuộc dòng client).
-        removed += delete(&sweep, TokenRow::ID, TokenRow::EXPIRES_AT.lt(now)).await?;
+        removed +=
+            delete(&sweep, (TokenRow::TENANT_ID, TokenRow::ID), TokenRow::EXPIRES_AT.lt(now))
+                .await?;
         // Dấu vết refresh token của grant đã thu hồi: giữ tới hạn của chính token.
         let traces = RevokedTokenRow::EXPIRES_AT.lt(now);
-        removed += delete(&sweep, RevokedTokenRow::ID, traces).await?;
+        removed +=
+            delete(&sweep, (RevokedTokenRow::TENANT_ID, RevokedTokenRow::ID), traces).await?;
         let unused = Cond::all()
             .with(ClientRow::LAST_USED_AT.is_null())
             .with(ClientRow::CREATED_AT.lt(now - Duration::from_days(30)));
-        removed += delete(&sweep, ClientRow::ID, unused).await?;
+        removed += delete(&sweep, (ClientRow::TENANT_ID, ClientRow::ID), unused).await?;
         let abandoned = ClientRow::LAST_USED_AT.lt(Some(now - Duration::from_days(90)));
-        removed += delete(&sweep, ClientRow::ID, abandoned).await?;
+        removed += delete(&sweep, (ClientRow::TENANT_ID, ClientRow::ID), abandoned).await?;
         // Grant con của đổi token (sống vài phút) hết hạn quá 30 ngày: danh sách của người dùng không phình mãi; event
         // audit của nó giữ.
         let exchanged = Cond::all()
             .with(GrantRow::PARENT_GRANT_ID.is_not_null())
             .with(GrantRow::EXPIRES_AT.lt(now - Duration::from_days(30)));
-        removed += delete(&sweep, GrantRow::ID, exchanged).await?;
+        removed += delete(&sweep, (GrantRow::TENANT_ID, GrantRow::ID), exchanged).await?;
         // "Xem như": mã đồng ý hết hạn; phiên hết hạn quá 90 ngày (event audit của nó giữ).
-        removed +=
-            delete(&sweep, ViewAsConsentRow::ID, ViewAsConsentRow::EXPIRES_AT.lt(now)).await?;
+        removed += delete(
+            &sweep,
+            (ViewAsConsentRow::TENANT_ID, ViewAsConsentRow::ID),
+            ViewAsConsentRow::EXPIRES_AT.lt(now),
+        )
+        .await?;
         let old_views = ViewAsSessionRow::EXPIRES_AT.lt(now - Duration::from_days(90));
-        removed += delete(&sweep, ViewAsSessionRow::ID, old_views).await?;
+        removed +=
+            delete(&sweep, (ViewAsSessionRow::TENANT_ID, ViewAsSessionRow::ID), old_views).await?;
         // Số điện thoại chờ mã đã hết hạn: số gõ nhầm (có thể của người khác) không nằm lại mãi. Dòng chỉ có số chờ thì
         // xoá; dòng có số đã xác minh thì chỉ bỏ phần chờ.
         removed += expired_phone_codes(&sweep, now).await?;
@@ -222,7 +248,7 @@ async fn expired_phone_codes(sweep: &AllTenants<'_>, now: Timestamp) -> Result<u
     use crate::phone::PhoneRow;
     let expired = PhoneRow::CODE_EXPIRES_AT.lt(Some(now));
     let orphan = Cond::all().with(expired.clone()).with(PhoneRow::NUMBER.is_null());
-    let mut removed = delete(sweep, PhoneRow::USER_ID, orphan).await?;
+    let mut removed = delete(sweep, (PhoneRow::TENANT_ID, PhoneRow::USER_ID), orphan).await?;
     let transaction = sweep.begin_write().await?;
     removed += transaction
         .update::<PhoneRow>()
@@ -237,41 +263,80 @@ async fn expired_phone_codes(sweep: &AllTenants<'_>, now: Timestamp) -> Result<u
     Ok(removed)
 }
 
-/// Số dòng xoá mỗi lệnh: mỗi lệnh là một transaction ngắn, nên trên SQLite kết nối ghi duy nhất
+/// Số dòng xoá mỗi lô: mỗi lô là một transaction ngắn, nên trên SQLite kết nối ghi duy nhất
 /// không bị giữ suốt lúc dọn một bảng lớn.
 const BATCH: u64 = 1000;
 
-/// Xoá mọi dòng của `R` thoả `condition`, theo lô [`BATCH`] dòng: mỗi lô một transaction — đọc ID của lô (`LIMIT`)
-/// rồi xoá theo ID; chạy như nhau trên SQLite và Postgres.
+/// Hai cột nhận ra một dòng của `R`: khách và ID (hay cột đóng vai ID, như `user_id`).
+type Key<R> = (Col<R, TenantKey>, Col<R, Uuid>);
+
+/// Xoá mọi dòng của `R` thoả `condition`, theo lô [`BATCH`] dòng, mỗi lô một transaction; chạy như nhau trên SQLite và
+/// Postgres.
 async fn delete<R: Record<Scope = Tenant>>(
     sweep: &AllTenants<'_>,
-    id: Col<R, Uuid>,
+    key: Key<R>,
     condition: Cond<R>,
 ) -> Result<u64, Error> {
     let mut removed = 0;
     loop {
-        let transaction = sweep.begin_write().await?;
-        let ids: Vec<Uuid> = transaction
-            .find::<R>()
-            .filter(condition.clone())
-            .limit(BATCH)
-            .select((id,))
-            .all()
-            .await?
-            .into_iter()
-            .map(|(id,)| id)
-            .collect();
-        let deleted = if ids.is_empty() {
-            0
-        } else {
-            transaction.delete::<R>().filter(id.is_in(ids)).exec().await?
-        };
-        transaction.commit().await?;
-        removed += deleted;
-        if deleted < BATCH {
+        let rows = pick(sweep, key, &condition).await?;
+        // Hết việc khi lô CHỌN được không đầy. Không xét số dòng XOÁ được: nó nhỏ hơn khi có dòng vừa được dùng lại,
+        // trong khi vẫn còn lô sau. Vòng lặp luôn dừng: dòng đã chọn thì hoặc bị xoá, hoặc thôi thoả điều kiện.
+        let last = (rows.len() as u64) < BATCH;
+        removed += delete_picked(sweep, key, &condition, rows).await?;
+        if last {
             return Ok(removed);
         }
     }
+}
+
+/// Một lô dòng thoả `condition`, đọc ngoài transaction ghi. `read_latest`: bản sao đọc trễ thì lô sau trả lại đúng các
+/// dòng vừa xoá, vòng lặp không dừng.
+async fn pick<R: Record<Scope = Tenant>>(
+    sweep: &AllTenants<'_>,
+    (tenant, id): Key<R>,
+    condition: &Cond<R>,
+) -> Result<Vec<(TenantKey, Uuid)>, Error> {
+    // tenant-scope: job dọn của cả database; mỗi dòng xoá theo đúng khách của nó ở `delete_picked`.
+    sweep
+        .read_latest()
+        .find::<R>()
+        .filter(condition.clone())
+        .limit(BATCH)
+        .select((tenant, id))
+        .all()
+        .await
+}
+
+/// Xoá các dòng `rows` còn thoả `condition`, trong một transaction. Mỗi khách một lệnh theo `(tenant_id, id)`: khoá
+/// chính của nhiều bảng ở đây là cặp đó, nên chỉ `id` thì vừa không nhận ra đúng một dòng vừa phải quét cả bảng.
+/// Điều kiện nằm lại trong lệnh xoá: dòng được dùng lại hay gia hạn sau lúc chọn thì ở lại.
+async fn delete_picked<R: Record<Scope = Tenant>>(
+    sweep: &AllTenants<'_>,
+    (tenant, id): Key<R>,
+    condition: &Cond<R>,
+    rows: Vec<(TenantKey, Uuid)>,
+) -> Result<u64, Error> {
+    if rows.is_empty() {
+        return Ok(0);
+    }
+    let mut by_tenant: BTreeMap<TenantKey, Vec<Uuid>> = BTreeMap::new();
+    for (tenant, id) in rows {
+        by_tenant.entry(tenant).or_default().push(id);
+    }
+    let transaction = sweep.begin_write().await?;
+    let mut removed = 0;
+    for (owner, ids) in by_tenant {
+        removed += transaction
+            .delete::<R>()
+            .filter(tenant.eq(owner))
+            .filter(id.is_in(ids))
+            .filter(condition.clone())
+            .exec()
+            .await?;
+    }
+    transaction.commit().await?;
+    Ok(removed)
 }
 
 #[cfg(test)]
@@ -279,6 +344,7 @@ mod tests {
     use super::*;
     use autoxide_kernel::database::Database;
     use autoxide_kernel::event::Actor;
+    use autoxide_kernel::tenancy::TenantId;
     use autoxide_testkit::TestDatabase;
 
     use crate::session::LoginOutcome;
@@ -346,6 +412,189 @@ mod tests {
             assert!(left(fresh).await);
             // Dấu còn lại: tài khoản đã dùng mà chưa xác minh, và tài khoản mới.
             assert_eq!(count(&database, "auth_pending_registration").await, 2);
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Client OAuth của khách `tenant`, dùng lần cuối lúc `last_used_at`.
+    fn client(tenant: TenantId, id: Uuid, last_used_at: Timestamp) -> ClientRow {
+        ClientRow {
+            tenant_id: TenantKey::new(tenant),
+            id,
+            client_id: format!("client-{id}"),
+            client_name: "Client".to_owned(),
+            redirect_uris: "[]".to_owned(),
+            created_at: last_used_at,
+            last_used_at: Some(last_used_at),
+        }
+    }
+
+    async fn insert_clients(sweep: &AllTenants<'_>, rows: Vec<ClientRow>) {
+        let write = sweep.begin_write().await.unwrap();
+        write.insert_many(rows).exec().await.unwrap();
+        write.commit().await.unwrap();
+    }
+
+    /// Các dòng client còn lại (khách, id), sắp theo thứ tự.
+    async fn clients_left(sweep: &AllTenants<'_>) -> Vec<(TenantKey, Uuid)> {
+        let columns = (ClientRow::TENANT_ID, ClientRow::ID);
+        let mut left: Vec<(TenantKey, Uuid)> =
+            sweep.read_latest().find::<ClientRow>().select(columns).all().await.unwrap();
+        left.sort();
+        left
+    }
+
+    const CLIENT_KEY: Key<ClientRow> = (ClientRow::TENANT_ID, ClientRow::ID);
+
+    fn unused_for_90_days(now: Timestamp) -> Cond<ClientRow> {
+        ClientRow::LAST_USED_AT.lt(Some(now - Duration::from_days(90)))
+    }
+
+    /// Khoá chính là `(tenant_id, id)`: hai khách có thể có dòng cùng `id`. Dòng hết hạn của khách này bị xoá, dòng còn
+    /// hạn của khách kia ở lại.
+    #[tokio::test]
+    async fn hai_khach_trung_id_chi_xoa_dong_het_han() {
+        TestDatabase::run(async |test| {
+            let database = crate::testing::database(test).await;
+            let sweep = autoxide_testkit::all_tenants(&database);
+            let now = Timestamp::now();
+            let old = now - Duration::from_days(91);
+            let (ours, theirs) =
+                (TenantId::from_uuid(Uuid::now_v7()), TenantId::from_uuid(Uuid::now_v7()));
+            let id = Uuid::now_v7();
+            insert_clients(&sweep, vec![client(ours, id, old), client(theirs, id, now)]).await;
+
+            let trace = |tenant: TenantId, expires_at: Timestamp| RevokedTokenRow {
+                tenant_id: TenantKey::new(tenant),
+                id,
+                grant_id: Uuid::now_v7(),
+                token_hash: "hash".to_owned(),
+                used: true,
+                expires_at,
+            };
+            let write = sweep.begin_write().await.unwrap();
+            let traces = [trace(ours, old), trace(theirs, now + Duration::from_days(1))];
+            write.insert_many(traces).exec().await.unwrap();
+            write.commit().await.unwrap();
+
+            let context =
+                JobContext::for_database(database.clone(), KIND, serde_json::Value::Null, 1)
+                    .declared_by(&crate::testing::manifest());
+            Cleanup { signups: None }.run(&context).await.unwrap();
+
+            assert_eq!(clients_left(&sweep).await, [(TenantKey::new(theirs), id)]);
+            let columns = (RevokedTokenRow::TENANT_ID, RevokedTokenRow::ID);
+            let traces: Vec<(TenantKey, Uuid)> =
+                sweep.read_latest().find::<RevokedTokenRow>().select(columns).all().await.unwrap();
+            assert_eq!(traces, [(TenantKey::new(theirs), id)]);
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Dòng được dùng lại sau lúc chọn và trước lúc xoá thì ở lại; các dòng khác của lô vẫn bị xoá.
+    #[tokio::test]
+    async fn dong_dung_lai_giua_chon_va_xoa_thi_con() {
+        TestDatabase::run(async |test| {
+            let database = crate::testing::database(test).await;
+            let sweep = autoxide_testkit::all_tenants(&database);
+            let now = Timestamp::now();
+            let old = now - Duration::from_days(91);
+            let tenant = TenantId::from_uuid(Uuid::now_v7());
+            let (reused, abandoned) = (Uuid::now_v7(), Uuid::now_v7());
+            let rows = vec![client(tenant, reused, old), client(tenant, abandoned, old)];
+            insert_clients(&sweep, rows).await;
+
+            let condition = unused_for_90_days(now);
+            let picked = pick(&sweep, CLIENT_KEY, &condition).await.unwrap();
+            assert_eq!(picked.len(), 2);
+            use_again(&sweep, reused, now).await;
+            let removed = delete_picked(&sweep, CLIENT_KEY, &condition, picked).await.unwrap();
+
+            assert_eq!(removed, 1);
+            assert_eq!(clients_left(&sweep).await, [(TenantKey::new(tenant), reused)]);
+        })
+        .await
+        .unwrap();
+    }
+
+    async fn use_again(sweep: &AllTenants<'_>, id: Uuid, now: Timestamp) {
+        let write = sweep.begin_write().await.unwrap();
+        write
+            .update::<ClientRow>()
+            .set(ClientRow::LAST_USED_AT, Some(now))
+            .filter(ClientRow::ID.eq(id))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+    }
+
+    /// Nhiều hơn hai lô, của nhiều khách: dọn hết trong một lượt, dòng còn hạn ở lại.
+    #[tokio::test]
+    async fn nhieu_hon_mot_lo_van_don_het() {
+        TestDatabase::run(async |test| {
+            let database = crate::testing::database(test).await;
+            let sweep = autoxide_testkit::all_tenants(&database);
+            let now = Timestamp::now();
+            let old = now - Duration::from_days(91);
+            let tenants: Vec<TenantId> =
+                (0..3).map(|_| TenantId::from_uuid(Uuid::now_v7())).collect();
+            let expired = 2 * BATCH + 1;
+            let mut rows: Vec<ClientRow> = tenants
+                .iter()
+                .cycle()
+                .take(usize::try_from(expired).unwrap())
+                .map(|tenant| client(*tenant, Uuid::now_v7(), old))
+                .collect();
+            let fresh = Uuid::now_v7();
+            rows.push(client(tenants[0], fresh, now));
+            insert_clients(&sweep, rows).await;
+
+            let removed = delete(&sweep, CLIENT_KEY, unused_for_90_days(now)).await.unwrap();
+
+            assert_eq!(removed, expired);
+            assert_eq!(clients_left(&sweep).await, [(TenantKey::new(tenants[0]), fresh)]);
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Lượt dọn chạy trong lúc một transaction khác đang ghi "vừa dùng" cho một dòng của lô đầu: dòng đó ở lại, và lô đầu xoá
+    /// thiếu một dòng không làm lượt dọn dừng trước lô sau. Khoảng chờ chỉ để hai bên chồng nhau; kết quả phải đúng dù
+    /// bên nào đi trước.
+    #[tokio::test]
+    async fn dong_dang_duoc_dung_lai_khong_bi_xoa_va_khong_dung_luot_don() {
+        TestDatabase::run(async |test| {
+            let database = crate::testing::database(test).await;
+            let sweep = autoxide_testkit::all_tenants(&database);
+            let now = Timestamp::now();
+            let old = now - Duration::from_days(91);
+            let tenant = TenantId::from_uuid(Uuid::now_v7());
+            // Cũ nhất và chèn đầu tiên: nằm trong lô đầu dù database đi theo index hay theo thứ tự bảng.
+            let reused = Uuid::now_v7();
+            let mut rows = vec![client(tenant, reused, old - Duration::from_days(1))];
+            rows.extend((0..BATCH + 5).map(|_| client(tenant, Uuid::now_v7(), old)));
+            insert_clients(&sweep, rows).await;
+
+            let using = sweep.begin_write().await.unwrap();
+            using
+                .update::<ClientRow>()
+                .set(ClientRow::LAST_USED_AT, Some(now))
+                .filter(ClientRow::ID.eq(reused))
+                .exec()
+                .await
+                .unwrap();
+            let commit = async {
+                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                using.commit().await.unwrap();
+            };
+            let (removed, ()) =
+                tokio::join!(delete(&sweep, CLIENT_KEY, unused_for_90_days(now)), commit);
+
+            assert_eq!(removed.unwrap(), BATCH + 5);
+            assert_eq!(clients_left(&sweep).await, [(TenantKey::new(tenant), reused)]);
         })
         .await
         .unwrap();

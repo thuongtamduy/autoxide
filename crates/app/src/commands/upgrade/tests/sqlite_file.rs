@@ -33,6 +33,9 @@ async fn xem_truoc_khi_chua_co_file_thi_khong_tao_gi() {
 async fn file_dang_bi_giu_khoa_ghi_thi_noi_ro() {
     let dir = scratch("locked");
     let url = format!("sqlite://{}", dir.join("app.sqlite").display());
+    // Chỉ bên bị kiểm chờ 1 giây. Bên giữ khoá mở với thời gian chờ mặc định: thời gian đó cũng là hạn của cả việc mở file,
+    // mà lần mở đầu tạo file và chuyển sang WAL phải đợi đĩa ghi xong (`fsync`) — đĩa máy CI bận thì quá 1 giây dù không ai
+    // giữ khoá.
     let read = || {
         let files = dir.join("files").display().to_string();
         let source = ConfigSource::from_pairs([
@@ -42,7 +45,7 @@ async fn file_dang_bi_giu_khoa_ghi_thi_noi_ro() {
         ]);
         crate::settings::read(&source).unwrap()
     };
-    let other = Database::connect(&read().config.database).await.unwrap();
+    let other = Database::connect(&settings(&url, &dir).config.database).await.unwrap();
     // Bảng có index mà chưa có thống kê: lúc mở, SQLite muốn phân tích nó (`PRAGMA optimize`) nên chờ khoá ghi.
     for sql in [
         "CREATE TABLE waits (id INTEGER, name TEXT)",
