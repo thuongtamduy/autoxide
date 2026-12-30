@@ -208,6 +208,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="rate_limited"></a>`rate_limited` | [429](#status-429) | Too many requests with this API key. Wait {seconds} seconds, then retry; send requests more slowly to avoid this.<br>Too many requests from your address. Wait {seconds} seconds, then retry; send requests more slowly to avoid this. |
 | <a id="read_only_access"></a>`read_only_access` | [403](#status-403) | You entered this workspace with read-only access; changes are refused. Ask for access that allows changes if you need to make one. |
 | <a id="reference_reused"></a>`reference_reused` | [409](#status-409) | The reference `{reference}` was already used for another amount of `{limit}`. |
+| <a id="request_body_too_slow"></a>`request_body_too_slow` | [503](#status-503) | The request body arrived too slowly and was cut off. Send it again, in smaller parts if you can. |
 | <a id="request_not_started"></a>`request_not_started` | [503](#status-503) | Not run: the request ran out of time before this call started; nothing was done. Send it again with the same key. |
 | <a id="request_timeout"></a>`request_timeout` | [408](#status-408), [503](#status-503) | The server did not finish handling the request within {seconds} seconds. Retry later. |
 | <a id="shutting_down"></a>`shutting_down` | [503](#status-503) | The server is shutting down. Connect again; another server will answer.<br>The service is shutting down: send requests to another instance. |

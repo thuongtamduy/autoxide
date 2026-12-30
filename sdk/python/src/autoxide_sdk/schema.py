@@ -3383,7 +3383,8 @@ class FileResponse(TypedDict):
     #: When the last scan ended.
     scanned_at: NotRequired[str | None]
 
-    #: SHA-256 of the content, as 64 hex digits: check a download against it.
+    #: SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a
+    #: public, shared or signed address sends an image without its metadata, so other bytes).
     sha256: str
 
     #: Size in bytes.
@@ -8320,7 +8321,7 @@ class UpdateEndpointRequest(TypedDict):
 class UpdateFileRequest(TypedDict):
     """Changes to a file."""
 
-    #: New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same
+    #: New file name, 1 to 255 characters, not `.` or `..`, without `/`, `\\`, control or invisible formatting characters (the same
     #: rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
     #: file is downloaded. The content and its type do not change.
     name: str

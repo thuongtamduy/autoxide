@@ -414,6 +414,21 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         self
     }
 
+    /// Lets the request body of the routes added so far take longer to arrive than the request timeout
+    /// (`AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`), for a file sent over a slow network: as long as bytes keep coming, at
+    /// 1 KiB per second or faster on average, and for at most `longest`. A slower body is cut off with 503
+    /// `request_body_too_slow`, so a client cannot hold a connection by trickling. The timeout still covers the wait for
+    /// the first bytes, and the work of the handler after the last one. Routes added after this call keep the plain
+    /// timeout.
+    ///
+    /// Read the body as a stream ([`Upload`](crate::unstable::http::Upload)). A request with an `Idempotency-Key` and a
+    /// small body is read whole before the handler runs, within the plain timeout.
+    #[must_use]
+    pub fn slow_body(mut self, longest: std::time::Duration) -> Self {
+        self.record(RouteMarks { slow_body: Some(longest), ..RouteMarks::default() });
+        self
+    }
+
     // Gắn header ở ngay route (lệnh chạy trong tiến trình của lô đồng bộ không qua lớp ngoài, và lớp
     // idempotency đọc `no-store` từ đây để không lưu secret) và ghi lại cho lớp ngoài cùng.
     fn mark(mut self, mark: RouteMarks) -> Self {

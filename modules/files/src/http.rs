@@ -314,7 +314,7 @@ async fn get_file(
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateFileRequest {
-    /// New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same
+    /// New file name, 1 to 255 characters, not `.` or `..`, without `/`, `\\`, control or invisible formatting characters (the same
     /// rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
     /// file is downloaded. The content and its type do not change.
     #[schema(example = "report-final.pdf")]

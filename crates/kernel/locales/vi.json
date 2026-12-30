@@ -274,6 +274,7 @@
   "rate_limited": "Quá nhiều request từ địa chỉ của bạn. Hãy chờ {seconds} giây rồi thử lại, và gửi chậm hơn để tránh lỗi này.",
   "reference_reused": "Mã tham chiếu `{reference}` đã dùng cho một lượng khác của `{limit}`.",
   "request_not_started": "Chưa chạy: request đã hết thời gian trước khi lệnh này bắt đầu; chưa làm gì. Hãy gửi lại với cùng key.",
+  "request_body_too_slow": "Thân request tới quá chậm nên bị cắt. Hãy gửi lại, chia thành phần nhỏ hơn nếu được.",
   "request_timeout": "Máy chủ không xử lý xong request trong {seconds} giây. Hãy thử lại sau.",
   "shutting_down": "Máy chủ đang tắt: hãy gửi request tới một máy chủ khác.",
   "step_up_not_at_start": "`{permission}` cần một người vừa xác nhận lại là chính mình; việc này được bắt đầu từ một lần đăng nhập không còn mới. Hãy xác nhận lại là bạn, rồi bắt đầu lại.",

@@ -256,7 +256,7 @@ where
                             router.oneshot(request).await.map_err(|never: Infallible| never)?;
                         // Handler xong (`busy` bỏ ở đây); từ giờ thân response tự báo tiến triển.
                         let activity = busy.finish();
-                        Ok::<_, Infallible>(response.map(|body| Body::new(Tracked { body, activity })))
+                        Ok::<_, Infallible>(response.map(|body| Body::new(Tracked { body, rest: bytes::Bytes::new(), activity })))
                     }
                 });
                 let builders = builders.clone();
@@ -484,8 +484,15 @@ impl Drop for Busy {
 // `get_mut` an toàn).
 struct Tracked {
     body: Body,
+    // Phần chưa gửi của một mảnh lớn.
+    rest: bytes::Bytes,
     activity: Arc<Activity>,
 }
+
+// Mảnh lớn được cắt nhỏ trước khi gửi: một mảnh chỉ tính là tiến triển khi được lấy, nên mảnh vài trăm KiB (nguồn S3 hay
+// đưa) làm client chậm mà vẫn đọc đều bị coi là bỏ đọc. 32 KiB mỗi 30 giây: khoảng 1 KiB/giây, bằng mức chậm nhất lúc nhận
+// (`timeout::SLOWEST`).
+const LARGEST_PIECE: usize = 32 * 1024;
 
 impl axum::body::HttpBody for Tracked {
     type Data = bytes::Bytes;
@@ -496,19 +503,42 @@ impl axum::body::HttpBody for Tracked {
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<hyper::body::Frame<Self::Data>, Self::Error>>> {
         let this = self.get_mut();
-        let frame = Pin::new(&mut this.body).poll_frame(cx);
-        if frame.is_ready() {
-            this.activity.touch();
+        if this.rest.is_empty() {
+            let frame = match std::task::ready!(Pin::new(&mut this.body).poll_frame(cx)) {
+                Some(Ok(frame)) => frame,
+                other => {
+                    this.activity.touch();
+                    return Poll::Ready(other);
+                }
+            };
+            match frame.into_data() {
+                Ok(data) => this.rest = data,
+                // Trailer: gửi nguyên.
+                Err(frame) => {
+                    this.activity.touch();
+                    return Poll::Ready(Some(Ok(frame)));
+                }
+            }
         }
-        frame
+        this.activity.touch();
+        let piece = this.rest.split_to(this.rest.len().min(LARGEST_PIECE));
+        Poll::Ready(Some(Ok(hyper::body::Frame::data(piece))))
     }
 
     fn is_end_stream(&self) -> bool {
-        self.body.is_end_stream()
+        self.rest.is_empty() && self.body.is_end_stream()
     }
 
     fn size_hint(&self) -> hyper::body::SizeHint {
-        self.body.size_hint()
+        let left = self.rest.len() as u64;
+        let inner = self.body.size_hint();
+        let mut hint = hyper::body::SizeHint::new();
+        // Cận trên đặt trước: `set_lower` đòi không vượt cận trên.
+        if let Some(upper) = inner.upper() {
+            hint.set_upper(upper.saturating_add(left));
+        }
+        hint.set_lower(inner.lower().saturating_add(left));
+        hint
     }
 }
 

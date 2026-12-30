@@ -526,13 +526,14 @@ pub(crate) fn reaches(principal: &Principal, owner: Uuid) -> Result<bool, Error>
     Ok(true)
 }
 
-/// Tên file: bỏ khoảng trắng hai đầu; 1 tới 255 ký tự; không có `/`, `\`, ký tự điều khiển
+/// Tên file: bỏ khoảng trắng hai đầu; 1 tới 255 ký tự; không phải `.` hay `..` (tên thư mục trên mọi hệ điều hành); không có `/`, `\`, ký tự điều khiển
 /// hay ký tự định dạng vô hình (tên chỉ để hiển thị và đặt khi tải về, không bao giờ thành
 /// đường dẫn).
 pub(crate) fn check_name(name: &str) -> Result<String, Error> {
     let name = name.trim();
     let length = name.chars().count();
     let valid = (1..=NAME_MAX_LENGTH).contains(&length)
+        && !matches!(name, "." | "..")
         && !name.chars().any(|c| c == '/' || c == '\\' || c.is_control() || is_invisible(c));
     if valid {
         return Ok(name.to_owned());
@@ -541,8 +542,8 @@ pub(crate) fn check_name(name: &str) -> Result<String, Error> {
         FieldError::new(
             "name",
             "invalid",
-            "must be 1 to {name_max_length} characters, without `/`, `\\`, control or invisible \
-             formatting characters",
+            "must be 1 to {name_max_length} characters, not `.` or `..`, without `/`, `\\`, control or \
+             invisible formatting characters",
         )
         .with_param("name_max_length", NAME_MAX_LENGTH),
     ]))
@@ -697,7 +698,10 @@ mod name_tests {
     #[test]
     fn ten_file_khong_co_ky_tu_vo_hinh() {
         assert_eq!(check_name("  bao cao.pdf ").unwrap(), "bao cao.pdf");
-        for bad in ["invoice\u{202E}fdp.exe", "a\u{200B}b.txt", "a/b", "a\u{0007}b", ""] {
+        assert_eq!(check_name("...").unwrap(), "...");
+        for bad in
+            [".", " .. ", "invoice\u{202E}fdp.exe", "a\u{200B}b.txt", "a/b", "a\u{0007}b", ""]
+        {
             assert!(check_name(bad).is_err(), "{bad:?}");
         }
     }

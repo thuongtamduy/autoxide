@@ -552,3 +552,25 @@ async fn ket_noi_im_lang_bi_dong_sau_timeout_byte_dau_khi(http2: bool) {
     stop.send(()).unwrap();
     assert_eq!(server.await.unwrap().unwrap(), Shutdown::Graceful);
 }
+
+// Một khung lớn được gửi thành nhiều mảnh nhỏ, mỗi mảnh là một lần tiến triển: client đọc chậm mà đều không bị coi là bỏ
+// đọc. Độ dài khai không đổi.
+#[tokio::test]
+async fn khung_lon_duoc_gui_thanh_manh_nho() {
+    use axum::body::HttpBody as _;
+    use http_body_util::BodyExt as _;
+
+    let content: Vec<u8> = (0..100_000u32).map(|byte| byte as u8).collect();
+    let activity = Arc::new(Activity::new());
+    let body = Body::from(content.clone());
+    let mut tracked = Tracked { body, rest: bytes::Bytes::new(), activity };
+    let mut read = Vec::new();
+    while !tracked.is_end_stream() {
+        assert_eq!(tracked.size_hint().exact(), Some((content.len() - read.len()) as u64));
+        let piece = tracked.frame().await.unwrap().unwrap().into_data().unwrap();
+        assert!(!piece.is_empty() && piece.len() <= LARGEST_PIECE, "{}", piece.len());
+        read.extend(piece);
+    }
+    assert_eq!(read, content);
+    assert!(tracked.frame().await.is_none());
+}

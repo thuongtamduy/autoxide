@@ -3019,6 +3019,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   DXF, DjVu) phát nguyên dù có thể mang vị trí; GeoTIFF công khai mất toạ độ bản đồ; ảnh HDR (gain map) của JPEG và ảnh
   động của điện thoại còn ảnh tĩnh thường; chứng cứ (`hold_evidence`) và `Attachments::open` của bản ghi được giao file là
   bản gốc, module đưa nó cho người lạ thì tự chịu.
+- **Phần tải lên về máy chủ không theo hạn chung của request** (30/12/2026, do AI chọn): kernel có `Routes::slow_body`, thân
+  đang tới từ 1 KiB/giây trở lên thì chưa cắt, trần là hạn của địa chỉ gửi (`AUTOXIDE_FILES_UPLOAD_LINK_SECONDS`).
+  Vì: hạn theo tốc độ để mạng chậm gửi xong mà người gửi nhỏ giọt không giữ được kết nối; không thêm cấu hình.
 - **File tạm trên ổ đĩa: khoá file cộng tuổi lần ghi cuối** (30/12/2026, do AI chọn). Bên ghi giữ `flock`; lượt dọn chỉ xoá khi
   xin được khoá VÀ lần ghi cuối quá 24 giờ theo đồng hồ của chính ổ đó.
   Giới hạn: ổ mạng không hỗ trợ khoá file thì không dọn gì.

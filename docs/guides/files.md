@@ -40,6 +40,7 @@ curl -sS "$API/api/v1/files/uploads" -H "Authorization: Bearer $TOKEN" -H "Idemp
 
 - Use exactly `target.method` and `target.headers`, before `target.expires_at` (`AUTOXIDE_FILES_UPLOAD_LINK_SECONDS`). **No** `Authorization`: the URL carries its own permission.
 - A `url` starting with `/` is this API (no `AUTOXIDE_HTTP_PUBLIC_URL` set): prefix your API address.
+- A slow network is fine: on disk too a request may take until its address expires, as long as bytes keep arriving at 1 KiB per second or faster (else `503 request_body_too_slow`: send it again).
 - Resending replaces what was sent: retries are safe. Disk stops at the declared size (`422 files.part_mismatch` for a wrong size); a wrong or expired address → `403 files.upload_link_invalid` / `files.upload_link_expired`, like S3.
 
 <!-- example: send-bytes -->
@@ -152,7 +153,7 @@ curl -sS "$API/api/v1/files?q=report&content_type=image/&created_from=2026-12-01
   -H "Authorization: Bearer $TOKEN"
 ```
 
-`PATCH /api/v1/files/{id}` renames a file (`{"name": "report-final.pdf"}`); the content and its type never change. The name is cleaned like at upload (surrounding spaces removed, 1 to 255 characters, no `/`, `\`, control or invisible characters, else `422`) and becomes the name in `Content-Disposition` on download. Access is the same as for deleting: your own files with `files.upload`, anyone's with `files.manage`; a file you may not see is `404`. `GET /api/v1/files/{id}` returns an `ETag`; send it back in `If-Match` and a rename made meanwhile by someone else answers `412 precondition_failed` instead of being overwritten. Every rename emits `files.file_updated` (`before` and `after` details). The MCP tool is `files.rename_file`.
+`PATCH /api/v1/files/{id}` renames a file (`{"name": "report-final.pdf"}`); the content and its type never change. The name is cleaned like at upload (surrounding spaces removed, 1 to 255 characters, not `.` or `..`, no `/`, `\`, control or invisible characters, else `422`) and becomes the name in `Content-Disposition` on download. Access is the same as for deleting: your own files with `files.upload`, anyone's with `files.manage`; a file you may not see is `404`. `GET /api/v1/files/{id}` returns an `ETag`; send it back in `If-Match` and a rename made meanwhile by someone else answers `412 precondition_failed` instead of being overwritten. Every rename emits `files.file_updated` (`before` and `after` details). The MCP tool is `files.rename_file`.
 
 ## Public share links
 
@@ -190,6 +191,7 @@ Made in the background for downloadable JPEG, PNG, WebP and still GIF images, si
 | 413 | `files.part_too_large` | Check `part_size` |
 | 415 / 422 | `files.type_not_allowed`, `files.upload_mismatch`, `files.type_mismatch` | Start again with the right file and type |
 | 422 | `files.part_mismatch` | Resend that part |
+| 503 | `request_body_too_slow` | Resend that part; smaller parts (`AUTOXIDE_FILES_UPLOAD_PART_BYTES`) help |
 
 ## MCP
 

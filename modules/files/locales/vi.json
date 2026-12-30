@@ -4,7 +4,7 @@
   "field:must be 1 to {max}": "phải từ 1 đến {max}",
   "field:must be 1 to {max} bytes": "phải từ 1 đến {max} byte",
   "field:must be 1 to {max} visible ASCII characters": "phải dài 1 đến {max} ký tự ASCII nhìn thấy được",
-  "field:must be 1 to {name_max_length} characters, without `/`, `\\`, control or invisible formatting characters": "phải dài 1 đến {name_max_length} ký tự, không có `/`, `\\`, ký tự điều khiển hay ký tự định dạng vô hình",
+  "field:must be 1 to {name_max_length} characters, not `.` or `..`, without `/`, `\\`, control or invisible formatting characters": "phải dài 1 đến {name_max_length} ký tự, không phải `.` hay `..`, không có `/`, `\\`, ký tự điều khiển hay ký tự định dạng vô hình",
   "field:must be `unscanned`, `scan_failed`, `clean` or `infected`": "phải là `unscanned`, `scan_failed`, `clean` hoặc `infected`",
   "field:must be a media type like `application/pdf`": "phải là một loại nội dung như `application/pdf`",
   "field:must be a media type like `application/pdf`, or a prefix like `image/`": "phải là một loại nội dung như `application/pdf`, hoặc một tiền tố như `image/`",

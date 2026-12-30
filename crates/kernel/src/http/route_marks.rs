@@ -1,5 +1,5 @@
 // Bảng những gì `Routes` đánh dấu theo từng endpoint: header `no_store` / `no_index`, trần thân request
-// (`Routes::body_limit`, lớp `body_limit` đọc), "chạy cả khi khách chỉ đọc" (`Routes::allowed_while_read_only`), và "chỉ
+// (`Routes::body_limit`, lớp `body_limit` đọc), hạn nhận thân (`Routes::slow_body`, lớp `timeout` đọc), "chạy cả khi khách chỉ đọc" (`Routes::allowed_while_read_only`), và "chỉ
 // đọc dù method là `POST`" (`Routes::reads_only`).
 //
 // `Cache-Control: no-store` / `X-Robots-Tag: noindex` của `Routes::no_store` / `Routes::no_index` cho MỌI response
@@ -26,6 +26,8 @@ pub(crate) struct RouteMarks {
     pub(crate) no_index: bool,
     /// Largest request body in bytes; `None`: the shared limit.
     pub(crate) body_limit: Option<usize>,
+    /// Longest time the request body may take to arrive; `None`: the request timeout covers it.
+    pub(crate) slow_body: Option<std::time::Duration>,
     /// Runs while the tenant is read-only.
     pub(crate) while_read_only: bool,
     /// Changes nothing, whatever its method: a caller with read-only access may call it, and it runs while the tenant
@@ -41,6 +43,7 @@ impl RouteMarks {
         self.reads_only |= other.reads_only;
         // Lần gọi sau thắng: `body_limit` đặt lại trần của mọi route đã thêm tới lúc đó.
         self.body_limit = other.body_limit.or(self.body_limit);
+        self.slow_body = other.slow_body.or(self.slow_body);
     }
 
     /// Whether the endpoint runs while the tenant is read-only.

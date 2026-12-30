@@ -328,6 +328,7 @@ async fn list_upload_parts(
         (status = 409, description = "The upload takes no more content: it is being completed (code `files.upload_completing`), completed (code `files.upload_completed`), failed (code `files.upload_failed`) or expired (code `files.upload_expired`).", body = Problem),
         (status = 413, description = "The body is larger than the largest part this server takes; code `files.part_too_large` (or `payload_too_large` when `Content-Length` already says so).", body = Problem),
         (status = 422, description = "The bytes do not have this part's size; code `files.part_mismatch` (the part was not kept).", body = Problem),
+        (status = 503, description = "The body arrived slower than 1 KiB per second, or took longer than an address stays valid (code `request_body_too_slow`): send the part again.", body = Problem),
     )
 )]
 async fn put_upload_part(
@@ -440,7 +441,8 @@ pub(crate) fn routes(http: Arc<UploadHttp>) -> autoxide_kernel::http::Routes {
         complete_upload,
         cancel_upload
     ]
-    .merge(parts.body_limit(part))
+    // Mạng chậm: nội dung đang chảy thì không bị cắt ở hạn chung của request. Trần là hạn của địa chỉ gửi.
+    .merge(parts.body_limit(part).slow_body(http.service.uploads.link_ttl))
     .with_state(http)
 }
 
