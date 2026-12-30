@@ -344,4 +344,7 @@ fn not_removable(file: &FileRow, reason: &'static str) -> Error {
 mod door_tests;
 
 #[cfg(test)]
+mod embedded_tests;
+
+#[cfg(test)]
 mod tests;
