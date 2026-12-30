@@ -448,7 +448,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   ranh giới bảo mật.
 - **Xoá mềm / thùng rác dùng chung** (record khai `soft_delete`; áp cho `notes`, `files`): đọc mặc định bỏ dòng đã xoá;
   `delete` xoá cả thùng rác (xoá dữ liệu cá nhân dọn cả thùng rác); unique chỉ trên dòng sống (`Index::live_only`);
-  kernel dọn sau `AUTOXIDE_TRASH_RETENTION_DAYS` (30). Thùng rác (xem, khôi phục, xoá vĩnh viễn) chỉ theo phạm vi, không theo
+  kernel dọn sau `AUTOXIDE_TRASH_RETENTION_DAYS` (30), mỗi lượt đi hết mọi dòng quá hạn chứ không đặt trần số dòng (có trần thì khách có
+  nhiều dòng cũ, hay dòng xoá không được, chiếm hết lượt của khách khác); khách hỏng ba lần thì để lượt sau. Thùng rác (xem, khôi phục, xoá vĩnh viễn) chỉ theo phạm vi, không theo
   chia sẻ: chủ không thu hồi được chia sẻ của bản ghi đã xoá, nên người được chia mất nó tới khi nó được khôi phục. Dòng trong thùng rác vẫn tính hạn mức tới khi xoá vĩnh viễn, để
   khôi phục không cần giữ chỗ và không lệch sổ khi khôi phục đồng thời. Xoá vĩnh viễn do agent AI gọi cần người duyệt.
 
@@ -816,6 +817,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   nhân; 100k job tới hạn của một khách + 100k job xong): Postgres 18–20 ms → 0,27 ms; SQLite chưa `ANALYZE` 11–16 →
   0,01 ms. Trường hợp xấu nhất của cách mới (10k khách chỉ có job hẹn giờ, 100 khách tới hạn): Postgres 1,4 ms, SQLite
   5 ms (cách cũ 0,8 / 6 ms).
+  Mỗi lượt đi tiếp từ khách vừa phục vụ (con trỏ theo module, trong bộ nhớ của worker), hết danh sách thì vòng lại từ đầu,
+  và chỉ tìm đủ số khách bằng số chỗ trống (tối đa 256). Vì: luôn lấy 256 khách có ID nhỏ nhất rồi xoay trong đó thì khách
+  thứ 257 trở đi không bao giờ tới lượt khi các khách kia luôn có job. Job của cả database (`NO_TENANT`) tới lượt như một
+  khách. Đo 30/12/2026 (SQLite, bản debug, máy 4 nhân, 10 chỗ trống, 300 / 1k / 10k khách luôn có job): tìm khách 1,3 / 1,6 /
+  2,0 ms → 0,13–0,16 ms; cả lượt nhận 10 job 3,1–3,7 ms → 1,5–1,6 ms.
 
 ### Tìm kiếm
 - **Ô tìm `q` của danh sách**: `search::TextSearch` trên cột `search_text` (`search::word_key`), khớp khi mọi từ gõ là

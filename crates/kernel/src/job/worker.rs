@@ -2,8 +2,10 @@
 //! the periodic schedule's jobs into the queue; cleans up long-finished jobs.
 //!
 //! Schedules run once per turn, with [`NO_TENANT`], or once per tenant (`job/each_tenant.rs`). **Fair round sharing**:
-//! within one module, tenants that have due jobs split the free slots evenly (at least one per tenant, the starting
-//! point rotating between rounds); leftover slots go to the earliest-due jobs of any tenant.
+//! within one module, tenants that have due jobs split the free slots evenly. With more tenants than free slots, each
+//! takes one slot in turn, and the next round goes on after the last one served: a tenant waits at most one turn of
+//! everyone else, however many tenants always have jobs. Leftover slots go to the earliest-due jobs of any tenant. The jobs
+//! of [`NO_TENANT`] take their turn like those of one tenant.
 
 use crate::time::Timestamp;
 use futures_util::FutureExt as _;
@@ -12,8 +14,7 @@ use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use std::collections::HashMap;
 use std::future::Future;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
@@ -39,7 +40,7 @@ const IDLE_POLL: Duration = Duration::from_secs(1);
 /// Clean up finished jobs this often.
 const CLEANUP_EVERY: Duration = Duration::from_secs(3600);
 /// Maximum number of tenants considered in one slot-sharing round of a module; tenants beyond this
-/// wait for the next round (the starting point rotates).
+/// wait for the next round, which goes on after the last one served.
 const MAX_TENANTS_PER_ROUND: u64 = 256;
 
 /// Whether a turned-off module is installed, and when that was checked.
@@ -87,8 +88,8 @@ pub struct Worker {
     sync: Vec<crate::sync::SyncLog>,
     /// How long ended record shares are kept (the sync retention period), for offline sync to tell devices.
     share_keep: jiff::SignedDuration,
-    /// Starting point that rotates between tenants; increments each slot-sharing round.
-    turn: AtomicUsize,
+    /// The tenant served last in the slot-sharing of each module: the next round goes on after it.
+    served: Mutex<HashMap<&'static str, TenantId>>,
 }
 
 impl Worker {
@@ -117,7 +118,7 @@ impl Worker {
             bounces: Arc::default(),
             sync: Vec::new(),
             share_keep: jiff::SignedDuration::from_hours(24 * 30),
-            turn: AtomicUsize::new(0),
+            served: Mutex::default(),
         }
     }
 
@@ -374,7 +375,7 @@ impl Worker {
     async fn claim(
         &self,
         database: &Database,
-        module: &str,
+        module: &'static str,
         limit: u64,
     ) -> Result<(Instant, Vec<ClaimedJob>), Error> {
         let claimed_at = Instant::now();
@@ -387,25 +388,26 @@ impl Worker {
         if let Some(kinds) = kinds {
             request = request.only_kinds(kinds);
         }
-        let tenants = due_tenants(database, &table, now, kinds).await?;
-        if tenants.len() <= 1 {
-            // Không ai, hay chỉ một khách: không có gì để chia.
-            return if tenants.is_empty() {
-                Ok((claimed_at, Vec::new()))
-            } else {
-                Ok((claimed_at, claim.claim(database, &request).await?))
-            };
+        let served = || self.served.lock().unwrap_or_else(PoisonError::into_inner);
+        let last = served().get(module).copied();
+        // Mỗi khách ít nhất một chỗ: không cần biết nhiều khách hơn số chỗ trống.
+        let wanted = std::cmp::min(limit, MAX_TENANTS_PER_ROUND);
+        let tenants = due_tenants(database, &table, now, kinds, last, wanted).await?;
+        let Some(next) = tenants.last().copied() else { return Ok((claimed_at, Vec::new())) };
+        served().insert(module, next);
+        let count = u64::try_from(tenants.len()).unwrap_or(u64::MAX);
+        if count == 1 && wanted > 1 {
+            // Chỉ một khách có job: không có gì để chia.
+            return Ok((claimed_at, claim.claim(database, &request).await?));
         }
-        let count = tenants.len();
-        let share = std::cmp::max(limit / u64::try_from(count).unwrap_or(u64::MAX), 1);
-        let start = self.turn.fetch_add(1, Ordering::Relaxed) % count;
+        let share = std::cmp::max(limit / count, 1);
         let mut claimed = Vec::new();
-        for tenant in tenants.iter().cycle().skip(start).take(count) {
+        for tenant in tenants {
             let left = limit.saturating_sub(u64::try_from(claimed.len()).unwrap_or(u64::MAX));
             if left == 0 {
                 break;
             }
-            let mut request = request.clone().tenant(*tenant);
+            let mut request = request.clone().tenant(tenant);
             request.limit = std::cmp::min(share, left);
             claimed.extend(claim.claim(database, &request).await?);
         }

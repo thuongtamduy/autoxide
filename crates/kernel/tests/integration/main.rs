@@ -192,6 +192,7 @@ mod tokens;
 mod trace_context;
 mod transfer;
 mod transfer_export;
+mod trash_purge;
 mod user_flags;
 mod via_mcp;
 mod while_read_only;
