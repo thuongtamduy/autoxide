@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use sea_orm::sqlx::sqlite::{SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use sea_orm::{
-    ConnectOptions, DatabaseConnection, DatabaseConnectionType, DbErr, RuntimeErr,
-    SqlxSqliteConnector,
+    ConnectOptions, ConnectionTrait as _, DatabaseConnection, DatabaseConnectionType, DbErr,
+    RuntimeErr, SqlxSqliteConnector,
 };
 
 use super::{Database, DatabaseError, StatementObserver};
@@ -265,15 +265,9 @@ pub(super) fn write_options(config: &DatabaseConfig) -> ConnectOptions {
                         // Chờ lock của tiến trình khác (vd api và worker chạy riêng)
                         // thay vì báo lỗi ngay.
                         .busy_timeout(wait)
-                        // Thống kê cho bộ lập kế hoạch truy vấn:
-                        // không có `sqlite_stat1` thì SQLite có thể chọn sai index — trên 1 triệu
-                        // bình luận, luồng bình luận quét theo `(tenant_id, id)` mất 0,4 s thay vì
-                        // 0,4 ms. Postgres tự `ANALYZE` (autovacuum); SQLite thì không. `optimize`
-                        // với cờ 0x10002 lúc mở kết nối ghi: xét MỌI bảng, chỉ phân tích bảng cần,
-                        // mỗi index đọc tối đa `analysis_limit` dòng nên nhanh cả khi bảng lớn.
-                        // Đóng kết nối thì chạy lại (theo thay đổi từ lúc mở).
+                        // Thống kê cho bộ lập kế hoạch truy vấn: lúc mở do `gather_statistics` lo; đóng kết nối
+                        // thì chạy lại (theo thay đổi từ lúc mở; gặp khoá thì pool bỏ qua lỗi).
                         .analysis_limit(ANALYSIS_LIMIT)
-                        .pragma("optimize", "0x10002")
                         .optimize_on_close(true, ANALYSIS_LIMIT)
                 });
         }
@@ -285,6 +279,35 @@ pub(super) fn write_options(config: &DatabaseConfig) -> ConnectOptions {
         }
     }
     options
+}
+
+// Thống kê cho bộ lập kế hoạch truy vấn, một lần lúc mở database: không có `sqlite_stat1` thì SQLite có thể chọn sai
+// index — trên 1 triệu bình luận, luồng bình luận quét theo `(tenant_id, id)` mất 0,4 s thay vì 0,4 ms. Postgres tự
+// `ANALYZE` (autovacuum); SQLite thì không. Cờ 0x10002: xét MỌI bảng, chỉ phân tích bảng cần, mỗi index đọc tối đa
+// `analysis_limit` dòng nên nhanh cả khi bảng lớn.
+//
+// Không đặt trong pragma của kết nối: bên khác đang ghi thì `optimize` báo "database is locked" NGAY — nó đang giữ một lượt
+// đọc nên SQLite không cho chờ theo `busy_timeout` —, và cả việc mở database hỏng theo. Đây chỉ là việc phụ: gặp khoá thì
+// bỏ qua, lần đóng, lần mở sau và lượt dọn mỗi giờ của worker làm lại. Lỗi khác vẫn báo.
+pub(super) async fn gather_statistics(
+    write: &DatabaseConnection,
+    url: &DatabaseUrl,
+) -> Result<(), DatabaseError> {
+    if url.backend() != DatabaseBackend::Sqlite {
+        return Ok(());
+    }
+    match write.execute_unprepared("PRAGMA optimize = 0x10002").await {
+        Ok(_) => Ok(()),
+        Err(error)
+            if super::database_code(&error).is_some_and(|code| super::is_transient_code(&code)) =>
+        {
+            tracing::debug!(%error, "query planner statistics left for later: another connection is writing");
+            Ok(())
+        }
+        Err(error) => {
+            Err(DatabaseError(format!("cannot connect to `{}`: {error}", url.redacted())))
+        }
+    }
 }
 
 // Trần phía server của Postgres cho mọi kết nối của hai pool (không cho kết nối riêng của khoá migration — transaction

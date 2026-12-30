@@ -412,43 +412,81 @@ async fn loi_khac_khong_chay_lai() {
     .unwrap();
 }
 
-/// SQLite không tự lập thống kê cho bộ lập kế hoạch truy vấn (Postgres có autovacuum): kết nối ghi
-/// chạy `PRAGMA optimize` lúc mở, nên mở lại database sau khi dữ liệu lớn lên thì có
-/// `sqlite_stat1`. Trên Postgres: thống kê là việc của
-/// autovacuum, kết nối mở lại vẫn chạy bình thường.
+/// Bảng `note` có index và 300 dòng, chưa có thống kê cho bộ lập kế hoạch truy vấn.
+async fn note_table_without_statistics(database: &Database) {
+    create_note_table(database.write()).await;
+    let index = sea_orm::sea_query::Index::create()
+        .name("note_body_idx")
+        .table("note")
+        .col("body")
+        .to_owned();
+    database.write().execute(&index).await.unwrap();
+    for id in 0..300 {
+        insert_note(database.write(), id).await.unwrap();
+    }
+}
+
+/// Có thống kê của bảng `note` (`sqlite_stat1`). Postgres: việc của autovacuum, luôn coi là có.
+async fn has_statistics(database: &Database) -> bool {
+    if database.backend() != DatabaseBackend::Sqlite {
+        return true;
+    }
+    // Bảng `sqlite_stat1` chỉ có sau lần phân tích đầu tiên.
+    for sql in [
+        "SELECT count(*) AS n FROM sqlite_master WHERE name = 'sqlite_stat1'",
+        "SELECT count(*) AS n FROM sqlite_stat1 WHERE tbl = 'note'",
+    ] {
+        let statement = autoxide_kernel::database::statement(DbBackend::Sqlite, sql, []);
+        let row = database.read().query_one_raw(statement).await.unwrap().unwrap();
+        if row.try_get::<i64>("", "n").unwrap() == 0 {
+            return false;
+        }
+    }
+    true
+}
+
+/// SQLite không tự lập thống kê cho bộ lập kế hoạch truy vấn (Postgres có autovacuum): lúc mở database chạy
+/// `PRAGMA optimize`, nên mở lại sau khi dữ liệu lớn lên thì có `sqlite_stat1`. Bên kia vẫn mở nên thống kê là do lần mở
+/// này, không phải do lần đóng (`optimize` lúc đóng). Trên Postgres: kết nối mở lại vẫn chạy bình thường.
 #[tokio::test]
 async fn mo_lai_thi_co_thong_ke_cho_bo_lap_ke_hoach() {
     TestDatabase::run(async |test| {
+        let other = connect(test).await;
+        note_table_without_statistics(&other).await;
+
         let database = connect(test).await;
-        create_note_table(database.write()).await;
-        let index = sea_orm::sea_query::Index::create()
-            .name("note_body_idx")
-            .table("note")
-            .col("body")
-            .to_owned();
-        database.write().execute(&index).await.unwrap();
-        for id in 0..300 {
-            insert_note(database.write(), id).await.unwrap();
-        }
+        assert_eq!(count_notes(database.read()).await, 300);
+        assert!(has_statistics(&database).await, "no statistics for `note`");
         database.close().await.unwrap();
+        other.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Lập thống kê là việc phụ: bên khác đang ghi (giữ khoá ghi của SQLite) thì mở, đọc và đóng database vẫn được, chỉ chưa
+/// có thống kê; lần mở sau, khi không còn ai ghi, thì có.
+#[tokio::test]
+async fn mo_va_dong_duoc_khi_ben_khac_dang_ghi() {
+    TestDatabase::run(async |test| {
+        let other = connect(test).await;
+        note_table_without_statistics(&other).await;
+        let writing = other.begin_write().await.unwrap();
+        insert_note(&writing, 300).await.unwrap();
 
         let database = connect(test).await;
         assert_eq!(count_notes(database.read()).await, 300);
         if database.backend() == DatabaseBackend::Sqlite {
-            let row = database
-                .read()
-                .query_one_raw(autoxide_kernel::database::statement(
-                    DbBackend::Sqlite,
-                    "SELECT count(*) AS n FROM sqlite_stat1 WHERE tbl = 'note'",
-                    [],
-                ))
-                .await
-                .unwrap()
-                .unwrap();
-            let analyzed: i64 = row.try_get("", "n").unwrap();
-            assert!(analyzed > 0, "no statistics for `note`");
+            assert!(!has_statistics(&database).await, "the other side holds the write lock");
         }
         database.close().await.unwrap();
+
+        writing.commit().await.unwrap();
+        let database = connect(test).await;
+        assert_eq!(count_notes(database.read()).await, 301);
+        assert!(has_statistics(&database).await, "no statistics for `note`");
+        database.close().await.unwrap();
+        other.close().await.unwrap();
     })
     .await
     .unwrap();

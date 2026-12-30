@@ -32,9 +32,9 @@ pub(crate) mod connect;
 pub(crate) mod error;
 pub(crate) mod observe;
 pub(crate) use connect::dedicated_connection;
+use connect::{gather_statistics, open, read_options, write_options};
 #[cfg(test)]
 use connect::{missing_database_hint, probe_target, refused_cause, tcp_cause, without_server_line};
-use connect::{open, read_options, write_options};
 pub(crate) use observe::StatementObserver;
 pub(crate) use observe::carry_statement_scope;
 // Lỗi mở database, kiểm file SQLite trống, đếm câu SQL theo phạm vi: hạng nội bộ (`host::database`) — chỉ binary và
@@ -93,6 +93,7 @@ impl Database {
         // Mở phía ghi TRƯỚC: trên SQLite chính nó tạo file và chuyển file sang WAL;
         // phía đọc (read-only) không làm được hai việc đó.
         let write = open(write_options(config), &config.url).await?;
+        gather_statistics(&write, &config.url).await?;
         let read_url = config.read_url.as_ref().unwrap_or(&config.url);
         let read = open(read_options(config, read_url, "autoxide-read"), read_url).await?;
         let latest = match &config.read_url {

@@ -28,12 +28,13 @@ async fn xem_truoc_khi_chua_co_file_thi_khong_tao_gi() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// Bên khác giữ khoá ghi quá thời gian chờ: lời báo nói đúng nguyên nhân, không bị thay bằng "không kết nối được".
+/// Bên khác đang giữ khoá ghi: `--dry-run` chỉ đọc nên vẫn chạy; lệnh thật cần ghi thì hỏng sau thời gian chờ, lời báo nói
+/// đúng nguyên nhân (khoá) và chưa áp dụng gì.
 #[tokio::test]
 async fn file_dang_bi_giu_khoa_ghi_thi_noi_ro() {
     let dir = scratch("locked");
     let url = format!("sqlite://{}", dir.join("app.sqlite").display());
-    // Chỉ bên bị kiểm chờ 1 giây. Bên giữ khoá mở với thời gian chờ mặc định: thời gian đó cũng là hạn của cả việc mở file,
+    // Chỉ lần chạy bị chặn chờ 1 giây. Mọi lần khác mở với thời gian chờ mặc định: thời gian đó cũng là hạn của cả việc mở file,
     // mà lần mở đầu tạo file và chuyển sang WAL phải đợi đĩa ghi xong (`fsync`) — đĩa máy CI bận thì quá 1 giây dù không ai
     // giữ khoá.
     let read = || {
@@ -46,7 +47,8 @@ async fn file_dang_bi_giu_khoa_ghi_thi_noi_ro() {
         crate::settings::read(&source).unwrap()
     };
     let other = Database::connect(&settings(&url, &dir).config.database).await.unwrap();
-    // Bảng có index mà chưa có thống kê: lúc mở, SQLite muốn phân tích nó (`PRAGMA optimize`) nên chờ khoá ghi.
+    // Bảng có index mà chưa có thống kê: lúc mở, SQLite muốn phân tích nó (`PRAGMA optimize`, cần khoá ghi). Việc phụ đó
+    // gặp khoá thì bỏ qua, không làm hỏng lệnh.
     for sql in [
         "CREATE TABLE waits (id INTEGER, name TEXT)",
         "CREATE INDEX waits_name ON waits (name)",
@@ -55,14 +57,22 @@ async fn file_dang_bi_giu_khoa_ghi_thi_noi_ro() {
         sea_orm::ConnectionTrait::execute_unprepared(other.write(), sql).await.unwrap();
     }
     let writing = other.begin_write().await.unwrap();
-    for dry_run in [true, false] {
-        let arguments = Arguments { dry_run, ..Arguments::default() };
-        let error = execute(&arguments, read(), || Ok(read())).await.unwrap_err();
-        assert!(error.contains("`app.sqlite` is there"), "{error}");
-        assert!(error.contains("another process is holding its write lock"), "{error}");
-        assert_eq!(clean(&error), error, "báo cáo JSON giữ nguyên lời");
-    }
+    let dry_run = Arguments { dry_run: true, ..Arguments::default() };
+    let planned =
+        execute(&dry_run, settings(&url, &dir), || Ok(settings(&url, &dir))).await.unwrap();
+    assert_eq!(planned.outcome, Outcome::Planned, "{planned:?}");
+    assert!(planned.pending > 0, "{planned:?}");
+
+    let real = Arguments::default();
+    let blocked = execute(&real, read(), || Ok(read())).await.unwrap();
+    assert_eq!((blocked.outcome, blocked.applied), (Outcome::Failed, 0), "{blocked:?}");
+    let message = blocked.message.unwrap_or_default();
+    assert!(message.contains("database is locked"), "{message}");
+    assert!(!message.contains("cannot connect"), "{message}");
+    // Bên kia xong thì chạy lại được.
     writing.rollback().await.unwrap();
+    let done = execute(&real, settings(&url, &dir), || Ok(settings(&url, &dir))).await.unwrap();
+    assert_eq!(done.outcome, Outcome::Done, "{done:?}");
     other.close().await.unwrap();
     let _ = std::fs::remove_dir_all(dir);
 }
