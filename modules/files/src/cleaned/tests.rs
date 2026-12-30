@@ -459,6 +459,10 @@ async fn khong_lam_sach_duoc_thi_tu_choi() {
     }
 }
 
+fn percent(text: &str) -> String {
+    text.bytes().map(|byte| format!("%{byte:02X}")).collect()
+}
+
 fn base64(bytes: &[u8]) -> String {
     use base64::Engine as _;
     base64::engine::general_purpose::STANDARD.encode(bytes)
@@ -510,6 +514,14 @@ async fn anh_nhung_trong_svg_nhan_theo_noi_dung() {
         format!("data:image/svg+xml,{}", coded(&drawn)),
         format!("&#100;ata&#058;image/jpeg;base64,{picture}"),
         format!("da&#10;ta:image/jpeg;base64,{picture}"),
+        format!("data:octet/stream;bas&#10;e64,{picture}"),
+        // Không ghi `;base64`, như draw.io.
+        format!("data:image/svg+xml,{}", base64(drawn.as_bytes())),
+        format!("data:image/svg+xml,{}#x", percent(&drawn)),
+        format!(
+            "data:text/css;base64,{}",
+            base64(&[&b"/* \xE9 */ a{b:url(data:;base64,"[..], picture.as_bytes(), b")}"].concat())
+        ),
     ] {
         let source = format!("<svg><image href=\"{link}\"/></svg>");
         let made = clean("image/svg+xml", source.as_bytes()).await;
@@ -522,6 +534,13 @@ async fn anh_nhung_trong_svg_nhan_theo_noi_dung() {
             made.ends_with(b"#x\"/></svg>") || made.ends_with(b"#icon\"/></svg>")
         );
     }
+    // Mỗi `<!ENTITY>` không được làm đọc lại phần sau nó: 20 MB như vậy sẽ mất hàng giờ.
+    let many = format!("<!DOCTYPE svg [{} \"x\"]><svg/>", "<!ENTITY".repeat(2_000_000));
+    assert!(clean("image/svg+xml", many.as_bytes()).await.is_err());
+    let many = format!("<!DOCTYPE svg [{}]><svg/>", "<!ENTITY a 'b'>".repeat(1_000_000));
+    assert!(clean("image/svg+xml", many.as_bytes()).await.is_ok());
+    let many = format!("<svg><style>{}</style></svg>", "\\d\n".repeat(1_000_000));
+    assert!(clean("image/svg+xml", many.as_bytes()).await.is_ok());
     // Đủ dài để là ảnh mà không đọc chắc được: từ chối, không phát nguyên.
     let wide: Vec<u8> = drawn.encode_utf16().flat_map(u16::to_le_bytes).collect();
     for source in [
@@ -552,6 +571,9 @@ async fn anh_nhung_trong_svg_nhan_theo_noi_dung() {
         "<svg><image href=\"data:image/png;base64,\"/><text>data:image/png…, and more</text></svg>",
         "<svg><style>a{src:url(data:font/woff2;base64,AAAA)}</style></svg>",
         "<!DOCTYPE svg [<!ENTITY ns \"http://www.w3.org/2000/svg\">]><svg xmlns=\"&ns;\"/>",
+        "<svg><text>data: a, data: b, data: c, data: d, data: e, data: f</text></svg>",
+        "<svg><desc>Write data:image/png;base64, followed by the content of the picture, encoded, \
+         and nothing else at all in the address of the picture.</desc></svg>",
         "<svg id=\"metadata: a, b\"><text>100% d\\d &amp; data</text></svg>",
     ] {
         let plan = clean("image/svg+xml", whole.as_bytes()).await;
@@ -613,6 +635,12 @@ async fn cho_it_gap() {
     .concat();
     let made = clean("image/jp2", &jp2).await.unwrap().apply(&jp2);
     assert!(!tells(&made) && holds(&made, b"\xFF\x93pixels\xFF\xD9") && holds(&made, b"ihdrsize"));
+    // Khối cuối không ghi độ dài.
+    let mut open = codes.clone();
+    let tile = open.windows(2).position(|pair| pair == b"\xFF\x90").unwrap();
+    open[tile + 6..tile + 10].fill(0);
+    let made = clean("image/jp2", &open).await.unwrap().apply(&open);
+    assert!(!tells(&made) && holds(&made, b"\xFF\x93pixels\xFF\xD9"));
     for kind in ["image/jp2", "application/octet-stream"] {
         let made = clean(kind, &codes).await.unwrap().apply(&codes);
         assert!(!tells(&made) && holds(&made, b"\xFF\x93pixels\xFF\xD9"), "{kind}");

@@ -114,6 +114,10 @@ pub(crate) fn is_svg(head: &[u8]) -> Option<bool> {
             Ok((_, end)) => at = end,
             Err(_) => {
                 let rest = &head[at + 1..];
+                if at == 0 && rest.starts_with(b"?") && !rest.starts_with(b"?xml") {
+                    // `<?php`…
+                    return Some(false);
+                }
                 let unknown =
                     matches!(rest.first(), None | Some(b'!' | b'?')) || local(rest) == b"svg";
                 return if unknown { None } else { Some(false) };
@@ -189,7 +193,7 @@ fn kept(source: &[u8]) -> Step<Vec<Range<usize>>> {
             }
             continue;
         }
-        if source[start..end].starts_with(b"<!") {
+        if source[start..end].starts_with(b"<!DOCTYPE") {
             entities(&source[start..end])?;
         }
         let closed = match kind {
@@ -208,30 +212,39 @@ fn kept(source: &[u8]) -> Step<Vec<Range<usize>>> {
         return refuse("it is cut short");
     }
     kept.push(from..source.len());
-    // Toạ độ viết ngoài các chỗ trên: không phần mềm vẽ nào làm vậy, không đoán.
-    let named = |range: &Range<usize>, name: &[u8]| {
-        source[range.clone()].windows(name.len()).any(|window| window.eq_ignore_ascii_case(name))
-    };
-    if kept.iter().any(|range| named(range, b"GPSLatitude") || named(range, b"GPSLongitude")) {
-        return refuse("it names a location outside its metadata");
-    }
     Ok(kept)
 }
 
+/// Giữ `source[range]`. Toạ độ viết ngoài phần mô tả: không phần mềm vẽ nào làm vậy, không đoán.
+fn keep(plan: &mut Plan, source: &[u8], range: Range<usize>) -> Step<()> {
+    let named = |name: &[u8]| {
+        source[range.clone()].windows(name.len()).any(|window| window.eq_ignore_ascii_case(name))
+    };
+    if named(b"GPSLatitude") || named(b"GPSLongitude") {
+        return refuse("it names a location outside its metadata");
+    }
+    plan.keep(range.start as u64..range.end as u64)
+}
+
 /// Từ chối `<!DOCTYPE>` khai chữ viết tắt (`<!ENTITY>`) chứa được nhiều hơn một địa chỉ ngắn: nội dung thật của ảnh nằm ở đó thì
-/// các phép dò ở đây không thấy.
+/// các phép dò ở đây không thấy. Mỗi byte chỉ được xem một lần: mọi phép dò dừng ở dấu `<` hay ở cuối giá trị vừa đọc.
 fn entities(doctype: &[u8]) -> Step<()> {
     let mut rest = doctype;
     while let Some(at) = rest.windows(8).position(|text| text == b"<!ENTITY") {
         rest = &rest[at + 8..];
-        let Some(open) = rest.iter().position(|byte| matches!(byte, b'"' | b'\'')) else { break };
-        let value = &rest[open + 1..];
-        let end = value.iter().position(|&byte| byte == rest[open]).unwrap_or(value.len());
-        let value = &value[..end];
+        let open = rest.iter().position(|byte| matches!(byte, b'"' | b'\'' | b'<'));
+        let Some(open) = open.filter(|&open| rest[open] != b'<') else {
+            return refuse("its structure is damaged");
+        };
+        let quote = rest[open];
+        rest = &rest[open + 1..];
+        let end = rest.iter().position(|&byte| byte == quote).unwrap_or(rest.len());
+        let value = &rest[..end];
         let plain = !value.iter().any(|byte| matches!(byte, b'<' | b'&' | b'%'));
         if !plain || value.len() > ENTITY_MAX || address(value, 0..value.len()).is_some() {
             return refuse("it declares entities that hold more than a name");
         }
+        rest = &rest[end..];
     }
     Ok(())
 }
@@ -286,15 +299,19 @@ async fn embedded(
     let mut from = range.start;
     let mut at = range.start;
     while let Some(Address { start, body, escaped }) = address(source, at..range.end) {
+        // Không lấy ra được gì thì tìm tiếp ngay sau dấu hai chấm này: chữ viết thẳng có thể chứa địa chỉ khác.
         at = body;
         // Địa chỉ dài tới dấu đã mở nó: SVG nhúng dạng chữ thường chứa dấu nháy kia.
         let end = body + ending(&source[range.start..start], &source[body..range.end]);
         // Trừ ngân sách theo quãng vừa dò: file đầy chữ `data:` không dấu đóng thì mỗi lần dò tới tận cuối file.
-        outer.spend((end - body) as u64).await?;
-        let long = end - body >= TOO_SHORT;
+        outer.spend(PASSES * (end - body) as u64).await?;
+        // Câu chữ nhắc tới `data:…;base64,` thì không có chuỗi base64 dài nào.
+        let long = longest_run(&source[body..end]) >= TOO_SHORT;
         let head = &source[body..end.min(body + LABEL_MAX)];
         let comma = head.iter().position(|&byte| byte == b',').filter(|_| !escaped);
-        let label = plain(&head[..comma.unwrap_or(head.len())]).to_ascii_lowercase();
+        let mut label = plain(&head[..comma.unwrap_or(head.len())]).to_ascii_lowercase();
+        // Trình duyệt bỏ mọi chỗ ngắt dòng trong địa chỉ.
+        label.retain(|byte| !matches!(byte, b'\t' | b'\n' | b'\r'));
         let label = String::from_utf8_lossy(&label);
         let Some(comma) = comma else {
             // Dấu phẩy, hay chính chữ `data:`, viết bằng mã phần trăm hay mã của CSS.
@@ -304,54 +321,69 @@ async fn embedded(
             continue;
         };
         let body = body + comma + 1;
-        let long = end - body >= TOO_SHORT;
-        let media = label.split(';').next().unwrap_or_default().trim().to_owned();
-        let raster = media.starts_with("image/") && media != "image/svg+xml";
-        let mut encoded = label.split(';').any(|part| part.trim() == "base64");
-        let mut content = if encoded { None } else { decoded(&source[body..end], false) };
-        // Vài phần mềm (draw.io) viết base64 mà không ghi `;base64`.
-        encoded |= raster && !content.as_deref().is_some_and(super::is_image);
-        let end = if encoded { body + base64_length(&source[body..end]) } else { end };
+        let whole = &source[body..end];
+        let media = label.split(';').next().unwrap_or_default().trim();
+        let drawn = media == "image/svg+xml";
+        let raster = media.starts_with("image/") && !drawn;
+        let mut length = fragment(whole, drawn);
+        let mut content = None;
+        if !label.split(';').any(|part| part.trim() == "base64") {
+            content = decoded(&whole[..length], false).filter(|content| {
+                // Vài phần mềm (draw.io) viết base64 mà không ghi `;base64`. Chữ của SVG thì luôn có dấu `<`.
+                let written = content.iter().take(LABEL_MAX).any(|&byte| byte == b'<');
+                if drawn { written } else { !raster || super::is_image(content) }
+            });
+        }
+        let encoded = content.is_none();
         if encoded {
-            content = decoded(&source[body..end], true);
+            length = base64_length(whole);
+            content = decoded(&whole[..length], true);
             // Chữ viết tắt riêng của file nằm ngay trong địa chỉ: phần còn lại của ảnh ở chỗ khác.
-            let rest = &source[end..range.end];
+            let rest = &source[body + length..range.end];
             if long && content.is_none() || rest.first() == Some(&b'&') && reference(rest).is_none()
             {
                 return refuse("a picture inside it cannot be read");
             }
         }
         let Some(content) = content else { continue };
-        at = end;
         let content = Bytes::from(content);
         let mut reader = outer.inside(content.clone());
         // `Box::pin`: SVG nhúng SVG gọi lại chính hàm này; future đệ quy phải nằm sau con trỏ mới có cỡ xác định.
         let clean = if super::is_image(&content) {
             Box::pin(super::plan_of(&mut reader, "image/*", nested + 1)).await?
-        } else if is_svg(&content) == Some(true) || media == "image/svg+xml" && !content.is_empty()
-        {
+        } else if is_svg(&content) == Some(true) || drawn && content.contains(&b'<') {
             Some(Box::pin(self::plan(&mut reader, nested + 1)).await?)
-        } else if raster && content.len() >= TOO_SHORT {
+        } else if raster && long && content.len() >= TOO_SHORT {
             return refuse("a picture inside it is of a type that is not supported");
-        } else if std::str::from_utf8(&content).is_ok() {
+        } else if encoded && !content.contains(&0) {
+            // HTML, CSS ở bảng mã nào cũng được. Font và thứ nhị phân khác luôn có byte 0.
             Some(Box::pin(text(&mut reader, nested + 1)).await?)
-        } else {
+        } else if encoded {
             None
+        } else {
+            continue;
         };
         outer.resume(&reader);
+        at = body + length;
         let Some(clean) = clean.filter(|clean| !clean.is_whole(content.len() as u64)) else {
             continue;
         };
-        plan.keep(from as u64..body as u64)?;
+        keep(plan, source, from..body)?;
         let clean = clean.apply(&content);
         plan.insert(if encoded { STANDARD.encode(clean) } else { percent(&clean)? })?;
-        from = end;
+        from = body + length;
     }
-    plan.keep(from as u64..range.end as u64)
+    keep(plan, source, from..range.end)
 }
 
+/// Số lần nội dung của một địa chỉ được đi qua: tìm chỗ hết, giải ký hiệu, giải mã.
+const PASSES: u64 = 4;
 /// Phần trước dấu phẩy của một địa chỉ `data:` dài nhất được xem.
 const LABEL_MAX: usize = 4096;
+
+/// Số chỗ ngắt dòng được bỏ qua trong chính chữ `data:`. Không có trần thì mã `\d` của CSS, vừa là ngắt dòng vừa chứa chữ `d`,
+/// bắt đọc lại phần sau nó từ mỗi chữ.
+const BREAKS_MAX: usize = 16;
 
 /// Một địa chỉ `data:`.
 struct Address {
@@ -368,7 +400,7 @@ fn address(source: &[u8], range: Range<usize>) -> Option<Address> {
     let text = &source[..range.end];
     range.clone().filter(|&at| matches!(text[at], b'd' | b'D' | b'&' | b'\\' | b'%')).find_map(
         |start| {
-            let (mut body, mut escaped) = (start, false);
+            let (mut body, mut escaped, mut breaks) = (start, false, 0);
             for expected in *b"data:" {
                 loop {
                     let (character, length) = character(&text[body..])?;
@@ -378,7 +410,9 @@ fn address(source: &[u8], range: Range<usize>) -> Option<Address> {
                         escaped |= odd;
                         break;
                     }
-                    if body == start || !matches!(character, '\t' | '\n' | '\r') {
+                    breaks += 1;
+                    let skipped = matches!(character, '\t' | '\n' | '\r') && breaks <= BREAKS_MAX;
+                    if body == start || !skipped {
                         return None;
                     }
                     body += length;
@@ -480,6 +514,22 @@ fn base64_length(text: &[u8]) -> usize {
         };
     }
     text.len()
+}
+
+/// Độ dài của địa chỉ viết thẳng `text`, không kể đuôi `#…` đứng sau thẻ đóng cuối cùng của một SVG. Dấu `#` ở chỗ khác là màu
+/// viết không đúng chuẩn mà trình duyệt vẫn nhận.
+fn fragment(text: &[u8], drawn: bool) -> usize {
+    let Some(at) = text.iter().rposition(|&byte| byte == b'#').filter(|_| drawn) else {
+        return text.len();
+    };
+    let closed = [&b">"[..], b"%3E", b"%3e", b"&gt;"].iter().any(|end| text[..at].ends_with(end));
+    if closed { at } else { text.len() }
+}
+
+/// Chuỗi chữ base64 liền nhau dài nhất trong `text`.
+fn longest_run(text: &[u8]) -> usize {
+    let runs = text.split(|&byte| !(byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/')));
+    runs.map(<[u8]>::len).max().unwrap_or_default()
 }
 
 /// `text` sau khi giải ký hiệu XML.

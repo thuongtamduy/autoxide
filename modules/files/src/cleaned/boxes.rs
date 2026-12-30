@@ -179,7 +179,11 @@ async fn codestream(reader: &mut Reader, range: Range<u64>, plan: &mut Plan) -> 
             // Hết đoạn đầu của khối: tới khối sau.
             [0xFF, 0x93] => {
                 let Some(end) = block.take() else { return refuse("its structure is damaged") };
-                at = end;
+                // Khối cuối không ghi độ dài: tìm dấu kết thúc, vì hai byte đó không bao giờ có trong dữ liệu ảnh.
+                at = match end {
+                    Some(end) => end,
+                    None => finish(reader, range.end).await?,
+                };
                 if at == range.end {
                     break;
                 }
@@ -200,8 +204,8 @@ async fn codestream(reader: &mut Reader, range: Range<u64>, plan: &mut Plan) -> 
             let head = reader.exact(6).await?;
             let length = u64::from(Slice::big(&head).u32(2).unwrap_or_default());
             // 0: khối cuối, kéo tới hết dòng mã.
-            let until = if length == 0 { range.end } else { at + length };
-            if until < end || until > range.end {
+            let until = (length > 0).then_some(at + length);
+            if until.is_some_and(|until| until < end || until > range.end) {
                 return refuse("its structure is damaged");
             }
             block = Some(until);
@@ -215,6 +219,26 @@ async fn codestream(reader: &mut Reader, range: Range<u64>, plan: &mut Plan) -> 
         at = end;
     }
     plan.keep(from..range.end)
+}
+
+/// Chỗ của dấu `FF D9` đầu tiên từ vị trí đang đọc; không có thì `end`.
+async fn finish(reader: &mut Reader, end: u64) -> Step<u64> {
+    let mut before = 0;
+    while reader.position() < end {
+        let from = reader.position();
+        let bytes = reader.next(end - from).await?;
+        if bytes.is_empty() {
+            break;
+        }
+        if before == 0xFF && bytes[0] == 0xD9 {
+            return Ok(from - 1);
+        }
+        if let Some(at) = bytes.windows(2).position(|pair| pair == [0xFF, 0xD9]) {
+            return Ok(from + at as u64);
+        }
+        before = bytes.last().copied().unwrap_or_default();
+    }
+    Ok(end)
 }
 
 /// Giữ hộp loại `kept`, cắt hộp khác; phải có một hộp loại `picture`.

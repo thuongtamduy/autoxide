@@ -57,7 +57,7 @@ impl RecordFiles {
     /// Hold **before** [`withdraw`](Self::withdraw): it finds the file through its link to `record`. A file in the trash is
     /// still found. One `record` only borrowed is held as long as its uploader has not ended its publication; a picture is
     /// then held as the public sees it, without where it was taken, or not held when that cannot be removed. Holding again
-    /// for the same `case` only sets the new `until` (a later or an earlier one). [`Held::not_held`] names every file that
+    /// for the same `case` only sets the new `until` (a later or an earlier one); the copy stays as first held. [`Held::not_held`] names every file that
     /// was not held, for [`Which::All`] too.
     ///
     /// Not for a `case` whose id is the id of a user being deleted: `files` deletes such evidence with the account, but
