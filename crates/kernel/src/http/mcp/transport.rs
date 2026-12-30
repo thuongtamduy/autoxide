@@ -56,7 +56,7 @@ pub(super) struct Caller {
 
 /// Serves one HTTP request to `/mcp` or `/mcp/<module>` (already past the authentication layer).
 pub(super) async fn handle(server: McpServer, request: Request) -> Response {
-    let (parts, body) = request.into_parts();
+    let (mut parts, body) = request.into_parts();
     // Chống DNS rebinding (đặc tả: "Servers MUST validate the Origin header"): cùng một nguồn sự thật với CORS
     // (`http::cors::classify`) — origin không được phép thì không có `OriginGrant`. Origin của tên miền khách
     // gắn với khách đó: lớp xác thực đã từ chối request làm cho khách khác (`tenant_origin_mismatch`).
@@ -87,6 +87,14 @@ pub(super) async fn handle(server: McpServer, request: Request) -> Response {
     let Ok(bytes) = axum::body::to_bytes(body, MAX_BODY_BYTES).await else {
         return plain(StatusCode::PAYLOAD_TOO_LARGE, "Payload Too Large");
     };
+    // Khách có thể bị tạm khoá, đặt chỉ đọc hay xoá trong lúc chờ thân: tool nhận trạng thái mới, như lúc xác thực.
+    match Box::pin(crate::tenancy::request::after_body(&parts.method, &parts.extensions)).await {
+        Ok(Some(tenant)) => {
+            parts.extensions.insert(tenant);
+        }
+        Ok(None) => {}
+        Err(error) => return error.into_response(),
+    }
     let (id, method, params) = match protocol::parse(&bytes) {
         Ok(Incoming::Request { id, method, params }) => (id, method, params),
         // Thông báo (`notifications/initialized`, `notifications/cancelled`): nhận, không trả lời.

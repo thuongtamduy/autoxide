@@ -85,10 +85,16 @@ where
         request: axum::extract::Request,
         state: &S,
     ) -> Result<Self, Self::Rejection> {
-        bytes::Bytes::from_request(request, state)
+        let (parts, body) = request.into_parts();
+        let request = axum::extract::Request::from_parts(parts.clone(), body);
+        let bytes = bytes::Bytes::from_request(request, state)
             .await
-            .map(Body)
-            .map_err(IntoResponse::into_response)
+            .map_err(IntoResponse::into_response)?;
+        // Khách có thể bị tạm khoá, đặt chỉ đọc hay xoá trong lúc chờ thân.
+        Box::pin(crate::tenancy::request::after_body(&parts.method, &parts.extensions))
+            .await
+            .map_err(IntoResponse::into_response)?;
+        Ok(Body(bytes))
     }
 }
 

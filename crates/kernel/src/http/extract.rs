@@ -7,6 +7,7 @@ use serde::de::DeserializeOwned;
 
 use super::{Schema, Validate};
 use crate::error::{Error, ErrorKind, FieldError};
+use crate::tenancy::request::after_body;
 
 /// The JSON body of the request, read as `T` AND having passed [`Validate::check`].
 ///
@@ -78,6 +79,8 @@ where
                     .with_param("detail", rejection.body_text())
             }
         })?;
+    // Khách có thể bị tạm khoá, đặt chỉ đọc hay xoá trong lúc chờ thân.
+    Box::pin(after_body(&parts.method, &parts.extensions)).await?;
     if allow_empty && bytes.iter().all(u8::is_ascii_whitespace) {
         return Ok(None);
     }

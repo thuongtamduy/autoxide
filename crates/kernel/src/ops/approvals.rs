@@ -420,6 +420,8 @@ async fn checked(
             "is too large for a command that needs approval",
         )])
     })?;
+    // Khách có thể bị tạm khoá, đặt chỉ đọc hay xoá trong lúc chờ thân: không ghi yêu cầu duyệt cho khách đó.
+    Box::pin(crate::tenancy::request::after_body(&parts.method, &parts.extensions)).await?;
     if unless::spared(&unless, &bytes) {
         return Ok(next.run(Request::from_parts(parts, Body::from(bytes))).await);
     }

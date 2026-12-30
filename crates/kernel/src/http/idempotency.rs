@@ -167,7 +167,7 @@ async fn run(
         return Ok(next.run(request).await);
     };
     // Khách người gọi đang làm việc (kể cả nhân sự nền tảng vào khách khác bằng header).
-    let tenant = databases.tenant(principal.tenant_id()).await?;
+    let mut tenant = databases.tenant(principal.tenant_id()).await?;
     // Khách tạm khoá: mọi lệnh bị từ chối vì một trạng thái sẽ qua — không lưu câu trả lời đó, để gửi lại cùng key sau
     // khi khách mở lại thì lệnh được làm thật.
     // Người gọi chỉ đọc ("xem như", lần cấp hỗ trợ `read`): lệnh ghi luôn bị từ chối ở extractor; không đọc,
@@ -222,6 +222,11 @@ async fn run(
         match super::mcp::fingerprint_body(parts.uri.path(), &bytes) {
             Some(normalized) => content.extend_from_slice(&normalized),
             None => content.extend_from_slice(&bytes),
+        }
+        // Khách có thể bị tạm khoá hay xoá trong lúc chờ thân: mở lại, không ghi dòng nào cho khách đó (handler tự từ chối).
+        tenant = databases.tenant(principal.tenant_id()).await?;
+        if crate::tenancy::ensure_serving(&tenant).is_err() {
+            return Ok(next.run(Request::from_parts(parts, Body::from(bytes))).await);
         }
         (Body::from(bytes.clone()), content, Some(bytes))
     };

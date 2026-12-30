@@ -367,8 +367,37 @@ async fn resolve_tenant(parts: &mut Parts) -> Result<TenantContext, Error> {
     let tenant = bind_origin(&parts.extensions, tenant)?;
     ensure_serving(&tenant)?;
     ensure_writable(&tenant, &parts.method, &parts.extensions)?;
+    parts.extensions.insert(Admitted(tenant.id()));
     parts.extensions.insert(tenant.clone());
     Ok(tenant)
+}
+
+/// The tenant a request was admitted to before its body was read (`multi` mode), for [`after_body`].
+#[derive(Clone, Copy)]
+struct Admitted(super::TenantId);
+
+/// Opens the tenant of the request once more, after its body was read, and checks it like [`tenant`] did: it may have been
+/// suspended, made read-only or erased while the server waited for the body, and nothing may be written for it then.
+/// `None`: the request was not admitted to a tenant before (or `single` mode, whose tenant never changes).
+///
+/// Everything that reads a body to the end calls it before going on: the body extractors, and the layers that read the
+/// body themselves.
+//
+// Extractor của khách chạy TRƯỚC extractor của thân (axum: thân đọc sau cùng), nên handler giữ `TenantContext` từ trước
+// lúc chờ mạng. Mở lại lấy từ bản nhớ của sổ khách (đổi khách trên máy này thì bản nhớ bị bỏ ngay): không thêm truy vấn.
+pub(crate) async fn after_body(
+    method: &axum::http::Method,
+    extensions: &Extensions,
+) -> Result<Option<TenantContext>, Error> {
+    let (Some(Admitted(id)), Some(registry)) =
+        (extensions.get::<Admitted>().copied(), extensions.get::<DatabaseRegistry>())
+    else {
+        return Ok(None);
+    };
+    let tenant = bind_origin(extensions, registry.tenant(id).await?)?;
+    ensure_serving(&tenant)?;
+    ensure_writable(&tenant, method, extensions)?;
+    Ok(Some(tenant))
 }
 
 /// A request from the web origin of tenant `owner`'s verified domain (CORS, `http::cors`) may only act as
@@ -439,6 +468,7 @@ pub(crate) async fn tenant_ignoring_bad_credential(
             let tenant = bind_origin(&parts.extensions, tenant)?;
             ensure_serving(&tenant)?;
             ensure_writable(&tenant, &parts.method, &parts.extensions)?;
+            parts.extensions.insert(Admitted(tenant.id()));
             Ok(tenant)
         }
         other => other,

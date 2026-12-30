@@ -181,6 +181,7 @@ mod tenant_logs;
 mod tenant_rate_limit;
 mod tenant_settings;
 mod tenant_settings_stale;
+mod tenant_while_body;
 mod tenant_world;
 mod text_search;
 mod text_search_condition;
