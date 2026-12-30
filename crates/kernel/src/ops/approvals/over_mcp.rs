@@ -53,10 +53,11 @@ impl OverMcp {
         let head = format!("{}\n", tool.name());
         let hash = hashed(tenant, "autoxide/approvals/tool/v1", &head, body.as_bytes()).await?;
         // Đọc TRƯỚC khi tìm lượt duyệt: `ask` so với nó để biết một lời gọi giống hệt vừa dùng lượt trong lúc này.
-        let ended = command::ended_before(tenant, &principal, &hash).await?.map(|ended| ended.id);
+        let ended = command::ended_before(tenant, &principal, &hash).await?;
+        let since = command::Since(ended.map(|ended| ended.id));
         let id = match command::usable_of(tenant, &principal, &hash).await? {
             Some(id) => id,
-            None => self.ask(tool, tenant, &principal, body.as_bytes(), &hash, ended).await?,
+            None => self.ask(tool, tenant, &principal, body.as_bytes(), &hash, since).await?,
         };
         let (user, credential) = (principal.user_id(), principal.credential_id());
         let authenticator = Some(self.authenticator.as_ref());
@@ -76,7 +77,7 @@ impl OverMcp {
     }
 
     /// Records the request for this call and answers `kernel.approval_pending`; `Ok`: the approval of an earlier identical
-    /// request, given at this very moment. `ended`: the latest identical request that had ended when this call came in.
+    /// request, given at this very moment. `since`: what had ended when this call came in.
     async fn ask(
         &self,
         tool: &crate::mcp::Tool,
@@ -84,7 +85,7 @@ impl OverMcp {
         principal: &Principal,
         body: &[u8],
         hash: &str,
-        ended: Option<Uuid>,
+        since: command::Since,
     ) -> Result<Uuid, Error> {
         let permissions: Vec<String> = tool
             .permissions()
@@ -109,29 +110,34 @@ impl OverMcp {
             requester: requester_snapshot(principal)?,
             hash,
         };
-        let id = command::ask(tenant, principal, asked).await?;
-        // Người duyệt bấm đúng lúc này: yêu cầu trước hết chờ sau lần tìm ở `admit` nên vừa ghi thêm một dòng. Dùng lượt vừa duyệt,
-        // bỏ dòng thừa — hai lượt cho một ý định là lệnh chạy hai lần.
-        if let Some(approved) = command::usable_of(tenant, principal, hash).await? {
-            command::drop_waiting(tenant, id).await?;
-            return Ok(approved);
+        // Người duyệt bấm, từ chối, hay lời gọi giống hệt dùng lượt đúng lúc này: xem lại từ đầu, vài lần.
+        for _ in 0..4 {
+            let waiting =
+                match command::waiting_for(tenant, principal, &asked, Some(&since)).await? {
+                    Some(id) => Some(find_view_latest(tenant, id).await?),
+                    None => None,
+                };
+            // Lượt được duyệt sau khi lời gọi này tới đã có lời gọi giống hệt dùng: lệnh đã chạy cho ý định này. Yêu cầu đang chờ, nếu
+            // có, là của người muốn chạy thêm lần nữa: để yên cho họ.
+            let previous = command::ended_before(tenant, principal, hash).await?;
+            if let Some(previous) = &previous
+                && previous.status == "used"
+                && Some(previous.id) != since.0
+            {
+                return Err(just_used(tool.name()));
+            }
+            match waiting {
+                Some(waiting) if waiting.status == "pending" => {
+                    return Err(pending(tool.name(), &waiting, previous.as_ref()));
+                }
+                Some(waiting) if waiting.status == "approved" => return Ok(waiting.id),
+                _ => {}
+            }
+            if let Some(id) = command::usable_of(tenant, principal, hash).await? {
+                return Ok(id);
+            }
         }
-        let previous = command::ended_before(tenant, principal, hash).await?;
-        // Lượt đó vừa được duyệt VÀ vừa bị lời gọi song song dùng mất: lệnh đã chạy cho ý định này, không để yêu cầu mới treo.
-        let used_meanwhile = previous
-            .as_ref()
-            .is_some_and(|previous| previous.status == "used" && Some(previous.id) != ended);
-        if used_meanwhile {
-            command::drop_waiting(tenant, id).await?;
-            return Err(just_used(tool.name()));
-        }
-        // `id` có thể là yêu cầu chung với lời gọi song song, mà bên đó vừa bỏ (hay người duyệt vừa bấm).
-        let waiting = find_view_latest(tenant, id).await?;
-        match waiting.status.as_str() {
-            "pending" => Err(pending(tool.name(), &waiting, previous.as_ref())),
-            "approved" => Ok(id),
-            _ => Err(just_used(tool.name())),
-        }
+        Err(command::busy())
     }
 }
 

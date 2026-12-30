@@ -1298,6 +1298,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
     lệnh REST, xét lại lúc chạy; phần chung phải còn mở được tool / endpoint (`authorize` lần nữa), vì thân lệnh có thể không tự hỏi.
   - Xác nhận lại (step-up): client OAuth và API key không bị đòi lúc xin, người duyệt xác nhận thay, vì chúng không bao giờ xác nhận
     được. Phiên của người vẫn bị đòi cả lúc xin lẫn lúc chạy: chính sách của họ có thể chặt hơn của người duyệt (vào từ khách khác).
+  - Yêu cầu ghi bằng một câu `INSERT … SELECT … WHERE NOT EXISTS` (đang chờ, đã duyệt chưa dùng, hay vừa dùng sau lúc lời gọi tới). Vì:
+    ghi rồi mới xem lại thì phải huỷ dòng thừa, mà dòng đó có thể là yêu cầu hợp lệ của người muốn chạy lần hai.
+  - Đối số được đọc và kiểm (`Tool::check`, cùng một hàm với lúc chạy) trước khi xin. REST thì không: lớp duyệt đứng trước handler, không
+    biết kiểu của thân, nên thân sai vẫn thành yêu cầu và bị từ chối lúc chạy.
   - Lượt trước vừa `used` thì lần gọi sau xin lượt mới và nói rõ điều đó (`approval.previous`): câu trả lời có thể bị mất, và
     hai lần duyệt cho một ý định là chạy hai lần.
   - Tool có `version` tuỳ chọn thì phải nêu nó. Giới hạn: lệnh "tạo lần đầu hoặc thay" chưa nói được "chưa có gì" qua MCP, nên lần tạo đầu

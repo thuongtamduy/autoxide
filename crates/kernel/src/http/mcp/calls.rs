@@ -42,6 +42,10 @@ pub(crate) async fn call_tool(
     // Sau mọi kiểm khác và trước khi đếm lượng, như thứ tự lớp của REST: lệnh còn chờ người duyệt chưa chạy.
     let approved = match tool.wait_for(&principal, &arguments) {
         Wait::AskHere => {
+            // Đối số tool không đọc được thì duyệt xong cũng không chạy: báo ngay, không làm phiền người duyệt.
+            if let Err(error) = tool.check(&arguments) {
+                return Ran::refused(error);
+            }
             let admitted = approvals.admit(tool, &tenant, principal.clone(), &arguments);
             match Box::pin(admitted).await {
                 Ok(admitted) => Some(admitted),

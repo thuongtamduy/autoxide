@@ -42,6 +42,7 @@ pub(crate) mod background;
 pub(crate) mod deprecation;
 mod elicit;
 pub(crate) use elicit::sensitive_name;
+mod handler;
 mod output;
 mod prompts;
 pub(crate) mod resources;
@@ -51,12 +52,12 @@ pub(crate) use background::Background;
 pub(crate) use background::TaskStatus;
 pub(crate) use deprecation::ToolDeprecation;
 pub(crate) use elicit::Elicitation;
+use handler::{ToolHandler, Typed};
 pub use prompts::{Prompt, PromptArgument, PromptArguments, PromptMessage};
 pub use resources::McpResource;
 pub(crate) use resources::schema_document;
 
 use std::future::Future;
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 use crate::http::Validate;
@@ -172,19 +173,6 @@ impl PageInput {
     }
 }
 
-/// The body of a tool: receives the tenant, the caller and JSON arguments, returns a JSON result.
-//
-// `#[async_trait]`: gọi hàm `async` qua `dyn Trait` (xem `api.rs` của module auth).
-#[async_trait::async_trait]
-pub(crate) trait ToolHandler: Send + Sync {
-    async fn call(
-        &self,
-        tenant: TenantContext,
-        principal: Principal,
-        arguments: Value,
-    ) -> Result<Value, Error>;
-}
-
 /// An MCP tool declared by a module.
 #[derive(Clone)]
 pub struct Tool {
@@ -279,7 +267,7 @@ impl Tool {
             input_schema,
             output_schema,
             untrusted,
-            handler: Arc::new(Typed { handler, input: PhantomData }),
+            handler: Arc::new(Typed::new(handler)),
             deprecation: None,
             experimental: false,
             any_signed_in: false,
@@ -621,6 +609,11 @@ impl Tool {
         self.handler.call(tenant, principal, arguments).await
     }
 
+    /// The refusal [`call`](Self::call) would answer for `arguments` it cannot read or that are not valid.
+    pub(crate) fn check(&self, arguments: &Value) -> Result<(), Error> {
+        self.handler.check(arguments)
+    }
+
     /// Renames to the full name `<module>.<name>`.
     pub(crate) fn qualify(mut self, module: &str) -> Self {
         self.name = format!("{module}.{}", self.name);
@@ -684,46 +677,6 @@ impl Tool {
             ));
         }
         problems
-    }
-}
-
-/// A typed tool body: reads the arguments as `I`, validates, calls `handler`, converts the result to JSON.
-struct Typed<I, F> {
-    handler: F,
-    // `PhantomData<fn() -> I>`: nhớ kiểu `I` mà không giữ giá trị nào của nó, và không
-    // bắt `I` phải `Sync` để cả struct `Sync`.
-    input: PhantomData<fn() -> I>,
-}
-
-#[async_trait::async_trait]
-impl<I, O, F, Fut> ToolHandler for Typed<I, F>
-where
-    I: DeserializeOwned + crate::http::Validate + crate::http::Schema + Send + 'static,
-    O: Serialize + Send + 'static,
-    F: Fn(TenantContext, Principal, I) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = Result<O, Error>> + Send + 'static,
-{
-    async fn call(
-        &self,
-        tenant: TenantContext,
-        principal: Principal,
-        arguments: Value,
-    ) -> Result<Value, Error> {
-        let arguments = match arguments {
-            Value::Null => Value::Object(Map::new()),
-            other => other,
-        };
-        if crate::http::value_contains_nul(&arguments) {
-            return Err(crate::http::nul_refused());
-        }
-        // Cùng trần số phần tử mảng / khoá object như thân REST của cùng kiểu (`Validate::MAX_ITEMS`).
-        crate::http::check_items(&arguments, I::MAX_ITEMS)?;
-        // `&Value` là `Deserializer` nên đọc không phải chép cây giá trị; bị từ chối thì dựng lỗi như REST.
-        let input = I::deserialize(&arguments)
-            .map_err(|_| crate::http::arguments_error::<I>(&arguments))?;
-        crate::http::Validate::check(&input)?;
-        let output = (self.handler)(tenant, principal, input).await?;
-        serde_json::to_value(output).map_err(Error::internal)
     }
 }
 

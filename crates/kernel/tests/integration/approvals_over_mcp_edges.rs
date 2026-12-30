@@ -35,8 +35,10 @@ type Ran = Arc<Mutex<Vec<Principal>>>;
 #[derive(
     Debug, serde::Deserialize, autoxide_kernel::http::Validate, autoxide_kernel::http::Schema,
 )]
+#[serde(deny_unknown_fields)]
 struct Amount {
-    /// Any number.
+    /// Any number from 0.
+    #[validate(range(min = 0))]
     amount: i64,
 }
 
@@ -133,6 +135,14 @@ impl Module for Probe {
             })
             .requires(PROBE_A)
             .requires_approval_over_mcp(),
+            Tool::new(
+                "free",
+                "Free.",
+                |_: TenantContext, _: Principal, input: Amount| async move {
+                    Ok::<_, Error>(input.amount)
+                },
+            )
+            .requires(PROBE_A),
         ])
     }
 }
@@ -337,6 +347,85 @@ async fn goi_dung_luc_duyet_khong_sinh_yeu_cau_thu_hai() {
         }
         let waiting = app.get("/api/v1/kernel/approvals?status=pending").token("boss");
         assert_eq!(waiting.send().await.unwrap().json()["data"], json!([]));
+    })
+    .await
+    .unwrap();
+}
+
+// Đối số tool không đọc được: đúng lỗi của tool không phải chờ (cùng một đường đọc), không chép giá trị đã gửi, và không có yêu
+// cầu nào để ai phải duyệt.
+#[tokio::test]
+async fn doi_so_sai_bi_tu_choi_truoc_khi_xin_duyet() {
+    TestDatabase::run(async |test| {
+        let (app, ran) = app(test).await;
+        let many: Vec<u32> = (0..20_000).collect();
+        for wrong in [
+            json!({"amount": "hunter2"}),
+            json!({"amount": 1.5}),
+            json!({}),
+            Value::Null,
+            json!({"amount": 1, "extra": "hunter2"}),
+            json!({"amount": -1}),
+            json!({"amount": 1, "note": "a\u{0}b"}),
+            json!({"amount": many}),
+        ] {
+            let refused = call(&app, "ada", "probe.count", wrong.clone()).await.unwrap_err();
+            let direct = call(&app, "ada", "probe.free", wrong).await.unwrap_err();
+            assert_eq!(refused, direct);
+            assert_ne!(refused["code"], PENDING);
+            assert!(!refused.to_string().contains("hunter2"), "{refused}");
+        }
+        let asked_for = app.get("/api/v1/kernel/approvals").token("ada").send().await.unwrap();
+        assert_eq!(asked_for.json()["data"], json!([]));
+        assert!(ran.lock().unwrap().is_empty());
+        asked(&app, "ada", "probe.count", json!({"amount": 1})).await;
+    })
+    .await
+    .unwrap();
+}
+
+// Ai chạy được thì gọi tiếp ngay (muốn chạy lần hai) trong lúc các lời gọi giống hệt cũ chưa xong: yêu cầu lần hai còn nguyên,
+// và số lần chạy đúng bằng số lần duyệt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lan_chay_thu_hai_khong_mat_yeu_cau() {
+    TestDatabase::run(async |test| {
+        let (app, ran) = app(test).await;
+        let approve = async |id: &str| {
+            let path = format!("/api/v1/kernel/approvals/{id}/approve");
+            let answer = app.post(&path).token("boss").send().await.unwrap();
+            assert_eq!(answer.status_code().as_u16(), 200, "{}", answer.text());
+        };
+        for round in 0..25_usize {
+            let input = json!({"amount": round});
+            let id = asked(&app, "ada", "probe.count", input.clone()).await;
+            let calls = (0..6).map(async |_| {
+                // Gọi tới khi lượt được duyệt đã được dùng; ai dùng nó thì gọi thêm lần nữa.
+                loop {
+                    match call(&app, "ada", "probe.count", input.clone()).await {
+                        Ok(_) => {
+                            let again = call(&app, "ada", "probe.count", input.clone()).await;
+                            return Some(again.unwrap_err());
+                        }
+                        Err(body) if body["approval"]["id"] == id.as_str() => {}
+                        Err(_) => return None,
+                    }
+                }
+            });
+            let ((), answers) = tokio::join!(approve(&id), futures_util::future::join_all(calls));
+            let second: Vec<_> = answers.into_iter().flatten().collect();
+            let [second] = second.as_slice() else { panic!("vòng {round}: {second:?}") };
+            assert_eq!(second["code"], PENDING, "vòng {round}: {second}");
+            assert_eq!(ran.lock().unwrap().len(), round * 2 + 1);
+
+            let second = second["approval"]["id"].as_str().unwrap();
+            let waiting = app.get("/api/v1/kernel/approvals?status=pending").token("boss");
+            let waiting = waiting.send().await.unwrap().json();
+            assert_eq!(waiting["data"].as_array().unwrap().len(), 1, "vòng {round}: {waiting}");
+            assert_eq!(waiting["data"][0]["id"], second, "vòng {round}");
+            approve(second).await;
+            call(&app, "ada", "probe.count", input).await.unwrap();
+            assert_eq!(ran.lock().unwrap().len(), round * 2 + 2);
+        }
     })
     .await
     .unwrap();

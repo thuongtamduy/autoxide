@@ -70,88 +70,110 @@ pub(super) async fn ask(
     principal: &Principal,
     asked: Asked<'_>,
 ) -> Result<Uuid, Error> {
-    let (api_key, hash) = (principal.credential_id(), asked.hash);
-    expire_stale(tenant, principal.user_id(), api_key, hash).await?;
-    let id = match pending_of(tenant, principal.user_id(), api_key, hash).await? {
-        Some(id) => id,
-        None => {
-            let id = Uuid::now_v7();
-            let now = Timestamp::now();
-            let (summary, details) = asked.what.shown(asked.schema, asked.body)?;
-            let details = serde_json::to_string(&details).map_err(Error::internal)?;
-            let insert = SqlQuery::insert()
-                .into_table(Alias::new(TABLE))
-                .columns([
-                    "id",
-                    "tenant_id",
-                    "requested_by",
-                    "api_key_id",
-                    "summary",
-                    "details",
-                    "body_hash",
-                    "permissions",
-                    "requester",
-                    "status",
-                    "expires_at",
-                    "created_at",
-                ])
-                .values_panic([
-                    id.into(),
-                    tenant.id().as_uuid().into(),
-                    principal.user_id().into(),
-                    api_key.into(),
-                    summary.into(),
-                    details.into(),
-                    hash.to_owned().into(),
-                    serde_json::to_string(asked.permissions).map_err(Error::internal)?.into(),
-                    asked.requester.into(),
-                    "pending".into(),
-                    (now + SignedDuration::from_hours(LIFETIME_HOURS)).into(),
-                    now.into(),
-                ])
-                .to_owned();
-            let id = match tenant.database().write().execute(&insert).await {
-                Ok(_) => {
-                    tracing::info!(approval_id = %id, "command of an agent waits for approval");
-                    id
-                }
-                // Hai request song song cùng lệnh: chỉ mục duy nhất (một dòng `pending` cho mỗi lệnh và credential,
-                // kể cả khi không có credential: chỉ mục riêng cho nhánh NULL, xem migration m0003)
-                // để một bên thắng; bên thua nhận lại yêu cầu của bên thắng. Bên thắng quá hạn đúng giữa chừng
-                // (không đọc lại được): đánh `expired` rồi thử thêm một lần.
-                Err(error)
-                    if matches!(
-                        error.sql_err(),
-                        Some(sea_orm::SqlErr::UniqueConstraintViolation(_))
-                    ) =>
-                {
-                    match pending_of(tenant, principal.user_id(), api_key, hash).await? {
-                        Some(found) => found,
-                        None => {
-                            expire_stale(tenant, principal.user_id(), api_key, hash).await?;
-                            match tenant.database().write().execute(&insert).await {
-                                Ok(_) => id,
-                                Err(_) => pending_of(tenant, principal.user_id(), api_key, hash)
-                                    .await?
-                                    .ok_or_else(|| {
-                                        Error::unavailable(
-                                            "kernel.approval_busy",
-                                            "The approval request for this command is changing; send it again.",
-                                        )
-                                    })?,
-                            }
-                        }
-                    }
-                }
-                Err(error) => return Err(error.into()),
-            };
-            // Hạn lưu của `details`: job dọn của khách (một job chờ mỗi khách).
-            let write = crate::db::Raw::of(tenant.database().write());
-            personal::queue_cleanup(&write, tenant).await?;
-            id
+    // Lần đầu có thể thua một request song song mà yêu cầu của nó quá hạn đúng giữa chừng: thử thêm một lần.
+    for _ in 0..2 {
+        if let Some(id) = waiting_for(tenant, principal, &asked, None).await? {
+            return Ok(id);
         }
-    };
-    Ok(id)
+    }
+    pending_of(tenant, principal, asked.hash).await?.ok_or_else(busy)
+}
+
+/// The approval request of this command kept changing under the call.
+pub(super) fn busy() -> Error {
+    Error::unavailable(
+        "kernel.approval_busy",
+        "The approval request for this command is changing; send it again.",
+    )
+}
+
+/// What an MCP call knew of its command when it came in: the latest identical request that had ended.
+pub(super) struct Since(pub Option<Uuid>);
+
+/// The request of `asked` that waits for a person: the one there is, or one recorded now. `None`: neither, look again. With
+/// `since`, none is recorded either while an approval of the command waits to be used, or when one was used after that.
+pub(super) async fn waiting_for(
+    tenant: &TenantContext,
+    principal: &Principal,
+    asked: &Asked<'_>,
+    since: Option<&Since>,
+) -> Result<Option<Uuid>, Error> {
+    expire_stale(tenant, principal, asked.hash).await?;
+    if let Some(id) = pending_of(tenant, principal, asked.hash).await? {
+        return Ok(Some(id));
+    }
+    let id = Uuid::now_v7();
+    let now = Timestamp::now();
+    let (summary, details) = asked.what.shown(asked.schema, asked.body)?;
+    let details = serde_json::to_string(&details).map_err(Error::internal)?;
+    let values: [sea_orm::Value; 12] = [
+        id.into(),
+        tenant.id().as_uuid().into(),
+        principal.user_id().into(),
+        principal.credential_id().into(),
+        summary.into(),
+        details.into(),
+        asked.hash.to_owned().into(),
+        serde_json::to_string(asked.permissions).map_err(Error::internal)?.into(),
+        asked.requester.clone().into(),
+        "pending".into(),
+        (now + SignedDuration::from_hours(LIFETIME_HOURS)).into(),
+        now.into(),
+    ];
+    let mut row = SqlQuery::select();
+    row.exprs(values.map(Expr::val));
+    // Điều kiện nằm TRONG câu ghi, không ghi rồi bỏ: người duyệt bấm và lời gọi giống hệt dùng lượt ngay trước câu này thì không
+    // có dòng nào được ghi, nên không có yêu cầu thừa (lệnh chạy hai lần), và không bao giờ phải huỷ một dòng mà lời gọi khác đã cầm.
+    // Postgres: lần duyệt chưa commit thì câu này còn thấy dòng cũ `pending`, cũng là "đã có".
+    if let Some(Since(ended)) = since {
+        let used = Expr::col(Alias::new("status")).eq("used");
+        // `id` là UUIDv7, và một lệnh chỉ có yêu cầu mới sau khi yêu cầu trước đã xong: dùng sau `ended` là `id` lớn hơn.
+        let used = match ended {
+            Some(ended) => used.and(Expr::col(Alias::new("id")).gt(*ended)),
+            None => used,
+        };
+        let open = Expr::col(Alias::new("status")).is_in(["pending", "approved"]);
+        let known = recent(tenant, principal, asked.hash)
+            .expr(Expr::val(1))
+            .and_where(open.or(used))
+            .to_owned();
+        row.and_where(Expr::exists(known).not());
+    }
+    let insert = SqlQuery::insert()
+        .into_table(Alias::new(TABLE))
+        .columns([
+            "id",
+            "tenant_id",
+            "requested_by",
+            "api_key_id",
+            "summary",
+            "details",
+            "body_hash",
+            "permissions",
+            "requester",
+            "status",
+            "expires_at",
+            "created_at",
+        ])
+        .select_from(row)
+        .map_err(Error::internal)?
+        .to_owned();
+    match tenant.database().write().execute(&insert).await {
+        Ok(written) if written.rows_affected() == 0 => return Ok(None),
+        Ok(_) => tracing::info!(approval_id = %id, "command waits for approval"),
+        // Hai request song song cùng lệnh: chỉ mục duy nhất (một dòng `pending` cho mỗi lệnh và credential, kể cả khi không có
+        // credential: chỉ mục riêng cho nhánh NULL, xem migration m0003) để một bên thắng; bên thua đọc lại.
+        Err(error)
+            if matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_))) =>
+        {
+            return pending_of(tenant, principal, asked.hash).await;
+        }
+        Err(error) => return Err(error.into()),
+    }
+    // Hạn lưu của `details`: job dọn của khách (một job chờ mỗi khách).
+    let write = crate::db::Raw::of(tenant.database().write());
+    personal::queue_cleanup(&write, tenant).await?;
+    Ok(Some(id))
 }
 
 /// The command's own rows (not a module's request) of this credential, in the shape the lookups below share.
@@ -175,15 +197,14 @@ fn same_command(
 /// recorded (the unique index covers `pending` rows only).
 async fn expire_stale(
     tenant: &TenantContext,
-    user_id: Uuid,
-    credential: Option<Uuid>,
+    principal: &Principal,
     hash: &str,
 ) -> Result<(), Error> {
     let update = SqlQuery::update()
         .table(Alias::new(TABLE))
         .value(Alias::new("status"), "expired")
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .cond_where(same_command(user_id, credential, hash))
+        .cond_where(same_command(principal.user_id(), principal.credential_id(), hash))
         .and_where(Expr::col(Alias::new("status")).eq("pending"))
         .and_where(Expr::col(Alias::new("expires_at")).lte(Timestamp::now()))
         .to_owned();
@@ -195,15 +216,14 @@ async fn expire_stale(
 /// have been recorded a moment ago).
 async fn pending_of(
     tenant: &TenantContext,
-    user_id: Uuid,
-    credential: Option<Uuid>,
+    principal: &Principal,
     hash: &str,
 ) -> Result<Option<Uuid>, Error> {
     let select = SqlQuery::select()
         .column(Alias::new("id"))
         .from(Alias::new(TABLE))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .cond_where(same_command(user_id, credential, hash))
+        .cond_where(same_command(principal.user_id(), principal.credential_id(), hash))
         .and_where(Expr::col(Alias::new("status")).eq("pending"))
         .and_where(Expr::col(Alias::new("expires_at")).gt(Timestamp::now()))
         .to_owned();
@@ -228,19 +248,6 @@ pub(super) async fn usable_of(
         .to_owned();
     let row = tenant.database().write().query_one(&select).await?;
     row.map(|row| row.try_get("", "id").map_err(Error::from)).transpose()
-}
-
-/// Ends request `id` of a command that turned out to be approved already: nobody is to decide it as well.
-pub(super) async fn drop_waiting(tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
-    let update = SqlQuery::update()
-        .table(Alias::new(TABLE))
-        .value(Alias::new("status"), "expired")
-        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .and_where(Expr::col(Alias::new("id")).eq(id))
-        .and_where(Expr::col(Alias::new("status")).eq("pending"))
-        .to_owned();
-    tenant.database().write().execute(&update).await?;
-    Ok(())
 }
 
 /// How the latest identical command ended, when it was `used` or `rejected` within the last [`LIFETIME_HOURS`]: a caller
