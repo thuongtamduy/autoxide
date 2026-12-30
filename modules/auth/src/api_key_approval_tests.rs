@@ -198,6 +198,8 @@ async fn duyet_xet_lai_nguoi_duyet_duoi_khoa() {
         };
         let approve = async |who: &Principal| services.api_keys.approve(&tenant, who, id).await;
 
+        let powerless = Principal::new(boss, []).in_tenant(tenant.id());
+        assert_eq!(approve(&powerless).await.unwrap_err().code(), "permission_denied");
         let ended = session().await;
         services.sessions.revoke_session(&tenant, boss, ended).await.unwrap();
         let refused = approve(&signed_in(ended)).await.unwrap_err();
