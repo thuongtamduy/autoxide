@@ -69,12 +69,12 @@
 #                           --needed-since`), và (gate đầy đủ) `cargo check --lib` mọi module một mình
 #                           (không `testing`, không `host`);
 #                           rustdoc của các crate trên website tài liệu, link hỏng là lỗi (đo trên máy 4 nhân: lần đầu
-#                           ~2 phút, kernel vừa đổi ~11 giây)
+#                           ~2 phút, kernel vừa đổi ~11 giây vì dùng lại metadata của clippy)
 #   3. ranh giới workspace  cargo xtask check
 #      chữ ký ổn định       cargo xtask stable-signatures: phần ổn định (`xtask/stable-surface.txt`) của kernel / testkit /
 #                           `autoxide` / `autoxide-files` / `autoxide-notifications` / `autoxide-address` không lộ kiểu thử nghiệm (`unstable::`) hay kiểu của thư viện
-#                           bọc, và không có mục `pub` mới ngoài danh sách, không nhắc tới module khác; chạy sau clippy,
-#                           khi có Rust đổi (gate nhanh: bỏ khi chỉ module khác `files` đổi, hay khi file `.rs` thường
+#                           bọc, và không có mục `pub` mới ngoài danh sách, không nhắc tới module khác; chạy nền song song với
+#                           clippy, kết quả in sau clippy; khi có Rust đổi (gate nhanh: bỏ khi chỉ module khác `files` đổi, hay khi file `.rs` thường
 #                           của kernel / testkit / `autoxide` / host / `files` chỉ đổi thân hàm hay comment — `cargo xtask stable-signatures
 #                           --needed-since`); CI: job riêng
 #   4. hợp đồng API         cargo xtask api-diff: phá vỡ /api/v1 so với tag phát hành gần nhất — còn 0.x chỉ báo,
@@ -219,8 +219,18 @@ fail() {
   exit 1
 }
 
+STABLE_PID=""
+STABLE_LOG=""
+
 cleanup() {
   local container
+  # Gate dừng giữa chừng (bước khác đỏ, Ctrl-C): dừng cả nhóm tiến trình của bước chạy nền (xtask, cargo, rustdoc), không
+  # để nó giữ khoá `target/rustdoc-json` sau khi gate đã thoát.
+  if [ -n "$STABLE_PID" ]; then
+    kill -TERM -- "-$STABLE_PID" 2>/dev/null || true
+    wait "$STABLE_PID" 2>/dev/null || true
+  fi
+  [ -z "$STABLE_LOG" ] || rm -f "$STABLE_LOG"
   for container in "$CONTAINER" "$S3_CONTAINER"; do
     if [ -n "$container" ]; then
       docker rm --force --volumes "$container" >/dev/null 2>&1 || true
@@ -462,9 +472,56 @@ if runs lint; then
 
 # --- Phần còn lại của lint: lâu hơn (biên dịch) hoặc cần mạng ---------------------------------------------
 
+# Chữ ký và phạm vi của phần ổn định trong kernel, testkit, `autoxide`, `autoxide-files`, `autoxide-notifications` và `autoxide-address`: dựng rustdoc JSON với feature mặc
+# định ở target dir riêng (lần đầu ~2 phút, sau đó chỉ dựng lại khi kernel/testkit đổi). Trên CI là job riêng
+# `stable-signatures` (ci.yml), không nằm trong job lint.
+# Gate nhanh: bỏ khi thay đổi không thể đổi kết quả, xtask quyết và in lý do (`--needed-since`,
+# xtask/src/stable_signatures/modules.rs): chỉ chạm module khác `files` (hay crate ngoài cây phụ thuộc của kernel /
+# testkit / `autoxide` / `files` / xtask) — phần ổn định không bao giờ nhắc tới module khác (luật trong chính bước này);
+# hay file `.rs` thường (không phải lib.rs / mod.rs / main.rs / build.rs) của kernel / testkit / `autoxide` / host /
+# `files` chỉ đổi thân hàm hay
+# comment — so "khung" (mọi token trừ comment và thân hàm) ở mốc và hiện tại, xtask/src/stable_signatures/skeleton.rs.
+# Không chắc (file mới / xoá, Cargo.toml, proc-macro, xtask, `impl` trong thân hàm…) thì chạy. Gate đầy đủ, `--pr` và
+# CI vẫn luôn chạy.
+#
+# Chạy NỀN, song song với clippy và bước link tài liệu: nó có target dir riêng nên không tranh khoá với chúng, và cả hai bên
+# phần lớn thời gian chỉ dùng một nhân (kernel là một crate lớn, rustc phân tích nó gần như tuần tự). Output giữ trong file
+# tạm, in ra ở `stable_signatures_finish` (trước bước kiểm file sinh), nên lỗi clippy vẫn hiện trước; đỏ thì gate đỏ ở đó.
+# Gọi thẳng binary, không qua `cargo xtask`: `cargo run` phải chờ khoá `target/` mà clippy đang giữ. Binary vừa được
+# `cargo xtask check` ở trên dựng từ chính mã này.
+stable_signatures_start() {
+  local xtask="${CARGO_TARGET_DIR:-$PWD/target}/debug/xtask"
+  [ -x "$xtask" ] || fail "$xtask not found, although cargo xtask check has just run it"
+  STABLE_LOG="$(mktemp)"
+  # `set -m`: tiến trình nền có nhóm riêng, để `cleanup` dừng được cả cây con của nó.
+  set -m
+  "$xtask" stable-signatures >"$STABLE_LOG" 2>&1 </dev/null &
+  STABLE_PID=$!
+  set +m
+}
+stable_signatures_finish() {
+  [ -n "$STABLE_PID" ] || return 0
+  step "stable API signatures (cargo xtask stable-signatures, started with clippy)"
+  local status=0
+  wait "$STABLE_PID" || status=$?
+  STABLE_PID=""
+  cat "$STABLE_LOG"
+  [ "$status" -eq 0 ] || fail "cargo xtask stable-signatures failed (exit $status, see above)"
+}
+if [ "$RUST_CHANGED" = true ] && [ -z "${GITHUB_ACTIONS:-}" ]; then
+  if [ "$QUICK" = 1 ] && [ "$(cargo xtask stable-signatures --needed-since "$BASE_REF")" = false ]; then
+    step "stable API signatures (cargo xtask stable-signatures): skipped, its result cannot differ from $BASE_REF (reason above)"
+    SKIPPED+=("stable API signatures (cargo xtask stable-signatures): no change to what it reads (reason above)")
+  else
+    step "stable API signatures (cargo xtask stable-signatures): running in the background, result below"
+    stable_signatures_start
+  fi
+fi
+
 if [ "$RUST_CHANGED" = true ]; then
   step "lint (cargo clippy)"
-  cargo clippy --workspace --all-targets --locked -- -D warnings
+  CLIPPY_FLAGS=(-D warnings)
+  cargo clippy --workspace --all-targets --locked -- "${CLIPPY_FLAGS[@]}"
   # Kernel dựng không feature: clippy cả workspace luôn gộp `unstable` / `host` (testkit, module, binary) nên không
   # thấy `pub use` chỉ dành cho một hạng. Chỉ chặn `unused_imports`: bản dựng này có hàng trăm cảnh báo dead code đúng
   # bản chất (phần chỉ hạng thử nghiệm / nội bộ gọi tới), nên không dùng được `-D warnings`.
@@ -499,32 +556,19 @@ if [ "$RUST_CHANGED" = true ]; then
   fi
   # Link hỏng trong doc của các crate đưa lên website (bộ crate và cờ: một chỗ, scripts/build-docs-site.py). Không có bước
   # này thì chỉ workflow Docs site thấy, sau khi đã gộp.
+  # Hai biến dưới là đúng thứ `cargo clippy` đặt cho cargo: nhờ chúng `cargo doc` nhận metadata của kernel và module mà
+  # clippy cả workspace vừa dựng, thay vì check lại từng crate (~100 giây khi kernel đổi). rustdoc không đi qua wrapper nên
+  # phép kiểm link không đổi. Cargo tự so feature, cờ và mã nguồn: không khớp (clippy đổi cách truyền cờ) thì nó check
+  # lại như trước, chỉ chậm hơn.
   step "API documentation: links (scripts/build-docs-site.py --check-api)"
-  python3 -I scripts/build-docs-site.py --check-api
+  RUSTC_WORKSPACE_WRAPPER="$(rustc --print sysroot)/bin/clippy-driver" \
+    CLIPPY_ARGS="$(printf '%s__CLIPPY_HACKERY__' "${CLIPPY_FLAGS[@]}")" \
+    python3 -I scripts/build-docs-site.py --check-api
 else
   skip "lint (cargo clippy, stable API signatures, generated files)"
 fi
 
-# Chữ ký và phạm vi của phần ổn định trong kernel, testkit, `autoxide`, `autoxide-files`, `autoxide-notifications` và `autoxide-address`: dựng rustdoc JSON với feature mặc
-# định ở target dir riêng (lần đầu ~2 phút, sau đó chỉ dựng lại khi kernel/testkit đổi). Trên CI là job riêng
-# `stable-signatures` (ci.yml), không nằm trong job lint.
-# Gate nhanh: bỏ khi thay đổi không thể đổi kết quả, xtask quyết và in lý do (`--needed-since`,
-# xtask/src/stable_signatures/modules.rs): chỉ chạm module khác `files` (hay crate ngoài cây phụ thuộc của kernel /
-# testkit / `autoxide` / `files` / xtask) — phần ổn định không bao giờ nhắc tới module khác (luật trong chính bước này);
-# hay file `.rs` thường (không phải lib.rs / mod.rs / main.rs / build.rs) của kernel / testkit / `autoxide` / host /
-# `files` chỉ đổi thân hàm hay
-# comment — so "khung" (mọi token trừ comment và thân hàm) ở mốc và hiện tại, xtask/src/stable_signatures/skeleton.rs.
-# Không chắc (file mới / xoá, Cargo.toml, proc-macro, xtask, `impl` trong thân hàm…) thì chạy. Gate đầy đủ, `--pr` và
-# CI vẫn luôn chạy.
-if [ "$RUST_CHANGED" = true ] && [ -z "${GITHUB_ACTIONS:-}" ]; then
-  if [ "$QUICK" = 1 ] && [ "$(cargo xtask stable-signatures --needed-since "$BASE_REF")" = false ]; then
-    step "stable API signatures (cargo xtask stable-signatures): skipped, its result cannot differ from $BASE_REF (reason above)"
-    SKIPPED+=("stable API signatures (cargo xtask stable-signatures): no change to what it reads (reason above)")
-  else
-    step "stable API signatures (cargo xtask stable-signatures)"
-    cargo xtask stable-signatures
-  fi
-fi
+stable_signatures_finish
 
 # File sinh tự động khớp code (openapi.json, mcp-tools.json, .env.example): trước đây chỉ lộ ra ở bài test, sau cả
 # vòng gate. `--test-build`: dùng binary `autoxide` của bản build test cả workspace (`cargo test --no-run
