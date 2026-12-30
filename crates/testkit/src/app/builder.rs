@@ -234,6 +234,8 @@ impl<'a> TestAppBuilder<'a> {
             modules.push(Box::new(Provider(self.provided)));
         }
         modules.extend(self.modules);
+        let turned_off: Vec<&'static str> =
+            self.turned_off.iter().map(|module| module.manifest().name()).collect();
         let mut modules = if self.turned_off.is_empty() {
             // Không qua bộ chọn: test của một module thường thay module nó cần bằng bản giả
             // (`provide`), nên `Manifest::depends_on` không có module thật để trỏ tới.
@@ -386,6 +388,7 @@ impl<'a> TestAppBuilder<'a> {
             openapi: api.openapi,
             contract,
             modules,
+            turned_off,
             database,
             registry,
             dns,

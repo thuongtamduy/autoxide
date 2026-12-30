@@ -227,15 +227,69 @@ async fn module_tat_cung_duoc_xoa() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test).module_turned_off(Wallet).build().await.unwrap();
         let tenant = app.default_tenant();
-        // Chưa có bảng: không có dữ liệu, không lỗi.
-        app.erase_personal_data(&tenant, ADA).await.unwrap();
+        // Chưa có bảng: không có dữ liệu, không lỗi, và không tính là đã nhận.
+        let received = app.erase_personal_data(&tenant, ADA).await.unwrap();
+        assert!(!received.contains(&"testkit"), "{received:?}");
         // Một bản đang bật (cùng database) để lại bảng và dữ liệu.
         let running = TestApp::builder(test).module(Wallet).build().await.unwrap();
         fill(&running.default_tenant()).await;
         let data = app.export_personal_data(&tenant, ADA).await.unwrap();
         assert_eq!(data["testkit"], json!(["ada"]));
-        app.erase_personal_data(&tenant, ADA).await.unwrap();
+        let received = app.erase_personal_data(&tenant, ADA).await.unwrap();
+        assert!(received.contains(&"testkit"), "{received:?}");
         assert_eq!(count(&tenant).await, 2);
+    })
+    .await
+    .unwrap();
+}
+
+/// Một module nhận event xoá rồi hỏng: trả lỗi, hay panic.
+struct Broken {
+    name: &'static str,
+    panics: bool,
+}
+
+struct Fails {
+    panics: bool,
+}
+
+#[autoxide_kernel::async_trait]
+impl EventHandler for Fails {
+    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
+        assert!(!self.panics, "handler panics");
+        // Chủ thể của event là người tự xoá: như server.
+        assert_eq!(event.actor.user_id, deleted_user(event));
+        Err(Error::internal("handler fails"))
+    }
+}
+
+impl Module for Broken {
+    fn manifest(&self) -> Manifest {
+        Manifest::new(self.name, "")
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        let handler = Arc::new(Fails { panics: self.panics });
+        context.subscribe(Subscription::new(USER_DELETED, handler))
+    }
+}
+
+/// Handler hỏng không bị che, và không chặn module đứng sau.
+#[tokio::test]
+async fn handler_hong_thi_loi_neu_ten_va_module_khac_van_xoa() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .module(Broken { name: "fails", panics: false })
+            .module(Broken { name: "panics", panics: true })
+            .module(Wallet)
+            .build()
+            .await
+            .unwrap();
+        let tenant = app.default_tenant();
+        fill(&tenant).await;
+        let error = app.erase_personal_data(&tenant, ADA).await.unwrap_err().to_string();
+        assert!(error.contains("`fails`") && error.contains("`panics`"), "{error}");
+        assert_eq!(app.export_personal_data(&tenant, ADA).await.unwrap()["testkit"], json!([]));
     })
     .await
     .unwrap();

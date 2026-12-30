@@ -4,9 +4,10 @@
 use std::collections::BTreeMap;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Delivered;
+use autoxide_kernel::event::{Actor, Delivered};
 use autoxide_kernel::privacy::{Subject, USER_DELETED};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::module::installed;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -25,9 +26,14 @@ impl TestApp {
     }
 
     /// Erases what the app's modules hold about the account `user_id` in `tenant`: hands `auth.user_deleted`
-    /// (`privacy::USER_DELETED`) to every module that receives it, as the server does after an account is deleted,
-    /// without recording it and without retries. No account module is needed, and no account is deleted. Returns the
-    /// modules that received it; an error names those that failed. A handler may record events or queue jobs: run
+    /// (`privacy::USER_DELETED`) to every module that receives it, as the server does after a person deletes their own
+    /// account (the event's actor is that account, so a handler that writes down who acted is caught). No account
+    /// module is needed, and no account is deleted. Returns the modules that received it (a turned-off module only
+    /// where its tables exist). When a handler fails or panics, the others still run and the result is an error whose
+    /// `Display` names the modules that failed.
+    ///
+    /// Only this one event, once, without recording it or retrying: a server may also record
+    /// `auth.access_revoked`. A handler may record events or queue jobs: run
     /// [`deliver_events`](Self::deliver_events) and [`run_jobs`](Self::run_jobs) for those.
     pub async fn erase_personal_data(
         &self,
@@ -43,8 +49,17 @@ impl TestApp {
             USER_DELETED,
             json!({"before": {"id": user_id}}),
         )
-        .subject(Some(format!("auth.user:{user_id}")));
-        dispatcher.hand_over(&event).await
+        .subject(Some(format!("auth.user:{user_id}")))
+        // Người tự xoá tài khoản là chủ thể của event: ca khó nhất cho một handler ghi lại "ai làm".
+        .actor(Actor::user(user_id));
+        let mut received = Vec::new();
+        for module in dispatcher.hand_over(&event).await? {
+            // Module tắt chưa từng có bảng: lượt giao không gọi handler của nó, nên không tính là đã nhận.
+            if !self.turned_off.contains(&module) || installed(module, tenant).await? {
+                received.push(module);
+            }
+        }
+        Ok(received)
     }
 
     /// What the app's modules hold about a person without an account in `tenant`, by module name: every

@@ -101,6 +101,8 @@ pub struct TestApp {
     contract: Value,
     // Giữ module sống cùng app: chúng sở hữu service của mình.
     pub(crate) modules: Modules,
+    /// Names of the modules added with [`TestAppBuilder::module_turned_off`].
+    turned_off: Vec<&'static str>,
     database: Database,
     registry: DatabaseRegistry,
     dns: FakeDns,
