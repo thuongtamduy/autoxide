@@ -129,16 +129,14 @@ pub(super) struct Stored {
 }
 
 /// Request `id` as `principal` may read it: `None` when they may not see it ([`may_see`]); `details` only when they
-/// may read them ([`show_details`]), with the names of the records in them `principal` may see. `latest`: read what
-/// was just committed (right after a decision).
+/// may read them ([`show_details`]), with the names of the records in them `principal` may see.
 pub(super) async fn view_for(
     state: &ApprovalsState,
     tenant: &TenantContext,
     principal: &Principal,
     id: Uuid,
-    latest: bool,
 ) -> Result<Option<ApprovalView>, Error> {
-    let Stored { mut approval, requester } = find(tenant, id, latest).await?;
+    let Stored { mut approval, requester } = find(tenant, id, false).await?;
     if !may_see(principal, &approval) {
         return Ok(None);
     }
@@ -160,6 +158,16 @@ pub(super) async fn find_view_latest(
 
 /// Request `id`; `latest`: through the write connection, for a decision or what was just written. No such request: 404.
 pub(super) async fn find(tenant: &TenantContext, id: Uuid, latest: bool) -> Result<Stored, Error> {
+    let database = tenant.database();
+    find_on(if latest { database.write() } else { database.read() }, tenant, id).await
+}
+
+/// [`find`] on `connection`: the transaction that just changed the request.
+pub(super) async fn find_on<C: ConnectionTrait>(
+    connection: &C,
+    tenant: &TenantContext,
+    id: Uuid,
+) -> Result<Stored, Error> {
     let select = SqlQuery::select()
         .columns(DETAILED)
         .column("requester")
@@ -167,12 +175,7 @@ pub(super) async fn find(tenant: &TenantContext, id: Uuid, latest: bool) -> Resu
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .and_where(Expr::col(Alias::new("id")).eq(id))
         .to_owned();
-    let row = if latest {
-        tenant.database().write().query_one(&select).await?
-    } else {
-        tenant.database().read().query_one(&select).await?
-    };
-    let row = row.ok_or_else(|| not_found(id))?;
+    let row = connection.query_one(&select).await?.ok_or_else(|| not_found(id))?;
     Ok(Stored { approval: view(&row)?, requester: row.try_get("", "requester")? })
 }
 

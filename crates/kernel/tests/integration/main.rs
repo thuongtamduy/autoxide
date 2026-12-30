@@ -17,6 +17,7 @@ mod approvals_keyless;
 mod approvals_labels;
 mod approvals_latest;
 mod approvals_matrix;
+mod approvals_outage;
 mod approvals_over_mcp;
 mod approvals_over_mcp_edges;
 mod approvals_people;

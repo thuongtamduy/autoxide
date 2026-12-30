@@ -158,21 +158,28 @@ pub(super) async fn waiting_for(
         .select_from(row)
         .map_err(Error::internal)?
         .to_owned();
-    match tenant.database().write().execute(&insert).await {
-        Ok(written) if written.rows_affected() == 0 => return Ok(None),
-        Ok(_) => tracing::info!(approval_id = %id, "command waits for approval"),
+    // Yêu cầu và job dọn nội dung của nó (một job chờ mỗi khách) cùng transaction: ghi được yêu cầu mà không xếp được job thì lần
+    // gửi lại chỉ thấy yêu cầu đang chờ, không xếp nữa, và nội dung lệnh nằm lại quá hạn lưu.
+    let transaction = tenant.database().begin_write().await?;
+    match transaction.execute(&insert).await {
+        Ok(written) if written.rows_affected() == 0 => {
+            transaction.rollback().await?;
+            return Ok(None);
+        }
+        Ok(_) => {}
         // Hai request song song cùng lệnh: chỉ mục duy nhất (một dòng `pending` cho mỗi lệnh và credential, kể cả khi không có
         // credential: chỉ mục riêng cho nhánh NULL, xem migration m0003) để một bên thắng; bên thua đọc lại.
         Err(error)
             if matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_))) =>
         {
+            transaction.rollback().await?;
             return pending_of(tenant, principal, asked.hash).await;
         }
         Err(error) => return Err(error.into()),
     }
-    // Hạn lưu của `details`: job dọn của khách (một job chờ mỗi khách).
-    let write = crate::db::Raw::of(tenant.database().write());
-    personal::queue_cleanup(&write, tenant).await?;
+    personal::queue_cleanup(&crate::db::Raw::of(&transaction), tenant).await?;
+    transaction.commit().await?;
+    tracing::info!(approval_id = %id, "command waits for approval");
     Ok(Some(id))
 }
 
@@ -290,28 +297,23 @@ fn recent(
         .to_owned()
 }
 
-/// An approval that was just used.
-pub(super) struct Used {
-    /// The agent as it asked ([`requester_snapshot`]); empty for an older request.
-    pub requester: String,
-    pub approval: CommandApproval,
-    pub approver: Principal,
-}
-
-/// Uses approval `id` for the command with hash `hash` of `user_id` through `credential`: once, within the
+/// Uses approval `id` for the command with hash `hash` that `principal` sends: once, within the
 /// deadline, and only while the person who approved it could still approve it ([`approver_still_decides`]; 409
-/// `kernel.approval_approver_revoked` otherwise, and the approval expires for good). The agent's reach kept when it asked
-/// (`requester`, empty for an older request) and who approved it, when it could be used (a conditional update: of two
-/// simultaneous sends only one gets through).
+/// `kernel.approval_approver_revoked` otherwise, and the approval expires for good). Who the command runs as
+/// ([`within_approved`]), when the approval could be used (a conditional update: of two simultaneous sends only one gets
+/// through). An error leaves the approval as it was, except that one.
+//
+// Ghi `used` là việc CUỐI: mọi thứ còn có thể hỏng (hỏi quyền người duyệt, đọc cây tổ chức) nằm trước nó. Đánh dấu rồi mới hỏng
+// thì lượt duyệt mất mà lệnh chưa chạy, người duyệt phải duyệt lại.
 pub(super) async fn consume(
     tenant: &TenantContext,
     id: Uuid,
-    user_id: Uuid,
-    credential: Option<Uuid>,
+    principal: Principal,
     hash: &str,
     authenticator: Option<&dyn crate::access::Authenticator>,
     catalog: Option<&crate::access::PermissionCatalog>,
-) -> Result<Option<Used>, Error> {
+) -> Result<Option<Principal>, Error> {
+    let (user_id, credential) = (principal.user_id(), principal.credential_id());
     // Chỉ đúng credential đã xin (API key / grant OAuth): key agent khác của cùng người không dùng được bản đã duyệt.
     let usable = || {
         same_command(user_id, credential, hash)
@@ -363,6 +365,10 @@ pub(super) async fn consume(
              `Autoxide-Approval` (over MCP: call the tool again), and someone who may approve it now decides.",
         ));
     };
+    let approval = CommandApproval { id, approved_by, requested_at: request.created_at };
+    let requester = requester.unwrap_or_default();
+    let bounded =
+        within_approved(tenant, principal, &requester, approver, approval, catalog).await?;
     let update = SqlQuery::update()
         .table(Alias::new(TABLE))
         .value(Alias::new("status"), "used")
@@ -371,6 +377,5 @@ pub(super) async fn consume(
     if tenant.database().write().execute(&update).await?.rows_affected() != 1 {
         return Ok(None);
     }
-    let approval = CommandApproval { id, approved_by, requested_at: request.created_at };
-    Ok(Some(Used { requester: requester.unwrap_or_default(), approval, approver }))
+    Ok(Some(bounded))
 }
