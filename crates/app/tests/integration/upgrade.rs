@@ -26,6 +26,10 @@ use autoxide_testkit::TestDatabase;
 // Kịch bản chỉ chạy từ bản phát hành ngay trước (ma trận nâng cấp của CI).
 mod matrix;
 mod mfa;
+// Gọi API của hai bản.
+mod client;
+// Chạy lệnh và máy chủ của hai bản.
+mod programs;
 // Bảng sót lại của module đã bỏ, module có dữ liệu mà không được chọn.
 mod modules;
 // Tài khoản, nhóm, token SCIM bản cũ còn có.
@@ -37,10 +41,14 @@ mod moved_tenants;
 // Token bản cũ cấp còn dùng được sau khi nâng (ngay, hay sau một lần refresh, tuỳ bản cũ).
 mod tokens;
 use autoxide_kernel::config::DatabaseBackend;
+use client::{Answer, Api, Body};
 use mfa::{assert_mfa_enrollment_required, old_requires_admin_mfa};
 use modules::{
     RETIRED, assert_leftovers_untouched, assert_unselected_module_blocks, current_modules, execute,
     leftover_tables, with_modules,
+};
+use programs::{
+    OldServer, Server, WorkDir, current, environment, free_port, old_release, parse_version, text,
 };
 use serde_json::{Value, json};
 use tokens::{assert_old_release_keeps_session, tokens_after_upgrade};
@@ -52,128 +60,6 @@ const PASSWORD: &str = "correct horse battery staple";
 const TOKEN_SECRET: &str = "upgrade-test-upgrade-test-upgrade-test-upgrade-test-";
 /// Nội dung file mẫu của module `files`: vài byte nhị phân (không phải UTF-8), để so từng byte sau khi nâng.
 const CONTENT: &[u8] = b"\x89autoxide upgrade sample\x00\xff\r\n";
-
-/// Thư mục làm việc của một lần chạy: cả hai bản chạy với thư mục này làm thư mục hiện tại nên thấy cùng `data/`.
-struct WorkDir(PathBuf);
-
-impl WorkDir {
-    fn new() -> Self {
-        let path = std::env::temp_dir().join(format!("autoxide-upgrade-{}", uuid::Uuid::now_v7()));
-        std::fs::create_dir_all(path.join("data")).unwrap();
-        WorkDir(path)
-    }
-
-    fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for WorkDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-/// Tiến trình `serve` của một bản; bị dừng khi ra khỏi phạm vi (cả lúc test hỏng giữa chừng).
-struct Server(Child);
-
-impl Drop for Server {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-/// `serve` của bản cũ, log ghi ra file để in khi test hỏng.
-struct OldServer {
-    server: Server,
-    log: PathBuf,
-}
-
-impl OldServer {
-    fn start(binary: &Path, directory: &Path, environment: &[(String, String)]) -> Self {
-        let log = directory.join(format!("old-serve-{}.log", uuid::Uuid::now_v7()));
-        let output = std::fs::File::create(&log).unwrap();
-        let child = Command::new(binary)
-            .arg("serve")
-            .current_dir(directory)
-            .env_clear()
-            .envs(environment.iter().map(|(key, value)| (key.as_str(), value.as_str())))
-            .stdin(Stdio::null())
-            .stdout(output.try_clone().unwrap())
-            .stderr(output)
-            .spawn()
-            .unwrap();
-        OldServer { server: Server(child), log }
-    }
-
-    fn logs(&self) -> String {
-        std::fs::read_to_string(&self.log).unwrap_or_default()
-    }
-
-    /// Dừng êm (SIGTERM) như khi triển khai bản mới: tiến trình phải tự thoát với mã 0 trong 30 giây.
-    async fn stop(mut self) {
-        // `Child::kill` chỉ gửi SIGKILL, còn gọi thẳng `kill(2)` thì cần `unsafe`: dùng lệnh `kill`.
-        let pid = self.server.0.id().to_string();
-        assert!(Command::new("kill").args(["-TERM", &pid]).status().unwrap().success());
-        let started = Instant::now();
-        let status = loop {
-            if let Some(status) = self.server.0.try_wait().unwrap() {
-                break status;
-            }
-            assert!(
-                started.elapsed() < Duration::from_secs(30),
-                "the old release did not stop:\n{}",
-                self.logs()
-            );
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        };
-        assert_eq!(status.code(), Some(0), "{}", self.logs());
-    }
-}
-
-/// Cấu hình chung của hai bản: cùng database, cùng khoá ký access token (token cũ phải còn
-/// dùng được). Không đặt `AUTOXIDE_MODULES`: module mẫu đều thuộc `official` ở cả hai bản.
-fn environment(database_url: &str, port: u16) -> Vec<(String, String)> {
-    [
-        ("DATABASE_URL", database_url.to_owned()),
-        ("AUTOXIDE_AUTH_TOKEN_SECRET", TOKEN_SECRET.to_owned()),
-        ("AUTOXIDE_HTTP_ADDRESS", format!("127.0.0.1:{port}")),
-        ("AUTOXIDE_LOG_FORMAT", "json".to_owned()),
-    ]
-    .into_iter()
-    .map(|(name, value)| (name.to_owned(), value))
-    .collect()
-}
-
-/// Port trống, không cấp lại port đã cấp cho test khác trong chương trình này. Port chỉ được giữ lúc hỏi, nên hệ điều
-/// hành có thể đưa cùng một số cho hai test chạy song song: máy chủ thứ hai không nghe được, còn test của nó nói chuyện
-/// với máy chủ của test kia (cùng email và mật khẩu quản trị), rồi hai bên ghi đè TOTP của nhau.
-fn free_port() -> u16 {
-    static GIVEN: Mutex<BTreeSet<u16>> = Mutex::new(BTreeSet::new());
-    loop {
-        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-        if GIVEN.lock().unwrap().insert(port) {
-            return port;
-        }
-    }
-}
-
-// Hệ điều hành chọn trong vài nghìn port: 500 lần hỏi mà không nhớ port đã cấp thì gần như chắc chắn có số trùng.
-#[test]
-fn port_cap_cho_cac_test_khong_trung() {
-    let ports: BTreeSet<u16> = (0..500).map(|_| free_port()).collect();
-    assert_eq!(ports.len(), 500);
-}
-
-fn text(output: &Output) -> String {
-    format!(
-        "status {:?}\nstdout:\n{}\nstderr:\n{}",
-        output.status.code(),
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    )
-}
 
 /// Số dòng của `table` trong database `url`; `None` khi bảng không có (module chưa có ở bản cũ).
 async fn rows(url: &str, table: &str) -> Option<i64> {
@@ -190,231 +76,6 @@ async fn rows(url: &str, table: &str) -> Option<i64> {
     };
     connection.close().await.unwrap();
     count
-}
-
-/// Chạy một lệnh của bản cũ trong `directory`, chỉ với các biến `environment`; `input` đi vào stdin.
-fn old_release(
-    binary: &Path,
-    directory: &Path,
-    environment: &[(String, String)],
-    arguments: &[&str],
-    input: Option<&str>,
-) -> Output {
-    use std::io::Write;
-
-    let mut child = Command::new(binary)
-        .args(arguments)
-        .current_dir(directory)
-        .env_clear()
-        .envs(environment.iter().map(|(key, value)| (key.as_str(), value.as_str())))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stdin = child.stdin.take().unwrap();
-    if let Some(input) = input {
-        stdin.write_all(input.as_bytes()).unwrap();
-    }
-    drop(stdin);
-    child.wait_with_output().unwrap()
-}
-
-/// Chạy binary hiện tại trong `directory`, chỉ với các biến `environment`.
-fn current(directory: &Path, environment: &[(String, String)], arguments: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_autoxide"))
-        .args(arguments)
-        .current_dir(directory)
-        .env_clear()
-        .envs(environment.iter().map(|(key, value)| (key.as_str(), value.as_str())))
-        // `doctor` của bản này không hỏi GitHub trong test.
-        .env("AUTOXIDE_UPDATE_CHECK", "false")
-        .output()
-        .unwrap()
-}
-
-/// Phiên bản `(major, minor, patch)` từ dòng `autoxide 0.13.0`.
-fn parse_version(line: &str) -> (u64, u64, u64) {
-    let number = line.split_whitespace().last().unwrap_or_default();
-    let parts: Vec<u64> = number.split('.').filter_map(|part| part.parse().ok()).collect();
-    match parts.as_slice() {
-        [major, minor, patch, ..] => (*major, *minor, *patch),
-        _ => panic!("cannot read a version from `{line}`"),
-    }
-}
-
-/// Một request tới máy chủ đang chạy; thân trả về đọc thành JSON (rỗng: `null`).
-struct Api {
-    http: reqwest::Client,
-    base: String,
-    /// Secret TOTP của quản trị viên (bật ở bản cũ hay sau khi nâng, xem `mfa`) và bước 30 giây của mã
-    /// vừa dùng — máy chủ không nhận lại mã của bước đã dùng.
-    totp: Mutex<Option<(String, u64)>>,
-}
-
-struct Answer {
-    status: u16,
-    etag: Option<String>,
-    body: Value,
-}
-
-enum Body {
-    Json(Value),
-    Bytes(&'static str, Vec<u8>),
-}
-
-impl Api {
-    fn new(port: u16) -> Self {
-        // Mọi kết nối TLS của chương trình dùng một provider rustls (`aws-lc-rs`, `kernel::tls`).
-        autoxide_kernel::unstable::tls::install_crypto_provider();
-        Api {
-            http: reqwest::Client::new(),
-            base: format!("http://127.0.0.1:{port}"),
-            totp: Mutex::new(None),
-        }
-    }
-
-    async fn call(
-        &self,
-        method: &str,
-        path: &str,
-        token: Option<&str>,
-        headers: &[(&str, &str)],
-        body: Option<Body>,
-    ) -> Answer {
-        let method = reqwest::Method::from_bytes(method.as_bytes()).unwrap();
-        // POST cần quyền bắt buộc `Idempotency-Key` từ bản này; bản cũ bỏ qua header lạ. Mỗi lượt gọi một khoá
-        // mới — bài này không gọi lại cùng một lệnh. Test tự đặt khoá qua `headers` thì dùng khoá đó.
-        let sets_key = headers.iter().any(|(name, _)| name.eq_ignore_ascii_case("idempotency-key"));
-        let new_key = (method == reqwest::Method::POST && !sets_key)
-            .then(|| uuid::Uuid::now_v7().to_string());
-        let mut request = self.http.request(method, format!("{}{path}", self.base));
-        if let Some(key) = &new_key {
-            request = request.header("idempotency-key", key.as_str());
-        }
-        if let Some(token) = token {
-            request = request.header("authorization", format!("Bearer {token}"));
-        }
-        for (name, value) in headers {
-            request = request.header(*name, *value);
-        }
-        match body {
-            Some(Body::Json(value)) => {
-                request = request
-                    .header("content-type", "application/json")
-                    .body(serde_json::to_vec(&value).unwrap());
-            }
-            Some(Body::Bytes(media, bytes)) => {
-                request = request.header("content-type", media).body(bytes);
-            }
-            None => {}
-        }
-        let response = request.send().await.unwrap();
-        let status = response.status().as_u16();
-        let etag =
-            response.headers().get("etag").and_then(|value| value.to_str().ok()).map(str::to_owned);
-        let bytes = response.bytes().await.unwrap();
-        let body =
-            if bytes.is_empty() { Value::Null } else { serde_json::from_slice(&bytes).unwrap() };
-        Answer { status, etag, body }
-    }
-
-    async fn get(&self, path: &str, token: &str) -> Answer {
-        self.call("GET", path, Some(token), &[], None).await
-    }
-
-    async fn post(&self, path: &str, token: Option<&str>, body: Value) -> Answer {
-        self.call("POST", path, token, &[], Some(Body::Json(body))).await
-    }
-
-    /// Chờ `/health/ready` trả 200 (máy chủ đã nghe và database đã sẵn sàng).
-    async fn wait_ready(&self, describe: impl Fn() -> String) {
-        let started = Instant::now();
-        loop {
-            if let Ok(response) = self.http.get(format!("{}/health/ready", self.base)).send().await
-                && response.status().as_u16() == 200
-            {
-                return;
-            }
-            assert!(
-                started.elapsed() < Duration::from_secs(60),
-                "server not ready:\n{}",
-                describe()
-            );
-            tokio::time::sleep(Duration::from_millis(250)).await;
-        }
-    }
-
-    async fn login(&self) -> (String, String) {
-        let login = self
-            .post("/api/v1/auth/login", None, json!({"email": EMAIL, "password": PASSWORD}))
-            .await;
-        // Sau khi bật TOTP: bước hai `POST /login/mfa`.
-        let login = if login.status == 202 {
-            let body = json!({"mfa_token": login.body["data"]["mfa_token"], "code": self.totp_code().await});
-            self.post("/api/v1/auth/login/mfa", None, body).await
-        } else {
-            login
-        };
-        assert_eq!(login.status, 200, "{}", login.body);
-        let data = &login.body["data"];
-        (
-            data["access_token"].as_str().unwrap().to_owned(),
-            data["refresh_token"].as_str().unwrap().to_owned(),
-        )
-    }
-
-    /// Tải `content` lên module `files`. Trả ID. Bản này: một đường chung — bắt đầu lượt, PUT nội dung tới đích được
-    /// cấp (link về chính máy chủ khi lưu trên ổ đĩa, không cần đăng nhập), hoàn tất. Bản cũ chưa có đường đó (bắt đầu
-    /// lượt trả 4xx) thì nhận nội dung thô ở `POST /api/v1/files?name=`.
-    async fn upload_file(&self, token: &str, name: &str, content: &[u8]) -> String {
-        let start = json!({"name": name, "content_type": "application/octet-stream", "size": content.len()});
-        let started = self.post("/api/v1/files/uploads", Some(token), start).await;
-        if started.status != 201 {
-            let created = self
-                .call(
-                    "POST",
-                    &format!("/api/v1/files?name={name}"),
-                    Some(token),
-                    &[],
-                    Some(Body::Bytes("application/octet-stream", content.to_vec())),
-                )
-                .await;
-            assert_eq!(created.status, 201, "upload {name}: {}", created.body);
-            return created.body["data"]["id"].as_str().unwrap().to_owned();
-        }
-        let id = started.body["data"]["id"].as_str().unwrap().to_owned();
-        let url = started.body["data"]["target"]["url"].as_str().unwrap();
-        let path = url.strip_prefix(&self.base).unwrap_or(url).to_owned();
-        let sent = self
-            .call(
-                "PUT",
-                &path,
-                None,
-                &[],
-                Some(Body::Bytes("application/octet-stream", content.to_vec())),
-            )
-            .await;
-        assert_eq!(sent.status, 200, "send {name}: {}", sent.body);
-        let done = self
-            .call("POST", &format!("/api/v1/files/uploads/{id}/complete"), Some(token), &[], None)
-            .await;
-        assert_eq!(done.status, 200, "complete {name}: {}", done.body);
-        id
-    }
-
-    /// Nội dung một file (`GET /api/v1/files/{id}/content`): trạng thái và các byte, không đọc thành JSON.
-    async fn download(&self, id: &str, token: &str) -> (u16, Vec<u8>) {
-        let response = self
-            .http
-            .get(format!("{}/api/v1/files/{id}/content", self.base))
-            .header("authorization", format!("Bearer {token}"))
-            .send()
-            .await
-            .unwrap();
-        let status = response.status().as_u16();
-        (status, response.bytes().await.unwrap().to_vec())
-    }
 }
 
 /// `old` là tập con của `new`: mọi trường bản cũ trả về, bản mới trả về y hệt (bản mới được thêm
