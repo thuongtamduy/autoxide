@@ -16,9 +16,11 @@ use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::mcp::Background;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse, all_tenants, tool};
+use sea_orm::{ConnAcquireErr, DbErr};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -36,6 +38,13 @@ const PROBE_ACT: Permission = ScopedPermission::new(ACT, "Act on what you reach.
 )]
 async fn act() -> String {
     "done".to_owned()
+}
+
+/// State of a work.
+#[derive(Debug, serde::Serialize, autoxide_kernel::http::Schema)]
+struct Work {
+    /// `running`, `done` or `cancelled`.
+    status: String,
 }
 
 /// Đếm số lần tool `probe.do` chạy thật.
@@ -56,7 +65,27 @@ impl Module for Probe {
                 Ok::<_, Error>(true)
             }
         });
-        context.tools(vec![run.requires(PROBE_ACT).requires_approval_over_mcp()])
+        let state = |name| {
+            Tool::new(name, "State.", |_: TenantContext, _: Principal, _: NoInput| async {
+                Ok::<_, Error>(Work { status: "running".to_owned() })
+            })
+            .requires(PROBE_ACT)
+        };
+        let background = Background::new("state", "status", |_| Some(json!({})))
+            .working(&["running"])
+            .completed(&["done"])
+            .cancelled(&["cancelled"])
+            .cancel_with("stop");
+        // Lệnh huỷ không lấy được kết nối nào.
+        let stop = Tool::new("stop", "Stop.", |_: TenantContext, _: Principal, _: NoInput| async {
+            Err::<bool, _>(Error::from(DbErr::ConnectionAcquire(ConnAcquireErr::Timeout)))
+        });
+        context.tools(vec![
+            run.requires(PROBE_ACT).requires_approval_over_mcp(),
+            state("start").runs_in_background(background),
+            state("state").read_only(),
+            stop.requires(PROBE_ACT),
+        ])
     }
 }
 
@@ -241,6 +270,23 @@ async fn het_ket_noi_thi_bao_ban_va_duyet_lai_duoc() {
         assert_eq!(status(&app, &id).await, "pending");
         approve(&app, &id).await;
         assert_eq!(status(&app, &id).await, "approved");
+    })
+    .await
+    .unwrap();
+}
+
+// `tasks/cancel` mà lệnh huỷ hết hạn chờ kết nối: client nhận lỗi nói database bận, không phải lời xác nhận đã huỷ.
+#[tokio::test]
+async fn huy_viec_nen_luc_database_ban_khong_bao_da_huy() {
+    TestDatabase::run(async |test| {
+        let app = app(test, Arc::default()).await;
+        let tasks = json!({"extensions": {"io.modelcontextprotocol/tasks": {}}});
+        let client = app.mcp("boss").await.unwrap().with_client_capabilities(tasks);
+        let start = json!({"name": "probe.start", "arguments": {}});
+        let started = client.request("tools/call", start).await.unwrap();
+        let cancel = json!({"taskId": started["taskId"]});
+        let refused = client.request("tasks/cancel", cancel).await.unwrap_err();
+        assert!(refused.to_string().contains("The database is busy"), "{refused}");
     })
     .await
     .unwrap();
