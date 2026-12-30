@@ -51,13 +51,18 @@ impl Migration for Tables {
     }
 }
 
-/// Ở khách `leaky` thì xoá dòng xong mới báo lỗi, như module `files` khi nơi lưu không trả lời.
-/// Xoá vĩnh viễn, trừ ở khách `stuck` thì lần nào cũng hỏng (nơi lưu file của khách đó không trả lời), và trừ lần gọi có
-/// một dòng `broken`: cả lần gọi hỏng, không dòng nào được xoá.
+/// Xoá vĩnh viễn, trừ các khách và các dòng sau:
+/// - khách `stuck`: lần nào cũng hỏng (nơi lưu file của khách đó không trả lời);
+/// - khách `leaky`: xoá dòng xong mới báo lỗi, như một module xoá dòng trước, nội dung sau;
+/// - khách `panicking`, khách `hung`: ghi dở rồi panic, hay không bao giờ trả lời;
+/// - lần gọi có một dòng `broken` hỏng cả lần, có một dòng `hanging` thì không bao giờ trả lời; không dòng nào được xoá.
 #[derive(Clone, Default)]
 struct Bins {
     refused: Arc<AtomicUsize>,
     broken: Arc<HashSet<Uuid>>,
+    hanging: Arc<HashSet<Uuid>>,
+    /// Hạn một lần gọi; `None`: hạn thật của kernel.
+    call_limit: Option<std::time::Duration>,
     /// Mọi dòng từng được đưa cho module.
     offered: Arc<Mutex<HashSet<Uuid>>>,
 }
@@ -89,6 +94,13 @@ impl Purge for Bins {
             .filter(Paper::DELETED_AT.lt(Some(trashed_before)))
             .exec()
             .await?;
+        // Transaction còn mở, dòng đã xoá trong đó: bị cắt ở đây thì không dòng nào được mất.
+        if tenant.slug() == "panicking" {
+            panic!("the module has a bug");
+        }
+        if tenant.slug() == "hung" || ids.iter().any(|id| self.hanging.contains(id)) {
+            std::future::pending::<()>().await;
+        }
         write.commit().await?;
         if tenant.slug() == "leaky" {
             self.refused.fetch_add(1, Ordering::SeqCst);
@@ -107,7 +119,10 @@ impl Module for Bins {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        let trash = context.kernel::<Trash>()?;
+        let mut trash = context.kernel::<Trash>()?;
+        if let Some(limit) = self.call_limit {
+            trash = trash.with_call_limit(limit);
+        }
         context.job(trash.purge_job::<Paper>(PURGE, REASON, Arc::new(self.clone())))
     }
 }
@@ -266,6 +281,70 @@ async fn dong_trung_id_giua_hai_khach_o_ranh_gioi_lo_khong_bi_bo() {
         for slug in ["two", "three", "four"] {
             assert_eq!(left(&app, slug).await, Vec::<u128>::new(), "{slug}");
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Code dọn của module panic ở một khách: chỉ là lần dọn hỏng của khách đó, khách đứng sau vẫn được dọn trong cùng lượt.
+#[tokio::test]
+async fn module_panic_o_mot_khach_khong_dung_ca_luot() {
+    TestDatabase::run(async |test| {
+        let app = app_with(test, &Bins::default(), &["panicking", "small"]).await;
+        throw_away(&app.tenant("panicking").await.unwrap(), 1, 600).await;
+        throw_away(&app.tenant("small").await.unwrap(), 50_000, 2).await;
+        app.run_jobs().await.unwrap();
+        assert_eq!(left(&app, "small").await, Vec::<u128>::new());
+        assert_eq!(left(&app, "panicking").await.len(), 600);
+    })
+    .await
+    .unwrap();
+}
+
+/// Một lượt dọn, với chốt để test đỏ chứ không treo khi lần gọi không bao giờ trả lời lại giữ cả lượt.
+async fn run_jobs_that_may_hang(app: &TestApp) {
+    let run = tokio::time::timeout(std::time::Duration::from_secs(60), app.run_jobs());
+    run.await.expect("a call that never answers holds the run").unwrap();
+}
+
+/// Code dọn của module không trả lời ở một khách: bị cắt, transaction dở không để lại gì, khách đứng sau vẫn được dọn trong
+/// cùng lượt.
+#[tokio::test]
+async fn module_treo_o_mot_khach_khong_dung_ca_luot() {
+    TestDatabase::run(async |test| {
+        let limit = Some(std::time::Duration::from_secs(2));
+        let bins = Bins { call_limit: limit, ..Bins::default() };
+        let app = app_with(test, &bins, &["hung", "small"]).await;
+        throw_away(&app.tenant("hung").await.unwrap(), 1, 600).await;
+        throw_away(&app.tenant("small").await.unwrap(), 50_000, 2).await;
+        run_jobs_that_may_hang(&app).await;
+        assert_eq!(left(&app, "small").await, Vec::<u128>::new());
+        assert_eq!(left(&app, "hung").await.len(), 600);
+    })
+    .await
+    .unwrap();
+}
+
+/// Một dòng làm module treo không giữ mãi dòng đứng trước hay đứng sau nó. Dòng nào được chọn làm chỗ bắt đầu là ngẫu nhiên,
+/// nên số lượt không cố định.
+#[tokio::test]
+async fn dong_lam_module_treo_khong_giu_dong_khac() {
+    TestDatabase::run(async |test| {
+        let bins = Bins {
+            call_limit: Some(std::time::Duration::from_millis(500)),
+            hanging: Arc::new([Uuid::from_u128(2)].into()),
+            ..Bins::default()
+        };
+        let app = app_with(test, &bins, &["mixed"]).await;
+        throw_away(&app.tenant("mixed").await.unwrap(), 1, 3).await;
+        for _ in 0..100 {
+            run_jobs_that_may_hang(&app).await;
+            if left(&app, "mixed").await == [2] {
+                break;
+            }
+            app.clock().advance(Duration::from_days(1));
+        }
+        assert_eq!(left(&app, "mixed").await, [2]);
     })
     .await
     .unwrap();
