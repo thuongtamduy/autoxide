@@ -51,7 +51,8 @@ Under `/api/v1/auth`: `GET /permissions`, `GET /roles[/{id}]` (`auth.roles.read`
   `organizations.move_widens_access`).
 - Turning a role's `requires_mfa` on or off needs being able to give that role at the root unit (403
   `auth.role_beyond_you`): on takes its permissions from holders without MFA, off gives them back. For `admin`, on also
-  needs one active administrator with MFA (409 `auth.admin_needs_second_factor`).
+  needs one active administrator with MFA whose `admin` membership has no conditions (409
+  `auth.admin_needs_second_factor`).
 
 **A key bound to a unit** (`org_id`) reaches only accounts that have a role and hold all their roles in that unit or below it:
 

@@ -182,7 +182,7 @@ async fn duyet_xet_lai_nguoi_duyet_duoi_khoa() {
     use crate::session::LoginOutcome;
     use crate::user::entity::UserRow;
     TestDatabase::run(async |test| {
-        let Setup { services, tenant, boss, key, .. } = setup(test).await;
+        let Setup { app, services, tenant, boss, key, .. } = setup(test).await;
         let id: uuid::Uuid = key["id"].as_str().unwrap().parse().unwrap();
         let read = tenant.db().read_latest();
         let user =
@@ -215,7 +215,9 @@ async fn duyet_xet_lai_nguoi_duyet_duoi_khoa() {
             .in_tenant(home)
             .with_session(uuid::Uuid::now_v7())
             .operating(tenant.id());
-        approve(&operator).await.unwrap();
+        // Câu trả lời đọc bản vừa commit: trên bản sao trễ key vẫn đang chờ.
+        test.freeze_reads(app.database()).await.unwrap();
+        assert_eq!(approve(&operator).await.unwrap().status, "active");
         let row = read.find::<KeyRow>().filter(KeyRow::ID.eq(id)).one().await.unwrap().unwrap();
         assert_eq!((row.status.as_str(), row.approved_by), ("active", Some(staff)));
         assert!(row.approved_at.is_some());
