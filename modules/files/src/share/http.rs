@@ -121,7 +121,8 @@ impl From<ShareLinkRow> for ShareLinkResponse {
 /// it is revoked; moving the file to the trash or a virus found in it revokes its links too. A permanent link
 /// (`permanent: true`, no `expires_at`) also needs `files.share_permanent`; without `max_downloads` its downloads
 /// are not counted. The answer holds the link (`url`) once: keep it. Only files cleared by the virus scan can be
-/// shared. Creating and revoking, and every counted download, are recorded in the audit log.
+/// shared. An image is sent without its metadata, which may tell where it was taken; one it cannot be removed from
+/// cannot be shared. Creating and revoking, and every counted download, are recorded in the audit log.
 #[endpoint(
     post,
     path = "/{id}/share-links",
@@ -134,7 +135,7 @@ impl From<ShareLinkRow> for ShareLinkResponse {
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.share`, `files.upload`, or `files.share_permanent` for a permanent link; code `permission_denied`.", body = Problem),
         (status = 404, description = "No file with this id that you may see; code `files.file_not_found`.", body = Problem),
-        (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is hidden with a record it is attached to: `files.file_withheld`.", body = Problem),
+        (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is hidden with a record it is attached to: `files.file_withheld`; or it is an image whose metadata cannot be removed: `files.location_not_removable`.", body = Problem),
         (status = 422, description = "`expires_at` is missing, in the past or too far away (or given with `permanent`), or `max_downloads` is out of range; see `errors` (all problems at once).", body = Problem),
     )
 )]
@@ -222,7 +223,8 @@ async fn revoke_share_link(
 /// Download a shared file.
 ///
 /// No sign-in: the link is the permission. Answers like `GET /api/v1/files/{id}/content` (`Range` too, unless the
-/// link limits its downloads). Each answer that sends content counts as one download and is recorded in the audit
+/// link limits its downloads), except that an image comes without its metadata (location, camera), with the size and
+/// `ETag` of that copy. Each answer that sends content counts as one download and is recorded in the audit
 /// log.
 #[endpoint(
     get,
@@ -235,7 +237,7 @@ async fn revoke_share_link(
         (status = 206, description = "The part asked for with `Range`, described by `Content-Range`.", body = Vec<u8>, content_type = "application/octet-stream"),
         (status = 403, description = "The tenant is read-only; code `tenant_read_only`.", body = Problem),
         (status = 404, description = "No such link; code `files.share_link_not_found`.", body = Problem),
-        (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`.", body = Problem),
+        (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is an image whose metadata cannot be removed: `files.location_not_removable`.", body = Problem),
         (status = 410, description = "The link no longer works: `files.share_link_revoked`, `files.share_link_expired` or `files.share_link_used_up`.", body = Problem),
         (status = 416, description = "The range is outside the content; code `files.range_not_satisfiable`.", body = Problem),
     )
@@ -311,7 +313,7 @@ pub(crate) fn tools(service: &Arc<FileService>) -> Vec<Tool> {
             "create_share_link",
             "Share a file with a public link (no sign-in needed to download) until `expires_at`, optionally for \
              at most `max_downloads` downloads; `permanent: true` (no `expires_at`) makes a link with no end date, \
-             which also needs `files.share_permanent`. The answer holds the `url` once. Needs `files.share` and \
+             which also needs `files.share_permanent`. Images are sent without their metadata (location, camera). The answer holds the `url` once. Needs `files.share` and \
              seeing the file (`files.upload` for your own, `files.manage` for anyone's); refused while the file is \
              hidden with a record it is attached to (`files.file_withheld`).",
             move |tenant: TenantContext, principal: Principal, input: CreateShareLinkInput| {

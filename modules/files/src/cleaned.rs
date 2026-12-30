@@ -1,0 +1,302 @@
+//! Bản sạch của ảnh: ảnh gốc bỏ mọi metadata (EXIF, XMP, IPTC, chú thích, dữ liệu nối sau ảnh), vì trong đó có nơi chụp. Mọi
+//! đường mà người chưa đăng nhập mở được phát bản này; bản gốc giữ nguyên cho người có quyền tải (`downloads.rs`).
+//!
+//! - Không giải nén, không mã hoá lại điểm ảnh: chất lượng không đổi. Hướng xoay và hồ sơ màu ICC được giữ.
+//! - Dựng lúc phát từ bản gốc ([`Plan`]: mảnh nào của bản gốc được giữ, byte nào thay), không lưu bản thứ hai: file công khai
+//!   từ trước cũng được bảo vệ, không tốn hạn mức, không có gì phải dọn. Lần phát đầu của mỗi ảnh ở mỗi tiến trình đọc qua
+//!   ảnh một lần; danh sách mảnh được nhớ lại ([`Plans`]).
+//! - Đầu vào là file của người lạ: chỉ giữ phần biết là cần (danh sách cho phép, không phải danh sách cấm); file hỏng, vượt
+//!   giới hạn, hay ảnh loại không hỗ trợ thì từ chối (`files.location_not_removable`), không bao giờ phát bản gốc thay.
+//! - Video, PDF, tài liệu văn phòng, bản vẽ (DWG, DXF, DjVu) đi nguyên: chúng cũng có thể mang vị trí, nhưng không thuộc việc
+//!   này.
+
+mod boxes;
+mod bytes;
+mod exif;
+mod gif;
+mod icon;
+mod jpeg;
+mod plan;
+mod png;
+mod reader;
+mod svg;
+mod tiff;
+mod webp;
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use autoxide_kernel::error::Error;
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use tokio::sync::OnceCell;
+use uuid::Uuid;
+
+pub(crate) use self::plan::Plan;
+pub(crate) use self::reader::Reader;
+use self::reader::{Step, Stop, refuse};
+use crate::entity::FileRow;
+use crate::service::FileService;
+
+/// Số byte tối đa đọc để dựng bản sạch của một ảnh (không tính phần nhảy qua): phải xong trong một request.
+const READ_MAX: u64 = 512 * 1024 * 1024;
+/// Phiên bản của cách làm sạch, nằm trong `ETag`: đổi byte phát ra thì tăng số này, để cache lấy bản mới.
+const VERSION: u32 = 1;
+/// Số ảnh được nhớ, và tổng bộ nhớ các bản mô tả của chúng.
+const REMEMBERED: usize = 1024;
+const REMEMBERED_WEIGHT: usize = 64 * 1024 * 1024;
+
+/// Cách xử lý một loại nội dung.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Treatment {
+    AsIs,
+    Image,
+    Svg,
+    /// Loại không cho biết nội dung (`application/octet-stream`, loại riêng): xem có phải ảnh không.
+    Look,
+}
+
+fn treatment(content_type: &str) -> Treatment {
+    match content_type {
+        "image/svg+xml" => Treatment::Svg,
+        // Bản vẽ và tài liệu quét đứng dưới `image/`: là tài liệu như PDF, không trình duyệt nào hiện như ảnh.
+        "image/vnd.dwg" | "image/vnd.dxf" | "image/vnd.djvu" => Treatment::AsIs,
+        kind if kind.starts_with("image/") => Treatment::Image,
+        kind if crate::sniff::is_text(kind)
+            || kind.starts_with("audio/")
+            || kind.starts_with("video/") =>
+        {
+            Treatment::AsIs
+        }
+        // Loại nhận bằng chữ ký thì lúc tải lên đã chắc nội dung đúng loại đó.
+        "application/octet-stream" => Treatment::Look,
+        kind if infer::is_mime_supported(kind) => Treatment::AsIs,
+        _ => Treatment::Look,
+    }
+}
+
+/// Nội dung loại `content_type` có thể mang nơi chụp: phát cho người chưa đăng nhập thì phải qua bản sạch.
+pub(crate) fn may_hold_location(content_type: &str) -> bool {
+    treatment(content_type) != Treatment::AsIs
+}
+
+/// `ETag` của bản sạch của `file`.
+pub(crate) fn etag(file: &FileRow) -> String {
+    format!("\"{}-c{VERSION}\"", file.sha256)
+}
+
+/// Định dạng ảnh nhận ra từ các byte đầu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Format {
+    Jpeg,
+    Png,
+    Webp,
+    Gif,
+    Tiff,
+    Heif,
+    Jxl,
+    /// Dòng mã JPEG XL trần: không có chỗ cho metadata.
+    BareJxl,
+    Jp2,
+    Bitmap,
+    Icon,
+}
+
+fn format(head: &[u8], image: bool) -> Option<Format> {
+    /// Nhãn của HEIC, HEIF, AVIF trong hộp `ftyp`.
+    const BRANDS: [&[u8; 4]; 14] = [
+        b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"hevm", b"hevs", b"mif1", b"mif2",
+        b"msf1", b"miaf", b"avif", b"avis",
+    ];
+    let at = |start: usize, text: &[u8]| head.get(start..start + text.len()) == Some(text);
+    Some(match head {
+        _ if at(0, b"\xFF\xD8\xFF") => Format::Jpeg,
+        _ if at(0, b"\x89PNG") => Format::Png,
+        _ if at(0, b"GIF8") => Format::Gif,
+        _ if at(8, b"WEBP") => Format::Webp,
+        _ if at(0, b"II*\0") || at(0, b"MM\0*") || at(0, b"II+\0") || at(0, b"MM\0+") => {
+            // Canon CR2: ảnh thô của máy ảnh.
+            if at(8, b"CR") { return None } else { Format::Tiff }
+        }
+        _ if at(0, b"\0\0\0\x0CJXL ") => Format::Jxl,
+        _ if at(0, b"\0\0\0\x0CjP  ") => Format::Jp2,
+        // Nhãn chính hay nhãn tương thích; đã khai là ảnh thì nhãn nào cũng vào đây.
+        _ if at(4, b"ftyp")
+            && (image
+                || head.get(8..).is_some_and(|brands| {
+                    brands.as_chunks::<4>().0.iter().any(|brand| BRANDS.contains(&brand))
+                })) =>
+        {
+            Format::Heif
+        }
+        // Chữ ký ngắn: chỉ tin khi file đã khai là ảnh.
+        _ if image && at(0, b"\xFF\x0A") => Format::BareJxl,
+        _ if image && at(0, b"BM") => Format::Bitmap,
+        _ if image && (at(0, b"\0\0\x01\0") || at(0, b"\0\0\x02\0")) => Format::Icon,
+        _ => return None,
+    })
+}
+
+/// Bản sạch của nội dung `reader` loại `content_type`; `None`: không phải ảnh, phát nguyên. `nested`: độ sâu ảnh nhúng trong
+/// SVG.
+async fn plan_of(reader: &mut Reader, content_type: &str, nested: usize) -> Step<Option<Plan>> {
+    let treatment = treatment(content_type);
+    match treatment {
+        Treatment::AsIs => return Ok(None),
+        Treatment::Svg => return svg::plan(reader, nested).await.map(Some),
+        Treatment::Image | Treatment::Look => {}
+    }
+    reader.seek(0).await?;
+    let head = reader.exact(reader.size().min(64)).await?;
+    let plan = match format(&head, treatment == Treatment::Image) {
+        Some(Format::Jpeg) => jpeg::plan(reader).await?,
+        Some(Format::Png) => png::plan(reader).await?,
+        Some(Format::Webp) => webp::plan(reader).await?,
+        Some(Format::Gif) => gif::plan(reader).await?,
+        Some(Format::Tiff) => tiff::plan(reader).await?,
+        Some(Format::Heif) => boxes::heif(reader).await?,
+        Some(Format::Jxl) => boxes::jxl(reader).await?,
+        Some(Format::Jp2) => boxes::jp2(reader).await?,
+        Some(Format::Bitmap) => icon::bitmap(reader).await?,
+        Some(Format::Icon) => icon::icon(reader).await?,
+        Some(Format::BareJxl) => {
+            let mut whole = Plan::default();
+            whole.keep(0..reader.size())?;
+            whole
+        }
+        None if treatment == Treatment::Look => return Ok(None),
+        None => return refuse("this image type is not supported"),
+    };
+    Ok(Some(plan))
+}
+
+/// Kết quả nhớ được của một ảnh: bản sạch, `None` (không phải ảnh), hay lý do không làm được.
+type Outcome = Result<Option<Arc<Plan>>, &'static str>;
+
+/// Bản sạch của các ảnh phát ra gần đây, trong bộ nhớ của tiến trình này. Nội dung một file không bao giờ đổi nên không phải
+/// xoá mục nào.
+#[derive(Debug, Default)]
+pub(crate) struct Plans(Mutex<Remembered>);
+
+type Cell = Arc<OnceCell<Outcome>>;
+
+#[derive(Debug, Default)]
+struct Remembered {
+    cells: HashMap<(TenantId, Uuid), Entry>,
+    clock: u64,
+    weight: usize,
+}
+
+#[derive(Debug, Default)]
+struct Entry {
+    /// `OnceCell`: nhiều request cùng hỏi một ảnh thì chỉ một request đọc ảnh.
+    cell: Cell,
+    used: u64,
+    weight: usize,
+}
+
+impl Remembered {
+    /// Bỏ ảnh lâu không dùng nhất.
+    fn drop_oldest(&mut self) {
+        let oldest = self.cells.iter().min_by_key(|(_, entry)| entry.used).map(|(key, _)| *key);
+        if let Some(entry) = oldest.and_then(|key| self.cells.remove(&key)) {
+            self.weight -= entry.weight;
+        }
+    }
+}
+
+impl Plans {
+    fn held(&self) -> std::sync::MutexGuard<'_, Remembered> {
+        // Khoá bị "nhiễm độc" (một thread panic khi giữ): dữ liệu bên trong vẫn đúng, chỉ là chỗ nhớ.
+        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn cell(&self, key: (TenantId, Uuid)) -> Cell {
+        let mut held = self.held();
+        held.clock += 1;
+        let clock = held.clock;
+        if !held.cells.contains_key(&key) && held.cells.len() >= REMEMBERED {
+            held.drop_oldest();
+        }
+        let entry = held.cells.entry(key).or_default();
+        entry.used = clock;
+        entry.cell.clone()
+    }
+
+    /// Ghi bộ nhớ mà ảnh `key` chiếm, bỏ ảnh cũ cho tới khi vừa.
+    fn weigh(&self, key: (TenantId, Uuid), weight: usize) {
+        let mut held = self.held();
+        let Some(entry) = held.cells.get_mut(&key) else { return };
+        let before = std::mem::replace(&mut entry.weight, weight);
+        held.weight = held.weight - before + weight;
+        while held.weight > REMEMBERED_WEIGHT {
+            held.drop_oldest();
+        }
+    }
+}
+
+impl FileService {
+    /// Bản sạch của `file`; `None`: file không phải ảnh, phát nguyên. Ảnh không làm sạch được: `files.location_not_removable`.
+    pub(crate) async fn cleaned(
+        &self,
+        tenant: &TenantContext,
+        file: &FileRow,
+    ) -> Result<Option<Arc<Plan>>, Error> {
+        if !may_hold_location(&file.content_type) {
+            return Ok(None);
+        }
+        let key = (tenant.id(), file.id);
+        let cell = self.plans.cell(key);
+        let outcome = cell.get_or_try_init(|| async {
+            let mut reader = self.reader(tenant, file)?.within(READ_MAX);
+            match plan_of(&mut reader, &file.content_type, 0).await {
+                Ok(plan) => {
+                    self.plans.weigh(key, plan.as_ref().map_or(0, Plan::weight));
+                    Ok(Ok(plan.map(Arc::new)))
+                }
+                Err(Stop::Refused(reason)) => Ok(Err(reason)),
+                // Lỗi nơi lưu không được nhớ: lần sau đọc lại.
+                Err(Stop::Failed(error)) => Err(error),
+            }
+        });
+        match outcome.await? {
+            Ok(plan) => Ok(plan.clone()),
+            Err(reason) => Err(not_removable(file, reason)),
+        }
+    }
+
+    /// SHA-256 (hex) của bản sạch `plan` của `file`.
+    pub(crate) async fn cleaned_sha256(
+        &self,
+        tenant: &TenantContext,
+        file: &FileRow,
+        plan: &Arc<Plan>,
+    ) -> Result<String, Error> {
+        if plan.is_whole(u64::try_from(file.size).map_err(Error::internal)?) {
+            return Ok(file.sha256.clone());
+        }
+        plan.sha256(self.reader(tenant, file)?).await
+    }
+
+    fn reader(&self, tenant: &TenantContext, file: &FileRow) -> Result<Reader, Error> {
+        let size = u64::try_from(file.size).map_err(Error::internal)?;
+        Ok(Reader::stored(self.store(tenant), file.storage_key(), size))
+    }
+}
+
+fn not_removable(file: &FileRow, reason: &'static str) -> Error {
+    Error::conflict(
+        "files.location_not_removable",
+        "Image `{id}` ({type}) cannot be given to people who are not signed in: where it was taken may be recorded \
+         in it, and that cannot be removed from this file ({reason}). Save it as JPEG, PNG, WebP or AVIF and upload \
+         that.",
+    )
+    .with_param("id", file.id)
+    .with_param("type", file.content_type.clone())
+    .with_param("reason", reason)
+}
+
+#[cfg(test)]
+mod door_tests;
+
+#[cfg(test)]
+mod tests;

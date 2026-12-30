@@ -3006,6 +3006,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   tên file có thể là dữ liệu cá nhân, bên nhận đọc file theo quyền của mình.
 - **Range chỉ một khoảng**; nhiều khoảng thì trả cả file (RFC 9110 cho phép), không `multipart/byteranges`, vì client
   thực tế chỉ xin một khoảng.
+- **Ảnh ra ngoài không mang nơi chụp** (`modules/files/src/cleaned.rs`). MẶC ĐỊNH, và là cách duy nhất: đường nào người
+  chưa đăng nhập mở được (địa chỉ công khai, link chia sẻ, link của `/download-url`) phát bản đã bỏ metadata; bản gốc giữ
+  nguyên, người có quyền tải nhận đúng từng byte (chủ dự án, 30/12/2026). Bản ghi chỉ mượn ảnh công khai cũng đọc bản sạch.
+  Dựng lúc phát, không lưu bản thứ hai, không giải nén điểm ảnh; danh sách phần được GIỮ, không phải phần bị cấm. Ảnh loại
+  không hỗ trợ hay hỏng thì từ chối (`files.location_not_removable`; đã công khai từ trước: 404). Không có công tắc.
+  Vì: ảnh công khai từ trước được bảo vệ ngay, không cần chuyển đổi, không tốn hạn mức, không thêm chỗ phải xoá theo người.
+  Tự viết bộ đọc khối (~1500 dòng) thay vì thêm thư viện: ở đây cần đọc dần theo vị trí ở nơi lưu, không nạp cả file, và chỉ
+  giữ phần biết là cần; crate `image` thì phải mã hoá lại điểm ảnh. Các crate gỡ metadata trên crates.io ngày 30/12/2026
+  (`img-parts`, `little_exif`, `exifkit`, `cybermeta`) còn ở 0.x, chưa xem mã.
+  Giới hạn: trên S3, ảnh còn metadata đi qua máy chủ thay vì thẳng từ bucket; video, PDF, tài liệu văn phòng, bản vẽ (DWG,
+  DXF, DjVu) phát nguyên dù có thể mang vị trí; GeoTIFF công khai mất toạ độ bản đồ; ảnh HDR (gain map) của JPEG và ảnh
+  động của điện thoại còn ảnh tĩnh thường; chứng cứ (`hold_evidence`) và `Attachments::open` của bản ghi được giao file là
+  bản gốc, module đưa nó cho người lạ thì tự chịu.
 - **Link tải xuống không qua máy chủ** (`/download-url`): S3 / R2 ký sẵn, ổ đĩa trả link token về máy chủ — một cách cho
   mọi nơi lưu.
   Giới hạn: không thu hồi được nên hạn ngắn `AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS` (300); link S3 không mang được

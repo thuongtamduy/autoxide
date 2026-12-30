@@ -99,7 +99,7 @@ curl -sS -X POST "$API/api/v1/files/uploads/$WRONG/complete" -H "Authorization: 
 `GET /api/v1/files/{id}/content` (own files with `files.upload`, anyone's with `files.manage`), as `attachment`. Only files the virus scanner cleared (or never scanned).
 
 - `Range: bytes=start-end` (one range; `bytes=100-`, `bytes=-100`) → `206` + `Content-Range`; outside → `416 files.range_not_satisfiable` with `Content-Range: bytes */<size>`. `If-Range: <etag>` gets the whole file if it changed. Several ranges → whole file.
-- `GET /api/v1/files/{id}/download-url`: an address valid a few minutes (`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`) without sign-in, for a browser, `<img>` or player. S3/R2: a signed bucket URL; disk: `GET /api/v1/files/{id}/download?token=…`. Both take `Range`. Cannot be revoked, only expire; on disk it also dies when the file is trashed or quarantined.
+- `GET /api/v1/files/{id}/download-url`: an address valid a few minutes (`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`) without sign-in, for a browser, `<img>` or player. S3/R2: a signed bucket URL; disk, and an image with metadata anywhere: `GET /api/v1/files/{id}/download?token=…`. Both take `Range`. Cannot be revoked, only expire; on disk it also dies when the file is trashed or quarantined.
 
 <!-- example: download-range -->
 ```bash
@@ -119,6 +119,15 @@ curl -sS "$API/api/v1/files/$FILE/download-url" -H "Authorization: Bearer $TOKEN
 curl -sS "$API$DOWNLOAD"
 # expect: 200
 ```
+
+## Photos do not tell where they were taken
+
+A photo often records its location, date and camera. Whatever someone can open without signing in — a public address, a share link, an address from `download-url` — sends an image **without its metadata** (EXIF, XMP, IPTC, comments, data appended to the picture). Always on, no setting; also for images made public before. Pixels are not re-encoded; rotation and colour profile stay. `Content-Length`, `ETag` and `Range` are those of the copy sent, so its SHA-256 is not the file's `sha256`.
+
+- The original stays as uploaded: `GET /api/v1/files/{id}/content` gives whoever may download the file the exact bytes.
+- Handled: JPEG, PNG, WebP, GIF, TIFF, HEIC, AVIF, JPEG XL, JPEG 2000, ICO, BMP, SVG (pictures embedded in it too).
+- Any other image type (camera raw, Photoshop…) and a damaged image: `409 files.location_not_removable` when you make it public, share it or ask for an address; one already public answers `404`. Save it as JPEG, PNG, WebP or AVIF.
+- **Not** handled: videos, PDF and office documents, web pages (HTML), drawings (DWG, DXF, DjVu). They are sent as uploaded and may hold a location: check before you publish one.
 
 ## Delete
 
@@ -172,6 +181,7 @@ Made in the background for downloadable JPEG, PNG, WebP and still GIF images, si
 | --- | --- | --- |
 | 403 | `files.upload_link_invalid`, `files.upload_link_expired` | Fresh addresses: `GET /api/v1/files/uploads/{id}/parts` |
 | 403 | `files.download_link_invalid`, `files.download_link_expired` | Fresh address: `GET /api/v1/files/{id}/download-url` |
+| 409 | `files.location_not_removable` | Save the image as JPEG, PNG, WebP or AVIF and upload that |
 | 409 | `files.file_withheld` | Wait until the record holding the file is shown again |
 | 409 | `files.file_kept` | Do not retry: a record needs the file; end that need first, in the module the message names |
 | 409 | `files.upload_incomplete` | Send the missing part(s), complete again |

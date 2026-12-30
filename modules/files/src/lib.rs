@@ -12,6 +12,7 @@ pub mod api;
 mod attachments;
 #[cfg(any(test, feature = "bench-seed"))]
 mod bench_seed;
+mod cleaned;
 mod cleanup;
 mod config;
 mod content;

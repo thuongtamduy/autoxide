@@ -116,7 +116,9 @@ pub trait Files: Send + Sync {
     /// holds that module's permissions, or from a public endpoint. At most two queries for the whole batch, whatever its
     /// size; at most 200 different ids, more is a validation error on field `ids`.
     ///
-    /// Anyone downloads the file, and its thumbnails, without signing in (`GET /api/v1/files/public/{token}`). The
+    /// Anyone downloads the file, and its thumbnails, without signing in (`GET /api/v1/files/public/{token}`). An image is
+    /// served without its metadata, which may tell where it was taken; one made public before the server did so, of a type
+    /// it cannot be removed from, answers `404` there although it is listed here. The
     /// address of a file depends only on the tenant and the file id: it stays the same when the file is made public
     /// again. Still ask again when you answer instead of storing it with the record: it changes with the server's public
     /// URL. Do not store the thumbnails either: they are made in the background, moments after the upload. Addresses
@@ -328,7 +330,8 @@ impl std::fmt::Display for RecordKey {
 /// A borrowed file stays its uploader's:
 ///
 /// - [`list`](Self::list) / [`open`](Self::open) give it while it is public: not once the uploader ends that, nor while a
-///   record keeps it hidden. Public again: they give it again.
+///   record keeps it hidden. Public again: they give it again. `open` gives what anyone downloads: an image comes without
+///   its metadata, and the size and SHA-256 in [`OpenedFile::info`] are those of that copy, not the ones `list` tells.
 /// - The uploader may stop publishing or delete it at any time; [`RecordFiles::keep`] does not apply to it.
 /// - The record counts as one that uses the file: while it is shown, the file is not closed because another record was
 ///   hidden or deleted. But hiding, withdrawing or detaching the borrowing record does not close the file

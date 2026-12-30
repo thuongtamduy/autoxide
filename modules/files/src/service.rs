@@ -71,6 +71,8 @@ pub(crate) struct FileService {
     /// Module tài khoản: người tải lên mà module nêu có thật không (`stored.rs`). `None`, hay ô trống (app không có module tài
     /// khoản): không hỏi được, và khi đó cũng không ai dọn dữ liệu của người đã mất tài khoản.
     pub(crate) accounts: Option<Later<dyn AccountPresence>>,
+    /// Bản sạch của các ảnh phát ra gần đây (`cleaned.rs`).
+    pub(crate) plans: crate::cleaned::Plans,
 }
 
 /// Hạn mức dung lượng lưu file của một khách, theo byte.
@@ -102,6 +104,7 @@ impl FileService {
             thumbnails: crate::config::Thumbnails::default(),
             settings: None,
             accounts: None,
+            plans: Default::default(),
         }
     }
 

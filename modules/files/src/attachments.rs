@@ -30,6 +30,7 @@ use autoxide_kernel::unstable::resource::{ResourceChange, ResourceEvent};
 use uuid::Uuid;
 
 use crate::api::{FileInfo, OpenedFile, RecordKey, Which};
+use crate::downloads::Copy;
 use crate::entity::{AttachmentRow, FileRow, NO_OWNER};
 use crate::events;
 use crate::range::RangeRequest;
@@ -172,14 +173,25 @@ impl FileService {
             .one()
             .await?;
         let file = read.find::<FileRow>().filter(FileRow::ID.eq(file_id)).one().await?;
+        // Liên kết chỉ mượn file đang công khai: đọc được đúng thứ ai cũng tải được, không phải bản gốc.
+        let copy = match &link {
+            Some(link) if link.is_borrowed() => Copy::Cleaned,
+            _ => Copy::Original,
+        };
         let file = file
             .filter(|file| link.is_some_and(|link| link.reads(file)))
             .ok_or_else(|| file_not_found(file_id))?;
         let whole = RangeRequest::default();
-        let download = self.serve(tenant, file, None, &whole, |_| false).await?;
+        let download = self.serve(tenant, file, None, copy, &whole, |_| false).await?;
         let download = download.ok_or_else(|| file_not_found(file_id))?;
         let content = download.content.ok_or_else(|| file_not_found(file_id))?;
-        Ok(OpenedFile::new(info(&download.file), content))
+        let mut opened = info(&download.file);
+        // Cỡ và SHA-256 nói về đúng nội dung trả ra.
+        if let Some(plan) = &download.served.cleaned {
+            opened.size = plan.size();
+            opened.sha256 = self.cleaned_sha256(tenant, &download.file, plan).await?;
+        }
+        Ok(OpenedFile::new(opened, content))
     }
 }
 

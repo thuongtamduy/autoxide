@@ -1,0 +1,233 @@
+//! Mọi đường mà người chưa đăng nhập (hay chưa được xem file) lấy được một ảnh đều phát bản đã bỏ nơi chụp, với độ dài,
+//! `ETag`, `Range` của đúng bản đó; người có quyền tải nhận bản gốc từng byte. Cả hai database.
+
+use std::sync::Arc;
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
+use autoxide_testkit::http::{Method, StatusCode};
+use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase, TestResponse};
+use bytes::Bytes;
+use futures_util::TryStreamExt as _;
+use serde_json::json;
+use uuid::Uuid;
+
+use super::tests::{SECRET, holds, jpeg, png, svg, tells, webp};
+use crate::api::{Attachments, RecordKey};
+use crate::entity::FileRow;
+use crate::range::RangeRequest;
+use crate::testing::{no_limits, service_on, upload, upload_http};
+
+const PSD: &[u8] = b"8BPS\0\x01 SECRET-PLACE";
+
+async fn app(test: &TestDatabase) -> TestApp {
+    let dir = std::env::temp_dir().join(format!("autoxide-files-{}", Uuid::now_v7()));
+    let all = ["files.upload", "files.share", "files.share_permanent"];
+    TestApp::builder(test)
+        .setting("AUTOXIDE_FILES_DIR", dir.to_str().unwrap())
+        .user("ada", 0xada, &all)
+        .module(crate::module())
+        .build()
+        .await
+        .unwrap()
+}
+
+async fn uploaded(app: &TestApp, kind: &str, content: &[u8]) -> String {
+    let (status, body) = upload_http(app, "ada", "photo", kind, content).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["data"]["file"]["id"].as_str().unwrap().to_owned()
+}
+
+fn refused(answer: &TestResponse) -> (StatusCode, String) {
+    (answer.status_code(), answer.json()["code"].as_str().unwrap_or_default().to_owned())
+}
+
+async fn share(app: &TestApp, id: &str) -> TestResponse {
+    let path = format!("/api/v1/files/{id}/share-links");
+    app.post(&path).token("ada").json(json!({"permanent": true})).send().await.unwrap()
+}
+
+#[tokio::test]
+async fn moi_duong_cong_khai_phat_ban_sach() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        for (kind, source) in [
+            ("image/jpeg", jpeg(6)),
+            ("image/png", png(6)),
+            ("image/webp", webp(6)),
+            ("image/svg+xml", svg()),
+        ] {
+            let id = uploaded(&app, kind, &source).await;
+            let file = format!("/api/v1/files/{id}");
+            let content = format!("{file}/content");
+            let public = app.put(&format!("{file}/public")).token("ada").send().await.unwrap();
+            let link = app.get(&format!("{file}/download-url")).token("ada").send().await.unwrap();
+            let url = |answer: TestResponse| {
+                assert!(answer.status_code().is_success(), "{}", answer.text());
+                answer.json()["data"]["url"].as_str().unwrap().to_owned()
+            };
+            let doors =
+                [(url(public), false), (url(share(&app, &id).await), true), (url(link), true)];
+
+            // Người có quyền: đúng từng byte.
+            let original = app.get(&content).token("ada").send().await.unwrap();
+            assert_eq!(original.body(), source, "{kind}");
+            for (door, ranges) in doors {
+                let got = app.get(&door).send().await.unwrap();
+                assert_eq!(got.status_code(), StatusCode::OK, "{door}: {}", got.text());
+                assert!(!tells(got.body()), "{kind} {door}");
+                assert_eq!(got.header("content-type"), kind);
+                assert_eq!(got.header("content-length"), got.body().len().to_string());
+                let etag = got.header("etag").to_owned();
+                assert_ne!(etag, original.header("etag"));
+                let head = app.request(Method::HEAD, &door).send().await.unwrap();
+                assert_eq!(head.header("content-length"), got.header("content-length"));
+                assert_eq!(head.header("etag"), etag);
+                let same = app.get(&door).header("if-none-match", &etag).send().await.unwrap();
+                assert_eq!(same.status_code(), StatusCode::NOT_MODIFIED);
+                // Cache còn giữ bản gốc từ trước (theo `ETag` cũ) thì phải lấy lại.
+                let stale = original.header("etag");
+                let fresh = app.get(&door).header("if-none-match", stale).send().await.unwrap();
+                assert_eq!(fresh.body(), got.body());
+                if !ranges {
+                    continue;
+                }
+                let size = got.body().len();
+                for (start, end) in [(0, 1), (1, 40), (size / 2, size - 1), (size - 1, size - 1)] {
+                    let range = format!("bytes={start}-{end}");
+                    let part = app.get(&door).header("range", &range).send().await.unwrap();
+                    assert_eq!(part.status_code(), StatusCode::PARTIAL_CONTENT);
+                    assert_eq!(part.body(), &got.body()[start..=end], "{kind} {range}");
+                    assert_eq!(part.header("content-range"), format!("bytes {start}-{end}/{size}"));
+                }
+                let beyond = format!("bytes={size}-");
+                let beyond = app.get(&door).header("range", &beyond).send().await.unwrap();
+                assert_eq!(beyond.status_code(), StatusCode::RANGE_NOT_SATISFIABLE);
+                assert_eq!(beyond.header("content-range"), format!("bytes */{size}"));
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Ảnh không bỏ được nơi chụp: không công khai, không chia sẻ, không cấp địa chỉ; đã công khai từ trước thì địa chỉ đóng.
+/// Người có quyền vẫn tải bản gốc.
+#[tokio::test]
+async fn anh_khong_lam_sach_duoc_thi_khong_ra_ngoai() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let id = uploaded(&app, "image/vnd.adobe.photoshop", PSD).await;
+        let file = format!("/api/v1/files/{id}");
+        let conflict = (StatusCode::CONFLICT, "files.location_not_removable".to_owned());
+        let publish = app.put(&format!("{file}/public")).token("ada").send().await.unwrap();
+        assert_eq!(refused(&publish), conflict);
+        assert_eq!(refused(&share(&app, &id).await), conflict);
+        let address = app.get(&format!("{file}/download-url")).token("ada").send().await.unwrap();
+        assert_eq!(refused(&address), conflict);
+        let own = app.get(&format!("{file}/content")).token("ada").send().await.unwrap();
+        assert_eq!(own.body(), PSD);
+
+        // Công khai từ bản trước: dấu đã có sẵn trong database.
+        let photo = uploaded(&app, "image/jpeg", &jpeg(1)).await;
+        let tenant = app.tenant("default").await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let ids = [&id, &photo].map(|id| Uuid::parse_str(id).unwrap());
+        let update =
+            transaction.update::<FileRow>().set(FileRow::PUBLISHED_AT, Some(Timestamp::now()));
+        assert_eq!(update.filter(FileRow::ID.is_in(ids)).exec().await.unwrap(), 2);
+        transaction.commit().await.unwrap();
+        let closed = app.get(&format!("/api/v1/files/public/{id}")).send().await.unwrap();
+        let missing = (StatusCode::NOT_FOUND, "files.public_file_not_found".to_owned());
+        assert_eq!(refused(&closed), missing);
+        let served = app.get(&format!("/api/v1/files/public/{photo}")).send().await.unwrap();
+        assert_eq!(served.status_code(), StatusCode::OK);
+        assert!(!tells(served.body()));
+    })
+    .await
+    .unwrap();
+}
+
+/// Nơi lưu cấp được link ký sẵn: ảnh còn metadata đi qua máy chủ, ảnh sạch sẵn, ảnh thu nhỏ và file khác thì đi thẳng.
+#[tokio::test]
+async fn link_ky_san_khong_tro_vao_anh_con_noi_chup() {
+    TestDatabase::run(async |test| {
+        let memory = Arc::new(MemoryStorage::default());
+        let (files, database) = service_on(test, no_limits(), memory.clone()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = Principal::with_all_permissions(Uuid::now_v7());
+        let mut plain = Vec::new();
+        image::ImageBuffer::from_pixel(400, 300, image::Rgb([1u8, 2, 3]))
+            .write_to(&mut std::io::Cursor::new(&mut plain), image::ImageFormat::Png)
+            .unwrap();
+        let hidden = upload(&files, &tenant, &ada, "a.jpg", "image/jpeg", &jpeg(6)).await;
+        let clean = upload(&files, &tenant, &ada, "b.png", "image/png", &plain).await;
+        let other =
+            upload(&files, &tenant, &ada, "c.bin", "application/octet-stream", b"\x01c").await;
+        let lost = upload(&files, &tenant, &ada, "d.jpg", "image/jpeg", &jpeg(1)).await;
+        files.make_variants(&tenant, clean.id).await.unwrap();
+        memory.presign(true);
+        let ask = async |id: Uuid, variant: Option<u32>| {
+            files.download_url(&tenant, &ada, id, variant).await.unwrap().url
+        };
+        assert!(ask(hidden.id, None).await.starts_with("/api/v1/files/"));
+        for (id, variant) in [(clean.id, None), (clean.id, Some(256)), (other.id, None)] {
+            assert!(ask(id, variant).await.starts_with("memory://"), "{id}");
+        }
+        // Nội dung mất rồi có lại: lỗi nơi lưu không được nhớ như kết quả.
+        let storage = files.storage().clone();
+        let bytes: Vec<Bytes> = storage
+            .get(&lost.storage_key())
+            .await
+            .unwrap()
+            .unwrap()
+            .content
+            .try_collect()
+            .await
+            .unwrap();
+        storage.delete(&lost.storage_key()).await.unwrap();
+        assert!(files.cleaned(&tenant, &lost).await.is_err());
+        let content = futures_util::stream::iter([Ok(Bytes::from(bytes.concat()))]);
+        storage.put(&lost.storage_key(), Box::pin(content)).await.unwrap();
+        assert!(files.cleaned(&tenant, &lost).await.unwrap().is_some());
+    })
+    .await
+    .unwrap();
+}
+
+/// Bản ghi chỉ mượn ảnh công khai thì đọc được đúng thứ ai cũng tải được; bản ghi được giao ảnh đọc bản gốc.
+#[tokio::test]
+async fn ban_ghi_muon_anh_khong_doc_duoc_ban_goc() {
+    TestDatabase::run(async |test| {
+        let (files, database) = crate::testing::service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = Principal::with_all_permissions(Uuid::now_v7());
+        let source = jpeg(6);
+        let image = upload(&files, &tenant, &ada, "a.jpg", "image/jpeg", &source).await;
+        files.publish(&tenant, &ada, image.id).await.unwrap();
+        let record = |id: &str| RecordKey::new("blog.post", id).unwrap();
+        let writer = Principal::new(Uuid::now_v7(), []);
+        files.attach(&tenant, &writer, &record("borrows"), image.id).await.unwrap();
+        files.attach(&tenant, &ada, &record("owns"), image.id).await.unwrap();
+        let open = async |id: &str| {
+            let opened = Attachments::open(&*files, &tenant, &record(id), image.id).await.unwrap();
+            let content: Vec<Bytes> = opened.content.try_collect().await.unwrap();
+            let content = content.concat();
+            use sha2::Digest as _;
+            assert_eq!(opened.info.size, content.len() as u64);
+            assert_eq!(opened.info.sha256, crate::uploads::hex(&sha2::Sha256::digest(&content)));
+            content
+        };
+        assert_eq!(open("owns").await, source);
+        let borrowed = open("borrows").await;
+        assert!(!tells(&borrowed) && holds(&source, SECRET));
+        let whole = RangeRequest::default();
+        let public =
+            files.download_public_id(&tenant, image.id, None, &whole, |_| false).await.unwrap();
+        let public: Vec<Bytes> = public.unwrap().content.unwrap().try_collect().await.unwrap();
+        assert_eq!(borrowed, public.concat());
+    })
+    .await
+    .unwrap();
+}

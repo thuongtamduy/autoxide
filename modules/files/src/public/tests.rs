@@ -27,8 +27,11 @@ fn png(width: u32, height: u32) -> Vec<u8> {
     bytes
 }
 
-/// Chữ ký PNG đủ để loại thật đọc từ nội dung là `image/png`.
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR not really an image";
+/// Ảnh đúng cấu trúc file PNG mà bộ giải mã không đọc được kích thước (thiếu `IHDR`).
+fn no_header_png() -> Vec<u8> {
+    let whole = png(4, 4);
+    [&whole[..8], &whole[33..]].concat()
+}
 
 async fn app(test: &TestDatabase) -> TestApp {
     let dir = std::env::temp_dir().join(format!("autoxide-files-{}", Uuid::now_v7()));
@@ -102,7 +105,8 @@ async fn row(app: &TestApp, id: &str) -> FileRow {
 async fn danh_dau_tai_cong_khai_va_thoi() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
-        let image = uploaded(&app, "ada", "logo.png", "image/png", PNG).await;
+        let logo = png(40, 20);
+        let image = uploaded(&app, "ada", "logo.png", "image/png", &logo).await;
         let page =
             uploaded(&app, "ada", "page.html", "text/html", b"<script>alert(1)</script>").await;
         let eves = uploaded(&app, "eve", "eve.txt", "text/plain", b"eve").await;
@@ -133,7 +137,7 @@ async fn danh_dau_tai_cong_khai_va_thoi() {
         // Không đăng nhập: nội dung, ảnh raster hiện thẳng, header an toàn, cache công khai kèm ETag.
         let got = app.get(&url).send().await.unwrap();
         assert_eq!(got.status_code(), StatusCode::OK, "{}", got.text());
-        assert_eq!(got.body(), PNG);
+        assert_eq!(got.body(), logo);
         assert_eq!(got.header("content-type"), "image/png");
         assert_eq!(got.header("x-content-type-options"), "nosniff");
         assert!(got.header("content-security-policy").contains("sandbox"));
@@ -155,7 +159,7 @@ async fn danh_dau_tai_cong_khai_va_thoi() {
         // `Range` bỏ qua: luôn cả file (không có 206 / 416 cache công khai), không mời tải từng đoạn.
         let part = app.get(&url).header("range", "bytes=0-3").send().await.unwrap();
         assert_eq!(part.status_code(), StatusCode::OK);
-        assert_eq!(part.body(), PNG);
+        assert_eq!(part.body(), logo);
         assert_eq!(part.header("accept-ranges"), "");
         let far = app.get(&url).header("range", "bytes=999999-").send().await.unwrap();
         assert_eq!(far.status_code(), StatusCode::OK);
@@ -584,7 +588,7 @@ async fn public_files_kich_thuoc_va_cac_co_cua_anh() {
             ("turned.jpg", "image/jpeg", turned_jpeg(600, 300, 6)),
             ("tiny.png", "image/png", png(40, 20)),
             ("moving.gif", "image/gif", animated_gif(400, 300)),
-            ("broken.png", "image/png", PNG.to_vec()),
+            ("broken.png", "image/png", no_header_png()),
         ] {
             let id = uploaded(&app, "ada", name, kind, &content).await;
             published(&app, &id).await;
