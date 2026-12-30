@@ -388,10 +388,10 @@ mod tests {
         let field = data_error_field(wrong).expect("trường sai kiểu");
         assert_eq!((field.field.as_str(), field.code.as_str()), ("parent_id", "invalid"));
         assert_eq!(field.message, "is not valid; the API description gives the accepted format");
-        let ranged = "size: invalid value: integer `70000`, expected u16 at line 1 column 9";
+        let ranged = "size: invalid value: integer `700000000`, expected u16 at line 1 column 9";
         let field = data_error_field(ranged).expect("quá dải");
         assert_eq!(field.message, "is not valid: expected u16");
-        assert!(!format!("{field:?}").contains("70000"), "{field:?}");
+        assert!(!format!("{field:?}").contains("700000000"), "{field:?}");
         let missing = "Failed to deserialize the JSON body into the target type: items[2]: missing field `qty` at line 1 column 9";
         assert_eq!(data_error_field(missing).expect("thiếu").field, "items[2].qty");
         // Trường lạ: mục nói về object chứa nó, không mang khoá client đặt.
@@ -416,7 +416,7 @@ mod tests {
         assert_eq!(shown_path("labels.x[SECRET]"), "labels.*");
     }
 
-    /// Tool MCP đọc đối số trên cây JSON đã phân tích; REST đọc byte. Cùng một JSON phải ra cùng một lỗi.
+    // Tool MCP đọc đối số trên cây JSON đã phân tích; REST đọc byte. Cùng một JSON phải ra cùng một lỗi.
     #[tokio::test]
     async fn doi_so_cua_tool_ra_dung_loi_cua_than_rest() {
         for body in [

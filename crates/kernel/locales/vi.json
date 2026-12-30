@@ -52,7 +52,6 @@
   "field:is not a node of this tenant's organization tree; send `null` to attach the domain to the tenant as a whole": "không phải một nút trong cây tổ chức của khách hàng này; gửi `null` để gắn tên miền với cả khách hàng",
   "field:is not an argument of this prompt": "không phải đối số của prompt này",
   "field:is not valid": "không hợp lệ",
-  "field:is not valid: {reason}": "không hợp lệ: {reason}",
   "field:is not valid: expected {expected}": "không hợp lệ: cần {expected}",
   "field:has a field this request does not have": "có một trường mà request này không có",
   "field:is not valid; the API description gives the accepted format": "không hợp lệ; tài liệu API nêu dạng được nhận",
