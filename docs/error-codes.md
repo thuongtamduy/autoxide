@@ -477,6 +477,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="mail.attachment_location_not_removable"></a>`mail.attachment_location_not_removable` | [422](#status-422) | An attached image may record where it was taken, and that cannot be removed from it, so the mail is not sent. `errors` names each such file. |
 | <a id="mail.attachment_not_found"></a>`mail.attachment_not_found` | [404](#status-404) | There is no file `{id}` to attach, or you may not view it. |
 | <a id="mail.attachments_unavailable"></a>`mail.attachments_unavailable` | [503](#status-503) | Attachments need the `files` module, which is not running on this server. |
 | <a id="mail.bounce_not_found"></a>`mail.bounce_not_found` | [404](#status-404) | There is no bounce record `{id}`. |

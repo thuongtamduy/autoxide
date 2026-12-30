@@ -475,6 +475,19 @@ impl Files for AnyFile {
         Ok(OpenedFile::new(self.find(tenant, caller, id).await?, content))
     }
 
+    async fn open_cleaned(
+        &self,
+        tenant: &TenantContext,
+        caller: &Principal,
+        id: Uuid,
+    ) -> Result<OpenedFile, Error> {
+        self.open(tenant, caller, id).await
+    }
+
+    async fn cleaned_size(&self, _: &TenantContext, _: &Principal, _: Uuid) -> Result<u64, Error> {
+        Ok(5)
+    }
+
     async fn public_files(
         &self,
         _: &TenantContext,

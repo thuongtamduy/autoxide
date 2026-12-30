@@ -32,6 +32,7 @@ use hmac::Mac as _;
 use std::sync::Arc;
 use uuid::Uuid;
 
+use crate::api::OpenedFile;
 use crate::cleaned::{Plan, Reader};
 use crate::entity::{FileRow, VariantRow};
 use crate::range::{RangeRequest, Wanted};
@@ -196,6 +197,27 @@ impl FileService {
         })?;
         prepared.content = Some(stored.content);
         Ok(prepared)
+    }
+
+    /// Cả nội dung bản `copy` của `file` (đã kiểm quyền; phải tải được) cho module khác đọc; cỡ và SHA-256 trả ra là của đúng
+    /// nội dung đó.
+    pub(crate) async fn open_copy(
+        &self,
+        tenant: &TenantContext,
+        file: FileRecord,
+        copy: Copy,
+    ) -> Result<OpenedFile, Error> {
+        let id = file.id;
+        let whole = RangeRequest::default();
+        let download = self.serve(tenant, file, None, copy, &whole, |_| false).await?;
+        let download = download.ok_or_else(|| file_not_found(id))?;
+        let content = download.content.ok_or_else(|| file_not_found(id))?;
+        let mut opened = crate::service::info(&download.file);
+        if let Some(plan) = &download.served.cleaned {
+            opened.size = plan.size();
+            opened.sha256 = self.cleaned_sha256(tenant, &download.file, plan).await?;
+        }
+        Ok(OpenedFile::new(opened, content))
     }
 
     /// File gốc, hay ảnh thu nhỏ cỡ `variant` của nó (đọc bản mới nhất); chưa có ảnh cỡ đó thì

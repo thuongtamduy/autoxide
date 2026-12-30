@@ -128,7 +128,8 @@ A photo often records its location, date and camera. Whatever someone can open w
 - The original stays as uploaded: `GET /api/v1/files/{id}/content` gives whoever may download the file the exact bytes.
 - Handled: JPEG, PNG, WebP, GIF, TIFF, HEIC, AVIF, JPEG XL, JPEG 2000, ICO, BMP, SVG up to 20 MiB (pictures embedded in it too).
 - Any other image type (camera raw, Photoshop…) and a damaged image: `409 files.location_not_removable` when you make it public, share it or ask for an address; one already public answers `404`. Save it as JPEG, PNG, WebP or AVIF.
-- **Not** handled: videos, PDF and office documents, web pages (HTML), drawings (DWG, DXF, DjVu). They are sent as uploaded and may hold a location: check before you publish one. An e-mail attachment is the file as uploaded too: whoever sends it may download it, and the recipient gets the same bytes.
+- An image attached to an e-mail is sent without its metadata too; one it cannot be removed from is refused ([mail.md](mail.md)).
+- **Not** handled: videos, PDF and office documents, web pages (HTML), drawings (DWG, DXF, DjVu). They are sent as uploaded and may hold a location: check before you publish one.
 
 ## Delete
 

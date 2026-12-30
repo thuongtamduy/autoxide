@@ -49,6 +49,11 @@ complaints back.
   rights of `Mail::on_behalf_of` when queued and again when sent; at most `AUTOXIDE_MAIL_MAX_ATTACHMENTS` files and
   `AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES` together. A file that cannot be read any more fails the mail
   (`mail.attachment_unavailable`, `access_revoked`, `credential_revoked`) without retries.
+- **Attached images do not tell where they were taken:** an image is sent without its metadata, pixels unchanged; any other
+  file is sent as uploaded ([which images](files.md#photos-do-not-tell-where-they-were-taken)). The size limit counts what
+  is sent. An image its metadata cannot be removed from (camera raw, Photoshop, damaged) is never sent: the request is
+  refused on field `attachments[i]` (code `mail.attachment_location_not_removable`), and mail already accepted fails with
+  that `failure`, without retries. Save the image as JPEG, PNG, WebP or AVIF and attach that.
 - **Mail log** (`GET /api/v1/mail/messages`, `mail.messages.read`): one row per mail, recipient masked, template key,
   status (`queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped`, `withdrawn`), times, server code. Subject and
   body are never kept. Filter `email` matches a keyed hash (HMAC under a tenant key from `AUTOXIDE_SECRET_KEY`), so

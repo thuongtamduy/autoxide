@@ -2946,7 +2946,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   cc / bcc thì gửi cho `to` (bỏ qua trường mới) — dừng hết worker cũ trước khi gửi thư có cc / bcc.
 - **Địa chỉ đang chặn trong cc / bcc**: chỉ người đó không nhận (dòng `skipped`), người nhận khác vẫn nhận — áp như
   `to`, từng địa chỉ một. Vì: chặn bảo vệ uy tín gửi của khách với ĐỊA CHỈ đó; người nhận khác không liên quan.
-- **Đính kèm** là ID file của `files`, đọc qua `autoxide_files::api::Files` (`find` lúc xếp hàng, `open` lúc gửi) bằng
+- **Đính kèm** là ID file của `files`, đọc qua `autoxide_files::api::Files` (`cleaned_size` lúc xếp hàng, `open_cleaned` lúc gửi) bằng
   quyền của `Mail::on_behalf_of` — bắt buộc khi có đính kèm. Lúc gửi kiểm lại người gửi bằng
   `PrincipalSnapshot::recheck` (mục "Việc chạy nền thay người dùng…"): tài khoản xoá / khoá → thư `failed`, `failure`
   = `actor_revoked`; key thu hồi → `credential_revoked`; thu hồi quyền xem file, xoá file, file nhiễm virus → `mail.attachment_unavailable`; không
@@ -3068,7 +3068,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   DXF, DjVu) phát nguyên dù có thể mang vị trí, và sơ đồ draw.io dạng nén cất trong SVG cũng vậy; mô tả bằng chữ (tên nơi chụp) của SVG nhúng trong
   `<style>` / `<script>` viết bằng ký hiệu XML không được gỡ; GeoTIFF công khai mất toạ độ bản đồ; ảnh HDR (gain map) của JPEG và ảnh
   động của điện thoại còn ảnh tĩnh thường; chứng cứ (`hold_evidence`) và `Attachments::open` của bản ghi được giao file là
-  bản gốc (chỉ mượn thì là bản sạch), module đưa nó cho người lạ thì tự chịu; đính kèm email (`mail`) cũng là bản gốc.
+  bản gốc (chỉ mượn thì là bản sạch), module đưa nó cho người lạ thì tự chịu
+  (người gọi xem được file thì có `Files::open_cleaned`).
+- **Ảnh đính kèm email là bản đã bỏ metadata** (chủ dự án, 30/12/2026), mọi đường gửi, không có công tắc; file khác đi nguyên.
+  `mail` lấy qua `Files::open_cleaned` / `cleaned_size`, quyền như `open`. Vì: thư ra khỏi hệ thống, người nhận không có
+  quyền tải file.
+  Ảnh không bỏ được metadata (ảnh thô, PSD, hỏng) thì từ chối lúc yêu cầu, ở ô `attachments[i]`; thư đã nhận rồi thì `failed`,
+  không thử lại; cùng mã `mail.attachment_location_not_removable` (do AI chọn). Vì: bỏ file ra hay gửi bản gốc đều là làm
+  khác điều người gửi tưởng.
+  Giới hạn dung lượng tính theo bản gửi đi; bản sạch dài hơn bản gốc vài byte thì thư vừa giới hạn theo bản gốc vẫn đi.
+  Giới hạn: thư `send_in` (kiểm sau commit) có ảnh như vậy chỉ lộ ở nhật ký thư; ảnh nằm trong PDF, văn phòng, zip không đụng tới.
 - **Phần tải lên về máy chủ không theo hạn chung của request** (30/12/2026, do AI chọn): kernel có `Routes::slow_body`, thân
   đang tới từ 1 KiB/giây trở lên và không im quá hạn chung thì chưa cắt, trần là hạn của địa chỉ gửi (`AUTOXIDE_FILES_UPLOAD_LINK_SECONDS`), không quá
   12 giờ (key chỉ được nhớ 24 giờ).

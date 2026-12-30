@@ -29513,7 +29513,7 @@
                 "type": "string"
               },
               "failure": {
-                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where\nit was taken, and that cannot be removed from it); `null` otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -29942,7 +29942,7 @@
                 "type": "string"
               },
               "failure": {
-                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where\nit was taken, and that cannot be removed from it); `null` otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -33312,7 +33312,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Send a notification of a declared kind by email only, to one user or address, with `cc`, `bcc` and attached files (ids of the `files` module that you can view). Always pass a `dedupe_key` (unique within the kind and recipient). A raw `email`, `cc` or `bcc` also needs `notifications.send_external`. A kind that needs the recipient's consent takes no `cc` or `bcc` (error `consent_required` on those fields). An AI agent is refused here: ask for a person's approval with `POST /api/v1/notifications/messages/email`.",
+      "description": "Send a notification of a declared kind by email only, to one user or address, with `cc`, `bcc` and attached files (ids of the `files` module that you can view; an image is sent without its metadata, and refused on `attachments[i]` when that cannot be removed). Always pass a `dedupe_key` (unique within the kind and recipient). A raw `email`, `cc` or `bcc` also needs `notifications.send_external`. A kind that needs the recipient's consent takes no `cc` or `bcc` (error `consent_required` on those fields). An AI agent is refused here: ask for a person's approval with `POST /api/v1/notifications/messages/email`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A notification sent by email only, with copies and attachments (flat fields: give `user_id` or `email`).",

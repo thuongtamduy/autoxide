@@ -5755,7 +5755,8 @@ class Operations:
         files you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are
         built from the template when the request is accepted: later template changes do not change this email,
         even when it is retried. Files are read again when sent, with your rights at that time: a file you can
-        no longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the
+        no longer view, or one not yet cleared by the virus scan, fails the message. An attached image is sent without its
+        metadata, which may tell where it was taken; any other file as uploaded. Copies go only with the
         recipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is
         unique within the kind, shared with `POST /messages`: the same kind and key used there or here returns the
         earlier result and sends nothing new; the same key with another kind is a new notification. A kind that

@@ -6662,7 +6662,7 @@
                 "type": "string"
               },
               "failure": {
-                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where\nit was taken, and that cannot be removed from it); `null` otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -14832,7 +14832,7 @@
             "type": "string"
           },
           "failure": {
-            "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+            "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where\nit was taken, and that cannot be removed from it); `null` otherwise.",
             "type": [
               "string",
               "null"
@@ -21822,7 +21822,7 @@
                   "type": "string"
                 },
                 "failure": {
-                  "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+                  "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where\nit was taken, and that cannot be removed from it); `null` otherwise.",
                   "type": [
                     "string",
                     "null"
@@ -69159,7 +69159,7 @@
     },
     "/api/v1/notifications/messages/email": {
       "post": {
-        "description": "Requires `notifications.send`, and `notifications.send_external` for a raw `email` recipient, `cc` or `bcc`\n(a `user_id` alone does not). Sends only the `email` channel of the kind, to one user or address, with\n`cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including\nfiles you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are\nbuilt from the template when the request is accepted: later template changes do not change this email,\neven when it is retried. Files are read again when sent, with your rights at that time: a file you can\nno longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the\nrecipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is\nunique within the kind, shared with `POST /messages`: the same kind and key used there or here returns the\nearlier result and sends nothing new; the same key with another kind is a new notification. A kind that\nneeds the recipient's consent takes no `cc` or `bcc`. An AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `notifications.send`, and `notifications.send_external` for a raw `email` recipient, `cc` or `bcc`\n(a `user_id` alone does not). Sends only the `email` channel of the kind, to one user or address, with\n`cc`, `bcc` and attached files read with your rights. Every input problem is reported at once, including\nfiles you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are\nbuilt from the template when the request is accepted: later template changes do not change this email,\neven when it is retried. Files are read again when sent, with your rights at that time: a file you can\nno longer view, or one not yet cleared by the virus scan, fails the message. An attached image is sent without its\nmetadata, which may tell where it was taken; any other file as uploaded. Copies go only with the\nrecipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is\nunique within the kind, shared with `POST /messages`: the same kind and key used there or here returns the\nearlier result and sends nothing new; the same key with another kind is a new notification. A kind that\nneeds the recipient's consent takes no `cc` or `bcc`. An AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "notifications_send_notification_email",
         "parameters": [
           {
@@ -69257,7 +69257,7 @@
                 }
               }
             },
-            "description": "Invalid values, every problem at once in `errors`: an unknown kind, one without `email` or sent by the server itself (`kind`), a recipient other than one `user_id` / `email` or an unknown user (`recipient…`), `dedupe_key` (`reserved` when it starts with `~`), `link`, `params`, a malformed address (`cc[i]`, `bcc[i]`), copies for a kind that needs the recipient's consent (`cc`, `bcc`, code `consent_required`), a file that does not exist or you may not view (`attachments[i]`, code `not_found`), too many recipients or files, or files too large together (`too_many`, `too_large`)."
+            "description": "Invalid values, every problem at once in `errors`: an unknown kind, one without `email` or sent by the server itself (`kind`), a recipient other than one `user_id` / `email` or an unknown user (`recipient…`), `dedupe_key` (`reserved` when it starts with `~`), `link`, `params`, a malformed address (`cc[i]`, `bcc[i]`), copies for a kind that needs the recipient's consent (`cc`, `bcc`, code `consent_required`), a file that does not exist or you may not view (`attachments[i]`, code `not_found`), an image its metadata cannot be removed from, such as camera raw or Photoshop (`attachments[i]`, code `mail.attachment_location_not_removable`), too many recipients or files, or files too large together (`too_many`, `too_large`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

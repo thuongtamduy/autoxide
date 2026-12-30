@@ -262,6 +262,75 @@ async fn gioi_han_cua_mail_bao_ngay() {
     .unwrap();
 }
 
+/// Một JPEG nhỏ nhất đủ cấu trúc, không metadata; và chính nó mang khối EXIF có toạ độ giả.
+fn photo() -> (Vec<u8>, Vec<u8>) {
+    let scan = b"\xFF\xDA\0\x08\x01\x01\0\0\x3F\0\x55\x55\xFF\xD9";
+    let frame = b"\xFF\xC0\0\x0B\x08\0\x01\0\x01\x01\x01\x11\0";
+    let plain = [&b"\xFF\xD8"[..], frame, scan].concat();
+    let exif = b"\xFF\xE1\0\x19Exif\0\0GPS 12.34N 56.78E";
+    let tagged = [&b"\xFF\xD8"[..], exif, frame, scan].concat();
+    (plain, tagged)
+}
+
+/// Ảnh đính kèm: REST và tool MCP cùng gửi bản không còn nơi chụp, cùng từ chối ảnh không bỏ được ở đúng ô `attachments[i]`,
+/// không ghi tin nào.
+#[tokio::test]
+async fn anh_dinh_kem_di_ban_sach_qua_rest_va_mcp() {
+    TestDatabase::run(async |test| {
+        let dirs = Dirs::new();
+        let app = app(test, &dirs).await;
+        let upload = async |name: &str, kind: &str, content: &[u8]| -> Uuid {
+            let (status, body) = super::file_upload::upload(&app, "ada", name, kind, content).await;
+            assert_eq!(status, 200, "{body}");
+            body["data"]["file"]["id"].as_str().unwrap().parse().unwrap()
+        };
+        let (plain, tagged) = photo();
+        let picture = upload("photo.jpg", "image/jpeg", &tagged).await;
+        let psd = b"8BPS\0\x01 GPS 12.34N 56.78E";
+        let raw = upload("photo.psd", "image/vnd.adobe.photoshop", psd).await;
+        let ada = app.mcp("ada").await.unwrap();
+        let through_mcp = async |file: Uuid, key: &str| {
+            let input = json!({
+                "kind": INVOICE.key(), "email": "client@example.com", "attachments": [file],
+                "params": {"code": "HD-1"}, "dedupe_key": key,
+            });
+            let tool = autoxide_testkit::tool("notifications.send_notification_email", input);
+            ada.call_tool(tool).await.unwrap().structured_content.unwrap()
+        };
+
+        let (status, by_rest) = send(&app, "ada", raw, "raw-rest").await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{by_rest}");
+        for refused in [by_rest, through_mcp(raw, "raw-mcp").await] {
+            assert_eq!(refused["code"], "validation_failed", "{refused}");
+            let errors = refused["errors"].as_array().unwrap();
+            assert_eq!(errors.len(), 1, "{refused}");
+            assert_eq!(errors[0]["field"], "attachments[0]");
+            assert_eq!(errors[0]["code"], "mail.attachment_location_not_removable");
+            assert!(errors[0]["detail"].as_str().unwrap().contains(&raw.to_string()));
+        }
+        assert!(messages(&app, "ada").await.is_empty());
+
+        let (status, outcome) = send(&app, "ada", picture, "photo-rest").await;
+        assert_eq!(status, StatusCode::OK, "{outcome}");
+        let outcome = through_mcp(picture, "photo-mcp").await;
+        assert_eq!(outcome["data"]["message_ids"].as_array().unwrap().len(), 1, "{outcome}");
+        ada.cancel().await.unwrap();
+        drain(&app).await;
+        let written = dirs.written();
+        // REST: người nhận, cc, bcc; MCP: người nhận.
+        assert_eq!(written.len(), 4);
+        use base64::Engine as _;
+        let expected = base64::engine::general_purpose::STANDARD.encode(&plain);
+        for text in written {
+            // Base64 trong thư bị ngắt dòng.
+            let joined: String = text.lines().collect();
+            assert!(text.contains("photo.jpg") && joined.contains(&expected), "{text}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
 /// Agent gửi kèm file của chủ nó: người duyệt với tới file bằng `files.manage` của họ thì thư đi kèm đúng file (kể cả khi họ không
 /// có `files.upload`); người không với tới file thì không, và câu trả lời nói là người duyệt thiếu.
 #[tokio::test]
