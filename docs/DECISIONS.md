@@ -3025,6 +3025,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Khoá của `Idempotency-Key` trên route đó dài bằng trần cộng một hạn chung, để gửi lại lúc lần đầu còn chạy không chạy
   hai lần; đổi lại, máy chủ chết giữa chừng thì key đó bị giữ lâu bằng ấy (route thường: hạn chung cộng phần dư như cũ).
   Vì: hạn theo tốc độ để mạng chậm gửi xong mà người gửi nhỏ giọt không giữ được kết nối; không thêm cấu hình.
+- **Tải xuống chậm: chờ lâu hơn sau một thân lớn** (30/12/2026, do AI chọn). Kết nối đã gửi thân từ 64 KiB được im 2 phút thay vì
+  30 giây trước khi bị coi là bỏ đọc; hệ điều hành giữ tối đa 64 KiB chưa gửi (`TCP_NOTSENT_LOWAT`), nên từ 2 KiB/giây trở lên
+  không bị cắt. Không chọn: đếm byte đã ghi xuống socket (câu trả lời PING cũng là byte, client chỉ gửi PING sẽ giữ được
+  kết nối); hỏi hệ điều hành client đã nhận tới đâu (cần `unsafe`).
 - **File tạm trên ổ đĩa: khoá file cộng tuổi lần ghi cuối** (30/12/2026, do AI chọn). Bên ghi giữ `flock`; lượt dọn chỉ xoá khi
   xin được khoá VÀ lần ghi cuối quá 24 giờ theo đồng hồ của chính ổ đó.
   Giới hạn: ổ mạng không hỗ trợ khoá file thì không dọn gì; lượt ghi của bản cũ (chưa giữ khoá) có thể bị xoá nếu đồng hồ

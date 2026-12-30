@@ -4,7 +4,7 @@ use std::convert::Infallible;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -37,7 +37,7 @@ const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(30);
 const KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(60);
 // PING xếp sau dữ liệu đang chờ gửi: trên mạng vài KiB/giây, câu trả lời tới sau cả phần đó, nên không để ngắn. Kết nối nằm
 // không đã có luật riêng (`idle`).
-const KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(60);
+const KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(120);
 // Bộ đệm đọc / ghi tối đa của một kết nối HTTP/1 (mặc định của hyper ~400 KiB). Header của một request phải vừa
 // trong đó, không thì 431. 32 KiB như tổng bộ đệm header mặc định của nginx (4 × 8k): đủ cho cookie và token dài,
 // mà mỗi kết nối chưa gửi xong header chỉ giữ tối đa chừng ấy bộ nhớ.
@@ -65,7 +65,8 @@ const HTTP2_MAX_SEND_BUF: usize = 64 * 1024;
 /// handler is running and no response body has sent data for 30 seconds (HTTP/1 between requests, HTTP/2 with
 /// no open stream, or a client that stopped reading) is closed gracefully: HTTP/2 sends `GOAWAY` and drops
 /// streams it cannot send on at once, HTTP/1 lets the current response finish. A connection still open and
-/// stalled 30 seconds later is dropped. A response that keeps sending (a download, an event stream with its
+/// stalled 30 seconds later is dropped. After a response body of 64 KiB or more the first of these waits is 2 minutes:
+/// on a very slow network that much stays in buffers for a while. A response that keeps sending (a download, an event stream with its
 /// keep-alive comments) is not cut. Request headers must fit in 32 KiB, for HTTP/1 (`431` otherwise) and HTTP/2.
 ///
 /// A running handler keeps its connection open: `serve` does not limit how long a handler runs. The router's
@@ -263,7 +264,7 @@ where
                             router.oneshot(request).await.map_err(|never: Infallible| never)?;
                         // Handler xong (`busy` bỏ ở đây); từ giờ thân response tự báo tiến triển.
                         let activity = busy.finish();
-                        Ok::<_, Infallible>(response.map(|body| Body::new(Tracked { body, rest: bytes::Bytes::new(), activity })))
+                        Ok::<_, Infallible>(response.map(|body| Body::new(Tracked { body, rest: bytes::Bytes::new(), given: 0, activity })))
                     }
                 });
                 let builders = builders.clone();
@@ -285,8 +286,7 @@ where
                     }
                     // Vé và chỗ theo mạng nguồn đi cùng socket (`Counted`), không cùng task này: nâng cấp lên WebSocket thì hyper trao
                     // chính socket cho task của WebSocket, vé vẫn giữ tới khi socket đóng.
-                    let activity = watched.clone();
-                    let stream = Counted { stream, activity, sent: 0, _permit: permit, _slot: slot };
+                    let stream = Counted { stream, _permit: permit, _slot: slot };
                     let io = TokioIo::new(stream);
                     // Hai kiểu kết nối khác nhau của hyper, cùng một vòng phục vụ (`drive`): tự nhận HTTP/1 hay HTTP/2,
                     // hay chỉ HTTP/1.1 (`AUTOXIDE_HTTP_HTTP2=false`) — `http1_only` của hyper-util không áp cho kết nối
@@ -364,7 +364,7 @@ async fn drive<C, E>(
             // đọc (cửa sổ HTTP/2 bằng 0, HTTP/1 đọc chậm) treo cả hai bản: kết nối nằm mãi, giữ một chỗ
             // của giới hạn kết nối. Không handler nào chạy và không thân nào gửi được dữ liệu quá
             // `header_timeout` thì đóng êm (GOAWAY); vẫn vậy thêm một lần nữa thì cắt hẳn.
-            () = idle(watched, header_timeout), if !stopped || closing => {
+            () = idle(watched, header_timeout, closing), if !stopped || closing => {
                 if closing {
                     break;
                 }
@@ -389,26 +389,8 @@ enum Builders {
 // ghi chỉ chuyển tiếp cho `TcpStream` (nó là `Unpin`, nên lấy `&mut` qua `Pin::get_mut` là an toàn, không `unsafe`).
 struct Counted {
     stream: TcpStream,
-    activity: Arc<Activity>,
-    // Số byte hệ điều hành đã nhận kể từ lần báo tiến triển gần nhất.
-    sent: usize,
     _permit: Option<OwnedSemaphorePermit>,
     _slot: Option<per_ip::Slot>,
-}
-
-impl Counted {
-    // Gửi thêm được một lượng đáng kể là tiến triển, dù thân chưa đưa mảnh kế: với HTTP/2, mảnh trước còn nằm nhiều giây
-    // trong bộ đệm của hyper. Vài byte trả lời PING thì không tính, không thì client không đọc gì vẫn giữ được kết nối.
-    fn wrote(&mut self, written: Poll<std::io::Result<usize>>) -> Poll<std::io::Result<usize>> {
-        if let Poll::Ready(Ok(bytes)) = &written {
-            self.sent += bytes;
-            if self.sent >= PROGRESS {
-                self.sent = 0;
-                self.activity.touch();
-            }
-        }
-        written
-    }
 }
 
 impl AsyncRead for Counted {
@@ -427,9 +409,7 @@ impl AsyncWrite for Counted {
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<std::io::Result<usize>> {
-        let this = self.get_mut();
-        let written = Pin::new(&mut this.stream).poll_write(cx, buf);
-        this.wrote(written)
+        Pin::new(&mut self.get_mut().stream).poll_write(cx, buf)
     }
 
     fn poll_write_vectored(
@@ -437,9 +417,7 @@ impl AsyncWrite for Counted {
         cx: &mut Context<'_>,
         bufs: &[std::io::IoSlice<'_>],
     ) -> Poll<std::io::Result<usize>> {
-        let this = self.get_mut();
-        let written = Pin::new(&mut this.stream).poll_write_vectored(cx, bufs);
-        this.wrote(written)
+        Pin::new(&mut self.get_mut().stream).poll_write_vectored(cx, bufs)
     }
 
     fn is_write_vectored(&self) -> bool {
@@ -462,6 +440,8 @@ struct Activity {
     opened: tokio::time::Instant,
     running: AtomicUsize,
     last: AtomicU64,
+    // Kết nối đã có một thân lớn (`LARGE_BODY`).
+    large: AtomicBool,
 }
 
 impl Activity {
@@ -470,12 +450,18 @@ impl Activity {
             opened: tokio::time::Instant::now(),
             running: AtomicUsize::new(0),
             last: AtomicU64::new(0),
+            large: AtomicBool::new(false),
         }
     }
 
     fn touch(&self) {
         let now = u64::try_from(self.opened.elapsed().as_millis()).unwrap_or(u64::MAX);
         self.last.store(now, Ordering::Relaxed);
+    }
+
+    // Không tiến triển bao lâu thì coi là nằm không.
+    fn patience(&self, timeout: Duration) -> Duration {
+        if self.large.load(Ordering::Relaxed) { timeout.saturating_mul(PATIENCE) } else { timeout }
     }
 
     // Đã bao lâu không có tiến triển.
@@ -517,6 +503,8 @@ struct Tracked {
     body: Body,
     // Phần chưa gửi của một mảnh lớn.
     rest: bytes::Bytes,
+    // Số byte đã đưa ra.
+    given: usize,
     activity: Arc<Activity>,
 }
 
@@ -528,8 +516,11 @@ const LARGEST_PIECE: usize = 32 * 1024;
 // phần đang bay trên mạng vẫn tự lớn theo đường truyền, nên mạng nhanh không chậm đi.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 const UNSENT_MAX: u32 = 64 * 1024;
-// Gửi được chừng này byte thì tính là kết nối còn tiến triển.
-const PROGRESS: usize = 4 * 1024;
+// Thân đã đưa ra chừng này byte là một lần tải lớn: trên mạng rất chậm, phần đã đưa còn nằm nhiều chục giây ở bộ đệm của
+// hyper và của hệ điều hành (kể cả phần đang bay) trước khi có chỗ cho mảnh kế. Từ đó kết nối được chờ lâu gấp `PATIENCE`
+// trước khi bị coi là bỏ đọc: 120 giây đủ cho vài trăm KiB ở 2 KiB/giây.
+const LARGE_BODY: usize = 64 * 1024;
+const PATIENCE: u32 = 4;
 
 impl axum::body::HttpBody for Tracked {
     type Data = bytes::Bytes;
@@ -559,6 +550,10 @@ impl axum::body::HttpBody for Tracked {
         }
         this.activity.touch();
         let piece = this.rest.split_to(this.rest.len().min(LARGEST_PIECE));
+        this.given = this.given.saturating_add(piece.len());
+        if this.given >= LARGE_BODY {
+            this.activity.large.store(true, Ordering::Relaxed);
+        }
         Poll::Ready(Some(Ok(hyper::body::Frame::data(piece))))
     }
 
@@ -581,8 +576,11 @@ impl axum::body::HttpBody for Tracked {
 
 // Xong khi kết nối không có handler nào chạy và không có tiến triển suốt `timeout`. Không có kênh báo, nên ngủ tới
 // hạn rồi xem lại (handler đang chạy thì xem lại sau một `timeout`).
-async fn idle(activity: &Activity, timeout: Duration) {
+// `closing`: đã báo đóng êm, không chờ thêm cho lần tải lớn nữa.
+async fn idle(activity: &Activity, timeout: Duration, closing: bool) {
     loop {
+        // Tính lại mỗi vòng: thân có thể vừa thành lớn.
+        let timeout = if closing { timeout } else { activity.patience(timeout) };
         let quiet = activity.quiet_for();
         let running = activity.running.load(Ordering::Relaxed) > 0;
         if !running && quiet >= timeout {

@@ -563,13 +563,18 @@ async fn khung_lon_duoc_gui_thanh_manh_nho() {
     let content: Vec<u8> = (0..100_000u32).map(|byte| byte as u8).collect();
     let activity = Arc::new(Activity::new());
     let body = Body::from(content.clone());
-    let mut tracked = Tracked { body, rest: bytes::Bytes::new(), activity };
+    let mut tracked =
+        Tracked { body, rest: bytes::Bytes::new(), given: 0, activity: activity.clone() };
+    let timeout = Duration::from_secs(30);
     let mut read = Vec::new();
     while !tracked.is_end_stream() {
         assert_eq!(tracked.size_hint().exact(), Some((content.len() - read.len()) as u64));
         let piece = tracked.frame().await.unwrap().unwrap().into_data().unwrap();
         assert!(!piece.is_empty() && piece.len() <= LARGEST_PIECE, "{}", piece.len());
         read.extend(piece);
+        // Đã đưa ra một lượng lớn thì được chờ lâu hơn: mạng chậm còn đang chuyển nó.
+        let wanted = if read.len() >= LARGE_BODY { timeout * PATIENCE } else { timeout };
+        assert_eq!(activity.patience(timeout), wanted, "{}", read.len());
     }
     assert_eq!(read, content);
     assert!(tracked.frame().await.is_none());
@@ -615,4 +620,47 @@ async fn doc_cham(request: &[u8]) {
 
     stop.send(()).unwrap();
     assert_eq!(server.await.unwrap().unwrap(), Shutdown::Graceful);
+}
+
+// Client HTTP/2 chỉ gửi PING dồn dập: câu trả lời PING không phải tiến triển, kết nối vẫn bị đóng.
+#[tokio::test]
+async fn http2_chi_gui_ping_van_bi_dong() {
+    let router = Router::new().route("/", axum::routing::get(|| async { "ok" }));
+    let (address, stop, server) = start(router, Duration::from_millis(300)).await;
+    let stream = TcpStream::connect(address).await.unwrap();
+    let (mut read, mut write) = stream.into_split();
+    write.write_all(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0").await.unwrap();
+    let ping = async {
+        loop {
+            if write.write_all(b"\0\0\x08\x06\0\0\0\0\0pingping").await.is_err() {
+                std::future::pending::<()>().await;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    let mut answers = Vec::new();
+    // Đóng hay ngắt đều được: máy chủ bỏ kết nối trong lúc client còn gửi.
+    let ended = async { drop(read.read_to_end(&mut answers).await) };
+    let closed = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::select! { () = ended => {} () = ping => {} }
+    });
+    assert!(closed.await.is_ok(), "the server drops a connection that only pings");
+    assert!(answers.len() > 1000, "the pings were answered");
+
+    stop.send(()).unwrap();
+    assert_eq!(server.await.unwrap().unwrap(), Shutdown::Graceful);
+}
+
+// Đã báo đóng êm mà kết nối không tự xong: được thêm đúng một hạn nữa rồi mới bị cắt.
+#[tokio::test]
+async fn dong_em_roi_cho_them_mot_han() {
+    let (stop, _open) = watch::channel(());
+    let activity = Activity::new();
+    let asked = std::cell::Cell::new(0);
+    let connection = std::pin::pin!(std::future::pending::<Result<(), std::io::Error>>());
+    let timeout = Duration::from_millis(50);
+    drive(connection, |_| asked.set(asked.get() + 1), &stop, &activity, timeout).await;
+    assert_eq!(asked.get(), 1);
+    // Mốc tiến triển được đặt lại lúc báo đóng êm, tức sau hạn thứ nhất.
+    assert!(activity.last.load(Ordering::Relaxed) >= 50);
 }

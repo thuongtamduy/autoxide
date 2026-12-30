@@ -90,7 +90,10 @@ fn sweep(root: &Path, grace: Duration) -> Result<Abandoned, IoError> {
             // `file_type` không đi theo symlink: không bao giờ ra ngoài thư mục lưu.
             let outcome = match entry.file_type() {
                 Ok(kind) if kind.is_dir() => {
-                    let gone = if uploads { remove_empty(&path, &old) } else { Ok(false) };
+                    // Tên là ID của lượt tải lên; tên khác là của người vận hành.
+                    let named = |name: &OsStr| name.to_str().map(uuid::Uuid::try_parse);
+                    let upload = uploads && matches!(named(&entry.file_name()), Some(Ok(_)));
+                    let gone = if upload { remove_empty(&path, &old) } else { Ok(false) };
                     // Không xoá được thì vẫn xem bên trong.
                     if matches!(gone, Ok(true)) {
                         removed.directories += 1;
@@ -296,20 +299,22 @@ mod tests {
         };
         store.put("files-parts/used/part", text("part")).await.unwrap();
         age(&root.join("files-parts/used"), 2 * DAY);
-        let other = format!("tenants/{}/files-parts/old", uuid::Uuid::now_v7());
-        let gone = [make("files-parts/old", true), make(&other, true)];
+        let id = uuid::Uuid::now_v7();
+        let other = format!("tenants/{id}/files-parts/{id}");
+        let gone = [make(&format!("files-parts/{id}"), true), make(&other, true)];
         #[cfg(unix)]
         let foreign: &OsStr = std::os::unix::ffi::OsStrExt::from_bytes(&b"copy\xB0"[..]);
         #[cfg(not(unix))]
         let foreign = OsStr::new("copy");
-        let foreign = root.join(foreign).join("files-parts/old");
+        let foreign = root.join(foreign).join(format!("files-parts/{id}"));
         fs::create_dir_all(&foreign).unwrap();
         age(&foreign, 2 * DAY);
         let kept = [
             foreign,
-            make("files-parts/new", false),
+            make(&format!("files-parts/{}", uuid::Uuid::now_v7()), false),
+            make("files-parts/notes", true),
             make("files-variants/old", true),
-            make("backup/files-parts/old", true),
+            make(&format!("backup/files-parts/{id}"), true),
             root.join("files-parts/used/part"),
         ];
         let removed = store.remove_abandoned(DAY).await.unwrap();

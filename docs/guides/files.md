@@ -40,7 +40,7 @@ curl -sS "$API/api/v1/files/uploads" -H "Authorization: Bearer $TOKEN" -H "Idemp
 
 - Use exactly `target.method` and `target.headers`, before `target.expires_at` (`AUTOXIDE_FILES_UPLOAD_LINK_SECONDS`). **No** `Authorization`: the URL carries its own permission.
 - A `url` starting with `/` is this API (no `AUTOXIDE_HTTP_PUBLIC_URL` set): prefix your API address.
-- A slow network is fine: on disk a request may take as long as an address stays valid (`AUTOXIDE_FILES_UPLOAD_LINK_SECONDS`) while bytes keep arriving, at 1 KiB per second or faster (else `503 request_body_too_slow`: send it again).
+- A slow network is fine: on disk a request may take as long as an address stays valid (`AUTOXIDE_FILES_UPLOAD_LINK_SECONDS`), 12 hours at most, while bytes keep arriving, at 1 KiB per second or faster (else `503 request_body_too_slow`: send it again).
 - Resending replaces what was sent: retries are safe. Disk stops at the declared size (`422 files.part_mismatch` for a wrong size); a wrong or expired address → `403 files.upload_link_invalid` / `files.upload_link_expired`, like S3.
 
 <!-- example: send-bytes -->
