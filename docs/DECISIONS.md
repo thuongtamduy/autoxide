@@ -285,6 +285,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   subject_data_modules}` — module ở repo riêng không phải cài `OrgNodes` hay bật `unstable`.
   `domain_on` ghi thẳng nút vào dòng tên miền, không hỏi cây tổ chức (nút của test chỉ tạo được sau khi app dựng xong).
   `set_read_only` đi qua `TenantAdmin` như người vận hành đặt, không phải bộ giả.
+- **Đồ thử về một người, phiên đã lâu và lùi / nâng migration là ổn định** (30/12/2026, chủ dự án):
+  `TestApp::{export_personal_data, erase_personal_data, export_subject_data, erase_subject_data, migrate_down,
+  migrate_up}`, `signed_in_long_ago` — module ở repo riêng không phải bật `unstable` chỉ để test.
+  `erase_personal_data` giao thẳng `auth.user_deleted` cho mọi bên nhận (kernel: `Dispatcher::hand_over`, chỉ có với
+  feature `testing`), đúng như một lượt giao của server, không cần module tài khoản hay bảng event nào; không thử lại.
+  `signed_in_long_ago` nhận `Principal` có sẵn thay vì thêm hàm dựng trên builder, nên dùng được cả ở test service.
 - **`version::{text, expected, require}` là ổn định** (26/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng); đường
   `unstable::version` cũ của ba hàm đã gỡ, `Precondition` ở lại thử nghiệm (tool MCP chưa có cách nói "tôi thấy chưa có gì").
   Vì: luật `mcp-parity` buộc tool của mọi lệnh sửa có `If-Match` nhận `version`, nên module nào cũng cần; sáu module của repo

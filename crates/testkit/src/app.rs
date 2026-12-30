@@ -56,11 +56,12 @@ use crate::TestDatabase;
 use crate::dns::FakeDns;
 
 mod builder;
+mod personal;
 mod probes;
 mod request;
 mod users;
 
-pub use users::FakeUsers;
+pub use users::{FakeUsers, signed_in_long_ago};
 
 pub use request::{TestRequest, TestResponse, TestStream};
 

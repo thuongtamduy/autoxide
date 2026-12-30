@@ -8,7 +8,9 @@ use std::sync::{Arc, RwLock};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::access::Authenticator;
+use autoxide_kernel::unstable::access::StepUp;
 use autoxide_kernel::unstable::tenancy::TenantHint;
 use uuid::Uuid;
 
@@ -28,6 +30,17 @@ struct Inner {
     // token → (người đã đăng nhập, phiên). Cất ngoài `people` vì chỉ người gọi của request mang phiên: `principal_of`
     // không mang, như module tài khoản thật.
     sessions: RwLock<HashMap<String, (Uuid, Uuid)>>,
+}
+
+/// `principal` as signed in long ago: every action that needs a recent sign-in now answers `step_up_required`
+/// (401) — using a permission whose risk is destructive or money, or one named in `marked` (what a tenant lists as
+/// sensitive, `auth.step_up_permissions`), and `Principal::require_fresh`. Give it to
+/// [`TestAppBuilder::principal`](crate::TestAppBuilder::principal) or [`FakeUsers::set`]; a fake user without this is
+/// never asked.
+pub fn signed_in_long_ago(principal: Principal, marked: &[&str]) -> Principal {
+    // Không ghi lúc xác thực = không biết, coi là đã cũ: không phụ thuộc đồng hồ. Cửa sổ chỉ cần là một giá trị.
+    let marked = marked.iter().map(|name| (*name).to_owned());
+    principal.with_step_up(StepUp::new(None, Duration::from_mins(15)).with_marked(marked))
 }
 
 impl FakeUsers {

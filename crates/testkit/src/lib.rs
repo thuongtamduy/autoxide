@@ -82,7 +82,7 @@ mod tenancy;
 mod upgrade;
 mod verification;
 
-pub use app::FakeUsers;
+pub use app::{FakeUsers, signed_in_long_ago};
 pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, TestStream, tool};
 pub use clock::TestClock;
 pub use instants::edge_instants;

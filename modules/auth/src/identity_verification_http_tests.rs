@@ -14,8 +14,6 @@ use autoxide_kernel::http::{NoContent, State, endpoint};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_kernel::unstable::access::StepUp;
 use autoxide_testkit::{TestDatabase, tool};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -359,14 +357,11 @@ async fn doi_chieu_giay_to_can_nhan_vien_cua_khach_dang_dang_nhap() {
         let staff = Principal::with_all_permissions(ada)
             .in_tenant(tenant.id())
             .with_session(tokens.session_id);
-        // Đăng nhập một giờ trước, cửa sổ xác nhận lại 15 phút.
-        let hour_ago = Timestamp::now() - Duration::from_mins(60);
-        let stale = StepUp::new(Some(hour_ago), Duration::from_mins(15));
         const HOME: &str = "auth.home_account_required";
         let refused_for = [
             (staff.clone().via_api_key(Uuid::now_v7()), "auth.session_required"),
             (staff.clone().with_access(AccessPath::Support(Uuid::now_v7())), HOME),
-            (staff.clone().with_step_up(stale), "step_up_required"),
+            (autoxide_testkit::signed_in_long_ago(staff.clone(), &[]), "step_up_required"),
             (staff.clone().with_session(Uuid::now_v7()), "auth.session_ended"),
         ];
         for (principal, code) in refused_for {
