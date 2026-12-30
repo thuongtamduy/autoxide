@@ -196,7 +196,7 @@ fn truncate(mut path: String) -> String {
     path
 }
 
-fn push_key(path: &mut String, key: &str) {
+pub(super) fn push_key(path: &mut String, key: &str) {
     if !path.is_empty() {
         path.push('.');
     }

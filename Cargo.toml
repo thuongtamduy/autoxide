@@ -60,6 +60,8 @@ autoxide-privacy = { path = "modules/privacy" }
 # --- Thư viện nền (docs/STACK.md, bảng "Nền") ---
 tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
 axum = "0.8"
+# Đường dẫn trường (có cấu trúc) của lỗi đọc JSON, cùng bản axum dùng: kernel nêu đúng trường mà không cắt chuỗi của serde.
+serde_path_to_error = "0.1"
 # Bộ khớp route của axum, cùng bản lớn với bản axum dùng (cargo gộp về một bản): kernel hỏi nó trước khi ghép router
 # để báo route xung đột bằng lỗi rõ thay vì để axum dừng tiến trình. Luật `single-copy` của `xtask check` đỏ khi
 # Cargo.lock có hai bản; test `matchit_khop_voi_axum` của kernel đỏ khi luật khớp lệch.

@@ -890,8 +890,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   là hai lượt (chưa có `T` thì không gọi được service; không chép luật giá trị ra ngoài service), ghi ở OpenAPI; tham số
   đường dẫn sai kiểu → 400 `invalid_path_parameter` (giữ tên, giá trị, lý do để bản dịch nêu đúng chỗ sai); giá trị sai, query sai / thiếu → 422 `validation_failed` kèm ô sai. Không thêm trường `hint`: `detail` đã nói phải sửa gì.
 - **Lỗi hình dạng không chép giá trị đã gửi** (REST và MCP): giá trị có thể là dữ liệu cá nhân, mà câu lỗi đi vào log của
-  ứng dụng gọi và hội thoại của agent. Câu của serde không bao giờ được chép nguyên (chỉ lấy đường dẫn và phần
-  "expected …" do kiểu sinh; `Deserialize` viết tay chỉ được câu chung); khoá của object không giống tên trường (email,
+  ứng dụng gọi và hội thoại của agent. Câu của serde không bao giờ được chép nguyên và không bị cắt chuỗi để tìm
+  đường dẫn (câu viết tay có thể mở đầu bằng chính giá trị): đường dẫn lấy dạng có cấu trúc từ `serde_path_to_error`,
+  từ câu chỉ lấy phần do kiểu sinh ("expected …", tên trường thiếu); `Deserialize` viết tay chỉ được câu chung. Lỗi dữ
+  liệu mà serde_json xếp vào nhóm cú pháp (thân vẫn là JSON hợp lệ) là `invalid_body`; khoá của object không giống tên trường (email,
   số điện thoại, câu chữ) thành `*`, kể cả ở `too_many_items`. Đối số tool MCP không đọc được đi đúng đường của
   `ValidJson` (đọc lại bằng `axum::Json::from_bytes`, cùng `invalid_body`): một luật, không hai. Không áp cho tham số
   đường dẫn / query của REST (ghi ngay trên).

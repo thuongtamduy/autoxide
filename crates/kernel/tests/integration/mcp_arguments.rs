@@ -147,6 +147,9 @@ fn cases() -> Vec<(Value, Vec<&'static str>)> {
         // Khoá là dữ liệu (trường lạ hay khoá của map): không nêu lại.
         (with("zzsecret@example.com", json!(1)), vec!["body"]),
         (with("labels", json!({"0912345678": "zzsecret"})), vec!["labels.*"]),
+        // Khoá có dấu chấm vẫn là một khoá.
+        (with("labels", json!({"nguyen.van.zzsecret": "x"})), vec!["labels.*"]),
+        (with("labels", json!({"nguyen.van.zzsecret": 912345678912_i64})), vec!["labels.*"]),
         // Thiếu trường, cùng lúc với sai kiểu.
         (json!({"customer": 912345678}), vec!["buyer", "channel", "customer", "lines", "quantity"]),
     ]

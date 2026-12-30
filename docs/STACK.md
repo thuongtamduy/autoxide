@@ -50,6 +50,7 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | OpenAPI | `utoipa` + `utoipa-axum` | 6.0 / 0.3 | Route và tài liệu đăng ký cùng một lệnh, không lệch; module dùng `#[endpoint]` + `routes!` |
 | Trang xem API | `utoipa-scalar` | 0.4 | Tắt mặc định (`AUTOXIDE_HTTP_API_DOCS`) |
 | JSON | `serde` + `serde_json` | 1.0 | |
+| Đường dẫn lỗi JSON | `serde_path_to_error` | 0.1 | Chỉ kernel (`http/extract.rs`): câu lỗi nêu đúng trường và lọc từng khoá client gửi, không cắt chuỗi của serde; đã có qua axum |
 | Validate | `validator` | 0.21 | Chỉ dev-dependency kernel: test so luật `#[derive(Validate)]` tự viết với luật cũ |
 | Tên miền Unicode | `idna` | 1.1 | Kiểm email (UTS 46); đã có qua `url` |
 | Hệ chữ Unicode | `icu_properties` | 2.4 | Email: mỗi nhãn một hệ chữ (UTS #39, `Script_Extensions`); đã có qua `idna` |
