@@ -47,7 +47,30 @@ struct Tag {
     goods_id: Uuid,
 }
 
+/// Chữ ở bảng con: mỗi mặt hàng vài bản dịch. `goods_id` trống: bản dịch chưa gắn vào đâu.
+#[derive(Record, Debug, Clone, PartialEq)]
+#[record(table = "kernel_t_goods_text", scope = tenant)]
+struct Words {
+    #[record(primary_key)]
+    id: Uuid,
+    tenant_id: TenantKey,
+    goods_id: Option<Uuid>,
+    search_text: String,
+}
+
+/// Mặt hàng có bản dịch; `twin` là khoá nối cho phép trống.
+#[derive(Record, Debug, Clone, PartialEq)]
+#[record(table = "kernel_t_item", scope = tenant)]
+struct Item {
+    #[record(primary_key)]
+    id: Uuid,
+    tenant_id: TenantKey,
+    twin: Option<Uuid>,
+    price: i64,
+}
+
 const SEARCH: TextSearch<Goods> = TextSearch::new(Goods::SEARCH_TEXT, Goods::ID);
+const WORDS: TextSearch<Words> = TextSearch::new(Words::SEARCH_TEXT, Words::ID);
 
 struct CreateGoods;
 
@@ -78,9 +101,38 @@ impl Migration for CreateGoods {
                 .column(schema::uuid("goods_id")),
         );
         create_text_index(plan, TABLE, "search_text");
+        plan.create_table(
+            Table::new("kernel_t_goods_text")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid_null("goods_id"))
+                .column(schema::string("search_text")),
+        )
+        .create_index(
+            Index::new("kernel_t_goods_text_goods_idx")
+                .on("kernel_t_goods_text", ["tenant_id", "goods_id"]),
+        )
+        .create_index(
+            Index::new("kernel_t_goods_text_list_idx")
+                .on("kernel_t_goods_text", ["tenant_id", "id"]),
+        )
+        .create_table(
+            Table::new("kernel_t_item")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid_null("twin"))
+                .column(schema::big_integer("price")),
+        )
+        .create_index(
+            Index::new("kernel_t_item_price_idx").on("kernel_t_item", ["tenant_id", "price", "id"]),
+        );
+        create_text_index(plan, "kernel_t_goods_text", "search_text");
     }
 
     fn down(&self, plan: &mut Plan) {
+        drop_text_index(plan, "kernel_t_goods_text", "search_text");
+        plan.drop_table("kernel_t_item");
+        plan.drop_table("kernel_t_goods_text");
         drop_text_index(plan, TABLE, "search_text");
         plan.drop_table("kernel_t_goods_tag");
         plan.drop_table(TABLE);
@@ -94,7 +146,7 @@ async fn setup(test: &TestDatabase) -> Database {
         .up(&database)
         .await
         .unwrap();
-    register_tenant_tables(&[TABLE, "kernel_t_goods_tag"]);
+    register_tenant_tables(&[TABLE, "kernel_t_goods_tag", "kernel_t_goods_text", "kernel_t_item"]);
     database
 }
 
@@ -362,6 +414,225 @@ async fn chu_hiem_di_theo_chi_muc_chu_chu_pho_bien_di_theo_index_sap() {
         let plan = plan(&everyone, test.backend(), a.id().as_uuid(), "xylanh", sql).await;
         let message = format!("{:?} đếm: {plan:#?}", test.backend());
         assert!(uses_text_index(&plan) && reads_no_whole_table(&plan), "{message}");
+    })
+    .await
+    .unwrap();
+}
+
+/// `count` mặt hàng, mỗi cái hai bản dịch: "chung" ở mọi bản dịch, "xylanh" ở vài bản (hiếm), "bơm" cạnh nó ở một nửa. Cứ
+/// bảy mặt hàng thì một không có `twin`; vài bản dịch có chữ hiếm mà chưa gắn vào mặt hàng nào.
+async fn seed_items(tenant: &TenantContext, count: u128) -> (Vec<Item>, Vec<Words>) {
+    let base = tenant.id().as_uuid().as_u128() << 64;
+    let owner = TenantKey::new(tenant.id());
+    let items: Vec<Item> = (0..count)
+        .map(|n| Item {
+            id: Uuid::from_u128(base + n),
+            tenant_id: owner,
+            twin: (n % 7 != 0).then(|| Uuid::from_u128(base + n)),
+            price: i64::try_from((n * 7919) % 400).unwrap(),
+        })
+        .collect();
+    let words: Vec<Words> = (0..count * 2)
+        .map(|n| {
+            let mut text = format!("Bản dịch chung số {n}");
+            // Từ dòng 1 100: mẫu 1 000 dòng đầu không thấy, như chữ hiếm thật.
+            if n >= 1_100 && n % 50 == 0 && n < 1_800 {
+                text.push_str(if n % 100 == 0 { " xylanh bơm" } else { " Xylanh" });
+            }
+            Words {
+                id: Uuid::from_u128(base + n),
+                tenant_id: owner,
+                goods_id: (n % 250 != 0).then(|| Uuid::from_u128(base + n / 2)),
+                search_text: word_key(&text),
+            }
+        })
+        .collect();
+    let tx = tenant.db().begin_write().await.unwrap();
+    tx.insert_many(items.clone()).exec().await.unwrap();
+    tx.insert_many(words.clone()).exec().await.unwrap();
+    tx.commit().await.unwrap();
+    (items, words)
+}
+
+fn item_ids<'a>(rows: impl IntoIterator<Item = &'a Item>) -> BTreeSet<Uuid> {
+    rows.into_iter().map(|row| row.id).collect()
+}
+
+// Chữ ở bảng con: câu con đi theo chỉ mục cho đúng các dòng mà điều kiện `LIKE` cho, ở mọi cách ghép — cả khi bị phủ định và khoá
+// nối trống — và chỉ dòng của khách.
+#[tokio::test]
+async fn cau_con_tim_chu_cung_dong_o_moi_cach_ghep() {
+    TestDatabase::run(async |test| {
+        let database = setup(test).await;
+        let (a, b, small) =
+            (tenant(&database, 0xA), tenant(&database, 0xB), tenant(&database, 0xC));
+        for (tenant, count) in [(&a, 1_000), (&b, 1_000), (&small, 60)] {
+            let (items, words) = seed_items(tenant, count).await;
+            let read = tenant.db().read();
+            for q in [
+                Some("xylanh"),
+                Some("bom xy"),
+                Some("chung"),
+                Some("so 11"),
+                Some("ylanh"),
+                Some("%_"),
+                Some(" "),
+                None,
+            ] {
+                let message = format!("{:?} {q:?} ({count})", test.backend());
+                let typed = q.map(str::trim).filter(|q| !q.is_empty());
+                let matched: BTreeSet<Uuid> = words
+                    .iter()
+                    .filter(|row| match typed {
+                        None => true,
+                        Some(q) => {
+                            TextQuery::parse(q).is_some_and(|q| q.rank(&row.search_text).is_some())
+                        }
+                    })
+                    .filter_map(|row| row.goods_id)
+                    .collect();
+                let hit = |row: &&Item| row.twin.is_some_and(|twin| matched.contains(&twin));
+                let matching = WORDS.matches(&read, q).await.unwrap();
+                let sub = || read.sub(Words::GOODS_ID).filter(matching.clone());
+                let exists = || Item::TWIN.exists_in(sub(), Words::GOODS_ID);
+                let all = async |condition: Cond<Item>| {
+                    item_ids(&read.find::<Item>().filter(condition).all().await.unwrap())
+                };
+
+                assert_eq!(all(exists()).await, item_ids(items.iter().filter(hit)), "{message}");
+                assert_eq!(all(Item::TWIN.in_sub(sub())).await, all(exists()).await, "{message}");
+                // Phủ định: dòng không có khoá nối vẫn là "không khớp".
+                let others = item_ids(items.iter().filter(|row| !hit(row)));
+                assert_eq!(all(!exists()).await, others, "{message}");
+                let negated = !Cond::all().with(Item::PRICE.lt(1_000)).with(exists());
+                assert_eq!(all(negated).await, others, "{message}");
+                let either = Cond::any().with(Item::PRICE.eq(3)).with(exists());
+                let wanted = item_ids(items.iter().filter(|row| row.price == 3 || hit(row)));
+                assert_eq!(all(either).await, wanted, "{message}");
+                // Hai câu con tìm chữ trong một câu, và một câu lặp điều kiện ở từng nhánh.
+                let second = WORDS.matches(&read, Some("xylanh")).await.unwrap();
+                let second = read.sub(Words::GOODS_ID).filter(second);
+                let either =
+                    Cond::any().with(exists()).with(Item::TWIN.exists_in(second, Words::GOODS_ID));
+                let rare = |row: &&Item| {
+                    words.iter().any(|word| {
+                        word.goods_id == row.twin
+                            && row.twin.is_some()
+                            && word.search_text.contains(" xylanh")
+                    })
+                };
+                let wanted = item_ids(items.iter().filter(|row| hit(row) || rare(row)));
+                assert_eq!(all(either).await, wanted, "{message}");
+                let newest = read.find::<Item>().filter(exists());
+                let newest = newest.newest_per(Item::PRICE, 0..400, Item::ID).await.unwrap();
+                let wanted: std::collections::BTreeMap<i64, Uuid> =
+                    items.iter().filter(hit).map(|row| (row.price, row.id)).collect();
+                assert_eq!(item_ids(&newest), wanted.into_values().collect(), "{message}");
+
+                // Danh sách sắp theo giá, từng trang, và câu đếm.
+                let mut expected: Vec<&Item> = items.iter().filter(hit).collect();
+                expected.sort_by_key(|row| (row.price, row.id));
+                let request = PageRequest::first(50, Order::Asc);
+                let page = read.find::<Item>().filter(exists());
+                let page =
+                    page.page_by(Item::PRICE, |row| row.price, Item::ID, &request).await.unwrap();
+                assert_eq!(
+                    page.data.iter().map(|row| row.id).collect::<Vec<_>>(),
+                    expected.iter().take(50).map(|row| row.id).collect::<Vec<_>>(),
+                    "{message}"
+                );
+                let counted = read.find::<Item>().filter(exists()).count().await.unwrap();
+                assert_eq!(counted, i64::try_from(expected.len()).unwrap(), "{message}");
+
+                // Lệnh ghi lọc bằng câu con của chính transaction.
+                let tx = tenant.db().begin_write().await.unwrap();
+                let inside = WORDS.matches(&tx, q).await.unwrap();
+                let inside = tx.sub(Words::GOODS_ID).filter(inside);
+                let touched = tx
+                    .update::<Item>()
+                    .set(Item::PRICE, 1)
+                    .filter(Item::TWIN.exists_in(inside, Words::GOODS_ID));
+                let touched = touched.exec().await.unwrap();
+                assert_eq!(touched, u64::try_from(expected.len()).unwrap(), "{message}");
+                // Điều kiện lấy từ handle đọc (mang chỉ mục), đặt vào câu con của transaction rồi xoá chính bảng có chữ.
+                let doomed = tx.sub(Words::ID).filter(matching.clone());
+                let doomed = tx.delete::<Words>().filter(Words::ID.in_sub(doomed));
+                let removed = doomed.exec().await.unwrap();
+                let every = words.iter().filter(|row| match typed {
+                    None => true,
+                    Some(q) => {
+                        TextQuery::parse(q).is_some_and(|q| q.rank(&row.search_text).is_some())
+                    }
+                });
+                assert_eq!(removed, u64::try_from(every.count()).unwrap(), "{message}");
+                tx.rollback().await.unwrap();
+            }
+        }
+
+        // Điều kiện của khách A (mang dòng khớp của chỉ mục chung mọi khách) trong câu con của khách B: chỉ dòng của B.
+        let from_a = WORDS.matches(&a.db().read(), Some("xylanh")).await.unwrap();
+        let of_b = b.db().read();
+        let texts = of_b.sub(Words::GOODS_ID).filter(from_a.clone());
+        let found = of_b.find::<Item>().filter(Item::TWIN.exists_in(texts, Words::GOODS_ID));
+        let found = found.all().await.unwrap();
+        assert!(!found.is_empty());
+        assert!(found.iter().all(|row| row.tenant_id == TenantKey::new(b.id())));
+        // Câu con dựng từ handle của A dùng trong câu của B: vẫn bị từ chối, như mọi câu con.
+        let read_a = a.db().read();
+        let foreign = read_a.sub(Words::GOODS_ID).filter(from_a);
+        let refused = of_b.find::<Item>().filter(Item::TWIN.exists_in(foreign, Words::GOODS_ID));
+        assert!(refused.all().await.is_err());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn cau_con_tim_chu_hiem_di_theo_chi_muc_chu() {
+    TestDatabase::run(async |test| {
+        let database = setup(test).await;
+        let a = tenant(&database, 0xA);
+        seed_items(&a, 4_000).await;
+        seed_items(&tenant(&database, 0xB), 4_000).await;
+        let everyone = all_tenants(&database);
+        let read = a.db().read();
+        let request = PageRequest::first(20, Order::Asc);
+        for (q, rare, exists) in
+            [("xylanh", true, true), ("xylanh", true, false), ("chung", false, true)]
+        {
+            let list = async {
+                let texts =
+                    read.sub(Words::GOODS_ID).filter(WORDS.matches(&read, Some(q)).await.unwrap());
+                let matching = match exists {
+                    true => Item::TWIN.exists_in(texts, Words::GOODS_ID),
+                    false => Item::TWIN.in_sub(texts),
+                };
+                let select = read.find::<Item>().filter(matching);
+                select.page_by(Item::PRICE, |row| row.price, Item::ID, &request).await.unwrap()
+            };
+            let (page, statements) = test.statements(list).await;
+            assert!(!page.data.is_empty());
+            let sql =
+                statements.iter().find(|sql| sql.contains("ORDER BY") && sql.contains("price"));
+            let sql = sql.unwrap();
+            // Postgres tự chọn đường theo thống kê (bảng nhỏ thì quét là rẻ nhất): câu phải y nguyên như người gọi viết.
+            if test.backend() == DatabaseBackend::Postgres {
+                assert_eq!(sql.contains("EXISTS"), exists, "{sql}");
+                assert!(!sql.contains("CROSS JOIN"), "{sql}");
+                continue;
+            }
+            let plan = plan(&everyone, test.backend(), a.id().as_uuid(), q, sql).await;
+            let message = format!("{q} exists={exists}: {plan:#?}");
+            let indexed = plan.iter().any(|line| line.contains("VIRTUAL TABLE"));
+            assert_eq!(indexed, rare, "{message}");
+            // Chữ hiếm: bảng chữ chỉ được tra theo `rowid` của dòng khớp. Chữ phổ biến: tra theo mặt hàng của trang.
+            let reads: Vec<_> =
+                plan.iter().filter(|line| line.contains(" kernel_t_goods_text ")).collect();
+            let through =
+                if rare { "INTEGER PRIMARY KEY" } else { "kernel_t_goods_text_goods_idx" };
+            assert!(!reads.is_empty(), "{message}");
+            assert!(reads.iter().all(|line| line.contains(through)), "{message}");
+        }
     })
     .await
     .unwrap();

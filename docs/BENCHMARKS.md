@@ -268,6 +268,19 @@ During a write burst (1 225 events/s SQLite, 826 PostgreSQL) almost nothing is d
 - Postgres: planner picks GIN or the primary key on the short word-key column. Dropped: `(column || '')` (lost
   statistics, 8–15 ms) and AND-ing each word into the phrase tier (7 ms).
 
+Text in a child table (30/12/2026): 50,000 records with 3 texts each in one tenant, the records whose text matches, sorted
+by price, page of 20, `exists_in`; best of 7, debug build, in-process. Before → after `TextSearch::matches` in a subquery
+goes through the text index. With `ANALYZE` / without:
+
+| Query | SQLite page | SQLite count | Postgres page (with `ANALYZE`) |
+| --- | ---: | ---: | ---: |
+| `xylanh` (10 records) | 141 → 0.7 ms / 141 → 7.3 ms | 138 → 0.7 ms / 140 → 6.3 ms | 1.3 → 1.2 ms |
+| `vongbi` (200 records) | 15 → 1.7 ms / 15 → 2.4 ms | 139 → 1.7 ms / 142 → 12 ms | 15 → 13 ms |
+| `zzzqqq` (none) | 141 → 0.7 ms / 139 → 4.3 ms | 140 → 0.7 ms / 139 → 3.6 ms | 1.0 → 0.9 ms |
+| `chung` (every record) | 0.7 → 0.8 ms / 0.6 → 0.6 ms | 119 → 116 ms / 115 → 121 ms | 0.7 → 0.6 ms |
+
+- Postgres runs the same statement as before; the differences are noise.
+
 ## Fixes of 09–10/12/2026 (before → after)
 
 Old and new binary alternated on the same machine, new database each round; results unchanged (tests on both databases).

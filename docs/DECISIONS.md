@@ -831,11 +831,16 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `docs/BENCHMARKS.md`.
 - **Tìm rồi sắp theo cột khác, hay đếm: `TextSearch::matches` trả `Cond`**. Trên SQLite điều kiện mang kèm một gợi ý (câu
   chọn dòng khớp của chỉ mục) và `Find::filter` đổi `FROM` theo nó, vì bộ lập kế hoạch của SQLite không tự chọn đường đó;
-  gợi ý chỉ đi theo trong nhóm AND, rơi mất ở `any`, `!`, câu con, `UPDATE` mà không đổi kết quả. Không viết thành `rowid IN
-  (…)` ngay trong điều kiện: không buộc được SQLite đi từ đó, và phải nới chốt chặn khách. `matches` là `async` vì đi
+  gợi ý chỉ đi theo trong nhóm AND, rơi mất ở `any`, `!`, `UPDATE` mà không đổi kết quả. Không viết thành `rowid IN
+  (…)` ngay trong điều kiện: không buộc được SQLite đi từ đó. `matches` là `async` vì đi
   chỉ mục hay không do mẫu dòng của chính khách quyết. Test kế hoạch: `text_search_condition.rs`.
 - **Không phân biệt hoa thường / dấu, tính trong Rust**: khoá tìm lưu `search::fold` (cột `<cột>_folded` hay
   `search_text`) ghi cùng lúc với cột gốc, khoá chặn trùng `search::normalize`; không `LOWER` của SQL — SQLite chỉ hạ
+- **Chữ ở bảng con** (bản dịch của một sản phẩm): cùng điều kiện đó đặt vào câu con, không thêm API. `Sub::filter` đổi `FROM` của câu
+  con như `Find::filter`; `exists_in` thấy câu con đã thu hẹp thì viết thành `khoá IN (…)` thay vì `EXISTS`. Vì: `EXISTS` hỏi lại chỉ
+  mục cho từng dòng của câu ngoài, danh sách khoá thì dựng một lần; hai vế loại `NULL` nên dòng giống hệt cả khi phủ định.
+  Chốt chặn khách nhận nhiều lần đọc chỉ mục trong một câu, mỗi lần trong cặp ngoặc của nó và vẫn đúng một dạng (nối `rowid` với bảng
+  khách có bộ lọc khách riêng). Vì: một câu có thể tìm chữ ở hai bảng, hay lặp điều kiện ở từng nhánh (`newest_per`).
   ASCII, Postgres theo locale, nên `ưu` tìm ra `Ưu đãi` ở bên này mà không ở bên kia. Kernel không có bộ lọc dựa
   `LOWER` (đã gỡ `Col::contains` / `Col::starts_with` kiểu cũ); muốn bỏ qua hoa thường thì thêm cột đã fold (migration
   có bước dữ liệu điền dòng cũ).

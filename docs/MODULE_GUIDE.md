@@ -1074,6 +1074,15 @@ Full-text steps:
    checks each row. Keep the index of the sort column (`tenant_id`, column, `id`): a common word walks that one.
 
 Every typed word must start a word of the row (`da lat` finds `Đà Lạt`); results are ranked in tiers then by id, so
+5. Text in a table of its own (the translations of a product): give that table the column, the index and a `TextSearch`,
+   and put the condition into a subquery on it. It may stand anywhere, `Cond::any()` and `!` included:
+
+   ```rust
+   let texts = read.sub(TextRow::PRODUCT_ID).filter(TEXTS.matches(&read, q.as_deref()).await?);
+   let select = read.find::<Row>().filter(Row::ID.exists_in(texts, TextRow::PRODUCT_ID));
+   ```
+
+   Index the child table by (`tenant_id`, `product_id`): a common word looks each product up through it.
 pages stay keyset and `count=true` works. Searches never cross tenants. Describe these rules on `q` in OpenAPI.
 
 ## Translations
