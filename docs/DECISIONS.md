@@ -72,7 +72,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `autoxide-testkit`, `autoxide`, `autoxide-files`, `autoxide-notifications`, `autoxide-address` vào `/<tag>/api/` (feature mặc định, không dựng phần phụ thuộc);
   `latest/api/` theo bản mới nhất.
   Vì: người viết module ở repo riêng chỉ phụ thuộc các crate này (không đăng crates.io nên không có docs.rs).
-  Link doc hỏng (`rustdoc::broken_intra_doc_links`) làm đỏ lần dựng, cả trên PR lẫn lần đẩy `develop` chạm các crate đó.
+  Link doc hỏng (`rustdoc::broken_intra_doc_links`) làm đỏ lần dựng, cả trên PR lẫn lần đẩy `develop` chạm các crate đó; gate (cả
+  `--quick`) và CI kiểm trước bằng cùng script (`--check-api`).
   Giới hạn: module `unstable` bật bằng feature nên không hiện trong bản dựng mặc định (kernel `//!` nói rõ).
 - **Pháp lý do AI rà** (chủ dự án 03/12/2026): luật ở `CLAUDE.md`; nhãn cũ "cần đối chiếu văn bản gốc / người có
   chuyên môn pháp lý" còn trong tài liệu nghĩa là "do AI rà", không phải việc chờ người.
@@ -1852,6 +1853,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (event `kernel.share_revoked`); bật lại tài khoản không làm quyền tạm sống lại. Vì: không
   biết permission nào đến từ role tạm — đóng thay vì mở. Chia bằng quyền tạm không đè chia sẻ lâu dài đã có (cùng bản
   ghi, người nhận, quan hệ): rút quyền tạm không được lấy mất chia sẻ người khác đã cho.
+  Lệnh chia bằng quyền tạm lấy khoá chia sẻ của khách rồi hỏi lại quyền ngay trong transaction ghi: lần kích hoạt vừa kết
+  thúc thì từ chối (409 `kernel.share_access_ended`), không để lại chia sẻ mà `withdraw_temporary` đã chạy qua.
   Khoá: mọi lệnh ghi nhiều dòng chia sẻ (kết thúc theo bản ghi / người chia / chủ thể, rút ngắn hạn, bỏ người chia) lấy
   chung một advisory lock theo khách trước khi đụng dòng (Postgres; SQLite vốn ghi tuần tự), và transaction kết thúc
   quyền tạm khoá lần kích hoạt trước: chúng chạy lần lượt trong một khách, không khoá chéo — kể cả transaction đụng dòng
