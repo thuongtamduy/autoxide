@@ -10,6 +10,7 @@ use crate::commands::EXIT_FAILURE;
 
 // Các ca lỗi tìm thấy khi rà lệnh `upgrade`: `--backup recent`, bảng tương thích, chạy lại sau khi hỏng.
 mod review;
+mod sqlite_file;
 
 fn settings(database_url: &str, dir: &std::path::Path) -> Settings {
     let files = dir.join("files").display().to_string();

@@ -47,11 +47,12 @@ pub(super) struct OutcomeUnknown;
 pub(super) struct RetryLater;
 
 /// Whether `error` is temporary for the idempotency layer: a server error, a temporary status (429, 408, 425), a
-/// refusal while the tenant is read-only, or a challenge the caller answers and retries (`step_up_required`,
+/// refusal while the tenant is read-only or suspended, or a challenge the caller answers and retries (`step_up_required`,
 /// `insufficient_scope`). A run that ended so is not kept.
 pub(crate) fn is_retryable(error: &Error) -> bool {
-    // Khách chỉ đọc là trạng thái sẽ qua: khi đó cùng lệnh phải chạy, nên không giữ lời từ chối làm kết quả.
-    error.code() == "tenant_read_only"
+    // Khách chỉ đọc hay tạm khoá là trạng thái sẽ qua: khi đó cùng lệnh phải chạy, nên không giữ lời từ chối làm kết quả.
+    // Tạm khoá tới được đây khi khách bị khoá lúc đang chờ thân của một lượt tải lên lớn (key giữ trước khi đọc thân).
+    matches!(error.code(), "tenant_read_only" | "tenant_suspended")
         || error.challenge().is_some_and(answerable)
         || StatusCode::from_u16(error.kind().status())
             .is_ok_and(|status| status.is_server_error() || is_temporary(status))
@@ -167,7 +168,7 @@ async fn run(
         return Ok(next.run(request).await);
     };
     // Khách người gọi đang làm việc (kể cả nhân sự nền tảng vào khách khác bằng header).
-    let tenant = databases.tenant(principal.tenant_id()).await?;
+    let mut tenant = databases.tenant(principal.tenant_id()).await?;
     // Khách tạm khoá: mọi lệnh bị từ chối vì một trạng thái sẽ qua — không lưu câu trả lời đó, để gửi lại cùng key sau
     // khi khách mở lại thì lệnh được làm thật.
     // Người gọi chỉ đọc ("xem như", lần cấp hỗ trợ `read`): lệnh ghi luôn bị từ chối ở extractor; không đọc,
@@ -222,6 +223,11 @@ async fn run(
         match super::mcp::fingerprint_body(parts.uri.path(), &bytes) {
             Some(normalized) => content.extend_from_slice(&normalized),
             None => content.extend_from_slice(&bytes),
+        }
+        // Khách có thể bị tạm khoá hay xoá trong lúc chờ thân: mở lại, không ghi dòng nào cho khách đó (handler tự từ chối).
+        tenant = databases.tenant(principal.tenant_id()).await?;
+        if crate::tenancy::ensure_serving(&tenant).is_err() {
+            return Ok(next.run(Request::from_parts(parts, Body::from(bytes))).await);
         }
         (Body::from(bytes.clone()), content, Some(bytes))
     };
@@ -714,6 +720,7 @@ mod tests {
     fn loi_tam_va_thach_thuc_khong_giu() {
         assert!(is_retryable(&Error::unavailable("x", "Busy.")));
         assert!(is_retryable(&Error::forbidden("tenant_read_only", "Locked.")));
+        assert!(is_retryable(&Error::forbidden("tenant_suspended", "Suspended.")));
         let step_up = Error::unauthenticated("step_up_required", "Again.")
             .with_challenge("Bearer error=\"insufficient_user_authentication\", max_age=900");
         assert!(is_retryable(&step_up));

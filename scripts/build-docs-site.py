@@ -9,6 +9,8 @@ stack, quy trình phát hành) trong `INTERNAL`.
 Với `--api` còn dựng rustdoc của các crate người viết module dùng (`autoxide-kernel`, `autoxide-testkit`, `autoxide`,
 `autoxide-files`, `autoxide-notifications`, `autoxide-address`) vào
 <out-dir>/<version>/api/, cạnh `en/`; cần `cargo` và lỗi link hỏng trong doc làm dựng thất bại.
+`scripts/build-docs-site.py --check-api` (một mình) chỉ chạy bước rustdoc đó trong thư mục build thường: gate và CI kiểm
+link doc bằng nó.
 Chỉ dùng thư viện chuẩn của Python; cần `mdbook` trong PATH.
 """
 import argparse
@@ -171,14 +173,19 @@ def reference_pages(src: Path):
     return ["reference/api.md", "reference/mcp-tools.md"]
 
 
-def api_docs(version: str, out: Path, work: Path):
-    """rustdoc của `API_CRATES` vào out/api; link hỏng trong doc (`rustdoc::broken_intra_doc_links`) là lỗi."""
-    target = work / "api-target"
-    env = dict(os.environ, CARGO_TARGET_DIR=str(target), RUSTDOCFLAGS="-D rustdoc::broken_intra_doc_links")
+def rustdoc(**env):
+    """rustdoc của `API_CRATES`; link hỏng trong doc (`rustdoc::broken_intra_doc_links`) là lỗi."""
+    env = dict(os.environ, RUSTDOCFLAGS="-D rustdoc::broken_intra_doc_links", **env)
     cmd = ["cargo", "doc", "--locked", "--no-deps", "--lib"]
     for name in API_CRATES:
         cmd += ["-p", name]
     subprocess.run(cmd, cwd=ROOT, env=env, check=True)
+
+
+def api_docs(version: str, out: Path, work: Path):
+    """rustdoc của `API_CRATES` vào out/api."""
+    target = work / "api-target"
+    rustdoc(CARGO_TARGET_DIR=str(target))
     dest = out / "api"
     shutil.rmtree(dest, ignore_errors=True)
     shutil.copytree(target / "doc", dest, ignore=shutil.ignore_patterns(".lock"))
@@ -266,6 +273,13 @@ enable = true
 
 
 def main():
+    # Gate chỉ kiểm rustdoc (cùng bộ crate và cờ với website), không dựng sách: không cần mdbook hay thư mục ra.
+    if sys.argv[1:] == ["--check-api"]:
+        try:
+            rustdoc()
+        except subprocess.CalledProcessError as error:
+            return error.returncode
+        return 0
     parser = argparse.ArgumentParser()
     parser.add_argument("version")
     parser.add_argument("out")

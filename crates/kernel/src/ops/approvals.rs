@@ -5,12 +5,12 @@
 //! records an **approval request** (`kernel_approval_requests`, tenant level) and returns `202` with that
 //! request. A person holding every one of the command's permissions the agent holds (at least as widely as the agent:
 //! the request keeps the agent's reach) approves or rejects it
-//! (`POST /api/v1/kernel/approvals/{id}/approve` | `/reject`, event `kernel.approval_decided`). Once
+//! (`POST /api/v1/kernel/approvals/{id}/approve` | `/reject`, event `kernel.approval_decided`). The
 //! request shows the person who decides what the command would do (`details`: every query parameter and body field,
 //! secrets masked, never cut; see [`details`]). Once
 //! approved, the agent resends **exactly** the same request (same method, path, body, and the same
 //! `Idempotency-Key`) with the header `Autoxide-Approval: <id>`; each approval lets the command run once,
-//! within the deadline (24 hours by default).
+//! before the request expires: 24 hours after the agent asked, however late it was approved. No setting changes that.
 //!
 //! An endpoint that takes `If-Match` makes the agent name the version of the record it read; the version is shown to
 //! the person and bound to the approval ([`version`]). If the record changed by the time the approved command runs, it
@@ -420,6 +420,8 @@ async fn checked(
             "is too large for a command that needs approval",
         )])
     })?;
+    // Khách có thể bị tạm khoá, đặt chỉ đọc hay xoá trong lúc chờ thân: không ghi yêu cầu duyệt cho khách đó.
+    Box::pin(crate::tenancy::request::after_body(&parts.method, &parts.extensions)).await?;
     if unless::spared(&unless, &bytes) {
         return Ok(next.run(Request::from_parts(parts, Body::from(bytes))).await);
     }

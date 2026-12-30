@@ -67,7 +67,9 @@
 #                           thêm clippy riêng binary `-p autoxide` (không bật feature `testing` của kernel; gate nhanh:
 #                           bỏ khi bản dựng binary không thấy token nào đổi — `cargo xtask release-clippy
 #                           --needed-since`), và (gate đầy đủ) `cargo check --lib` mọi module một mình
-#                           (không `testing`, không `host`)
+#                           (không `testing`, không `host`);
+#                           rustdoc của các crate trên website tài liệu, link hỏng là lỗi (đo trên máy 4 nhân: lần đầu
+#                           ~2 phút, kernel vừa đổi ~11 giây)
 #   3. ranh giới workspace  cargo xtask check
 #      chữ ký ổn định       cargo xtask stable-signatures: phần ổn định (`xtask/stable-surface.txt`) của kernel / testkit /
 #                           `autoxide` / `autoxide-files` / `autoxide-notifications` / `autoxide-address` không lộ kiểu thử nghiệm (`unstable::`) hay kiểu của thư viện
@@ -495,6 +497,10 @@ if [ "$RUST_CHANGED" = true ]; then
     done
     cargo check --lib --locked "${MODULE_PACKAGES[@]}"
   fi
+  # Link hỏng trong doc của các crate đưa lên website (bộ crate và cờ: một chỗ, scripts/build-docs-site.py). Không có bước
+  # này thì chỉ workflow Docs site thấy, sau khi đã gộp.
+  step "API documentation: links (scripts/build-docs-site.py --check-api)"
+  python3 -I scripts/build-docs-site.py --check-api
 else
   skip "lint (cargo clippy, stable API signatures, generated files)"
 fi

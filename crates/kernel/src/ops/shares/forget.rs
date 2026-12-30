@@ -163,9 +163,10 @@ impl Shares {
 // nhiều lượt (xoá role: rút quyền tạm rồi xoá chia sẻ cho role) không khoá chéo với lượt khác trên Postgres — sắp thứ
 // tự trong từng câu không đủ cho nhiều lượt. Bên gọi giữ thứ tự với khoá của mình: mọi khoá dòng của module (người
 // dùng, key, lần kích hoạt) lấy TRƯỚC khoá này, không lấy sau. Không lấy: lệnh ghi MỘT dòng (chia, thu hồi — giữ một
-// dòng, không chờ dòng chia sẻ nào khác) và `grant_to_key` (chỉ chèn dòng cho key mới, transaction khác chưa thấy). Lấy
-// lại trong cùng transaction thì không chờ.
-async fn lock_shares(
+// dòng, không chờ dòng chia sẻ nào khác) và `grant_to_key` (chỉ chèn dòng cho key mới, transaction khác chưa thấy) — trừ
+// khi người chia đang dùng quyền tạm: hai lệnh này lấy khoá trước khi hỏi lại quyền (`temporary.rs`). Lấy lại trong cùng
+// transaction thì không chờ.
+pub(super) async fn lock_shares(
     transaction: &crate::db::TenantTx,
     tenant: &TenantContext,
 ) -> Result<(), Error> {

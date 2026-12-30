@@ -13,7 +13,8 @@
 //!   `operationId` của endpoint là `<module>_<tên>` và tool là `<module>.<tên>`.
 //!
 //! Ngoại lệ có chủ đích ghi ở [`ALLOW_FILE`], mỗi dòng `<luật> <METHOD|TOOL> <đường dẫn|tên tool> # lý do` — lý do
-//! bắt buộc. Dòng không còn khớp vi phạm nào chỉ được cảnh báo (nhắc xoá).
+//! bắt buộc. Dòng trỏ tới endpoint hay tool không còn tồn tại là lỗi: để lại thì endpoint sau này trùng đường dẫn được miễn
+//! mà không ai xét. Dòng còn trỏ đúng nhưng không khớp vi phạm nào chỉ được cảnh báo (nhắc xoá).
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -119,8 +120,15 @@ pub fn check(root: &Path) -> Result<Report, String> {
         };
         violations.push(Violation { rule, location, message });
     }
-    let warnings = allowed
-        .difference(&used)
+    let (missing, unused): (Vec<&Key>, Vec<&Key>) =
+        allowed.difference(&used).partition(|key| !exists(key, &openapi, &tools));
+    violations.extend(missing.into_iter().map(|(rule, method, path)| Violation {
+        rule,
+        location: ALLOW_FILE.to_owned(),
+        message: format!("`{method} {path}` does not exist (any more); remove the line"),
+    }));
+    let warnings = unused
+        .into_iter()
         .map(|(rule, method, path)| {
             format!(
                 "warning: {ALLOW_FILE}: `{rule} {method} {path}` no longer matches a violation; remove the line"
@@ -128,6 +136,18 @@ pub fn check(root: &Path) -> Result<Report, String> {
         })
         .collect();
     Ok(Report { violations, warnings })
+}
+
+/// Endpoint hay tool mà một dòng miễn trỏ tới có trong file sinh không.
+fn exists((_, method, path): &Key, openapi: &Value, tools: &Value) -> bool {
+    if method == "TOOL" {
+        let mut listed = tools.get("tools").and_then(Value::as_array).into_iter().flatten();
+        return listed.any(|tool| tool.get("name").and_then(Value::as_str) == Some(path.as_str()));
+    }
+    openapi
+        .get("paths")
+        .and_then(|paths| paths.get(path))
+        .is_some_and(|item| item.get(method.to_lowercase()).is_some())
 }
 
 fn read_json(root: &Path, file: &str) -> Result<Value, String> {
@@ -377,6 +397,45 @@ mod tests {
             keys,
             [("api-approval", "POST".to_owned(), "/api/v1/x/{id}/finalize".to_owned())]
         );
+    }
+
+    /// Dòng miễn trỏ tới endpoint / tool không có: lỗi. Còn trỏ đúng mà không cần nữa: chỉ cảnh báo.
+    #[test]
+    fn dong_mien_tro_toi_thu_khong_con_la_loi() {
+        let root = std::env::temp_dir().join(format!("autoxide-approval-{}", std::process::id()));
+        fs::create_dir_all(root.join("docs")).unwrap();
+        fs::create_dir_all(root.join("xtask")).unwrap();
+        let openapi = json!({"paths": {
+            "/api/v1/x/{id}": {"delete": {}, "get": {}},
+            "/api/v1/x/{id}/approved": {"delete": {"x-approval": "agent"}},
+        }});
+        let tools = json!({"tools": [{"name": "x.a", "annotations": {"destructive": true}}]});
+        fs::write(root.join(OPENAPI_FILE), openapi.to_string()).unwrap();
+        fs::write(root.join(MCP_FILE), tools.to_string()).unwrap();
+        let lines = [
+            "api-approval DELETE /api/v1/x/{id} # needed",
+            "mcp-approval TOOL x.a # needed",
+            "api-approval DELETE /api/v1/x/{id}/approved # no longer needed",
+            "api-approval DELETE /api/v1/gone/{id} # path removed",
+            "api-approval POST /api/v1/x/{id} # method removed",
+            "mcp-approval TOOL x.gone # tool removed",
+        ];
+        fs::write(root.join(ALLOW_FILE), lines.join("\n")).unwrap();
+
+        let report = check(&root).unwrap();
+
+        let _ = fs::remove_dir_all(&root);
+        let messages: Vec<_> = report.violations.iter().map(|found| &found.message).collect();
+        assert_eq!(messages.len(), 3, "{messages:?}");
+        for gone in ["DELETE /api/v1/gone/{id}", "POST /api/v1/x/{id}", "TOOL x.gone"] {
+            assert!(
+                messages.iter().any(|message| message.contains(&format!("`{gone}`"))),
+                "{messages:?}"
+            );
+        }
+        assert!(report.violations.iter().all(|found| found.location == ALLOW_FILE));
+        assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+        assert!(report.warnings[0].contains("/approved"));
     }
 
     #[test]

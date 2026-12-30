@@ -1,7 +1,7 @@
 //! Emptying the trash after the retention period: one schedule per module that has a trash, one job per database,
 //! each row purged in its own tenant by the module.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use uuid::Uuid;
@@ -34,8 +34,11 @@ pub(crate) fn read_retention(reader: &mut ConfigReader<'_>) -> Result<Duration, 
 
 /// Rows read per pass of the purge job.
 const BATCH: u64 = 500;
-/// Passes per run; what is left waits for the next day.
-const PASSES: usize = 20;
+/// How long one run may take: it goes on until every row past its retention was offered to the module, except
+/// those of a tenant it left alone ([`FAILURES`]).
+const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(3600);
+/// Failed batches after which a run leaves a tenant alone: its file storage may be down, and the others wait.
+const FAILURES: usize = 3;
 
 /// What a module does to delete trashed rows for good, in their tenant: the same as its "delete for good" endpoint
 /// (events, files in storage, quota, links). Registered through [`Trash::purge_job`].
@@ -104,9 +107,10 @@ impl Trash {
 
     /// The purge job `kind` of record `R`, for `StartContext::job`: on each database, finds the rows of every tenant
     /// trashed longer than the retention period, then calls `purge` in the tenant of the rows. `reason` is the
-    /// cross-tenant reason the module declares for it (`Manifest::cross_tenant`). Rows of a tenant missing from the
-    /// registry are left in place with a warning: only the module, in the row's tenant, knows what goes with a row
-    /// (content in storage…).
+    /// cross-tenant reason the module declares for it (`Manifest::cross_tenant`). A run reaches the rows of every tenant,
+    /// however many rows the others have; a tenant whose purge keeps failing is left alone until the next run. Rows of a
+    /// tenant missing from the registry are left in place with a warning: only the module, in the row's tenant, knows
+    /// what goes with a row (content in storage…).
     pub fn purge_job<R>(
         &self,
         kind: &'static str,
@@ -123,7 +127,7 @@ impl Trash {
             purge,
             _marker: std::marker::PhantomData,
         };
-        JobRegistration::new(kind, Arc::new(job))
+        JobRegistration::new(kind, Arc::new(job)).timeout(TIME_LIMIT)
     }
 }
 
@@ -152,8 +156,11 @@ where
         let deleted_at = Col::<R, Option<Timestamp>>::new(DELETED_AT);
         let mut after: Option<Uuid> = None;
         let mut failure = None;
+        let mut failures: HashMap<TenantId, usize> = HashMap::new();
         let read = sweep.read();
-        for _ in 0..PASSES {
+        // Đi hết mọi dòng quá hạn, không đặt trần số dòng mỗi lượt: dòng đọc theo id, nên có trần thì khách có nhiều dòng cũ
+        // (nhất là dòng xoá không được, còn nguyên ở lượt sau) chiếm hết lượt và khách đứng sau không bao giờ được dọn.
+        loop {
             // tenant-scope: job dọn thùng rác của cả database (một job mỗi database), xoá ở đúng khách của từng dòng.
             let mut find = read.find::<R>().only_deleted().filter(deleted_at.lt(Some(before)));
             if let Some(after) = after {
@@ -168,11 +175,15 @@ where
             }
             for (tenant, ids) in by_tenant {
                 let tenant_id = TenantId::from_uuid(tenant);
+                if failures.get(&tenant_id).is_some_and(|times| *times >= FAILURES) {
+                    continue;
+                }
                 let result = match tenants.open_other_tenant(tenant_id, &self.reason).await {
                     Ok(context) => self.purge.purge(&context, &ids, before).await,
                     // Khách không còn trong sổ (dòng sót trên database): bỏ qua, không xoá thẳng — chỉ module (ở khách của
                     // dòng) biết phải dọn gì kèm theo (nội dung file ở nơi lưu…). Lượt sau đi tiếp sau ID cuối.
                     Err(error) if error.kind() == ErrorKind::NotFound => {
+                        failures.insert(tenant_id, FAILURES);
                         tracing::warn!(tenant = %tenant_id, rows = ids.len(), "trashed rows of a tenant missing from the registry left in place");
                         Ok(())
                     }
@@ -181,6 +192,7 @@ where
                 // Lỗi của một khách (nơi lưu hỏng…) không chặn khách khác; job báo lỗi ở cuối để chạy lại.
                 if let Err(error) = result {
                     tracing::warn!(tenant = %tenant_id, code = error.code(), "purging the trash of a tenant failed");
+                    *failures.entry(tenant_id).or_default() += 1;
                     failure.get_or_insert(error);
                 }
             }

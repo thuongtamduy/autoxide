@@ -62141,7 +62141,7 @@
                 }
               }
             },
-            "description": "Another request is sharing the same record with the same subject and relation right now; code `kernel.share_busy`. Send it again. The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "Another request is sharing the same record with the same subject and relation right now; code `kernel.share_busy`. Your temporary access changed or ended while the record was being shared; code `kernel.share_access_ended`. Send it again. The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {

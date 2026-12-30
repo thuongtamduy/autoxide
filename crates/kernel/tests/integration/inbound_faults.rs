@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::db::TenantTx;
@@ -19,6 +19,7 @@ use autoxide_kernel::secret::{constant_time_eq, hex, hmac_sha256};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase, TestResponse};
+use sea_orm::TransactionTrait as _;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -304,8 +305,14 @@ async fn khach_bi_chan_trong_luc_cho_than_thi_khong_ghi_gi() {
                     status(&app, &a, state).await;
                 }
                 changed.store(true, Ordering::SeqCst);
+                std::future::pending::<()>().await;
             };
-            let (answer, ()) = futures_util::future::join(request.send(), change).await;
+            // Request bị trả lời trước khi ai chờ thân thì đỏ ở đây, không treo vì chờ mãi một mảnh không ai hỏi.
+            let answer = tokio::select! {
+                answer = request.send() => answer,
+                () = change => unreachable!(),
+            };
+            assert!(changed.load(Ordering::SeqCst), "{state}: the body was never awaited");
             assert_eq!(code_or_text(&answer.unwrap()), expected, "{state}");
             assert!(orders(&a).await.is_empty(), "{state}");
             if state == "read-only" {
@@ -314,6 +321,37 @@ async fn khach_bi_chan_trong_luc_cho_than_thi_khong_ghi_gi() {
             status(&app, &a, "active").await;
         }
         assert_eq!(send(&app, &path, "s", json!({"id": "read-only"})).await, received());
+    })
+    .await
+    .unwrap();
+}
+
+/// Mỗi thông báo mở khách khác đúng một lần trong số đo, dù khách được mở lại sau khi thân tới.
+#[tokio::test]
+async fn moi_thong_bao_mot_luot_mo_khach_khac() {
+    TestDatabase::run(async |test| {
+        let mart = Mart::default();
+        let app = builder(test, &mart).build().await.unwrap();
+        let recorder = metrics_exporter_prometheus::PrometheusBuilder::new().build_recorder();
+        let handle = recorder.handle();
+        let _guard = metrics::set_default_local_recorder(&recorder);
+        let opened = || -> Vec<String> {
+            let text = handle.render();
+            let lines = text.lines().filter(|line| {
+                line.starts_with("kernel_cross_tenant_access_total{") && !line.contains("sweep")
+            });
+            lines.map(str::to_owned).collect()
+        };
+        let count = |lines: &[String]| -> u64 {
+            lines.iter().map(|line| line.rsplit(' ').next().unwrap().parse::<u64>().unwrap()).sum()
+        };
+        for tenant in [app.tenant("a").await.unwrap(), app.default_tenant()] {
+            mart.sign_for(&tenant, "s");
+            let path = path_of(&app, &tenant, &SALES).await;
+            let before = count(&opened());
+            assert_eq!(send(&app, &path, "s", json!({"id": "1"})).await, received());
+            assert_eq!(count(&opened()) - before, 1, "{:?}", opened());
+        }
     })
     .await
     .unwrap();
@@ -362,11 +400,17 @@ async fn dot_thong_bao_that_phai_cho_khong_bi_tran_chung_chan() {
             };
             // Mỗi đợt một địa chỉ gọi, để đợt này không dùng hết trần của webhook ở đợt kia.
             let ip = format!("203.0.113.{index}");
-            // Mỗi request tự xoá bản nhớ ngay trước khi chạy: request nào cũng phải chờ database. `join_all` chạy lượt đầu của mọi
-            // request rồi mới chạy tiếp cái đầu tiên, nên cả đợt cùng chờ, dù máy nhanh hay chậm.
+            // Giữ mọi kết nối của pool đọc tới khi request cuối đã chạy lượt đầu: không request nào đọc xong database sớm hơn, nên
+            // cả đợt cùng chờ, dù máy nhanh hay chậm. Thân tới sau (`chunks`) thì tự nhường lượt, không cần giữ.
+            let mut held = Vec::new();
+            for _ in 0..if wait == "body" { 0 } else { app.database().read_pool_size() } {
+                held.push(app.database().read().begin().await.unwrap());
+            }
+            let started = AtomicUsize::new(0);
             let sent = (0..200).map(|number| {
-                let (app, a, sales, ip) = (&app, &a, &sales, &ip);
+                let (app, a, sales, ip, started) = (&app, &a, &sales, &ip, &started);
                 async move {
+                    started.fetch_add(1, Ordering::SeqCst);
                     if !matches!(wait, "just started" | "body") {
                         app.registry().invalidate(a.id());
                         app.registry().invalidate_domain("shop.test");
@@ -384,7 +428,16 @@ async fn dot_thong_bao_that_phai_cho_khong_bi_tran_chung_chan() {
                     code_or_text(&answer)
                 }
             });
-            let answers = futures_util::future::join_all(sent).await;
+            let release = async {
+                while started.load(Ordering::SeqCst) < 200 {
+                    tokio::task::yield_now().await;
+                }
+                for transaction in held {
+                    transaction.rollback().await.unwrap();
+                }
+            };
+            let sent = futures_util::future::join_all(sent);
+            let (answers, ()) = futures_util::future::join(sent, release).await;
             let refused = answers.iter().filter(|answer| **answer != received()).count();
             assert_eq!(refused, 0, "{wait}: {:?}", answers.last());
         }

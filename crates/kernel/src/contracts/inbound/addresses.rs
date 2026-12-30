@@ -18,6 +18,7 @@ use crate::mcp::Tool;
 use crate::public_url::PublicUrl;
 use crate::response::Problem;
 use crate::secret::{SecretKey, constant_time_eq, hmac_sha256};
+use crate::tenancy::directory::Kind;
 use crate::tenancy::{
     CrossTenant, DEFAULT_TENANT, DatabaseRegistry, SETTINGS_MANAGE, TenantContext, TenantDirectory,
     TenantId, TenantStatus, link_token, split_link_token,
@@ -156,12 +157,20 @@ impl InboundWebhooks {
     }
 
     /// Opens the tenant that [`issuer_of`](Self::issuer_of) named, whether it serves right now or not. One that was deleted:
-    /// [`webhook_unknown`].
+    /// [`webhook_unknown`]. Counts one cross-tenant access: call it once for a request, then [`reopen`](Self::reopen).
     pub(super) async fn open(&self, id: TenantId) -> Result<TenantContext, Error> {
+        let kind = if id == DEFAULT_TENANT { Kind::Platform } else { Kind::Tenant };
+        self.0.directory.admit(&INBOUND, kind)?;
+        self.reopen(id).await
+    }
+
+    /// The same as [`open`](Self::open) for a request that was counted already: its tenant as it is now.
+    pub(super) async fn reopen(&self, id: TenantId) -> Result<TenantContext, Error> {
+        let registry = self.0.directory.registry();
         let found = if id == DEFAULT_TENANT {
-            self.0.directory.platform_tenant(&INBOUND)
+            Ok(registry.default_tenant())
         } else {
-            self.0.directory.open_other_tenant(id, &INBOUND).await
+            registry.tenant(id).await
         };
         match found {
             Ok(tenant) if tenant.status() == TenantStatus::Deleted => Err(webhook_unknown()),

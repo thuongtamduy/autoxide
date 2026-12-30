@@ -25,11 +25,15 @@ pub(super) async fn open(
             url.redacted()
         )));
     }
+    let wait = options.get_acquire_timeout().unwrap_or_default();
     match sea_orm::Database::connect(options).await {
         Ok(connection) => Ok(connection),
         Err(error) => {
             // Thông báo dùng URL đã che mật khẩu; lỗi của driver không chứa mật khẩu.
             let text = error.to_string();
+            if let Some(message) = locked_file(url, &text, wait) {
+                return Err(DatabaseError(message));
+            }
             let mut message =
                 format!("cannot connect to `{}`: {}", url.redacted(), without_server_line(&text));
             if let Some(hint) = missing_database_hint(url, &text) {
@@ -62,6 +66,26 @@ pub async fn sqlite_file_has_no_tables(path: &std::path::Path) -> bool {
         .await;
     let _ = connection.close().await;
     matches!(count, Ok(0))
+}
+
+// File SQLite đang bị tiến trình khác giữ quyền ghi suốt thời gian chờ: driver chỉ báo "pool timed out", đọc như sai địa chỉ.
+// File cục bộ không có mạng để chờ, nên file có sẵn mà mở quá hạn là đang chờ khoá. Lời báo không nêu địa chỉ (chỉ tên file):
+// báo cáo của `upgrade` được giữ nguyên văn câu này.
+pub(super) fn locked_file(url: &DatabaseUrl, error: &str, wait: Duration) -> Option<String> {
+    let path = url.sqlite_path().filter(|path| path.is_file())?;
+    let locked = ["pool timed out", "database is locked", "database table is locked"]
+        .iter()
+        .any(|text| error.contains(text));
+    locked.then(|| {
+        format!(
+            "the database file `{file}` is there, but another process is holding its write lock (a long write, a \
+             migration, a backup or an open SQLite shell). Nothing was changed: wait for that process or stop it, then \
+             run again; `{setting}` ({seconds} now) sets how many seconds to wait for the lock",
+            file = path.file_name().unwrap_or(path.as_os_str()).display(),
+            seconds = wait.as_secs(),
+            setting = crate::config::database::WAIT_SECONDS.name,
+        )
+    })
 }
 
 // Postgres ghi vào lỗi dòng mã nguồn của chính nó ("... does not exist at line 1021"): vô nghĩa với người dùng.
