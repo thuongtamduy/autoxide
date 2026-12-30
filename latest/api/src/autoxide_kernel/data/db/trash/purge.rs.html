@@ -178,7 +178,7 @@
 <a href=#178 id=178 data-nosnippet>178</a>                    }
 <a href=#179 id=179 data-nosnippet>179</a>                    <span class="prelude-val">Err</span>(error) =&gt; <span class="prelude-val">Err</span>(error),
 <a href=#180 id=180 data-nosnippet>180</a>                };
-<a href=#181 id=181 data-nosnippet>181</a>                <span class="comment">// Lỗi của một khách (đang dời, nơi lưu hỏng…) không chặn khách khác; job báo lỗi ở cuối để chạy lại.
+<a href=#181 id=181 data-nosnippet>181</a>                <span class="comment">// Lỗi của một khách (nơi lưu hỏng…) không chặn khách khác; job báo lỗi ở cuối để chạy lại.
 <a href=#182 id=182 data-nosnippet>182</a>                </span><span class="kw">if let </span><span class="prelude-val">Err</span>(error) = result {
 <a href=#183 id=183 data-nosnippet>183</a>                    <span class="macro">tracing::warn!</span>(tenant = %tenant_id, code = error.code(), <span class="string">"purging the trash of a tenant failed"</span>);
 <a href=#184 id=184 data-nosnippet>184</a>                    failure.get_or_insert(error);

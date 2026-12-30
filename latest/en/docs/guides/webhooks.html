@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Webhooks: sending events to other systems - Autoxide documentation v0.9.1</title>
+        <title>Webhooks: sending events to other systems - Autoxide documentation v0.10.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-8f7a0475.js";
+            window.path_to_searchindex_js = "../../searchindex-b917b1fe.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-9d883031.js"></script>
+        <script src="../../toc-12c3a150.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -196,10 +196,10 @@ server turns the endpoint off (<code>paused_reason: insecure_url</code>, event <
 address moves: send them again), then resend with <code>recover</code> (failed) and <code>replay-skipped</code> (events while it was off). Optional <code>headers</code> (≤ 10, stored encrypted, only
 <code>header_names</code> shown; <code>PATCH</code> replaces them all, <code>{}</code> removes); server headers (<code>webhook-*</code>, <code>content-type</code>,
 <code>user-agent</code>, <code>traceparent</code>, <code>autoxide-*</code>…) cannot be overridden.</li>
-<li><strong>Endpoint cap:</strong> a plan can set the limit <code>webhooks.endpoints</code> (see <a href="plans.html">plans.md</a>; 50 is a sensible level) for
+<li><strong>Endpoint cap:</strong> platform staff can set the limit <code>webhooks.endpoints</code> (see <a href="limits.html">limits.md</a>; 50 is a sensible level) for
 the number of endpoints a tenant keeps at all its units. Paused and turned-off (<code>disabled</code>) endpoints <strong>count</strong>; only
 deleting one frees its slot. At the cap <code>POST /api/v1/webhooks</code> (and the MCP create tool) answers
-<code>403 webhooks.endpoint_limit_exceeded</code> (<code>used</code>, <code>max</code>). No plan, or a plan without that key, means no cap.</li>
+<code>403 webhooks.endpoint_limit_exceeded</code> (<code>used</code>, <code>max</code>). No level for that key means no cap.</li>
 <li><strong>Receiver:</strong> verify <code>webhook-id</code>, <code>webhook-timestamp</code>, <code>webhook-signature</code> with a Standard Webhooks library before
 trusting the body; reject old timestamps; dedupe on <code>webhook-id</code> (retries keep it); answer <code>2xx</code> within
 <code>AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS</code>, do slow work afterwards.</li>
@@ -209,10 +209,10 @@ trusting the body; reject old timestamps; dedupe on <code>webhook-id</code> (ret
 (exact <code>payload</code>, last status, first 2048 bytes of <code>response_body</code>), <code>…/deliveries/{id}/attempts</code> (<code>duration_ms</code>,
 error). Deliveries kept 30 days; attempts <code>AUTOXIDE_WEBHOOKS_KEEP_ATTEMPTS_DAYS</code> (never longer than their delivery).
 The body (<code>payload</code>, may hold personal data) and <code>response_body</code> are removed <code>AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS</code>
-(default 7, 1–30) days after the delivery ended (succeeded, failed, sandboxed or skipped); status, HTTP status and
+(default 7, 1–30) days after the delivery ended (succeeded, failed or skipped); status, HTTP status and
 times stay. A delivery without its body cannot be sent again (<code>409 webhooks.delivery_body_removed</code>).</li>
 <li><strong>Personal data:</strong> an event that lists a <code>personal_permission</code> in <code>GET /api/v1/kernel/modules</code> carries personal data.
-Without that permission at the event’s unit, <code>…/deliveries/{id}</code> (REST, MCP <code>webhooks.get_delivery</code>, GraphQL) answers
+Without that permission at the event’s unit, <code>…/deliveries/{id}</code> (REST, MCP <code>webhooks.get_delivery</code>) answers
 <code>payload</code> and <code>response_body</code> as <code>null</code>, and <code>withheld</code> says why: <code>personal_data</code> with the <code>permission</code>, or
 <code>event_not_declared</code> when the event’s module is turned off (nobody sees that payload). Status, times, HTTP status and
 event name stay. Subscribing to such an event (by name, <code>&lt;module&gt;.*</code> or <code>*</code>), changing the <code>url</code> or <code>events</code> of an
@@ -224,6 +224,8 @@ points it at a server of their own to read it; endpoints already running keep wo
 address, or whose host resolves only to such addresses (checked at every connection, since DNS can change after
 creation), fails at once without retries, with that reason in <code>last_error</code>; it counts as a final failure for the
 pause rule above. Once the URL or its DNS is fixed, resend with <code>redeliver</code> or <code>recover</code> (below).</li>
+<li><strong>Paused by the upgrade from 0.9</strong> (<code>paused_reason: creator_outside_tenant</code>): see
+<a href="../RUNBOOK.html#upgrading-from-09">Upgrading from 0.9</a>.</li>
 <li><strong>Early warning:</strong> 10 failed attempts in a row, or a final failure when the endpoint was working, record
 <code>webhooks.endpoint_failing</code> (once until a delivery succeeds); <code>notifications</code> tells the people who hold
 <code>webhooks.manage</code> at the endpoint’s unit, and again when the endpoint is paused.</li>
@@ -254,7 +256,6 @@ agent needs a person’s approval. Audited as <code>webhooks.deliveries_recovere
 <li><strong>Secret rotation:</strong> <code>POST /api/v1/webhooks/{id}/secret</code> returns a new secret once. <code>keep_previous_hours</code> (≤ 72)
 keeps signing with the old one too (two signatures, new first); without it the old one stops at once — use that
 for a leak.</li>
-<li>Sandbox deliveries: see <a href="sandbox.html">sandbox.md</a>.</li>
 </ul>
 <h2 id="example"><a class="header" href="#example">Example</a></h2>
 <!-- example: sign-in -->

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>REST API reference - Autoxide documentation v0.9.1</title>
+        <title>REST API reference - Autoxide documentation v0.10.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-8f7a0475.js";
+            window.path_to_searchindex_js = "../searchindex-b917b1fe.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-9d883031.js"></script>
+        <script src="../toc-12c3a150.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -178,7 +178,7 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="rest-api-reference"><a class="header" href="#rest-api-reference">REST API reference</a></h1>
-<p>Generated from <code>docs/openapi.json</code> (OpenAPI 3.2.0, version 0.9.1). The full machine-readable contract is served at <code>/api/v1/openapi.json</code>.</p>
+<p>Generated from <code>docs/openapi.json</code> (OpenAPI 3.2.0, version 0.10.0). The full machine-readable contract is served at <code>/api/v1/openapi.json</code>.</p>
 <h2 id="address"><a class="header" href="#address">address</a></h2>
 <ul>
 <li><strong><code>GET /api/v1/address/provinces</code></strong>: List the provinces.</li>
@@ -210,10 +210,6 @@
 <li><strong><code>POST /api/v1/auth/api-keys</code></strong>: Create an API key for a program or an AI agent.</li>
 <li><strong><code>DELETE /api/v1/auth/api-keys/{id}</code></strong>: Revoke one of your API keys.</li>
 <li><strong><code>POST /api/v1/auth/api-keys/{id}/rotate</code></strong>: Replace one of your API keys with a new one.</li>
-<li><strong><code>GET /api/v1/auth/delegations</code></strong>: List the delegations of this tenant.</li>
-<li><strong><code>POST /api/v1/auth/delegations</code></strong>: Let holders of a role work in a child tenant.</li>
-<li><strong><code>GET /api/v1/auth/delegations/tenants</code></strong>: List the tenants below this one, to choose where a delegation goes.</li>
-<li><strong><code>DELETE /api/v1/auth/delegations/{id}</code></strong>: Revoke a delegation.</li>
 <li><strong><code>POST /api/v1/auth/email-change/report</code></strong>: Report an email change you did not make.</li>
 <li><strong><code>POST /api/v1/auth/email-verification/confirm</code></strong>: Confirm an email address with the token from a verification mail.</li>
 <li><strong><code>GET /api/v1/auth/emergency-accounts</code></strong>: List the emergency (break-glass) accounts.</li>
@@ -221,10 +217,6 @@
 <li><strong><code>DELETE /api/v1/auth/end-users/{id}</code></strong>: Delete an end-user account and everything it owns.</li>
 <li><strong><code>GET /api/v1/auth/end-users/{id}</code></strong>: Get an end-user account.</li>
 <li><strong><code>PATCH /api/v1/auth/end-users/{id}</code></strong>: Rename, disable or enable an end-user account.</li>
-<li><strong><code>GET /api/v1/auth/guardrails</code></strong>: List the guardrails this tenant set for tenants below it.</li>
-<li><strong><code>GET /api/v1/auth/guardrails/applied</code></strong>: See the guardrails that limit this tenant.</li>
-<li><strong><code>DELETE /api/v1/auth/guardrails/{tenant_id}</code></strong>: Remove the guardrail this tenant set for a tenant below it.</li>
-<li><strong><code>PUT /api/v1/auth/guardrails/{tenant_id}</code></strong>: Set the most permissions a tenant below this one can use.</li>
 <li><strong><code>GET /api/v1/auth/invitations</code></strong>: List invitations.</li>
 <li><strong><code>POST /api/v1/auth/invitations</code></strong>: Invite someone by email.</li>
 <li><strong><code>POST /api/v1/auth/invitations/accept</code></strong>: Accept an invitation with the token from its mail.</li>
@@ -311,29 +303,6 @@
 <li><strong><code>DELETE /api/v1/auth/roles/{id}/activation</code></strong>: Stop a role from being activated.</li>
 <li><strong><code>GET /api/v1/auth/roles/{id}/activation</code></strong>: See how a role is activated.</li>
 <li><strong><code>PUT /api/v1/auth/roles/{id}/activation</code></strong>: Let a role be activated just in time.</li>
-<li><strong><code>GET /api/v1/auth/scim/group-mappings</code></strong>: List the mapping rules from SCIM groups to roles.</li>
-<li><strong><code>POST /api/v1/auth/scim/group-mappings</code></strong>: Map a SCIM group to a role at a unit.</li>
-<li><strong><code>DELETE /api/v1/auth/scim/group-mappings/{id}</code></strong>: Remove a mapping rule.</li>
-<li><strong><code>GET /api/v1/auth/scim/groups</code></strong>: List the groups the identity provider pushed.</li>
-<li><strong><code>POST /api/v1/auth/scim/groups/{id}/members/{user_id}/approve</code></strong>: Approve a member of a SCIM group.</li>
-<li><strong><code>GET /api/v1/auth/scim/tokens</code></strong>: List the SCIM tokens of the tenant.</li>
-<li><strong><code>POST /api/v1/auth/scim/tokens</code></strong>: Create a SCIM token for the tenant’s identity provider.</li>
-<li><strong><code>DELETE /api/v1/auth/scim/tokens/{id}</code></strong>: Revoke a SCIM token.</li>
-<li><strong><code>GET /api/v1/auth/scim/v2/Groups</code></strong>: List or find SCIM Groups.</li>
-<li><strong><code>POST /api/v1/auth/scim/v2/Groups</code></strong>: Create a SCIM Group.</li>
-<li><strong><code>DELETE /api/v1/auth/scim/v2/Groups/{id}</code></strong>: Delete a SCIM Group.</li>
-<li><strong><code>GET /api/v1/auth/scim/v2/Groups/{id}</code></strong>: Get a SCIM Group.</li>
-<li><strong><code>PATCH /api/v1/auth/scim/v2/Groups/{id}</code></strong>: Change a SCIM Group with PATCH operations.</li>
-<li><strong><code>PUT /api/v1/auth/scim/v2/Groups/{id}</code></strong>: Replace a SCIM Group.</li>
-<li><strong><code>GET /api/v1/auth/scim/v2/ResourceTypes</code></strong>: List the SCIM resource types (<code>User</code>, <code>Group</code>).</li>
-<li><strong><code>GET /api/v1/auth/scim/v2/Schemas</code></strong>: List the SCIM schemas, with the attributes Autoxide keeps.</li>
-<li><strong><code>GET /api/v1/auth/scim/v2/ServiceProviderConfig</code></strong>: Describe what this SCIM server supports.</li>
-<li><strong><code>GET /api/v1/auth/scim/v2/Users</code></strong>: List or find SCIM Users.</li>
-<li><strong><code>POST /api/v1/auth/scim/v2/Users</code></strong>: Create a SCIM User (provision a staff account).</li>
-<li><strong><code>DELETE /api/v1/auth/scim/v2/Users/{id}</code></strong>: Delete a SCIM User.</li>
-<li><strong><code>GET /api/v1/auth/scim/v2/Users/{id}</code></strong>: Get a SCIM User.</li>
-<li><strong><code>PATCH /api/v1/auth/scim/v2/Users/{id}</code></strong>: Change a SCIM User with PATCH operations.</li>
-<li><strong><code>PUT /api/v1/auth/scim/v2/Users/{id}</code></strong>: Replace a SCIM User.</li>
 <li><strong><code>GET /api/v1/auth/service-accounts</code></strong>: List the service accounts.</li>
 <li><strong><code>POST /api/v1/auth/service-accounts</code></strong>: Create a service account.</li>
 <li><strong><code>DELETE /api/v1/auth/service-accounts/{id}</code></strong>: Delete a service account with its API keys and roles.</li>
@@ -411,10 +380,6 @@
 <li><strong><code>DELETE /api/v1/files/{id}/share-links/{link_id}</code></strong>: Revoke a share link.</li>
 <li><strong><code>GET /api/v1/files/{id}/variants</code></strong>: List the thumbnails of an image file.</li>
 </ul>
-<h2 id="graphql"><a class="header" href="#graphql">graphql</a></h2>
-<ul>
-<li><strong><code>POST /api/v1/graphql</code></strong>: Run a GraphQL query or mutation.</li>
-</ul>
 <h2 id="health"><a class="header" href="#health">health</a></h2>
 <ul>
 <li><strong><code>GET /</code></strong>: Where to start: name, version and links to the API description.</li>
@@ -473,28 +438,15 @@
 <li><strong><code>GET /api/v1/kernel/jobs</code></strong>: List background jobs.</li>
 <li><strong><code>GET /api/v1/kernel/jobs/{id}</code></strong>: Get a background job.</li>
 <li><strong><code>POST /api/v1/kernel/jobs/{id}/retry</code></strong>: Run a failed background job again.</li>
+<li><strong><code>GET /api/v1/kernel/limits</code></strong>: Get the default limits.</li>
+<li><strong><code>PUT /api/v1/kernel/limits</code></strong>: Set the default limits.</li>
 <li><strong><code>GET /api/v1/kernel/modules</code></strong>: List the installed modules.</li>
 <li><strong><code>GET /api/v1/kernel/modules/{name}</code></strong>: Get one installed module.</li>
 <li><strong><code>GET /api/v1/kernel/navigation</code></strong>: Get the navigation of the admin interface.</li>
 <li><strong><code>GET /api/v1/kernel/ops/alerts</code></strong>: List what needs attention on the server.</li>
-<li><strong><code>GET /api/v1/kernel/ops/backlog</code></strong>: See the job and event backlogs of every database.</li>
-<li><strong><code>GET /api/v1/kernel/placements</code></strong>: List the placements.</li>
-<li><strong><code>GET /api/v1/kernel/placements/migrations</code></strong>: List the recent migration runs.</li>
-<li><strong><code>POST /api/v1/kernel/placements/migrations</code></strong>: Migrate the tenant databases (placements), or see what would run.</li>
-<li><strong><code>GET /api/v1/kernel/placements/migrations/{id}</code></strong>: Get a migration run.</li>
-<li><strong><code>GET /api/v1/kernel/plan</code></strong>: Get my tenant’s plan and usage.</li>
-<li><strong><code>GET /api/v1/kernel/plans</code></strong>: List the plans.</li>
-<li><strong><code>POST /api/v1/kernel/plans</code></strong>: Create a plan.</li>
-<li><strong><code>DELETE /api/v1/kernel/plans/{plan}</code></strong>: Delete a plan.</li>
-<li><strong><code>GET /api/v1/kernel/plans/{plan}</code></strong>: Get a plan.</li>
-<li><strong><code>PATCH /api/v1/kernel/plans/{plan}</code></strong>: Change a plan.</li>
+<li><strong><code>GET /api/v1/kernel/ops/backlog</code></strong>: See the job and event backlogs.</li>
 <li><strong><code>GET /api/v1/kernel/records/types</code></strong>: List the types of record that links and embeds can point to.</li>
 <li><strong><code>GET /api/v1/kernel/records/{kind}/{id}/activity</code></strong>: Get the activity of a record.</li>
-<li><strong><code>POST /api/v1/kernel/relocations</code></strong>: Split a tenant or merge tenants.</li>
-<li><strong><code>GET /api/v1/kernel/relocations/{id}</code></strong>: Get a split or merge of tenants.</li>
-<li><strong><code>GET /api/v1/kernel/sandbox/messages</code></strong>: List what this sandbox kept instead of sending out.</li>
-<li><strong><code>DELETE /api/v1/kernel/sandboxes/{id}</code></strong>: Delete a sandbox.</li>
-<li><strong><code>POST /api/v1/kernel/sandboxes/{id}/extend</code></strong>: Extend a sandbox.</li>
 <li><strong><code>GET /api/v1/kernel/settings</code></strong>: List this tenant’s settings.</li>
 <li><strong><code>DELETE /api/v1/kernel/settings/{name}</code></strong>: Remove one of this tenant’s settings.</li>
 <li><strong><code>PUT /api/v1/kernel/settings/{name}</code></strong>: Set one of this tenant’s settings.</li>
@@ -506,8 +458,6 @@
 <li><strong><code>POST /api/v1/kernel/sync/batch</code></strong>: Send writes queued while offline.</li>
 <li><strong><code>GET /api/v1/kernel/sync/resources</code></strong>: List what an offline app can keep in sync.</li>
 <li><strong><code>GET /api/v1/kernel/tenant</code></strong>: Get my tenant.</li>
-<li><strong><code>POST /api/v1/kernel/tenant/relocation-requests</code></strong>: Ask for a split or merge of your tenant.</li>
-<li><strong><code>GET /api/v1/kernel/tenant/relocation-requests/{id}</code></strong>: Get a request of your tenant.</li>
 <li><strong><code>GET /api/v1/kernel/tenants</code></strong>: List the tenants of the platform.</li>
 <li><strong><code>POST /api/v1/kernel/tenants</code></strong>: Create a tenant.</li>
 <li><strong><code>GET /api/v1/kernel/tenants/{id}</code></strong>: Get a tenant.</li>
@@ -519,16 +469,12 @@
 <li><strong><code>POST /api/v1/kernel/tenants/{id}/exports/{export_id}/cancel</code></strong>: Cancel a data export of a tenant.</li>
 <li><strong><code>GET /api/v1/kernel/tenants/{id}/exports/{export_id}/content</code></strong>: Download a data export of a tenant.</li>
 <li><strong><code>POST /api/v1/kernel/tenants/{id}/exports/{export_id}/link</code></strong>: Create a download link for a data export.</li>
-<li><strong><code>POST /api/v1/kernel/tenants/{id}/move</code></strong>: Move a tenant to another placement.</li>
-<li><strong><code>GET /api/v1/kernel/tenants/{id}/moves/{move_id}</code></strong>: Get a move of a tenant.</li>
-<li><strong><code>DELETE /api/v1/kernel/tenants/{id}/plan</code></strong>: Take a tenant off its plan.</li>
-<li><strong><code>GET /api/v1/kernel/tenants/{id}/plan</code></strong>: Get a tenant’s plan and usage.</li>
-<li><strong><code>PUT /api/v1/kernel/tenants/{id}/plan</code></strong>: Put a tenant on a plan.</li>
-<li><strong><code>GET /api/v1/kernel/tenants/{id}/sandboxes</code></strong>: List the sandboxes of a tenant.</li>
-<li><strong><code>POST /api/v1/kernel/tenants/{id}/sandboxes</code></strong>: Create a sandbox of a tenant.</li>
+<li><strong><code>GET /api/v1/kernel/tenants/{id}/limits</code></strong>: Get a tenant’s limits and usage.</li>
+<li><strong><code>PUT /api/v1/kernel/tenants/{id}/limits</code></strong>: Set a tenant’s own limits.</li>
 <li><strong><code>GET /api/v1/kernel/tenants/{id}/settings</code></strong>: List a tenant’s settings (platform staff).</li>
 <li><strong><code>DELETE /api/v1/kernel/tenants/{id}/settings/{name}</code></strong>: Remove a setting of a tenant (platform staff).</li>
 <li><strong><code>PUT /api/v1/kernel/tenants/{id}/settings/{name}</code></strong>: Set a setting of a tenant (platform staff).</li>
+<li><strong><code>GET /api/v1/kernel/usage</code></strong>: Get my tenant’s limits and usage.</li>
 <li><strong><code>GET /api/v1/kernel/work</code></strong>: List the work waiting for you.</li>
 <li><strong><code>GET /api/v1/kernel/work/counts</code></strong>: Count the work waiting for you, by source.</li>
 </ul>

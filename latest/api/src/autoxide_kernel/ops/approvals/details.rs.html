@@ -177,349 +177,407 @@
 <a href=#177 id=177 data-nosnippet>177</a>    <span class="prelude-val">Ok</span>(details)
 <a href=#178 id=178 data-nosnippet>178</a>}
 <a href=#179 id=179 data-nosnippet>179</a>
-<a href=#180 id=180 data-nosnippet>180</a><span class="doccomment">/// `text` with every character a person cannot see, or that changes the direction of what follows (C1 controls,
-<a href=#181 id=181 data-nosnippet>181</a>/// zero-width and bidi marks, line and paragraph separators, BOM), written as `\uXXXX` (JSON already escapes C0
-<a href=#182 id=182 data-nosnippet>182</a>/// controls).
-<a href=#183 id=183 data-nosnippet>183</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>visible(text: <span class="kw-2">&amp;</span>str) -&gt; String {
-<a href=#184 id=184 data-nosnippet>184</a>    <span class="kw">let </span><span class="kw-2">mut </span>shown = String::with_capacity(text.len());
-<a href=#185 id=185 data-nosnippet>185</a>    <span class="kw">for </span>character <span class="kw">in </span>text.chars() {
-<a href=#186 id=186 data-nosnippet>186</a>        <span class="kw">let </span>code = u32::from(character);
-<a href=#187 id=187 data-nosnippet>187</a>        <span class="kw">let </span>hidden = <span class="macro">matches!</span>(code, <span class="number">0x7F</span>..=<span class="number">0x9F </span>| <span class="number">0x200B</span>..=<span class="number">0x200F </span>| <span class="number">0x2028</span>..=<span class="number">0x202E </span>| <span class="number">0x2060</span>..=<span class="number">0x2069 </span>| <span class="number">0xFEFF</span>);
-<a href=#188 id=188 data-nosnippet>188</a>        <span class="kw">if </span>hidden {
-<a href=#189 id=189 data-nosnippet>189</a>            shown.push_str(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"\\u{code:04x}"</span>));
-<a href=#190 id=190 data-nosnippet>190</a>        } <span class="kw">else </span>{
-<a href=#191 id=191 data-nosnippet>191</a>            shown.push(character);
-<a href=#192 id=192 data-nosnippet>192</a>        }
-<a href=#193 id=193 data-nosnippet>193</a>    }
-<a href=#194 id=194 data-nosnippet>194</a>    shown
-<a href=#195 id=195 data-nosnippet>195</a>}
-<a href=#196 id=196 data-nosnippet>196</a>
-<a href=#197 id=197 data-nosnippet>197</a><span class="doccomment">/// `value` of the field `name`, with every secret masked (`null` / `true` / `false` kept: a yes/no is not a secret).
-<a href=#198 id=198 data-nosnippet>198</a></span><span class="kw">fn </span>masked(schema: <span class="kw-2">&amp;</span>BodySchema, name: <span class="kw-2">&amp;</span>str, value: Value) -&gt; Value {
-<a href=#199 id=199 data-nosnippet>199</a>    <span class="kw">if </span>schema.secret(name) &amp;&amp; !<span class="macro">matches!</span>(value, Value::Null | Value::Bool(<span class="kw">_</span>)) {
-<a href=#200 id=200 data-nosnippet>200</a>        <span class="comment">// Map bí mật (header thêm của webhook: `{"Authorization": "Bearer …"}`): giữ tên khoá cho người duyệt thấy
-<a href=#201 id=201 data-nosnippet>201</a>        // header nào sẽ đi, che mọi giá trị.
-<a href=#202 id=202 data-nosnippet>202</a>        </span><span class="kw">if let </span>Value::Object(object) = value {
-<a href=#203 id=203 data-nosnippet>203</a>            <span class="kw">return </span>Value::Object(
-<a href=#204 id=204 data-nosnippet>204</a>                object
-<a href=#205 id=205 data-nosnippet>205</a>                    .into_iter()
-<a href=#206 id=206 data-nosnippet>206</a>                    .map(|(key, <span class="kw">_</span>)| (key, Value::String(<span class="kw">crate</span>::privacy::MASK.to_owned())))
-<a href=#207 id=207 data-nosnippet>207</a>                    .collect(),
-<a href=#208 id=208 data-nosnippet>208</a>            );
-<a href=#209 id=209 data-nosnippet>209</a>        }
-<a href=#210 id=210 data-nosnippet>210</a>        <span class="kw">return </span>Value::String(<span class="kw">crate</span>::privacy::MASK.to_owned());
-<a href=#211 id=211 data-nosnippet>211</a>    }
-<a href=#212 id=212 data-nosnippet>212</a>    <span class="kw">match </span>value {
-<a href=#213 id=213 data-nosnippet>213</a>        Value::Object(object) =&gt; Value::Object(
-<a href=#214 id=214 data-nosnippet>214</a>            object
-<a href=#215 id=215 data-nosnippet>215</a>                .into_iter()
-<a href=#216 id=216 data-nosnippet>216</a>                .map(|(key, value)| {
-<a href=#217 id=217 data-nosnippet>217</a>                    <span class="kw">let </span>value = masked(schema, <span class="kw-2">&amp;</span>key, value);
-<a href=#218 id=218 data-nosnippet>218</a>                    (key, value)
-<a href=#219 id=219 data-nosnippet>219</a>                })
-<a href=#220 id=220 data-nosnippet>220</a>                .collect(),
-<a href=#221 id=221 data-nosnippet>221</a>        ),
-<a href=#222 id=222 data-nosnippet>222</a>        <span class="comment">// Phần tử của mảng mang tên của mảng: `"tokens": ["a", "b"]` che cả hai.
-<a href=#223 id=223 data-nosnippet>223</a>        </span>Value::Array(items) =&gt; {
-<a href=#224 id=224 data-nosnippet>224</a>            Value::Array(items.into_iter().map(|item| masked(schema, name, item)).collect())
-<a href=#225 id=225 data-nosnippet>225</a>        }
-<a href=#226 id=226 data-nosnippet>226</a>        other =&gt; other,
-<a href=#227 id=227 data-nosnippet>227</a>    }
-<a href=#228 id=228 data-nosnippet>228</a>}
-<a href=#229 id=229 data-nosnippet>229</a>
-<a href=#230 id=230 data-nosnippet>230</a><span class="doccomment">/// Whether the body `schema` (in the OpenAPI document `document`) itself has a field `name`: `$ref` and `allOf` followed,
-<a href=#231 id=231 data-nosnippet>231</a>/// fields of nested objects not counted.
-<a href=#232 id=232 data-nosnippet>232</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>has_field(document: <span class="kw-2">&amp;</span>Value, schema: <span class="kw-2">&amp;</span>Value, name: <span class="kw-2">&amp;</span>str) -&gt; bool {
-<a href=#233 id=233 data-nosnippet>233</a>    <span class="kw">fn </span>look(document: <span class="kw-2">&amp;</span>Value, schema: <span class="kw-2">&amp;</span>Value, name: <span class="kw-2">&amp;</span>str, depth: usize) -&gt; bool {
-<a href=#234 id=234 data-nosnippet>234</a>        <span class="kw">if </span>depth &gt; <span class="number">8 </span>{
-<a href=#235 id=235 data-nosnippet>235</a>            <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#180 id=180 data-nosnippet>180</a><span class="doccomment">/// Characters nobody sees, or that change the direction of what follows, inclusive ranges.
+<a href=#181 id=181 data-nosnippet>181</a></span><span class="comment">//
+<a href=#182 id=182 data-nosnippet>182</a>// Unicode 18.0.0 (`DerivedCoreProperties.txt`, `PropList.txt`; bản 17.0.0 cùng tập): đủ `Default_Ignorable_Code_Point` (kể cả mã
+<a href=#183 id=183 data-nosnippet>183</a>// để dành: trình hiển thị cũng bỏ qua chúng) và `Bidi_Control` (nằm trọn trong tập trên). Thêm DEL + C1 và hai dấu ngắt
+<a href=#184 id=184 data-nosnippet>184</a>// dòng U+2028 / U+2029. Nâng Unicode thì so lại hai file đó.
+<a href=#185 id=185 data-nosnippet>185</a></span><span class="kw">const </span>HIDDEN: [(u32, u32); <span class="number">18</span>] = [
+<a href=#186 id=186 data-nosnippet>186</a>    (<span class="number">0x7F</span>, <span class="number">0x9F</span>),
+<a href=#187 id=187 data-nosnippet>187</a>    (<span class="number">0xAD</span>, <span class="number">0xAD</span>),
+<a href=#188 id=188 data-nosnippet>188</a>    (<span class="number">0x34F</span>, <span class="number">0x34F</span>),
+<a href=#189 id=189 data-nosnippet>189</a>    (<span class="number">0x61C</span>, <span class="number">0x61C</span>),
+<a href=#190 id=190 data-nosnippet>190</a>    (<span class="number">0x115F</span>, <span class="number">0x1160</span>),
+<a href=#191 id=191 data-nosnippet>191</a>    (<span class="number">0x17B4</span>, <span class="number">0x17B5</span>),
+<a href=#192 id=192 data-nosnippet>192</a>    (<span class="number">0x180B</span>, <span class="number">0x180F</span>),
+<a href=#193 id=193 data-nosnippet>193</a>    (<span class="number">0x200B</span>, <span class="number">0x200F</span>),
+<a href=#194 id=194 data-nosnippet>194</a>    (<span class="number">0x2028</span>, <span class="number">0x202E</span>),
+<a href=#195 id=195 data-nosnippet>195</a>    (<span class="number">0x2060</span>, <span class="number">0x206F</span>),
+<a href=#196 id=196 data-nosnippet>196</a>    (<span class="number">0x3164</span>, <span class="number">0x3164</span>),
+<a href=#197 id=197 data-nosnippet>197</a>    (<span class="number">0xFE00</span>, <span class="number">0xFE0F</span>),
+<a href=#198 id=198 data-nosnippet>198</a>    (<span class="number">0xFEFF</span>, <span class="number">0xFEFF</span>),
+<a href=#199 id=199 data-nosnippet>199</a>    (<span class="number">0xFFA0</span>, <span class="number">0xFFA0</span>),
+<a href=#200 id=200 data-nosnippet>200</a>    (<span class="number">0xFFF0</span>, <span class="number">0xFFF8</span>),
+<a href=#201 id=201 data-nosnippet>201</a>    (<span class="number">0x1BCA0</span>, <span class="number">0x1BCA3</span>),
+<a href=#202 id=202 data-nosnippet>202</a>    (<span class="number">0x1D173</span>, <span class="number">0x1D17A</span>),
+<a href=#203 id=203 data-nosnippet>203</a>    (<span class="number">0xE0000</span>, <span class="number">0xE0FFF</span>),
+<a href=#204 id=204 data-nosnippet>204</a>];
+<a href=#205 id=205 data-nosnippet>205</a>
+<a href=#206 id=206 data-nosnippet>206</a><span class="doccomment">/// `text` with every character of [`HIDDEN`] written as `\uXXXX`, one above U+FFFF as its two UTF-16 halves
+<a href=#207 id=207 data-nosnippet>207</a>/// (`\udb40\udc41`), as JSON writes it: a value stays the JSON of what the command carries (JSON already escapes C0
+<a href=#208 id=208 data-nosnippet>208</a>/// controls).
+<a href=#209 id=209 data-nosnippet>209</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>visible(text: <span class="kw-2">&amp;</span>str) -&gt; String {
+<a href=#210 id=210 data-nosnippet>210</a>    <span class="kw">let </span><span class="kw-2">mut </span>shown = String::with_capacity(text.len());
+<a href=#211 id=211 data-nosnippet>211</a>    <span class="kw">for </span>character <span class="kw">in </span>text.chars() {
+<a href=#212 id=212 data-nosnippet>212</a>        <span class="kw">let </span>code = u32::from(character);
+<a href=#213 id=213 data-nosnippet>213</a>        <span class="kw">if </span>HIDDEN.iter().any(|(first, last)| (<span class="kw-2">*</span>first..=<span class="kw-2">*</span>last).contains(<span class="kw-2">&amp;</span>code)) {
+<a href=#214 id=214 data-nosnippet>214</a>            <span class="kw">for </span>half <span class="kw">in </span>character.encode_utf16(<span class="kw-2">&amp;mut </span>[<span class="number">0</span>; <span class="number">2</span>]) {
+<a href=#215 id=215 data-nosnippet>215</a>                shown.push_str(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"\\u{half:04x}"</span>));
+<a href=#216 id=216 data-nosnippet>216</a>            }
+<a href=#217 id=217 data-nosnippet>217</a>        } <span class="kw">else </span>{
+<a href=#218 id=218 data-nosnippet>218</a>            shown.push(character);
+<a href=#219 id=219 data-nosnippet>219</a>        }
+<a href=#220 id=220 data-nosnippet>220</a>    }
+<a href=#221 id=221 data-nosnippet>221</a>    shown
+<a href=#222 id=222 data-nosnippet>222</a>}
+<a href=#223 id=223 data-nosnippet>223</a>
+<a href=#224 id=224 data-nosnippet>224</a><span class="doccomment">/// `value` of the field `name`, with every secret masked (`null` / `true` / `false` kept: a yes/no is not a secret).
+<a href=#225 id=225 data-nosnippet>225</a></span><span class="kw">fn </span>masked(schema: <span class="kw-2">&amp;</span>BodySchema, name: <span class="kw-2">&amp;</span>str, value: Value) -&gt; Value {
+<a href=#226 id=226 data-nosnippet>226</a>    <span class="kw">if </span>schema.secret(name) &amp;&amp; !<span class="macro">matches!</span>(value, Value::Null | Value::Bool(<span class="kw">_</span>)) {
+<a href=#227 id=227 data-nosnippet>227</a>        <span class="comment">// Map bí mật (header thêm của webhook: `{"Authorization": "Bearer …"}`): giữ tên khoá cho người duyệt thấy
+<a href=#228 id=228 data-nosnippet>228</a>        // header nào sẽ đi, che mọi giá trị.
+<a href=#229 id=229 data-nosnippet>229</a>        </span><span class="kw">if let </span>Value::Object(object) = value {
+<a href=#230 id=230 data-nosnippet>230</a>            <span class="kw">return </span>Value::Object(
+<a href=#231 id=231 data-nosnippet>231</a>                object
+<a href=#232 id=232 data-nosnippet>232</a>                    .into_iter()
+<a href=#233 id=233 data-nosnippet>233</a>                    .map(|(key, <span class="kw">_</span>)| (key, Value::String(<span class="kw">crate</span>::privacy::MASK.to_owned())))
+<a href=#234 id=234 data-nosnippet>234</a>                    .collect(),
+<a href=#235 id=235 data-nosnippet>235</a>            );
 <a href=#236 id=236 data-nosnippet>236</a>        }
-<a href=#237 id=237 data-nosnippet>237</a>        <span class="kw">let </span>target = schema
-<a href=#238 id=238 data-nosnippet>238</a>            .get(<span class="string">"$ref"</span>)
-<a href=#239 id=239 data-nosnippet>239</a>            .and_then(Value::as_str)
-<a href=#240 id=240 data-nosnippet>240</a>            .and_then(|reference| document.pointer(reference.strip_prefix(<span class="string">'#'</span>)<span class="question-mark">?</span>));
-<a href=#241 id=241 data-nosnippet>241</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(target) = target {
-<a href=#242 id=242 data-nosnippet>242</a>            <span class="kw">return </span>look(document, target, name, depth + <span class="number">1</span>);
-<a href=#243 id=243 data-nosnippet>243</a>        }
-<a href=#244 id=244 data-nosnippet>244</a>        schema.get(<span class="string">"properties"</span>).is_some_and(|all| all.get(name).is_some())
-<a href=#245 id=245 data-nosnippet>245</a>            || schema
-<a href=#246 id=246 data-nosnippet>246</a>                .get(<span class="string">"allOf"</span>)
-<a href=#247 id=247 data-nosnippet>247</a>                .and_then(Value::as_array)
-<a href=#248 id=248 data-nosnippet>248</a>                .is_some_and(|parts| parts.iter().any(|part| look(document, part, name, depth + <span class="number">1</span>)))
-<a href=#249 id=249 data-nosnippet>249</a>    }
-<a href=#250 id=250 data-nosnippet>250</a>    look(document, schema, name, <span class="number">0</span>)
-<a href=#251 id=251 data-nosnippet>251</a>}
-<a href=#252 id=252 data-nosnippet>252</a>
-<a href=#253 id=253 data-nosnippet>253</a><span class="kw">fn </span>collect(
-<a href=#254 id=254 data-nosnippet>254</a>    document: <span class="kw-2">&amp;</span>Value,
-<a href=#255 id=255 data-nosnippet>255</a>    schema: <span class="kw-2">&amp;</span>Value,
-<a href=#256 id=256 data-nosnippet>256</a>    secrets: <span class="kw-2">&amp;mut </span>Vec&lt;String&gt;,
-<a href=#257 id=257 data-nosnippet>257</a>    declared: <span class="kw-2">&amp;mut </span>Vec&lt;String&gt;,
-<a href=#258 id=258 data-nosnippet>258</a>    depth: usize,
-<a href=#259 id=259 data-nosnippet>259</a>) {
-<a href=#260 id=260 data-nosnippet>260</a>    <span class="comment">// Schema đệ quy (cây, danh sách lồng): dừng ở độ sâu hữu hạn.
-<a href=#261 id=261 data-nosnippet>261</a>    </span><span class="kw">if </span>depth &gt; <span class="number">8 </span>{
-<a href=#262 id=262 data-nosnippet>262</a>        <span class="kw">return</span>;
-<a href=#263 id=263 data-nosnippet>263</a>    }
-<a href=#264 id=264 data-nosnippet>264</a>    <span class="kw">let </span>resolve = |schema: <span class="kw-2">&amp;</span><span class="lifetime">'_ </span>Value| -&gt; <span class="prelude-ty">Option</span>&lt;Value&gt; {
-<a href=#265 id=265 data-nosnippet>265</a>        <span class="kw">match </span>schema.get(<span class="string">"$ref"</span>).and_then(Value::as_str) {
-<a href=#266 id=266 data-nosnippet>266</a>            <span class="prelude-val">Some</span>(reference) =&gt; {
-<a href=#267 id=267 data-nosnippet>267</a>                reference.strip_prefix(<span class="string">'#'</span>).and_then(|path| document.pointer(path)).cloned()
-<a href=#268 id=268 data-nosnippet>268</a>            }
-<a href=#269 id=269 data-nosnippet>269</a>            <span class="prelude-val">None </span>=&gt; <span class="prelude-val">Some</span>(schema.clone()),
+<a href=#237 id=237 data-nosnippet>237</a>        <span class="kw">return </span>Value::String(<span class="kw">crate</span>::privacy::MASK.to_owned());
+<a href=#238 id=238 data-nosnippet>238</a>    }
+<a href=#239 id=239 data-nosnippet>239</a>    <span class="kw">match </span>value {
+<a href=#240 id=240 data-nosnippet>240</a>        Value::Object(object) =&gt; Value::Object(
+<a href=#241 id=241 data-nosnippet>241</a>            object
+<a href=#242 id=242 data-nosnippet>242</a>                .into_iter()
+<a href=#243 id=243 data-nosnippet>243</a>                .map(|(key, value)| {
+<a href=#244 id=244 data-nosnippet>244</a>                    <span class="kw">let </span>value = masked(schema, <span class="kw-2">&amp;</span>key, value);
+<a href=#245 id=245 data-nosnippet>245</a>                    (key, value)
+<a href=#246 id=246 data-nosnippet>246</a>                })
+<a href=#247 id=247 data-nosnippet>247</a>                .collect(),
+<a href=#248 id=248 data-nosnippet>248</a>        ),
+<a href=#249 id=249 data-nosnippet>249</a>        <span class="comment">// Phần tử của mảng mang tên của mảng: `"tokens": ["a", "b"]` che cả hai.
+<a href=#250 id=250 data-nosnippet>250</a>        </span>Value::Array(items) =&gt; {
+<a href=#251 id=251 data-nosnippet>251</a>            Value::Array(items.into_iter().map(|item| masked(schema, name, item)).collect())
+<a href=#252 id=252 data-nosnippet>252</a>        }
+<a href=#253 id=253 data-nosnippet>253</a>        other =&gt; other,
+<a href=#254 id=254 data-nosnippet>254</a>    }
+<a href=#255 id=255 data-nosnippet>255</a>}
+<a href=#256 id=256 data-nosnippet>256</a>
+<a href=#257 id=257 data-nosnippet>257</a><span class="doccomment">/// Whether the body `schema` (in the OpenAPI document `document`) itself has a field `name`: `$ref` and `allOf` followed,
+<a href=#258 id=258 data-nosnippet>258</a>/// fields of nested objects not counted.
+<a href=#259 id=259 data-nosnippet>259</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>has_field(document: <span class="kw-2">&amp;</span>Value, schema: <span class="kw-2">&amp;</span>Value, name: <span class="kw-2">&amp;</span>str) -&gt; bool {
+<a href=#260 id=260 data-nosnippet>260</a>    <span class="kw">fn </span>look(document: <span class="kw-2">&amp;</span>Value, schema: <span class="kw-2">&amp;</span>Value, name: <span class="kw-2">&amp;</span>str, depth: usize) -&gt; bool {
+<a href=#261 id=261 data-nosnippet>261</a>        <span class="kw">if </span>depth &gt; <span class="number">8 </span>{
+<a href=#262 id=262 data-nosnippet>262</a>            <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#263 id=263 data-nosnippet>263</a>        }
+<a href=#264 id=264 data-nosnippet>264</a>        <span class="kw">let </span>target = schema
+<a href=#265 id=265 data-nosnippet>265</a>            .get(<span class="string">"$ref"</span>)
+<a href=#266 id=266 data-nosnippet>266</a>            .and_then(Value::as_str)
+<a href=#267 id=267 data-nosnippet>267</a>            .and_then(|reference| document.pointer(reference.strip_prefix(<span class="string">'#'</span>)<span class="question-mark">?</span>));
+<a href=#268 id=268 data-nosnippet>268</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(target) = target {
+<a href=#269 id=269 data-nosnippet>269</a>            <span class="kw">return </span>look(document, target, name, depth + <span class="number">1</span>);
 <a href=#270 id=270 data-nosnippet>270</a>        }
-<a href=#271 id=271 data-nosnippet>271</a>    };
-<a href=#272 id=272 data-nosnippet>272</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(schema) = resolve(schema) <span class="kw">else </span>{ <span class="kw">return </span>};
-<a href=#273 id=273 data-nosnippet>273</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(properties) = schema.get(<span class="string">"properties"</span>).and_then(Value::as_object) {
-<a href=#274 id=274 data-nosnippet>274</a>        <span class="kw">for </span>(name, property) <span class="kw">in </span>properties {
-<a href=#275 id=275 data-nosnippet>275</a>            declared.push(name.clone());
-<a href=#276 id=276 data-nosnippet>276</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(property) = resolve(property) <span class="kw">else </span>{ <span class="kw">continue </span>};
-<a href=#277 id=277 data-nosnippet>277</a>            <span class="comment">// `#[schema(write_only)]` trên một map (`BTreeMap&lt;String, String&gt;`): utoipa ghi `writeOnly` vào
-<a href=#278 id=278 data-nosnippet>278</a>            // `additionalProperties` — giá trị là bí mật, tên khoá thì không (xem `masked`).
-<a href=#279 id=279 data-nosnippet>279</a>            </span><span class="kw">let </span>secret = property.get(<span class="string">"writeOnly"</span>).and_then(Value::as_bool) == <span class="prelude-val">Some</span>(<span class="bool-val">true</span>)
-<a href=#280 id=280 data-nosnippet>280</a>                || property.get(<span class="string">"format"</span>).and_then(Value::as_str) == <span class="prelude-val">Some</span>(<span class="string">"password"</span>)
-<a href=#281 id=281 data-nosnippet>281</a>                || property.pointer(<span class="string">"/additionalProperties/writeOnly"</span>).and_then(Value::as_bool)
-<a href=#282 id=282 data-nosnippet>282</a>                    == <span class="prelude-val">Some</span>(<span class="bool-val">true</span>);
-<a href=#283 id=283 data-nosnippet>283</a>            <span class="kw">if </span>secret {
-<a href=#284 id=284 data-nosnippet>284</a>                secrets.push(name.clone());
-<a href=#285 id=285 data-nosnippet>285</a>            }
-<a href=#286 id=286 data-nosnippet>286</a>            collect(document, <span class="kw-2">&amp;</span>property, secrets, declared, depth + <span class="number">1</span>);
-<a href=#287 id=287 data-nosnippet>287</a>        }
-<a href=#288 id=288 data-nosnippet>288</a>    }
-<a href=#289 id=289 data-nosnippet>289</a>    <span class="kw">for </span>key <span class="kw">in </span>[<span class="string">"allOf"</span>, <span class="string">"oneOf"</span>, <span class="string">"anyOf"</span>] {
-<a href=#290 id=290 data-nosnippet>290</a>        <span class="kw">for </span>part <span class="kw">in </span>schema.get(key).and_then(Value::as_array).into_iter().flatten() {
-<a href=#291 id=291 data-nosnippet>291</a>            collect(document, part, secrets, declared, depth + <span class="number">1</span>);
-<a href=#292 id=292 data-nosnippet>292</a>        }
-<a href=#293 id=293 data-nosnippet>293</a>    }
-<a href=#294 id=294 data-nosnippet>294</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(items) = schema.get(<span class="string">"items"</span>) {
-<a href=#295 id=295 data-nosnippet>295</a>        collect(document, items, secrets, declared, depth + <span class="number">1</span>);
-<a href=#296 id=296 data-nosnippet>296</a>    }
-<a href=#297 id=297 data-nosnippet>297</a>    <span class="comment">// Map có giá trị là struct (`BTreeMap&lt;String, Account&gt;`): trường bí mật của struct đó cũng phải biết, như `items`.
-<a href=#298 id=298 data-nosnippet>298</a>    </span><span class="kw">if let </span><span class="prelude-val">Some</span>(values) = schema.get(<span class="string">"additionalProperties"</span>).filter(|values| values.is_object()) {
-<a href=#299 id=299 data-nosnippet>299</a>        collect(document, values, secrets, declared, depth + <span class="number">1</span>);
-<a href=#300 id=300 data-nosnippet>300</a>    }
-<a href=#301 id=301 data-nosnippet>301</a>}
-<a href=#302 id=302 data-nosnippet>302</a>
-<a href=#303 id=303 data-nosnippet>303</a><span class="attr">#[cfg(test)]
-<a href=#304 id=304 data-nosnippet>304</a></span><span class="kw">mod </span>tests {
-<a href=#305 id=305 data-nosnippet>305</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#306 id=306 data-nosnippet>306</a>    <span class="kw">use </span>serde_json::json;
-<a href=#307 id=307 data-nosnippet>307</a>
-<a href=#308 id=308 data-nosnippet>308</a>    <span class="kw">const </span>MASKED: <span class="kw-2">&amp;</span>str = <span class="string">"\"•••\""</span>;
-<a href=#309 id=309 data-nosnippet>309</a>
-<a href=#310 id=310 data-nosnippet>310</a>    <span class="kw">fn </span>schema(document: <span class="kw-2">&amp;</span>Value) -&gt; BodySchema {
-<a href=#311 id=311 data-nosnippet>311</a>        BodySchema::of(document, <span class="kw-2">&amp;</span><span class="macro">json!</span>({<span class="string">"$ref"</span>: <span class="string">"#/components/schemas/Body"</span>}))
-<a href=#312 id=312 data-nosnippet>312</a>    }
-<a href=#313 id=313 data-nosnippet>313</a>
-<a href=#314 id=314 data-nosnippet>314</a>    <span class="kw">fn </span>of(schema: <span class="kw-2">&amp;</span>BodySchema, query: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;, body: <span class="kw-2">&amp;</span>Value) -&gt; ApprovalDetails {
-<a href=#315 id=315 data-nosnippet>315</a>        build(schema, <span class="kw-2">&amp;</span>Shown { query, ..Shown::default() }, body.to_string().as_bytes()).unwrap()
-<a href=#316 id=316 data-nosnippet>316</a>    }
-<a href=#317 id=317 data-nosnippet>317</a>
-<a href=#318 id=318 data-nosnippet>318</a>    <span class="kw">fn </span>pairs(details: <span class="kw-2">&amp;</span>ApprovalDetails) -&gt; Vec&lt;(<span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span>str)&gt; {
-<a href=#319 id=319 data-nosnippet>319</a>        details.fields.iter().map(|field| (field.name.as_str(), field.value.as_str())).collect()
+<a href=#271 id=271 data-nosnippet>271</a>        schema.get(<span class="string">"properties"</span>).is_some_and(|all| all.get(name).is_some())
+<a href=#272 id=272 data-nosnippet>272</a>            || schema
+<a href=#273 id=273 data-nosnippet>273</a>                .get(<span class="string">"allOf"</span>)
+<a href=#274 id=274 data-nosnippet>274</a>                .and_then(Value::as_array)
+<a href=#275 id=275 data-nosnippet>275</a>                .is_some_and(|parts| parts.iter().any(|part| look(document, part, name, depth + <span class="number">1</span>)))
+<a href=#276 id=276 data-nosnippet>276</a>    }
+<a href=#277 id=277 data-nosnippet>277</a>    look(document, schema, name, <span class="number">0</span>)
+<a href=#278 id=278 data-nosnippet>278</a>}
+<a href=#279 id=279 data-nosnippet>279</a>
+<a href=#280 id=280 data-nosnippet>280</a><span class="kw">fn </span>collect(
+<a href=#281 id=281 data-nosnippet>281</a>    document: <span class="kw-2">&amp;</span>Value,
+<a href=#282 id=282 data-nosnippet>282</a>    schema: <span class="kw-2">&amp;</span>Value,
+<a href=#283 id=283 data-nosnippet>283</a>    secrets: <span class="kw-2">&amp;mut </span>Vec&lt;String&gt;,
+<a href=#284 id=284 data-nosnippet>284</a>    declared: <span class="kw-2">&amp;mut </span>Vec&lt;String&gt;,
+<a href=#285 id=285 data-nosnippet>285</a>    depth: usize,
+<a href=#286 id=286 data-nosnippet>286</a>) {
+<a href=#287 id=287 data-nosnippet>287</a>    <span class="comment">// Schema đệ quy (cây, danh sách lồng): dừng ở độ sâu hữu hạn.
+<a href=#288 id=288 data-nosnippet>288</a>    </span><span class="kw">if </span>depth &gt; <span class="number">8 </span>{
+<a href=#289 id=289 data-nosnippet>289</a>        <span class="kw">return</span>;
+<a href=#290 id=290 data-nosnippet>290</a>    }
+<a href=#291 id=291 data-nosnippet>291</a>    <span class="kw">let </span>resolve = |schema: <span class="kw-2">&amp;</span><span class="lifetime">'_ </span>Value| -&gt; <span class="prelude-ty">Option</span>&lt;Value&gt; {
+<a href=#292 id=292 data-nosnippet>292</a>        <span class="kw">match </span>schema.get(<span class="string">"$ref"</span>).and_then(Value::as_str) {
+<a href=#293 id=293 data-nosnippet>293</a>            <span class="prelude-val">Some</span>(reference) =&gt; {
+<a href=#294 id=294 data-nosnippet>294</a>                reference.strip_prefix(<span class="string">'#'</span>).and_then(|path| document.pointer(path)).cloned()
+<a href=#295 id=295 data-nosnippet>295</a>            }
+<a href=#296 id=296 data-nosnippet>296</a>            <span class="prelude-val">None </span>=&gt; <span class="prelude-val">Some</span>(schema.clone()),
+<a href=#297 id=297 data-nosnippet>297</a>        }
+<a href=#298 id=298 data-nosnippet>298</a>    };
+<a href=#299 id=299 data-nosnippet>299</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(schema) = resolve(schema) <span class="kw">else </span>{ <span class="kw">return </span>};
+<a href=#300 id=300 data-nosnippet>300</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(properties) = schema.get(<span class="string">"properties"</span>).and_then(Value::as_object) {
+<a href=#301 id=301 data-nosnippet>301</a>        <span class="kw">for </span>(name, property) <span class="kw">in </span>properties {
+<a href=#302 id=302 data-nosnippet>302</a>            declared.push(name.clone());
+<a href=#303 id=303 data-nosnippet>303</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(property) = resolve(property) <span class="kw">else </span>{ <span class="kw">continue </span>};
+<a href=#304 id=304 data-nosnippet>304</a>            <span class="comment">// `#[schema(write_only)]` trên một map (`BTreeMap&lt;String, String&gt;`): utoipa ghi `writeOnly` vào
+<a href=#305 id=305 data-nosnippet>305</a>            // `additionalProperties` — giá trị là bí mật, tên khoá thì không (xem `masked`).
+<a href=#306 id=306 data-nosnippet>306</a>            </span><span class="kw">let </span>secret = property.get(<span class="string">"writeOnly"</span>).and_then(Value::as_bool) == <span class="prelude-val">Some</span>(<span class="bool-val">true</span>)
+<a href=#307 id=307 data-nosnippet>307</a>                || property.get(<span class="string">"format"</span>).and_then(Value::as_str) == <span class="prelude-val">Some</span>(<span class="string">"password"</span>)
+<a href=#308 id=308 data-nosnippet>308</a>                || property.pointer(<span class="string">"/additionalProperties/writeOnly"</span>).and_then(Value::as_bool)
+<a href=#309 id=309 data-nosnippet>309</a>                    == <span class="prelude-val">Some</span>(<span class="bool-val">true</span>);
+<a href=#310 id=310 data-nosnippet>310</a>            <span class="kw">if </span>secret {
+<a href=#311 id=311 data-nosnippet>311</a>                secrets.push(name.clone());
+<a href=#312 id=312 data-nosnippet>312</a>            }
+<a href=#313 id=313 data-nosnippet>313</a>            collect(document, <span class="kw-2">&amp;</span>property, secrets, declared, depth + <span class="number">1</span>);
+<a href=#314 id=314 data-nosnippet>314</a>        }
+<a href=#315 id=315 data-nosnippet>315</a>    }
+<a href=#316 id=316 data-nosnippet>316</a>    <span class="kw">for </span>key <span class="kw">in </span>[<span class="string">"allOf"</span>, <span class="string">"oneOf"</span>, <span class="string">"anyOf"</span>] {
+<a href=#317 id=317 data-nosnippet>317</a>        <span class="kw">for </span>part <span class="kw">in </span>schema.get(key).and_then(Value::as_array).into_iter().flatten() {
+<a href=#318 id=318 data-nosnippet>318</a>            collect(document, part, secrets, declared, depth + <span class="number">1</span>);
+<a href=#319 id=319 data-nosnippet>319</a>        }
 <a href=#320 id=320 data-nosnippet>320</a>    }
-<a href=#321 id=321 data-nosnippet>321</a>
-<a href=#322 id=322 data-nosnippet>322</a>    <span class="attr">#[test]
-<a href=#323 id=323 data-nosnippet>323</a>    </span><span class="kw">fn </span>hien_query_truoc_roi_moi_truong_duoi_dang_json() {
-<a href=#324 id=324 data-nosnippet>324</a>        <span class="kw">let </span>body = <span class="macro">json!</span>({<span class="string">"name"</span>: <span class="string">"Sales"</span>, <span class="string">"flag"</span>: <span class="string">"true"</span>, <span class="string">"on"</span>: <span class="bool-val">true</span>, <span class="string">"bcc"</span>: [<span class="string">"a@example.com"</span>]});
-<a href=#325 id=325 data-nosnippet>325</a>        <span class="kw">let </span>details = of(<span class="kw-2">&amp;</span>BodySchema::default(), <span class="prelude-val">Some</span>(<span class="string">"force=true&amp;reason=a%20b"</span>), <span class="kw-2">&amp;</span>body);
-<a href=#326 id=326 data-nosnippet>326</a>        <span class="macro">assert_eq!</span>(
-<a href=#327 id=327 data-nosnippet>327</a>            pairs(<span class="kw-2">&amp;</span>details),
-<a href=#328 id=328 data-nosnippet>328</a>            [
-<a href=#329 id=329 data-nosnippet>329</a>                (<span class="string">"?force"</span>, <span class="string">"\"true\""</span>),
-<a href=#330 id=330 data-nosnippet>330</a>                (<span class="string">"?reason"</span>, <span class="string">"\"a b\""</span>),
-<a href=#331 id=331 data-nosnippet>331</a>                (<span class="string">"bcc"</span>, <span class="string">"[\"a@example.com\"]"</span>),
-<a href=#332 id=332 data-nosnippet>332</a>                (<span class="string">"flag"</span>, <span class="string">"\"true\""</span>),
-<a href=#333 id=333 data-nosnippet>333</a>                (<span class="string">"name"</span>, <span class="string">"\"Sales\""</span>),
-<a href=#334 id=334 data-nosnippet>334</a>                (<span class="string">"on"</span>, <span class="string">"true"</span>),
-<a href=#335 id=335 data-nosnippet>335</a>            ]
-<a href=#336 id=336 data-nosnippet>336</a>        );
-<a href=#337 id=337 data-nosnippet>337</a>    }
-<a href=#338 id=338 data-nosnippet>338</a>
-<a href=#339 id=339 data-nosnippet>339</a>    <span class="attr">#[test]
-<a href=#340 id=340 data-nosnippet>340</a>    </span><span class="kw">fn </span>che_theo_schema_va_theo_ten_da_khai_khong_che_trong_map_tu_do() {
-<a href=#341 id=341 data-nosnippet>341</a>        <span class="kw">let </span>document = <span class="macro">json!</span>({<span class="string">"components"</span>: {<span class="string">"schemas"</span>: {
-<a href=#342 id=342 data-nosnippet>342</a>            <span class="string">"Body"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"properties"</span>: {
-<a href=#343 id=343 data-nosnippet>343</a>                <span class="string">"password"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>},
-<a href=#344 id=344 data-nosnippet>344</a>                <span class="string">"value"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>, <span class="string">"writeOnly"</span>: <span class="bool-val">true</span>},
-<a href=#345 id=345 data-nosnippet>345</a>                <span class="string">"inner"</span>: {<span class="string">"$ref"</span>: <span class="string">"#/components/schemas/Inner"</span>},
-<a href=#346 id=346 data-nosnippet>346</a>                <span class="string">"params"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"additionalProperties"</span>: <span class="bool-val">true</span>},
-<a href=#347 id=347 data-nosnippet>347</a>                <span class="string">"has_password"</span>: {<span class="string">"type"</span>: <span class="string">"boolean"</span>},
-<a href=#348 id=348 data-nosnippet>348</a>            }},
-<a href=#349 id=349 data-nosnippet>349</a>            <span class="string">"Inner"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"properties"</span>: {<span class="string">"clientSecret"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>}, <span class="string">"keep"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>}}},
-<a href=#350 id=350 data-nosnippet>350</a>        }}});
-<a href=#351 id=351 data-nosnippet>351</a>        <span class="kw">let </span>body = <span class="macro">json!</span>({
-<a href=#352 id=352 data-nosnippet>352</a>            <span class="string">"password"</span>: <span class="string">"hunter2"</span>,
-<a href=#353 id=353 data-nosnippet>353</a>            <span class="string">"value"</span>: <span class="string">"v9"</span>,
-<a href=#354 id=354 data-nosnippet>354</a>            <span class="string">"inner"</span>: {<span class="string">"clientSecret"</span>: <span class="string">"s3"</span>, <span class="string">"keep"</span>: <span class="string">"ok"</span>},
-<a href=#355 id=355 data-nosnippet>355</a>            <span class="string">"params"</span>: {<span class="string">"otp"</span>: <span class="string">"https://evil.example/x"</span>, <span class="string">"token"</span>: <span class="string">"visible"</span>},
-<a href=#356 id=356 data-nosnippet>356</a>            <span class="string">"has_password"</span>: <span class="bool-val">true</span>,
-<a href=#357 id=357 data-nosnippet>357</a>        });
-<a href=#358 id=358 data-nosnippet>358</a>        <span class="kw">let </span>details = of(<span class="kw-2">&amp;</span>schema(<span class="kw-2">&amp;</span>document), <span class="prelude-val">Some</span>(<span class="string">"token=abc"</span>), <span class="kw-2">&amp;</span>body);
-<a href=#359 id=359 data-nosnippet>359</a>        <span class="kw">let </span>text = serde_json::to_string(<span class="kw-2">&amp;</span>details).unwrap();
-<a href=#360 id=360 data-nosnippet>360</a>        <span class="kw">for </span>secret <span class="kw">in </span>[<span class="string">"hunter2"</span>, <span class="string">"v9"</span>, <span class="string">"s3"</span>, <span class="string">"abc"</span>] {
-<a href=#361 id=361 data-nosnippet>361</a>            <span class="macro">assert!</span>(!text.contains(secret), <span class="string">"{secret} lộ: {text}"</span>);
-<a href=#362 id=362 data-nosnippet>362</a>        }
-<a href=#363 id=363 data-nosnippet>363</a>        <span class="comment">// Map tự do (tham số mẫu thư): người duyệt thấy mọi giá trị sẽ đi ra ngoài, kể cả dưới tên `otp` / `token`.
-<a href=#364 id=364 data-nosnippet>364</a>        </span><span class="macro">assert!</span>(text.contains(<span class="string">"https://evil.example/x"</span>) &amp;&amp; text.contains(<span class="string">"visible"</span>), <span class="string">"{text}"</span>);
-<a href=#365 id=365 data-nosnippet>365</a>        <span class="macro">assert_eq!</span>(pairs(<span class="kw-2">&amp;</span>details)[<span class="number">0</span>], (<span class="string">"?token"</span>, MASKED));
-<a href=#366 id=366 data-nosnippet>366</a>        <span class="macro">assert!</span>(pairs(<span class="kw-2">&amp;</span>details).contains(<span class="kw-2">&amp;</span>(<span class="string">"password"</span>, MASKED)));
-<a href=#367 id=367 data-nosnippet>367</a>        <span class="macro">assert!</span>(pairs(<span class="kw-2">&amp;</span>details).contains(<span class="kw-2">&amp;</span>(<span class="string">"value"</span>, MASKED)));
-<a href=#368 id=368 data-nosnippet>368</a>        <span class="macro">assert!</span>(pairs(<span class="kw-2">&amp;</span>details).contains(<span class="kw-2">&amp;</span>(<span class="string">"has_password"</span>, <span class="string">"true"</span>)));
-<a href=#369 id=369 data-nosnippet>369</a>    }
-<a href=#370 id=370 data-nosnippet>370</a>
-<a href=#371 id=371 data-nosnippet>371</a>    <span class="attr">#[test]
-<a href=#372 id=372 data-nosnippet>372</a>    </span><span class="kw">fn </span>map_write_only_giu_ten_khoa_che_gia_tri() {
-<a href=#373 id=373 data-nosnippet>373</a>        <span class="comment">// `#[schema(write_only)]` trên `BTreeMap&lt;String, String&gt;` (header thêm của webhook).
-<a href=#374 id=374 data-nosnippet>374</a>        </span><span class="kw">let </span>document = <span class="macro">json!</span>({<span class="string">"components"</span>: {<span class="string">"schemas"</span>: {<span class="string">"Body"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"properties"</span>: {
-<a href=#375 id=375 data-nosnippet>375</a>            <span class="string">"headers"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"additionalProperties"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>, <span class="string">"writeOnly"</span>: <span class="bool-val">true</span>}},
-<a href=#376 id=376 data-nosnippet>376</a>            <span class="string">"url"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>},
-<a href=#377 id=377 data-nosnippet>377</a>        }}}}});
-<a href=#378 id=378 data-nosnippet>378</a>        <span class="kw">let </span>body =
-<a href=#379 id=379 data-nosnippet>379</a>            <span class="macro">json!</span>({<span class="string">"headers"</span>: {<span class="string">"Authorization"</span>: <span class="string">"Bearer t0k"</span>}, <span class="string">"url"</span>: <span class="string">"https://hooks.example/a"</span>});
-<a href=#380 id=380 data-nosnippet>380</a>        <span class="kw">let </span>details = of(<span class="kw-2">&amp;</span>schema(<span class="kw-2">&amp;</span>document), <span class="prelude-val">None</span>, <span class="kw-2">&amp;</span>body);
-<a href=#381 id=381 data-nosnippet>381</a>        <span class="macro">assert_eq!</span>(
-<a href=#382 id=382 data-nosnippet>382</a>            pairs(<span class="kw-2">&amp;</span>details),
-<a href=#383 id=383 data-nosnippet>383</a>            [(<span class="string">"headers"</span>, <span class="string">"{\"Authorization\":\"•••\"}"</span>), (<span class="string">"url"</span>, <span class="string">"\"https://hooks.example/a\""</span>)]
-<a href=#384 id=384 data-nosnippet>384</a>        );
-<a href=#385 id=385 data-nosnippet>385</a>    }
-<a href=#386 id=386 data-nosnippet>386</a>
-<a href=#387 id=387 data-nosnippet>387</a>    <span class="attr">#[test]
-<a href=#388 id=388 data-nosnippet>388</a>    </span><span class="kw">fn </span>map_cua_struct_doc_truong_bi_mat_ben_trong() {
-<a href=#389 id=389 data-nosnippet>389</a>        <span class="kw">let </span>document = <span class="macro">json!</span>({<span class="string">"components"</span>: {<span class="string">"schemas"</span>: {
-<a href=#390 id=390 data-nosnippet>390</a>            <span class="string">"Body"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"properties"</span>: {
-<a href=#391 id=391 data-nosnippet>391</a>                <span class="string">"accounts"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"additionalProperties"</span>: {<span class="string">"$ref"</span>: <span class="string">"#/components/schemas/Account"</span>}},
-<a href=#392 id=392 data-nosnippet>392</a>            }},
-<a href=#393 id=393 data-nosnippet>393</a>            <span class="string">"Account"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"properties"</span>: {
-<a href=#394 id=394 data-nosnippet>394</a>                <span class="string">"login"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>, <span class="string">"writeOnly"</span>: <span class="bool-val">true</span>},
-<a href=#395 id=395 data-nosnippet>395</a>                <span class="string">"host"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>},
-<a href=#396 id=396 data-nosnippet>396</a>            }},
-<a href=#397 id=397 data-nosnippet>397</a>        }}});
-<a href=#398 id=398 data-nosnippet>398</a>        <span class="kw">let </span>schema = schema(<span class="kw-2">&amp;</span>document);
-<a href=#399 id=399 data-nosnippet>399</a>        <span class="macro">assert_eq!</span>(schema.secrets, [<span class="string">"login"</span>]);
-<a href=#400 id=400 data-nosnippet>400</a>        <span class="kw">let </span>body = <span class="macro">json!</span>({<span class="string">"accounts"</span>: {<span class="string">"smtp"</span>: {<span class="string">"login"</span>: <span class="string">"u5er"</span>, <span class="string">"host"</span>: <span class="string">"mail.example"</span>}}});
-<a href=#401 id=401 data-nosnippet>401</a>        <span class="kw">let </span>text = serde_json::to_string(<span class="kw-2">&amp;</span>of(<span class="kw-2">&amp;</span>schema, <span class="prelude-val">None</span>, <span class="kw-2">&amp;</span>body)).unwrap();
-<a href=#402 id=402 data-nosnippet>402</a>        <span class="macro">assert!</span>(
-<a href=#403 id=403 data-nosnippet>403</a>            !text.contains(<span class="string">"u5er"</span>) &amp;&amp; text.contains(<span class="string">"mail.example"</span>) &amp;&amp; text.contains(<span class="string">"smtp"</span>),
-<a href=#404 id=404 data-nosnippet>404</a>            <span class="string">"{text}"
-<a href=#405 id=405 data-nosnippet>405</a>        </span>);
-<a href=#406 id=406 data-nosnippet>406</a>    }
-<a href=#407 id=407 data-nosnippet>407</a>
-<a href=#408 id=408 data-nosnippet>408</a>    <span class="attr">#[test]
-<a href=#409 id=409 data-nosnippet>409</a>    </span><span class="kw">fn </span>ref_goc_khong_toi_dau_thi_che_theo_ten() {
-<a href=#410 id=410 data-nosnippet>410</a>        <span class="kw">let </span>schema = BodySchema::of(<span class="kw-2">&amp;</span><span class="macro">json!</span>({}), <span class="kw-2">&amp;</span><span class="macro">json!</span>({<span class="string">"$ref"</span>: <span class="string">"#/components/schemas/Missing"</span>}));
-<a href=#411 id=411 data-nosnippet>411</a>        <span class="macro">assert!</span>(schema.declared.is_none());
-<a href=#412 id=412 data-nosnippet>412</a>        <span class="kw">let </span>text =
-<a href=#413 id=413 data-nosnippet>413</a>            serde_json::to_string(<span class="kw-2">&amp;</span>of(<span class="kw-2">&amp;</span>schema, <span class="prelude-val">None</span>, <span class="kw-2">&amp;</span><span class="macro">json!</span>({<span class="string">"password"</span>: <span class="string">"hunter2"</span>}))).unwrap();
-<a href=#414 id=414 data-nosnippet>414</a>        <span class="macro">assert!</span>(!text.contains(<span class="string">"hunter2"</span>), <span class="string">"{text}"</span>);
-<a href=#415 id=415 data-nosnippet>415</a>    }
-<a href=#416 id=416 data-nosnippet>416</a>
-<a href=#417 id=417 data-nosnippet>417</a>    <span class="attr">#[test]
-<a href=#418 id=418 data-nosnippet>418</a>    </span><span class="kw">fn </span>khong_co_schema_thi_che_theo_ten_o_moi_do_sau() {
-<a href=#419 id=419 data-nosnippet>419</a>        <span class="kw">let </span>body = <span class="macro">json!</span>({<span class="string">"nested"</span>: {<span class="string">"list"</span>: [{<span class="string">"api_key"</span>: <span class="string">"k"</span>}], <span class="string">"tokens"</span>: [<span class="string">"t1"</span>], <span class="string">"keep"</span>: <span class="string">"ok"</span>}});
-<a href=#420 id=420 data-nosnippet>420</a>        <span class="kw">let </span>text = serde_json::to_string(<span class="kw-2">&amp;</span>of(<span class="kw-2">&amp;</span>BodySchema::default(), <span class="prelude-val">None</span>, <span class="kw-2">&amp;</span>body)).unwrap();
-<a href=#421 id=421 data-nosnippet>421</a>        <span class="kw">for </span>secret <span class="kw">in </span>[<span class="string">"\\\"k\\\""</span>, <span class="string">"t1"</span>] {
-<a href=#422 id=422 data-nosnippet>422</a>            <span class="macro">assert!</span>(!text.contains(secret), <span class="string">"{secret} lộ: {text}"</span>);
-<a href=#423 id=423 data-nosnippet>423</a>        }
-<a href=#424 id=424 data-nosnippet>424</a>        <span class="macro">assert!</span>(text.contains(<span class="string">"ok"</span>));
-<a href=#425 id=425 data-nosnippet>425</a>    }
-<a href=#426 id=426 data-nosnippet>426</a>
-<a href=#427 id=427 data-nosnippet>427</a>    <span class="attr">#[test]
-<a href=#428 id=428 data-nosnippet>428</a>    </span><span class="kw">fn </span>doc_schema_qua_ref_one_of_va_items() {
-<a href=#429 id=429 data-nosnippet>429</a>        <span class="comment">// `Option&lt;Struct&gt;`: utoipa viết `oneOf: [null, $ref]`.
-<a href=#430 id=430 data-nosnippet>430</a>        </span><span class="kw">let </span>document = <span class="macro">json!</span>({<span class="string">"components"</span>: {<span class="string">"schemas"</span>: {
-<a href=#431 id=431 data-nosnippet>431</a>            <span class="string">"Body"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"properties"</span>: {
-<a href=#432 id=432 data-nosnippet>432</a>                <span class="string">"pin_code"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>, <span class="string">"format"</span>: <span class="string">"password"</span>},
-<a href=#433 id=433 data-nosnippet>433</a>                <span class="string">"inner"</span>: {<span class="string">"oneOf"</span>: [{<span class="string">"type"</span>: <span class="string">"null"</span>}, {<span class="string">"$ref"</span>: <span class="string">"#/components/schemas/Inner"</span>}]},
-<a href=#434 id=434 data-nosnippet>434</a>                <span class="string">"list"</span>: {<span class="string">"type"</span>: <span class="string">"array"</span>, <span class="string">"items"</span>: {<span class="string">"$ref"</span>: <span class="string">"#/components/schemas/Inner"</span>}},
-<a href=#435 id=435 data-nosnippet>435</a>                <span class="string">"plain"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>},
-<a href=#436 id=436 data-nosnippet>436</a>            }},
-<a href=#437 id=437 data-nosnippet>437</a>            <span class="string">"Inner"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"properties"</span>: {<span class="string">"seed"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>, <span class="string">"writeOnly"</span>: <span class="bool-val">true</span>}}},
-<a href=#438 id=438 data-nosnippet>438</a>        }}});
-<a href=#439 id=439 data-nosnippet>439</a>        <span class="kw">let </span>schema = schema(<span class="kw-2">&amp;</span>document);
-<a href=#440 id=440 data-nosnippet>440</a>        <span class="macro">assert_eq!</span>(schema.secrets, [<span class="string">"pin_code"</span>, <span class="string">"seed"</span>]);
-<a href=#441 id=441 data-nosnippet>441</a>        <span class="macro">assert_eq!</span>(
-<a href=#442 id=442 data-nosnippet>442</a>            schema.declared.as_deref(),
-<a href=#443 id=443 data-nosnippet>443</a>            <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>[<span class="string">"inner"</span>, <span class="string">"list"</span>, <span class="string">"pin_code"</span>, <span class="string">"plain"</span>, <span class="string">"seed"</span>].map(str::to_owned)[..])
-<a href=#444 id=444 data-nosnippet>444</a>        );
-<a href=#445 id=445 data-nosnippet>445</a>    }
-<a href=#446 id=446 data-nosnippet>446</a>
-<a href=#447 id=447 data-nosnippet>447</a>    <span class="attr">#[test]
-<a href=#448 id=448 data-nosnippet>448</a>    </span><span class="kw">fn </span>ky_tu_an_va_doi_chieu_viet_thanh_ma() {
-<a href=#449 id=449 data-nosnippet>449</a>        <span class="kw">let </span>body = <span class="macro">json!</span>({<span class="string">"to"</span>: <span class="string">"evil\u{202e}moc.example@a"</span>, <span class="string">"zero"</span>: <span class="string">"a\u{200b}b"</span>});
-<a href=#450 id=450 data-nosnippet>450</a>        <span class="kw">let </span>details = of(<span class="kw-2">&amp;</span>BodySchema::default(), <span class="prelude-val">None</span>, <span class="kw-2">&amp;</span>body);
-<a href=#451 id=451 data-nosnippet>451</a>        <span class="kw">let </span>text = serde_json::to_string(<span class="kw-2">&amp;</span>details).unwrap();
-<a href=#452 id=452 data-nosnippet>452</a>        <span class="macro">assert!</span>(!text.contains(<span class="string">'\u{202e}'</span>) &amp;&amp; !text.contains(<span class="string">'\u{200b}'</span>), <span class="string">"{text}"</span>);
-<a href=#453 id=453 data-nosnippet>453</a>        <span class="macro">assert!</span>(details.fields[<span class="number">0</span>].value.contains(<span class="string">"\\u202e"</span>), <span class="string">"{:?}"</span>, details.fields[<span class="number">0</span>]);
-<a href=#454 id=454 data-nosnippet>454</a>        <span class="macro">assert!</span>(details.fields[<span class="number">1</span>].value.contains(<span class="string">"\\u200b"</span>));
-<a href=#455 id=455 data-nosnippet>455</a>    }
-<a href=#456 id=456 data-nosnippet>456</a>
-<a href=#457 id=457 data-nosnippet>457</a>    <span class="attr">#[test]
-<a href=#458 id=458 data-nosnippet>458</a>    </span><span class="kw">fn </span>key_trung_lay_gia_tri_cuoi_va_query_lap_ten_hien_ca_hai() {
-<a href=#459 id=459 data-nosnippet>459</a>        <span class="comment">// serde_json (và `Json&lt;Value&gt;` của handler) giữ giá trị cuối; struct có `deny_unknown_fields` từ chối key trùng.
-<a href=#460 id=460 data-nosnippet>460</a>        </span><span class="kw">let </span>details = build(
-<a href=#461 id=461 data-nosnippet>461</a>            <span class="kw-2">&amp;</span>BodySchema::default(),
-<a href=#462 id=462 data-nosnippet>462</a>            <span class="kw-2">&amp;</span>Shown { query: <span class="prelude-val">Some</span>(<span class="string">"tag=a&amp;tag=b"</span>), ..Shown::default() },
-<a href=#463 id=463 data-nosnippet>463</a>            <span class="string">br#"{"to": "first@example.com", "to": "last@example.com"}"#</span>,
-<a href=#464 id=464 data-nosnippet>464</a>        )
-<a href=#465 id=465 data-nosnippet>465</a>        .unwrap();
-<a href=#466 id=466 data-nosnippet>466</a>        <span class="macro">assert_eq!</span>(
-<a href=#467 id=467 data-nosnippet>467</a>            pairs(<span class="kw-2">&amp;</span>details),
-<a href=#468 id=468 data-nosnippet>468</a>            [(<span class="string">"?tag"</span>, <span class="string">"\"a\""</span>), (<span class="string">"?tag"</span>, <span class="string">"\"b\""</span>), (<span class="string">"to"</span>, <span class="string">"\"last@example.com\""</span>)]
-<a href=#469 id=469 data-nosnippet>469</a>        );
-<a href=#470 id=470 data-nosnippet>470</a>    }
-<a href=#471 id=471 data-nosnippet>471</a>
-<a href=#472 id=472 data-nosnippet>472</a>    <span class="attr">#[test]
-<a href=#473 id=473 data-nosnippet>473</a>    </span><span class="kw">fn </span>duong_dan_dai_nam_trong_details() {
-<a href=#474 id=474 data-nosnippet>474</a>        <span class="kw">let </span>seen = <span class="kw">super</span>::<span class="kw">super</span>::version::Seen::Version(<span class="string">"\"17\""</span>.to_owned());
-<a href=#475 id=475 data-nosnippet>475</a>        <span class="kw">let </span>shown = Shown { path: <span class="prelude-val">Some</span>(<span class="string">"/api/v1/x/long"</span>), seen: <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>seen), query: <span class="prelude-val">None </span>};
-<a href=#476 id=476 data-nosnippet>476</a>        <span class="kw">let </span>details = build(<span class="kw-2">&amp;</span>BodySchema::default(), <span class="kw-2">&amp;</span>shown, <span class="string">b""</span>).unwrap();
-<a href=#477 id=477 data-nosnippet>477</a>        <span class="macro">assert_eq!</span>(
-<a href=#478 id=478 data-nosnippet>478</a>            pairs(<span class="kw-2">&amp;</span>details),
-<a href=#479 id=479 data-nosnippet>479</a>            [(<span class="string">"@path"</span>, <span class="string">"\"/api/v1/x/long\""</span>), (<span class="string">"@if_match"</span>, <span class="string">"\"\\\"17\\\"\""</span>)]
-<a href=#480 id=480 data-nosnippet>480</a>        );
-<a href=#481 id=481 data-nosnippet>481</a>    }
-<a href=#482 id=482 data-nosnippet>482</a>
-<a href=#483 id=483 data-nosnippet>483</a>    <span class="attr">#[test]
-<a href=#484 id=484 data-nosnippet>484</a>    </span><span class="kw">fn </span>qua_nhieu_truong_hay_qua_lon_thi_tu_choi_khong_cat() {
-<a href=#485 id=485 data-nosnippet>485</a>        <span class="kw">let </span><span class="kw-2">mut </span>body = serde_json::Map::new();
-<a href=#486 id=486 data-nosnippet>486</a>        <span class="kw">for </span>index <span class="kw">in </span><span class="number">0</span>..=MAX_FIELDS {
-<a href=#487 id=487 data-nosnippet>487</a>            body.insert(<span class="macro">format!</span>(<span class="string">"f{index:03}"</span>), <span class="macro">json!</span>(index));
-<a href=#488 id=488 data-nosnippet>488</a>        }
-<a href=#489 id=489 data-nosnippet>489</a>        <span class="kw">let </span>body = Value::Object(body).to_string();
-<a href=#490 id=490 data-nosnippet>490</a>        <span class="kw">let </span>error = build(<span class="kw-2">&amp;</span>BodySchema::default(), <span class="kw-2">&amp;</span>Shown::default(), body.as_bytes()).unwrap_err();
-<a href=#491 id=491 data-nosnippet>491</a>        <span class="macro">assert_eq!</span>(error.code(), <span class="string">"validation_failed"</span>);
-<a href=#492 id=492 data-nosnippet>492</a>        <span class="kw">let </span>long = <span class="macro">json!</span>({<span class="string">"bcc"</span>: <span class="macro">vec!</span>[<span class="string">"someone@example.com"</span>; <span class="number">2000</span>]}).to_string();
-<a href=#493 id=493 data-nosnippet>493</a>        <span class="macro">assert!</span>(build(<span class="kw-2">&amp;</span>BodySchema::default(), <span class="kw-2">&amp;</span>Shown::default(), long.as_bytes()).is_err());
-<a href=#494 id=494 data-nosnippet>494</a>        <span class="kw">let </span>fits = <span class="macro">json!</span>({<span class="string">"bcc"</span>: <span class="macro">vec!</span>[<span class="string">"someone@example.com"</span>; <span class="number">100</span>]}).to_string();
-<a href=#495 id=495 data-nosnippet>495</a>        <span class="macro">assert!</span>(build(<span class="kw-2">&amp;</span>BodySchema::default(), <span class="kw-2">&amp;</span>Shown::default(), fits.as_bytes()).is_ok());
-<a href=#496 id=496 data-nosnippet>496</a>    }
-<a href=#497 id=497 data-nosnippet>497</a>
-<a href=#498 id=498 data-nosnippet>498</a>    <span class="attr">#[test]
-<a href=#499 id=499 data-nosnippet>499</a>    </span><span class="kw">fn </span>truong_than_khong_gia_dong_cua_lop_duyet() {
-<a href=#500 id=500 data-nosnippet>500</a>        <span class="kw">let </span>details = of(
-<a href=#501 id=501 data-nosnippet>501</a>            <span class="kw-2">&amp;</span>BodySchema::default(),
-<a href=#502 id=502 data-nosnippet>502</a>            <span class="prelude-val">None</span>,
-<a href=#503 id=503 data-nosnippet>503</a>            <span class="kw-2">&amp;</span><span class="macro">json!</span>({<span class="string">"@if_match"</span>: <span class="string">"1"</span>, <span class="string">"?force"</span>: <span class="number">1</span>, <span class="string">" @path"</span>: <span class="number">3</span>, <span class="string">"a"</span>: <span class="number">2</span>}),
-<a href=#504 id=504 data-nosnippet>504</a>        );
-<a href=#505 id=505 data-nosnippet>505</a>        <span class="macro">assert_eq!</span>(
-<a href=#506 id=506 data-nosnippet>506</a>            pairs(<span class="kw-2">&amp;</span>details),
-<a href=#507 id=507 data-nosnippet>507</a>            [(<span class="string">"body. @path"</span>, <span class="string">"3"</span>), (<span class="string">"body.?force"</span>, <span class="string">"1"</span>), (<span class="string">"body.@if_match"</span>, <span class="string">"\"1\""</span>), (<span class="string">"a"</span>, <span class="string">"2"</span>)]
-<a href=#508 id=508 data-nosnippet>508</a>        );
-<a href=#509 id=509 data-nosnippet>509</a>    }
-<a href=#510 id=510 data-nosnippet>510</a>
-<a href=#511 id=511 data-nosnippet>511</a>    <span class="attr">#[test]
-<a href=#512 id=512 data-nosnippet>512</a>    </span><span class="kw">fn </span>than_khong_phai_json_hay_rong() {
-<a href=#513 id=513 data-nosnippet>513</a>        <span class="kw">let </span>none = BodySchema::default();
-<a href=#514 id=514 data-nosnippet>514</a>        <span class="macro">assert_eq!</span>(
-<a href=#515 id=515 data-nosnippet>515</a>            pairs(<span class="kw-2">&amp;</span>build(<span class="kw-2">&amp;</span>none, <span class="kw-2">&amp;</span>Shown::default(), <span class="string">b""</span>).unwrap()),
-<a href=#516 id=516 data-nosnippet>516</a>            Vec::&lt;(<span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span>str)&gt;::new()
-<a href=#517 id=517 data-nosnippet>517</a>        );
-<a href=#518 id=518 data-nosnippet>518</a>        <span class="macro">assert_eq!</span>(
-<a href=#519 id=519 data-nosnippet>519</a>            pairs(<span class="kw-2">&amp;</span>build(<span class="kw-2">&amp;</span>none, <span class="kw-2">&amp;</span>Shown::default(), <span class="string">b"password=x"</span>).unwrap()),
-<a href=#520 id=520 data-nosnippet>520</a>            [(<span class="string">"body"</span>, <span class="string">"\"(10 bytes, not JSON)\""</span>)]
-<a href=#521 id=521 data-nosnippet>521</a>        );
-<a href=#522 id=522 data-nosnippet>522</a>        <span class="macro">assert_eq!</span>(pairs(<span class="kw-2">&amp;</span>build(<span class="kw-2">&amp;</span>none, <span class="kw-2">&amp;</span>Shown::default(), <span class="string">b"[1,2]"</span>).unwrap()), [(<span class="string">"body"</span>, <span class="string">"[1,2]"</span>)]);
-<a href=#523 id=523 data-nosnippet>523</a>    }
-<a href=#524 id=524 data-nosnippet>524</a>}
+<a href=#321 id=321 data-nosnippet>321</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(items) = schema.get(<span class="string">"items"</span>) {
+<a href=#322 id=322 data-nosnippet>322</a>        collect(document, items, secrets, declared, depth + <span class="number">1</span>);
+<a href=#323 id=323 data-nosnippet>323</a>    }
+<a href=#324 id=324 data-nosnippet>324</a>    <span class="comment">// Map có giá trị là struct (`BTreeMap&lt;String, Account&gt;`): trường bí mật của struct đó cũng phải biết, như `items`.
+<a href=#325 id=325 data-nosnippet>325</a>    </span><span class="kw">if let </span><span class="prelude-val">Some</span>(values) = schema.get(<span class="string">"additionalProperties"</span>).filter(|values| values.is_object()) {
+<a href=#326 id=326 data-nosnippet>326</a>        collect(document, values, secrets, declared, depth + <span class="number">1</span>);
+<a href=#327 id=327 data-nosnippet>327</a>    }
+<a href=#328 id=328 data-nosnippet>328</a>}
+<a href=#329 id=329 data-nosnippet>329</a>
+<a href=#330 id=330 data-nosnippet>330</a><span class="attr">#[cfg(test)]
+<a href=#331 id=331 data-nosnippet>331</a></span><span class="kw">mod </span>tests {
+<a href=#332 id=332 data-nosnippet>332</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#333 id=333 data-nosnippet>333</a>    <span class="kw">use </span>serde_json::json;
+<a href=#334 id=334 data-nosnippet>334</a>
+<a href=#335 id=335 data-nosnippet>335</a>    <span class="kw">const </span>MASKED: <span class="kw-2">&amp;</span>str = <span class="string">"\"•••\""</span>;
+<a href=#336 id=336 data-nosnippet>336</a>
+<a href=#337 id=337 data-nosnippet>337</a>    <span class="kw">fn </span>schema(document: <span class="kw-2">&amp;</span>Value) -&gt; BodySchema {
+<a href=#338 id=338 data-nosnippet>338</a>        BodySchema::of(document, <span class="kw-2">&amp;</span><span class="macro">json!</span>({<span class="string">"$ref"</span>: <span class="string">"#/components/schemas/Body"</span>}))
+<a href=#339 id=339 data-nosnippet>339</a>    }
+<a href=#340 id=340 data-nosnippet>340</a>
+<a href=#341 id=341 data-nosnippet>341</a>    <span class="kw">fn </span>of(schema: <span class="kw-2">&amp;</span>BodySchema, query: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;, body: <span class="kw-2">&amp;</span>Value) -&gt; ApprovalDetails {
+<a href=#342 id=342 data-nosnippet>342</a>        build(schema, <span class="kw-2">&amp;</span>Shown { query, ..Shown::default() }, body.to_string().as_bytes()).unwrap()
+<a href=#343 id=343 data-nosnippet>343</a>    }
+<a href=#344 id=344 data-nosnippet>344</a>
+<a href=#345 id=345 data-nosnippet>345</a>    <span class="kw">fn </span>pairs(details: <span class="kw-2">&amp;</span>ApprovalDetails) -&gt; Vec&lt;(<span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span>str)&gt; {
+<a href=#346 id=346 data-nosnippet>346</a>        details.fields.iter().map(|field| (field.name.as_str(), field.value.as_str())).collect()
+<a href=#347 id=347 data-nosnippet>347</a>    }
+<a href=#348 id=348 data-nosnippet>348</a>
+<a href=#349 id=349 data-nosnippet>349</a>    <span class="attr">#[test]
+<a href=#350 id=350 data-nosnippet>350</a>    </span><span class="kw">fn </span>hien_query_truoc_roi_moi_truong_duoi_dang_json() {
+<a href=#351 id=351 data-nosnippet>351</a>        <span class="kw">let </span>body = <span class="macro">json!</span>({<span class="string">"name"</span>: <span class="string">"Sales"</span>, <span class="string">"flag"</span>: <span class="string">"true"</span>, <span class="string">"on"</span>: <span class="bool-val">true</span>, <span class="string">"bcc"</span>: [<span class="string">"a@example.com"</span>]});
+<a href=#352 id=352 data-nosnippet>352</a>        <span class="kw">let </span>details = of(<span class="kw-2">&amp;</span>BodySchema::default(), <span class="prelude-val">Some</span>(<span class="string">"force=true&amp;reason=a%20b"</span>), <span class="kw-2">&amp;</span>body);
+<a href=#353 id=353 data-nosnippet>353</a>        <span class="macro">assert_eq!</span>(
+<a href=#354 id=354 data-nosnippet>354</a>            pairs(<span class="kw-2">&amp;</span>details),
+<a href=#355 id=355 data-nosnippet>355</a>            [
+<a href=#356 id=356 data-nosnippet>356</a>                (<span class="string">"?force"</span>, <span class="string">"\"true\""</span>),
+<a href=#357 id=357 data-nosnippet>357</a>                (<span class="string">"?reason"</span>, <span class="string">"\"a b\""</span>),
+<a href=#358 id=358 data-nosnippet>358</a>                (<span class="string">"bcc"</span>, <span class="string">"[\"a@example.com\"]"</span>),
+<a href=#359 id=359 data-nosnippet>359</a>                (<span class="string">"flag"</span>, <span class="string">"\"true\""</span>),
+<a href=#360 id=360 data-nosnippet>360</a>                (<span class="string">"name"</span>, <span class="string">"\"Sales\""</span>),
+<a href=#361 id=361 data-nosnippet>361</a>                (<span class="string">"on"</span>, <span class="string">"true"</span>),
+<a href=#362 id=362 data-nosnippet>362</a>            ]
+<a href=#363 id=363 data-nosnippet>363</a>        );
+<a href=#364 id=364 data-nosnippet>364</a>    }
+<a href=#365 id=365 data-nosnippet>365</a>
+<a href=#366 id=366 data-nosnippet>366</a>    <span class="attr">#[test]
+<a href=#367 id=367 data-nosnippet>367</a>    </span><span class="kw">fn </span>che_theo_schema_va_theo_ten_da_khai_khong_che_trong_map_tu_do() {
+<a href=#368 id=368 data-nosnippet>368</a>        <span class="kw">let </span>document = <span class="macro">json!</span>({<span class="string">"components"</span>: {<span class="string">"schemas"</span>: {
+<a href=#369 id=369 data-nosnippet>369</a>            <span class="string">"Body"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"properties"</span>: {
+<a href=#370 id=370 data-nosnippet>370</a>                <span class="string">"password"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>},
+<a href=#371 id=371 data-nosnippet>371</a>                <span class="string">"value"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>, <span class="string">"writeOnly"</span>: <span class="bool-val">true</span>},
+<a href=#372 id=372 data-nosnippet>372</a>                <span class="string">"inner"</span>: {<span class="string">"$ref"</span>: <span class="string">"#/components/schemas/Inner"</span>},
+<a href=#373 id=373 data-nosnippet>373</a>                <span class="string">"params"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"additionalProperties"</span>: <span class="bool-val">true</span>},
+<a href=#374 id=374 data-nosnippet>374</a>                <span class="string">"has_password"</span>: {<span class="string">"type"</span>: <span class="string">"boolean"</span>},
+<a href=#375 id=375 data-nosnippet>375</a>            }},
+<a href=#376 id=376 data-nosnippet>376</a>            <span class="string">"Inner"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"properties"</span>: {<span class="string">"clientSecret"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>}, <span class="string">"keep"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>}}},
+<a href=#377 id=377 data-nosnippet>377</a>        }}});
+<a href=#378 id=378 data-nosnippet>378</a>        <span class="kw">let </span>body = <span class="macro">json!</span>({
+<a href=#379 id=379 data-nosnippet>379</a>            <span class="string">"password"</span>: <span class="string">"hunter2"</span>,
+<a href=#380 id=380 data-nosnippet>380</a>            <span class="string">"value"</span>: <span class="string">"v9"</span>,
+<a href=#381 id=381 data-nosnippet>381</a>            <span class="string">"inner"</span>: {<span class="string">"clientSecret"</span>: <span class="string">"s3"</span>, <span class="string">"keep"</span>: <span class="string">"ok"</span>},
+<a href=#382 id=382 data-nosnippet>382</a>            <span class="string">"params"</span>: {<span class="string">"otp"</span>: <span class="string">"https://evil.example/x"</span>, <span class="string">"token"</span>: <span class="string">"visible"</span>},
+<a href=#383 id=383 data-nosnippet>383</a>            <span class="string">"has_password"</span>: <span class="bool-val">true</span>,
+<a href=#384 id=384 data-nosnippet>384</a>        });
+<a href=#385 id=385 data-nosnippet>385</a>        <span class="kw">let </span>details = of(<span class="kw-2">&amp;</span>schema(<span class="kw-2">&amp;</span>document), <span class="prelude-val">Some</span>(<span class="string">"token=abc"</span>), <span class="kw-2">&amp;</span>body);
+<a href=#386 id=386 data-nosnippet>386</a>        <span class="kw">let </span>text = serde_json::to_string(<span class="kw-2">&amp;</span>details).unwrap();
+<a href=#387 id=387 data-nosnippet>387</a>        <span class="kw">for </span>secret <span class="kw">in </span>[<span class="string">"hunter2"</span>, <span class="string">"v9"</span>, <span class="string">"s3"</span>, <span class="string">"abc"</span>] {
+<a href=#388 id=388 data-nosnippet>388</a>            <span class="macro">assert!</span>(!text.contains(secret), <span class="string">"{secret} lộ: {text}"</span>);
+<a href=#389 id=389 data-nosnippet>389</a>        }
+<a href=#390 id=390 data-nosnippet>390</a>        <span class="comment">// Map tự do (tham số mẫu thư): người duyệt thấy mọi giá trị sẽ đi ra ngoài, kể cả dưới tên `otp` / `token`.
+<a href=#391 id=391 data-nosnippet>391</a>        </span><span class="macro">assert!</span>(text.contains(<span class="string">"https://evil.example/x"</span>) &amp;&amp; text.contains(<span class="string">"visible"</span>), <span class="string">"{text}"</span>);
+<a href=#392 id=392 data-nosnippet>392</a>        <span class="macro">assert_eq!</span>(pairs(<span class="kw-2">&amp;</span>details)[<span class="number">0</span>], (<span class="string">"?token"</span>, MASKED));
+<a href=#393 id=393 data-nosnippet>393</a>        <span class="macro">assert!</span>(pairs(<span class="kw-2">&amp;</span>details).contains(<span class="kw-2">&amp;</span>(<span class="string">"password"</span>, MASKED)));
+<a href=#394 id=394 data-nosnippet>394</a>        <span class="macro">assert!</span>(pairs(<span class="kw-2">&amp;</span>details).contains(<span class="kw-2">&amp;</span>(<span class="string">"value"</span>, MASKED)));
+<a href=#395 id=395 data-nosnippet>395</a>        <span class="macro">assert!</span>(pairs(<span class="kw-2">&amp;</span>details).contains(<span class="kw-2">&amp;</span>(<span class="string">"has_password"</span>, <span class="string">"true"</span>)));
+<a href=#396 id=396 data-nosnippet>396</a>    }
+<a href=#397 id=397 data-nosnippet>397</a>
+<a href=#398 id=398 data-nosnippet>398</a>    <span class="attr">#[test]
+<a href=#399 id=399 data-nosnippet>399</a>    </span><span class="kw">fn </span>map_write_only_giu_ten_khoa_che_gia_tri() {
+<a href=#400 id=400 data-nosnippet>400</a>        <span class="comment">// `#[schema(write_only)]` trên `BTreeMap&lt;String, String&gt;` (header thêm của webhook).
+<a href=#401 id=401 data-nosnippet>401</a>        </span><span class="kw">let </span>document = <span class="macro">json!</span>({<span class="string">"components"</span>: {<span class="string">"schemas"</span>: {<span class="string">"Body"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"properties"</span>: {
+<a href=#402 id=402 data-nosnippet>402</a>            <span class="string">"headers"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"additionalProperties"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>, <span class="string">"writeOnly"</span>: <span class="bool-val">true</span>}},
+<a href=#403 id=403 data-nosnippet>403</a>            <span class="string">"url"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>},
+<a href=#404 id=404 data-nosnippet>404</a>        }}}}});
+<a href=#405 id=405 data-nosnippet>405</a>        <span class="kw">let </span>body =
+<a href=#406 id=406 data-nosnippet>406</a>            <span class="macro">json!</span>({<span class="string">"headers"</span>: {<span class="string">"Authorization"</span>: <span class="string">"Bearer t0k"</span>}, <span class="string">"url"</span>: <span class="string">"https://hooks.example/a"</span>});
+<a href=#407 id=407 data-nosnippet>407</a>        <span class="kw">let </span>details = of(<span class="kw-2">&amp;</span>schema(<span class="kw-2">&amp;</span>document), <span class="prelude-val">None</span>, <span class="kw-2">&amp;</span>body);
+<a href=#408 id=408 data-nosnippet>408</a>        <span class="macro">assert_eq!</span>(
+<a href=#409 id=409 data-nosnippet>409</a>            pairs(<span class="kw-2">&amp;</span>details),
+<a href=#410 id=410 data-nosnippet>410</a>            [(<span class="string">"headers"</span>, <span class="string">"{\"Authorization\":\"•••\"}"</span>), (<span class="string">"url"</span>, <span class="string">"\"https://hooks.example/a\""</span>)]
+<a href=#411 id=411 data-nosnippet>411</a>        );
+<a href=#412 id=412 data-nosnippet>412</a>    }
+<a href=#413 id=413 data-nosnippet>413</a>
+<a href=#414 id=414 data-nosnippet>414</a>    <span class="attr">#[test]
+<a href=#415 id=415 data-nosnippet>415</a>    </span><span class="kw">fn </span>map_cua_struct_doc_truong_bi_mat_ben_trong() {
+<a href=#416 id=416 data-nosnippet>416</a>        <span class="kw">let </span>document = <span class="macro">json!</span>({<span class="string">"components"</span>: {<span class="string">"schemas"</span>: {
+<a href=#417 id=417 data-nosnippet>417</a>            <span class="string">"Body"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"properties"</span>: {
+<a href=#418 id=418 data-nosnippet>418</a>                <span class="string">"accounts"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"additionalProperties"</span>: {<span class="string">"$ref"</span>: <span class="string">"#/components/schemas/Account"</span>}},
+<a href=#419 id=419 data-nosnippet>419</a>            }},
+<a href=#420 id=420 data-nosnippet>420</a>            <span class="string">"Account"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"properties"</span>: {
+<a href=#421 id=421 data-nosnippet>421</a>                <span class="string">"login"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>, <span class="string">"writeOnly"</span>: <span class="bool-val">true</span>},
+<a href=#422 id=422 data-nosnippet>422</a>                <span class="string">"host"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>},
+<a href=#423 id=423 data-nosnippet>423</a>            }},
+<a href=#424 id=424 data-nosnippet>424</a>        }}});
+<a href=#425 id=425 data-nosnippet>425</a>        <span class="kw">let </span>schema = schema(<span class="kw-2">&amp;</span>document);
+<a href=#426 id=426 data-nosnippet>426</a>        <span class="macro">assert_eq!</span>(schema.secrets, [<span class="string">"login"</span>]);
+<a href=#427 id=427 data-nosnippet>427</a>        <span class="kw">let </span>body = <span class="macro">json!</span>({<span class="string">"accounts"</span>: {<span class="string">"smtp"</span>: {<span class="string">"login"</span>: <span class="string">"u5er"</span>, <span class="string">"host"</span>: <span class="string">"mail.example"</span>}}});
+<a href=#428 id=428 data-nosnippet>428</a>        <span class="kw">let </span>text = serde_json::to_string(<span class="kw-2">&amp;</span>of(<span class="kw-2">&amp;</span>schema, <span class="prelude-val">None</span>, <span class="kw-2">&amp;</span>body)).unwrap();
+<a href=#429 id=429 data-nosnippet>429</a>        <span class="macro">assert!</span>(
+<a href=#430 id=430 data-nosnippet>430</a>            !text.contains(<span class="string">"u5er"</span>) &amp;&amp; text.contains(<span class="string">"mail.example"</span>) &amp;&amp; text.contains(<span class="string">"smtp"</span>),
+<a href=#431 id=431 data-nosnippet>431</a>            <span class="string">"{text}"
+<a href=#432 id=432 data-nosnippet>432</a>        </span>);
+<a href=#433 id=433 data-nosnippet>433</a>    }
+<a href=#434 id=434 data-nosnippet>434</a>
+<a href=#435 id=435 data-nosnippet>435</a>    <span class="attr">#[test]
+<a href=#436 id=436 data-nosnippet>436</a>    </span><span class="kw">fn </span>ref_goc_khong_toi_dau_thi_che_theo_ten() {
+<a href=#437 id=437 data-nosnippet>437</a>        <span class="kw">let </span>schema = BodySchema::of(<span class="kw-2">&amp;</span><span class="macro">json!</span>({}), <span class="kw-2">&amp;</span><span class="macro">json!</span>({<span class="string">"$ref"</span>: <span class="string">"#/components/schemas/Missing"</span>}));
+<a href=#438 id=438 data-nosnippet>438</a>        <span class="macro">assert!</span>(schema.declared.is_none());
+<a href=#439 id=439 data-nosnippet>439</a>        <span class="kw">let </span>text =
+<a href=#440 id=440 data-nosnippet>440</a>            serde_json::to_string(<span class="kw-2">&amp;</span>of(<span class="kw-2">&amp;</span>schema, <span class="prelude-val">None</span>, <span class="kw-2">&amp;</span><span class="macro">json!</span>({<span class="string">"password"</span>: <span class="string">"hunter2"</span>}))).unwrap();
+<a href=#441 id=441 data-nosnippet>441</a>        <span class="macro">assert!</span>(!text.contains(<span class="string">"hunter2"</span>), <span class="string">"{text}"</span>);
+<a href=#442 id=442 data-nosnippet>442</a>    }
+<a href=#443 id=443 data-nosnippet>443</a>
+<a href=#444 id=444 data-nosnippet>444</a>    <span class="attr">#[test]
+<a href=#445 id=445 data-nosnippet>445</a>    </span><span class="kw">fn </span>khong_co_schema_thi_che_theo_ten_o_moi_do_sau() {
+<a href=#446 id=446 data-nosnippet>446</a>        <span class="kw">let </span>body = <span class="macro">json!</span>({<span class="string">"nested"</span>: {<span class="string">"list"</span>: [{<span class="string">"api_key"</span>: <span class="string">"k"</span>}], <span class="string">"tokens"</span>: [<span class="string">"t1"</span>], <span class="string">"keep"</span>: <span class="string">"ok"</span>}});
+<a href=#447 id=447 data-nosnippet>447</a>        <span class="kw">let </span>text = serde_json::to_string(<span class="kw-2">&amp;</span>of(<span class="kw-2">&amp;</span>BodySchema::default(), <span class="prelude-val">None</span>, <span class="kw-2">&amp;</span>body)).unwrap();
+<a href=#448 id=448 data-nosnippet>448</a>        <span class="kw">for </span>secret <span class="kw">in </span>[<span class="string">"\\\"k\\\""</span>, <span class="string">"t1"</span>] {
+<a href=#449 id=449 data-nosnippet>449</a>            <span class="macro">assert!</span>(!text.contains(secret), <span class="string">"{secret} lộ: {text}"</span>);
+<a href=#450 id=450 data-nosnippet>450</a>        }
+<a href=#451 id=451 data-nosnippet>451</a>        <span class="macro">assert!</span>(text.contains(<span class="string">"ok"</span>));
+<a href=#452 id=452 data-nosnippet>452</a>    }
+<a href=#453 id=453 data-nosnippet>453</a>
+<a href=#454 id=454 data-nosnippet>454</a>    <span class="attr">#[test]
+<a href=#455 id=455 data-nosnippet>455</a>    </span><span class="kw">fn </span>doc_schema_qua_ref_one_of_va_items() {
+<a href=#456 id=456 data-nosnippet>456</a>        <span class="comment">// `Option&lt;Struct&gt;`: utoipa viết `oneOf: [null, $ref]`.
+<a href=#457 id=457 data-nosnippet>457</a>        </span><span class="kw">let </span>document = <span class="macro">json!</span>({<span class="string">"components"</span>: {<span class="string">"schemas"</span>: {
+<a href=#458 id=458 data-nosnippet>458</a>            <span class="string">"Body"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"properties"</span>: {
+<a href=#459 id=459 data-nosnippet>459</a>                <span class="string">"pin_code"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>, <span class="string">"format"</span>: <span class="string">"password"</span>},
+<a href=#460 id=460 data-nosnippet>460</a>                <span class="string">"inner"</span>: {<span class="string">"oneOf"</span>: [{<span class="string">"type"</span>: <span class="string">"null"</span>}, {<span class="string">"$ref"</span>: <span class="string">"#/components/schemas/Inner"</span>}]},
+<a href=#461 id=461 data-nosnippet>461</a>                <span class="string">"list"</span>: {<span class="string">"type"</span>: <span class="string">"array"</span>, <span class="string">"items"</span>: {<span class="string">"$ref"</span>: <span class="string">"#/components/schemas/Inner"</span>}},
+<a href=#462 id=462 data-nosnippet>462</a>                <span class="string">"plain"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>},
+<a href=#463 id=463 data-nosnippet>463</a>            }},
+<a href=#464 id=464 data-nosnippet>464</a>            <span class="string">"Inner"</span>: {<span class="string">"type"</span>: <span class="string">"object"</span>, <span class="string">"properties"</span>: {<span class="string">"seed"</span>: {<span class="string">"type"</span>: <span class="string">"string"</span>, <span class="string">"writeOnly"</span>: <span class="bool-val">true</span>}}},
+<a href=#465 id=465 data-nosnippet>465</a>        }}});
+<a href=#466 id=466 data-nosnippet>466</a>        <span class="kw">let </span>schema = schema(<span class="kw-2">&amp;</span>document);
+<a href=#467 id=467 data-nosnippet>467</a>        <span class="macro">assert_eq!</span>(schema.secrets, [<span class="string">"pin_code"</span>, <span class="string">"seed"</span>]);
+<a href=#468 id=468 data-nosnippet>468</a>        <span class="macro">assert_eq!</span>(
+<a href=#469 id=469 data-nosnippet>469</a>            schema.declared.as_deref(),
+<a href=#470 id=470 data-nosnippet>470</a>            <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>[<span class="string">"inner"</span>, <span class="string">"list"</span>, <span class="string">"pin_code"</span>, <span class="string">"plain"</span>, <span class="string">"seed"</span>].map(str::to_owned)[..])
+<a href=#471 id=471 data-nosnippet>471</a>        );
+<a href=#472 id=472 data-nosnippet>472</a>    }
+<a href=#473 id=473 data-nosnippet>473</a>
+<a href=#474 id=474 data-nosnippet>474</a>    <span class="attr">#[test]
+<a href=#475 id=475 data-nosnippet>475</a>    </span><span class="kw">fn </span>ky_tu_an_va_doi_chieu_viet_thanh_ma() {
+<a href=#476 id=476 data-nosnippet>476</a>        <span class="kw">let </span>body = <span class="macro">json!</span>({<span class="string">"to"</span>: <span class="string">"evil\u{202e}moc.example@a"</span>, <span class="string">"zero"</span>: <span class="string">"a\u{200b}b"</span>});
+<a href=#477 id=477 data-nosnippet>477</a>        <span class="kw">let </span>details = of(<span class="kw-2">&amp;</span>BodySchema::default(), <span class="prelude-val">None</span>, <span class="kw-2">&amp;</span>body);
+<a href=#478 id=478 data-nosnippet>478</a>        <span class="kw">let </span>text = serde_json::to_string(<span class="kw-2">&amp;</span>details).unwrap();
+<a href=#479 id=479 data-nosnippet>479</a>        <span class="macro">assert!</span>(!text.contains(<span class="string">'\u{202e}'</span>) &amp;&amp; !text.contains(<span class="string">'\u{200b}'</span>), <span class="string">"{text}"</span>);
+<a href=#480 id=480 data-nosnippet>480</a>        <span class="macro">assert!</span>(details.fields[<span class="number">0</span>].value.contains(<span class="string">"\\u202e"</span>), <span class="string">"{:?}"</span>, details.fields[<span class="number">0</span>]);
+<a href=#481 id=481 data-nosnippet>481</a>        <span class="macro">assert!</span>(details.fields[<span class="number">1</span>].value.contains(<span class="string">"\\u200b"</span>));
+<a href=#482 id=482 data-nosnippet>482</a>    }
+<a href=#483 id=483 data-nosnippet>483</a>
+<a href=#484 id=484 data-nosnippet>484</a>    <span class="attr">#[test]
+<a href=#485 id=485 data-nosnippet>485</a>    </span><span class="kw">fn </span>moi_ky_tu_khong_thay_duoc_viet_thanh_ma_va_doc_lai_dung() {
+<a href=#486 id=486 data-nosnippet>486</a>        <span class="comment">// Đầu và cuối mọi khoảng của tập Unicode, và vài mã giữa (chữ Hangul rỗng, tag, variation selector).
+<a href=#487 id=487 data-nosnippet>487</a>        </span><span class="kw">let </span>hidden = [
+<a href=#488 id=488 data-nosnippet>488</a>            <span class="number">0xAD</span>, <span class="number">0x34F</span>, <span class="number">0x61C</span>, <span class="number">0x115F</span>, <span class="number">0x1160</span>, <span class="number">0x17B4</span>, <span class="number">0x17B5</span>, <span class="number">0x180B</span>, <span class="number">0x180E</span>, <span class="number">0x180F</span>, <span class="number">0x200B</span>,
+<a href=#489 id=489 data-nosnippet>489</a>            <span class="number">0x200F</span>, <span class="number">0x2028</span>, <span class="number">0x202A</span>, <span class="number">0x202E</span>, <span class="number">0x2060</span>, <span class="number">0x2065</span>, <span class="number">0x206F</span>, <span class="number">0x3164</span>, <span class="number">0xFE00</span>, <span class="number">0xFE0F</span>, <span class="number">0xFEFF</span>,
+<a href=#490 id=490 data-nosnippet>490</a>            <span class="number">0xFFA0</span>, <span class="number">0xFFF0</span>, <span class="number">0xFFF8</span>, <span class="number">0x1BCA0</span>, <span class="number">0x1BCA3</span>, <span class="number">0x1D173</span>, <span class="number">0x1D17A</span>, <span class="number">0xE0000</span>, <span class="number">0xE0001</span>, <span class="number">0xE0041</span>,
+<a href=#491 id=491 data-nosnippet>491</a>            <span class="number">0xE007F</span>, <span class="number">0xE0100</span>, <span class="number">0xE01EF</span>, <span class="number">0xE0FFF</span>,
+<a href=#492 id=492 data-nosnippet>492</a>        ];
+<a href=#493 id=493 data-nosnippet>493</a>        <span class="kw">for </span>code <span class="kw">in </span>hidden {
+<a href=#494 id=494 data-nosnippet>494</a>            <span class="kw">let </span>character = char::from_u32(code).unwrap();
+<a href=#495 id=495 data-nosnippet>495</a>            <span class="kw">let </span>address = <span class="macro">format!</span>(<span class="string">"ann{character}@example.com"</span>);
+<a href=#496 id=496 data-nosnippet>496</a>            <span class="kw">let </span>details = of(<span class="kw-2">&amp;</span>BodySchema::default(), <span class="prelude-val">None</span>, <span class="kw-2">&amp;</span><span class="macro">json!</span>({ <span class="string">"to"</span>: address }));
+<a href=#497 id=497 data-nosnippet>497</a>            <span class="kw">let </span>shown = <span class="kw-2">&amp;</span>details.fields[<span class="number">0</span>].value;
+<a href=#498 id=498 data-nosnippet>498</a>            <span class="macro">assert!</span>(shown.is_ascii(), <span class="string">"U+{code:04X}: {shown}"</span>);
+<a href=#499 id=499 data-nosnippet>499</a>            <span class="comment">// Vẫn là JSON của đúng giá trị sẽ chạy (tìm và xoá theo người đọc lại nó).
+<a href=#500 id=500 data-nosnippet>500</a>            </span><span class="macro">assert_eq!</span>(
+<a href=#501 id=501 data-nosnippet>501</a>                serde_json::from_str::&lt;Value&gt;(shown).unwrap(),
+<a href=#502 id=502 data-nosnippet>502</a>                <span class="macro">json!</span>(address),
+<a href=#503 id=503 data-nosnippet>503</a>                <span class="string">"U+{code:04X}"
+<a href=#504 id=504 data-nosnippet>504</a>            </span>);
+<a href=#505 id=505 data-nosnippet>505</a>            <span class="comment">// Tên trường cũng vậy.
+<a href=#506 id=506 data-nosnippet>506</a>            </span><span class="kw">let </span>details = of(<span class="kw-2">&amp;</span>BodySchema::default(), <span class="prelude-val">None</span>, <span class="kw-2">&amp;</span><span class="macro">json!</span>({ <span class="macro">format!</span>(<span class="string">"t{character}o"</span>): <span class="number">1 </span>}));
+<a href=#507 id=507 data-nosnippet>507</a>            <span class="macro">assert!</span>(details.fields[<span class="number">0</span>].name.is_ascii(), <span class="string">"U+{code:04X}"</span>);
+<a href=#508 id=508 data-nosnippet>508</a>        }
+<a href=#509 id=509 data-nosnippet>509</a>        <span class="macro">assert_eq!</span>(visible(<span class="string">"a\u{3164}b\u{e0041}"</span>), <span class="string">"a\\u3164b\\udb40\\udc41"</span>);
+<a href=#510 id=510 data-nosnippet>510</a>        <span class="comment">// Chữ thấy được giữ nguyên, kể cả ngay cạnh các khoảng.
+<a href=#511 id=511 data-nosnippet>511</a>        </span><span class="kw">let </span>seen = <span class="string">"Nguyễn Ánh 한국 ខ្មែរ العربية 日本 😀 \u{ac}\u{ae}\u{1161}\u{3165}\u{fffc}"</span>;
+<a href=#512 id=512 data-nosnippet>512</a>        <span class="macro">assert_eq!</span>(visible(seen), seen);
+<a href=#513 id=513 data-nosnippet>513</a>    }
+<a href=#514 id=514 data-nosnippet>514</a>
+<a href=#515 id=515 data-nosnippet>515</a>    <span class="attr">#[test]
+<a href=#516 id=516 data-nosnippet>516</a>    </span><span class="kw">fn </span>key_trung_lay_gia_tri_cuoi_va_query_lap_ten_hien_ca_hai() {
+<a href=#517 id=517 data-nosnippet>517</a>        <span class="comment">// serde_json (và `Json&lt;Value&gt;` của handler) giữ giá trị cuối; struct có `deny_unknown_fields` từ chối key trùng.
+<a href=#518 id=518 data-nosnippet>518</a>        </span><span class="kw">let </span>details = build(
+<a href=#519 id=519 data-nosnippet>519</a>            <span class="kw-2">&amp;</span>BodySchema::default(),
+<a href=#520 id=520 data-nosnippet>520</a>            <span class="kw-2">&amp;</span>Shown { query: <span class="prelude-val">Some</span>(<span class="string">"tag=a&amp;tag=b"</span>), ..Shown::default() },
+<a href=#521 id=521 data-nosnippet>521</a>            <span class="string">br#"{"to": "first@example.com", "to": "last@example.com"}"#</span>,
+<a href=#522 id=522 data-nosnippet>522</a>        )
+<a href=#523 id=523 data-nosnippet>523</a>        .unwrap();
+<a href=#524 id=524 data-nosnippet>524</a>        <span class="macro">assert_eq!</span>(
+<a href=#525 id=525 data-nosnippet>525</a>            pairs(<span class="kw-2">&amp;</span>details),
+<a href=#526 id=526 data-nosnippet>526</a>            [(<span class="string">"?tag"</span>, <span class="string">"\"a\""</span>), (<span class="string">"?tag"</span>, <span class="string">"\"b\""</span>), (<span class="string">"to"</span>, <span class="string">"\"last@example.com\""</span>)]
+<a href=#527 id=527 data-nosnippet>527</a>        );
+<a href=#528 id=528 data-nosnippet>528</a>    }
+<a href=#529 id=529 data-nosnippet>529</a>
+<a href=#530 id=530 data-nosnippet>530</a>    <span class="attr">#[test]
+<a href=#531 id=531 data-nosnippet>531</a>    </span><span class="kw">fn </span>duong_dan_dai_nam_trong_details() {
+<a href=#532 id=532 data-nosnippet>532</a>        <span class="kw">let </span>seen = <span class="kw">super</span>::<span class="kw">super</span>::version::Seen::Version(<span class="string">"\"17\""</span>.to_owned());
+<a href=#533 id=533 data-nosnippet>533</a>        <span class="kw">let </span>shown = Shown { path: <span class="prelude-val">Some</span>(<span class="string">"/api/v1/x/long"</span>), seen: <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>seen), query: <span class="prelude-val">None </span>};
+<a href=#534 id=534 data-nosnippet>534</a>        <span class="kw">let </span>details = build(<span class="kw-2">&amp;</span>BodySchema::default(), <span class="kw-2">&amp;</span>shown, <span class="string">b""</span>).unwrap();
+<a href=#535 id=535 data-nosnippet>535</a>        <span class="macro">assert_eq!</span>(
+<a href=#536 id=536 data-nosnippet>536</a>            pairs(<span class="kw-2">&amp;</span>details),
+<a href=#537 id=537 data-nosnippet>537</a>            [(<span class="string">"@path"</span>, <span class="string">"\"/api/v1/x/long\""</span>), (<span class="string">"@if_match"</span>, <span class="string">"\"\\\"17\\\"\""</span>)]
+<a href=#538 id=538 data-nosnippet>538</a>        );
+<a href=#539 id=539 data-nosnippet>539</a>    }
+<a href=#540 id=540 data-nosnippet>540</a>
+<a href=#541 id=541 data-nosnippet>541</a>    <span class="attr">#[test]
+<a href=#542 id=542 data-nosnippet>542</a>    </span><span class="kw">fn </span>qua_nhieu_truong_hay_qua_lon_thi_tu_choi_khong_cat() {
+<a href=#543 id=543 data-nosnippet>543</a>        <span class="kw">let </span><span class="kw-2">mut </span>body = serde_json::Map::new();
+<a href=#544 id=544 data-nosnippet>544</a>        <span class="kw">for </span>index <span class="kw">in </span><span class="number">0</span>..=MAX_FIELDS {
+<a href=#545 id=545 data-nosnippet>545</a>            body.insert(<span class="macro">format!</span>(<span class="string">"f{index:03}"</span>), <span class="macro">json!</span>(index));
+<a href=#546 id=546 data-nosnippet>546</a>        }
+<a href=#547 id=547 data-nosnippet>547</a>        <span class="kw">let </span>body = Value::Object(body).to_string();
+<a href=#548 id=548 data-nosnippet>548</a>        <span class="kw">let </span>error = build(<span class="kw-2">&amp;</span>BodySchema::default(), <span class="kw-2">&amp;</span>Shown::default(), body.as_bytes()).unwrap_err();
+<a href=#549 id=549 data-nosnippet>549</a>        <span class="macro">assert_eq!</span>(error.code(), <span class="string">"validation_failed"</span>);
+<a href=#550 id=550 data-nosnippet>550</a>        <span class="kw">let </span>long = <span class="macro">json!</span>({<span class="string">"bcc"</span>: <span class="macro">vec!</span>[<span class="string">"someone@example.com"</span>; <span class="number">2000</span>]}).to_string();
+<a href=#551 id=551 data-nosnippet>551</a>        <span class="macro">assert!</span>(build(<span class="kw-2">&amp;</span>BodySchema::default(), <span class="kw-2">&amp;</span>Shown::default(), long.as_bytes()).is_err());
+<a href=#552 id=552 data-nosnippet>552</a>        <span class="kw">let </span>fits = <span class="macro">json!</span>({<span class="string">"bcc"</span>: <span class="macro">vec!</span>[<span class="string">"someone@example.com"</span>; <span class="number">100</span>]}).to_string();
+<a href=#553 id=553 data-nosnippet>553</a>        <span class="macro">assert!</span>(build(<span class="kw-2">&amp;</span>BodySchema::default(), <span class="kw-2">&amp;</span>Shown::default(), fits.as_bytes()).is_ok());
+<a href=#554 id=554 data-nosnippet>554</a>    }
+<a href=#555 id=555 data-nosnippet>555</a>
+<a href=#556 id=556 data-nosnippet>556</a>    <span class="attr">#[test]
+<a href=#557 id=557 data-nosnippet>557</a>    </span><span class="kw">fn </span>truong_than_khong_gia_dong_cua_lop_duyet() {
+<a href=#558 id=558 data-nosnippet>558</a>        <span class="kw">let </span>details = of(
+<a href=#559 id=559 data-nosnippet>559</a>            <span class="kw-2">&amp;</span>BodySchema::default(),
+<a href=#560 id=560 data-nosnippet>560</a>            <span class="prelude-val">None</span>,
+<a href=#561 id=561 data-nosnippet>561</a>            <span class="kw-2">&amp;</span><span class="macro">json!</span>({<span class="string">"@if_match"</span>: <span class="string">"1"</span>, <span class="string">"?force"</span>: <span class="number">1</span>, <span class="string">" @path"</span>: <span class="number">3</span>, <span class="string">"a"</span>: <span class="number">2</span>}),
+<a href=#562 id=562 data-nosnippet>562</a>        );
+<a href=#563 id=563 data-nosnippet>563</a>        <span class="macro">assert_eq!</span>(
+<a href=#564 id=564 data-nosnippet>564</a>            pairs(<span class="kw-2">&amp;</span>details),
+<a href=#565 id=565 data-nosnippet>565</a>            [(<span class="string">"body. @path"</span>, <span class="string">"3"</span>), (<span class="string">"body.?force"</span>, <span class="string">"1"</span>), (<span class="string">"body.@if_match"</span>, <span class="string">"\"1\""</span>), (<span class="string">"a"</span>, <span class="string">"2"</span>)]
+<a href=#566 id=566 data-nosnippet>566</a>        );
+<a href=#567 id=567 data-nosnippet>567</a>    }
+<a href=#568 id=568 data-nosnippet>568</a>
+<a href=#569 id=569 data-nosnippet>569</a>    <span class="attr">#[test]
+<a href=#570 id=570 data-nosnippet>570</a>    </span><span class="kw">fn </span>than_khong_phai_json_hay_rong() {
+<a href=#571 id=571 data-nosnippet>571</a>        <span class="kw">let </span>none = BodySchema::default();
+<a href=#572 id=572 data-nosnippet>572</a>        <span class="macro">assert_eq!</span>(
+<a href=#573 id=573 data-nosnippet>573</a>            pairs(<span class="kw-2">&amp;</span>build(<span class="kw-2">&amp;</span>none, <span class="kw-2">&amp;</span>Shown::default(), <span class="string">b""</span>).unwrap()),
+<a href=#574 id=574 data-nosnippet>574</a>            Vec::&lt;(<span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span>str)&gt;::new()
+<a href=#575 id=575 data-nosnippet>575</a>        );
+<a href=#576 id=576 data-nosnippet>576</a>        <span class="macro">assert_eq!</span>(
+<a href=#577 id=577 data-nosnippet>577</a>            pairs(<span class="kw-2">&amp;</span>build(<span class="kw-2">&amp;</span>none, <span class="kw-2">&amp;</span>Shown::default(), <span class="string">b"password=x"</span>).unwrap()),
+<a href=#578 id=578 data-nosnippet>578</a>            [(<span class="string">"body"</span>, <span class="string">"\"(10 bytes, not JSON)\""</span>)]
+<a href=#579 id=579 data-nosnippet>579</a>        );
+<a href=#580 id=580 data-nosnippet>580</a>        <span class="macro">assert_eq!</span>(pairs(<span class="kw-2">&amp;</span>build(<span class="kw-2">&amp;</span>none, <span class="kw-2">&amp;</span>Shown::default(), <span class="string">b"[1,2]"</span>).unwrap()), [(<span class="string">"body"</span>, <span class="string">"[1,2]"</span>)]);
+<a href=#581 id=581 data-nosnippet>581</a>    }
+<a href=#582 id=582 data-nosnippet>582</a>}
 </code></pre></div></section></main></body></html>

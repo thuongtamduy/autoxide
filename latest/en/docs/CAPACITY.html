@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Capacity and running several servers - Autoxide documentation v0.9.1</title>
+        <title>Capacity and running several servers - Autoxide documentation v0.10.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-8f7a0475.js";
+            window.path_to_searchindex_js = "../searchindex-b917b1fe.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-9d883031.js"></script>
+        <script src="../toc-12c3a150.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -211,16 +211,8 @@ a database up to a few tens of GB.</p>
 <li>a database too large for a full-copy backup (tens of GB).</li>
 </ul>
 <h2 id="tenants-per-server"><a class="header" href="#tenants-per-server">Tenants per server</a></h2>
-<p>Measured: 100 tenants on the shared database + 10 on their own SQLite database, one server, no errors, same speed. The
-limit is tenants’ traffic and data, not their count.</p>
-<ul>
-<li><strong>Shared database</strong> (default): thousands of small tenants; every query filtered and indexed by tenant.</li>
-<li><strong>Own database</strong> (placement) for large or isolated tenants, or to spread load
-(<a href="OPERATIONS.html#moving-a-tenant-to-another-database">moving a tenant</a>). A server keeps
-<code>AUTOXIDE_TENANCY_MAX_OPEN_DATABASES</code> (32) open, each with <code>AUTOXIDE_TENANCY_WRITE_CONNECTIONS</code> +
-<code>AUTOXIDE_TENANCY_READ_CONNECTIONS</code> (2 + 4) connections.</li>
-<li>Many placements: dedicated worker processes per group with <code>AUTOXIDE_WORKER_PLACEMENTS</code>.</li>
-</ul>
+<p>Every tenant shares one database, and every query is filtered and indexed by tenant: thousands of small tenants fit. Measured with 100
+tenants on one server: no errors, same speed. The limit is their traffic and data, not their count. One tenant that needs a machine or a database for itself gets an installation of its own.</p>
 <h2 id="suggested-setups"><a class="header" href="#suggested-setups">Suggested setups</a></h2>
 <div class="table-wrapper">
 <table>
@@ -240,7 +232,7 @@ use PgBouncer in session mode. Several servers: <a href="OPERATIONS.html#running
 <h2 id="tested-with-several-servers"><a class="header" href="#tested-with-several-servers">Tested with several servers</a></h2>
 <p>Every pull request, on SQLite and PostgreSQL: three servers (own pool, modules, job worker, event dispatcher) start
 together on an empty database and work in parallel
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.1/crates/kernel/tests/integration/multi_server.rs"><code>multi_server.rs</code></a>; the real binary: two <code>serve</code> at once in
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/crates/kernel/tests/integration/multi_server.rs"><code>multi_server.rs</code></a>; the real binary: two <code>serve</code> at once in
 <code>crates/app/src/e2e/startup.rs</code>).</p>
 <div class="table-wrapper">
 <table>
@@ -258,7 +250,7 @@ together on an empty database and work in parallel
 <p>SQLite passes too, but production SQLite is still one process (no shared SQLite file over a network file system).</p>
 <h2 id="fault-tests"><a class="header" href="#fault-tests">Fault tests</a></h2>
 <p>Every pull request, both databases: the system recovers by itself, no lost or doubled finished work, no half-written
-data (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.1/crates/kernel/tests/integration/faults.rs"><code>kernel faults.rs</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.1/crates/app/src/e2e/faults.rs"><code>app faults.rs</code></a>).</p>
+data (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/crates/kernel/tests/integration/faults.rs"><code>kernel faults.rs</code></a>, <a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/crates/app/src/e2e/faults.rs"><code>app faults.rs</code></a>).</p>
 <div class="table-wrapper">
 <table>
 <thead>

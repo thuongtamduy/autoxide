@@ -12,7 +12,7 @@
 <a href=#12 id=12 data-nosnippet>12</a>};
 <a href=#13 id=13 data-nosnippet>13</a><span class="kw">use </span>uuid::Uuid;
 <a href=#14 id=14 data-nosnippet>14</a>
-<a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span><span class="kw">super</span>::provider::WrapKey;
+<a href=#15 id=15 data-nosnippet>15</a><span class="kw">use </span><span class="kw">super</span>::provider::{KeyCheck, WrapKey};
 <a href=#16 id=16 data-nosnippet>16</a><span class="kw">use </span><span class="kw">super</span>::schema::DATA_KEYS;
 <a href=#17 id=17 data-nosnippet>17</a><span class="kw">use </span><span class="kw">super</span>::sealing::{INSTALLATION, Sealing};
 <a href=#18 id=18 data-nosnippet>18</a><span class="kw">use </span><span class="kw">super</span>::store::{DataKeys, DataKeysOn, KeyKind, lock};
@@ -98,88 +98,116 @@
 <a href=#98 id=98 data-nosnippet>98</a>        }
 <a href=#99 id=99 data-nosnippet>99</a>        <span class="prelude-val">Ok</span>(count)
 <a href=#100 id=100 data-nosnippet>100</a>    }
-<a href=#101 id=101 data-nosnippet>101</a>}
-<a href=#102 id=102 data-nosnippet>102</a>
-<a href=#103 id=103 data-nosnippet>103</a><span class="doccomment">/// Number of data keys of `tenant` of the purposes in `retained` still wrapped with the tenant key: checked in the
-<a href=#104 id=104 data-nosnippet>104</a>/// erasure transaction (must be 0, else a key created or changed after [`DataKeys::retain`] would be lost).
-<a href=#105 id=105 data-nosnippet>105</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>unretained_count(
-<a href=#106 id=106 data-nosnippet>106</a>    tenant: TenantId,
-<a href=#107 id=107 data-nosnippet>107</a>    retained: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>str],
-<a href=#108 id=108 data-nosnippet>108</a>) -&gt; sea_orm::sea_query::SelectStatement {
-<a href=#109 id=109 data-nosnippet>109</a>    Query::select()
-<a href=#110 id=110 data-nosnippet>110</a>        .expr(Expr::col(Alias::new(<span class="string">"id"</span>)).count())
-<a href=#111 id=111 data-nosnippet>111</a>        .from(Alias::new(DATA_KEYS))
-<a href=#112 id=112 data-nosnippet>112</a>        .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.as_uuid()))
-<a href=#113 id=113 data-nosnippet>113</a>        .and_where(Expr::col(Alias::new(<span class="string">"purpose"</span>)).is_in(retained.iter().copied()))
-<a href=#114 id=114 data-nosnippet>114</a>        .and_where(Expr::col(Alias::new(<span class="string">"wrapped_with"</span>)).is_null())
-<a href=#115 id=115 data-nosnippet>115</a>        .and_where(
-<a href=#116 id=116 data-nosnippet>116</a>            Expr::col(Alias::new(<span class="string">"kind"</span>))
-<a href=#117 id=117 data-nosnippet>117</a>                .is_in([KeyKind::Data, KeyKind::Lock, KeyKind::Index].map(KeyKind::as_str)),
-<a href=#118 id=118 data-nosnippet>118</a>        )
-<a href=#119 id=119 data-nosnippet>119</a>        .to_owned()
-<a href=#120 id=120 data-nosnippet>120</a>}
-<a href=#121 id=121 data-nosnippet>121</a>
-<a href=#122 id=122 data-nosnippet>122</a><span class="doccomment">/// Records the key of `tenant` as destroyed (`kernel_tenant_keys.destroyed_at`), in the erasure transaction before
-<a href=#123 id=123 data-nosnippet>123</a>/// [`unretained_count`]: creating a data key wrapped with the tenant key updates the same row in its own transaction
-<a href=#124 id=124 data-nosnippet>124</a>/// and needs it not destroyed (`DataKeys` key creation), so the two run one after the other on both databases — a
-<a href=#125 id=125 data-nosnippet>125</a>/// key created first is seen by the count, one created after is refused. The erasure then deletes the row itself in the
-<a href=#126 id=126 data-nosnippet>126</a>/// same transaction (the mark only matters while it is open, as the row lock), and removes the key from the key provider
-<a href=#127 id=127 data-nosnippet>127</a>/// after the commit ([`DataKeys::destroy_tenant`]).
-<a href=#128 id=128 data-nosnippet>128</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>mark_tenant_key_destroyed(tenant: TenantId) -&gt; UpdateStatement {
-<a href=#129 id=129 data-nosnippet>129</a>    Query::update()
-<a href=#130 id=130 data-nosnippet>130</a>        .table(Alias::new(<span class="kw">super</span>::schema::TENANT_KEYS))
-<a href=#131 id=131 data-nosnippet>131</a>        .value(Alias::new(<span class="string">"destroyed_at"</span>), <span class="kw">crate</span>::time::Timestamp::now())
-<a href=#132 id=132 data-nosnippet>132</a>        .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.as_uuid()))
-<a href=#133 id=133 data-nosnippet>133</a>        .and_where(Expr::col(Alias::new(<span class="string">"destroyed_at"</span>)).is_null())
-<a href=#134 id=134 data-nosnippet>134</a>        .to_owned()
-<a href=#135 id=135 data-nosnippet>135</a>}
-<a href=#136 id=136 data-nosnippet>136</a>
-<a href=#137 id=137 data-nosnippet>137</a><span class="doccomment">/// Holds the key row of `tenant` (an update that changes nothing) while it is not destroyed: the first statement of the
-<a href=#138 id=138 data-nosnippet>138</a>/// transaction that creates a data key wrapped with the tenant key, which fails when it changes no row. Same row, same
-<a href=#139 id=139 data-nosnippet>139</a>/// order as [`mark_tenant_key_destroyed`] in the erasure (Postgres READ COMMITTED: the update waits for the row lock,
-<a href=#140 id=140 data-nosnippet>140</a>/// then checks its condition on the newest row), so no such key is created after the erasure counted the keys to keep,
-<a href=#141 id=141 data-nosnippet>141</a>/// and the two cannot deadlock.
-<a href=#142 id=142 data-nosnippet>142</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>hold_tenant_key(tenant: TenantId) -&gt; UpdateStatement {
-<a href=#143 id=143 data-nosnippet>143</a>    Query::update()
-<a href=#144 id=144 data-nosnippet>144</a>        .table(Alias::new(<span class="kw">super</span>::schema::TENANT_KEYS))
-<a href=#145 id=145 data-nosnippet>145</a>        .value(Alias::new(<span class="string">"tenant_id"</span>), Expr::col(Alias::new(<span class="string">"tenant_id"</span>)))
-<a href=#146 id=146 data-nosnippet>146</a>        .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.as_uuid()))
-<a href=#147 id=147 data-nosnippet>147</a>        .and_where(Expr::col(Alias::new(<span class="string">"destroyed_at"</span>)).is_null())
-<a href=#148 id=148 data-nosnippet>148</a>        .to_owned()
-<a href=#149 id=149 data-nosnippet>149</a>}
-<a href=#150 id=150 data-nosnippet>150</a>
-<a href=#151 id=151 data-nosnippet>151</a><span class="doccomment">/// Deletes every data key of `tenant` except the purposes in `retained` (run in the erasure transaction, after
-<a href=#152 id=152 data-nosnippet>152</a>/// [`DataKeys::retain`]).
-<a href=#153 id=153 data-nosnippet>153</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>delete_unretained(tenant: TenantId, retained: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>str]) -&gt; DeleteStatement {
-<a href=#154 id=154 data-nosnippet>154</a>    <span class="kw">let </span><span class="kw-2">mut </span>delete = Query::delete();
-<a href=#155 id=155 data-nosnippet>155</a>    delete
-<a href=#156 id=156 data-nosnippet>156</a>        .from_table(Alias::new(DATA_KEYS))
-<a href=#157 id=157 data-nosnippet>157</a>        .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.as_uuid()));
-<a href=#158 id=158 data-nosnippet>158</a>    <span class="kw">if </span>!retained.is_empty() {
-<a href=#159 id=159 data-nosnippet>159</a>        delete.and_where(Expr::col(Alias::new(<span class="string">"purpose"</span>)).is_not_in(retained.iter().copied()));
-<a href=#160 id=160 data-nosnippet>160</a>    }
-<a href=#161 id=161 data-nosnippet>161</a>    delete.to_owned()
+<a href=#101 id=101 data-nosnippet>101</a>
+<a href=#102 id=102 data-nosnippet>102</a>    <span class="doccomment">/// Destroys the key of `tenant` (crypto-shredding): data keys it wrapped cannot be opened any more, also
+<a href=#103 id=103 data-nosnippet>103</a>    /// in backups of the database. Keys wrapped with the installation key (the audit chain) stay usable. Writes nothing to
+<a href=#104 id=104 data-nosnippet>104</a>    /// the database: the erasure of the tenant deletes the row of its key together with its other rows.
+<a href=#105 id=105 data-nosnippet>105</a>    ///
+<a href=#106 id=106 data-nosnippet>106</a>    /// `allowed` is asked, after the version of the key was read, whether it is still the caller's to destroy. Once
+<a href=#107 id=107 data-nosnippet>107</a>    /// another party may take the tenant over, that party gets the key with a new version
+<a href=#108 id=108 data-nosnippet>108</a>    /// ([`KeyProvider::create_tenant_key`](super::KeyProvider::create_tenant_key)), so however late the deletion runs it never
+<a href=#109 id=109 data-nosnippet>109</a>    /// destroys a key in use.
+<a href=#110 id=110 data-nosnippet>110</a>    </span><span class="kw">pub async fn </span>destroy_tenant&lt;F: Future&lt;Output = <span class="prelude-ty">Result</span>&lt;(), Error&gt;&gt; + Send&gt;(
+<a href=#111 id=111 data-nosnippet>111</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#112 id=112 data-nosnippet>112</a>        tenant: TenantId,
+<a href=#113 id=113 data-nosnippet>113</a>        allowed: <span class="kw">impl </span>Fn() -&gt; F + Send,
+<a href=#114 id=114 data-nosnippet>114</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#115 id=115 data-nosnippet>115</a>        <span class="kw">let </span>provider = <span class="self">self</span>.provider().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#116 id=116 data-nosnippet>116</a>        <span class="comment">// Phiên bản đổi mà vẫn được phép huỷ: `keys rotate-kek` vừa bọc lại khoá. Đọc lại rồi hỏi lại.
+<a href=#117 id=117 data-nosnippet>117</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>tries = <span class="number">0</span>;
+<a href=#118 id=118 data-nosnippet>118</a>        <span class="kw">while let </span><span class="prelude-val">Some</span>(version) = provider.tenant_key_version(tenant).<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#119 id=119 data-nosnippet>119</a>            allowed().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#120 id=120 data-nosnippet>120</a>            <span class="kw">if </span>provider.destroy_tenant_key(tenant, <span class="kw-2">&amp;</span>version).<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#121 id=121 data-nosnippet>121</a>                <span class="kw">break</span>;
+<a href=#122 id=122 data-nosnippet>122</a>            }
+<a href=#123 id=123 data-nosnippet>123</a>            tries += <span class="number">1</span>;
+<a href=#124 id=124 data-nosnippet>124</a>            <span class="kw">if </span>tries == <span class="number">5 </span>{
+<a href=#125 id=125 data-nosnippet>125</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(<span class="kw">super</span>::errors::data_key_changed());
+<a href=#126 id=126 data-nosnippet>126</a>            }
+<a href=#127 id=127 data-nosnippet>127</a>        }
+<a href=#128 id=128 data-nosnippet>128</a>        <span class="self">self</span>.forget(tenant);
+<a href=#129 id=129 data-nosnippet>129</a>        <span class="prelude-val">Ok</span>(())
+<a href=#130 id=130 data-nosnippet>130</a>    }
+<a href=#131 id=131 data-nosnippet>131</a>}
+<a href=#132 id=132 data-nosnippet>132</a>
+<a href=#133 id=133 data-nosnippet>133</a><span class="doccomment">/// Number of data keys of `tenant` of the purposes in `retained` still wrapped with the tenant key: checked in the
+<a href=#134 id=134 data-nosnippet>134</a>/// erasure transaction (must be 0, else a key created or changed after [`DataKeys::retain`] would be lost).
+<a href=#135 id=135 data-nosnippet>135</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>unretained_count(
+<a href=#136 id=136 data-nosnippet>136</a>    tenant: TenantId,
+<a href=#137 id=137 data-nosnippet>137</a>    retained: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>str],
+<a href=#138 id=138 data-nosnippet>138</a>) -&gt; sea_orm::sea_query::SelectStatement {
+<a href=#139 id=139 data-nosnippet>139</a>    Query::select()
+<a href=#140 id=140 data-nosnippet>140</a>        .expr(Expr::col(Alias::new(<span class="string">"id"</span>)).count())
+<a href=#141 id=141 data-nosnippet>141</a>        .from(Alias::new(DATA_KEYS))
+<a href=#142 id=142 data-nosnippet>142</a>        .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.as_uuid()))
+<a href=#143 id=143 data-nosnippet>143</a>        .and_where(Expr::col(Alias::new(<span class="string">"purpose"</span>)).is_in(retained.iter().copied()))
+<a href=#144 id=144 data-nosnippet>144</a>        .and_where(Expr::col(Alias::new(<span class="string">"wrapped_with"</span>)).is_null())
+<a href=#145 id=145 data-nosnippet>145</a>        .and_where(Expr::col(Alias::new(<span class="string">"kind"</span>)).is_in(KeyKind::OF_TENANT.map(KeyKind::as_str)))
+<a href=#146 id=146 data-nosnippet>146</a>        .to_owned()
+<a href=#147 id=147 data-nosnippet>147</a>}
+<a href=#148 id=148 data-nosnippet>148</a>
+<a href=#149 id=149 data-nosnippet>149</a><span class="doccomment">/// Records the key of `tenant` as destroyed (`kernel_tenant_keys.destroyed_at`), in the erasure transaction before
+<a href=#150 id=150 data-nosnippet>150</a>/// [`unretained_count`]: creating a data key wrapped with the tenant key updates the same row in its own transaction
+<a href=#151 id=151 data-nosnippet>151</a>/// and needs it not destroyed (`DataKeys` key creation), so the two run one after the other on both databases — a
+<a href=#152 id=152 data-nosnippet>152</a>/// key created first is seen by the count, one created after is refused. The erasure then deletes the row itself in the
+<a href=#153 id=153 data-nosnippet>153</a>/// same transaction (the mark only matters while it is open, as the row lock), and removes the key from the key provider
+<a href=#154 id=154 data-nosnippet>154</a>/// after the commit ([`DataKeys::destroy_tenant`]).
+<a href=#155 id=155 data-nosnippet>155</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>mark_tenant_key_destroyed(tenant: TenantId) -&gt; UpdateStatement {
+<a href=#156 id=156 data-nosnippet>156</a>    Query::update()
+<a href=#157 id=157 data-nosnippet>157</a>        .table(Alias::new(<span class="kw">super</span>::schema::TENANT_KEYS))
+<a href=#158 id=158 data-nosnippet>158</a>        .value(Alias::new(<span class="string">"destroyed_at"</span>), <span class="kw">crate</span>::time::Timestamp::now())
+<a href=#159 id=159 data-nosnippet>159</a>        .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.as_uuid()))
+<a href=#160 id=160 data-nosnippet>160</a>        .and_where(Expr::col(Alias::new(<span class="string">"destroyed_at"</span>)).is_null())
+<a href=#161 id=161 data-nosnippet>161</a>        .to_owned()
 <a href=#162 id=162 data-nosnippet>162</a>}
 <a href=#163 id=163 data-nosnippet>163</a>
-<a href=#164 id=164 data-nosnippet>164</a><span class="kw">impl </span>DataKeysOn {
-<a href=#165 id=165 data-nosnippet>165</a>    <span class="doccomment">/// Deletes every key of (`purpose`, `kind`) of this tenant, retired ones included; returns how many. What they
-<a href=#166 id=166 data-nosnippet>166</a>    /// protected can no longer be opened, also in backups of the database. For a module whose retained rows of an
-<a href=#167 id=167 data-nosnippet>167</a>    /// erased tenant reached the end of their retention period (`Manifest::retained_keys`); never for data still kept.
-<a href=#168 id=168 data-nosnippet>168</a>    </span><span class="kw">pub async fn </span>discard(<span class="kw-2">&amp;</span><span class="self">self</span>, purpose: <span class="kw-2">&amp;</span>str, kind: KeyKind) -&gt; <span class="prelude-ty">Result</span>&lt;u64, Error&gt; {
-<a href=#169 id=169 data-nosnippet>169</a>        <span class="kw">super</span>::store::check_purpose(purpose)<span class="question-mark">?</span>;
-<a href=#170 id=170 data-nosnippet>170</a>        <span class="kw">let </span>delete = Query::delete()
-<a href=#171 id=171 data-nosnippet>171</a>            .from_table(Alias::new(DATA_KEYS))
-<a href=#172 id=172 data-nosnippet>172</a>            .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(<span class="self">self</span>.tenant.as_uuid()))
-<a href=#173 id=173 data-nosnippet>173</a>            .and_where(Expr::col(Alias::new(<span class="string">"purpose"</span>)).eq(purpose))
-<a href=#174 id=174 data-nosnippet>174</a>            .and_where(Expr::col(Alias::new(<span class="string">"kind"</span>)).eq(kind.as_str()))
-<a href=#175 id=175 data-nosnippet>175</a>            .to_owned();
-<a href=#176 id=176 data-nosnippet>176</a>        <span class="kw">let </span>deleted = <span class="self">self</span>.database.write().execute(<span class="kw-2">&amp;</span>delete).<span class="kw">await</span><span class="question-mark">?</span>.rows_affected();
-<a href=#177 id=177 data-nosnippet>177</a>        <span class="kw">let </span>inner = <span class="kw-2">&amp;</span><span class="self">self</span>.keys.<span class="number">0</span>;
-<a href=#178 id=178 data-nosnippet>178</a>        lock(<span class="kw-2">&amp;</span>inner.active).remove(<span class="kw-2">&amp;</span>(<span class="self">self</span>.tenant, purpose.to_owned(), kind));
-<a href=#179 id=179 data-nosnippet>179</a>        lock(<span class="kw-2">&amp;</span>inner.opened).retain(|(<span class="kw">_</span>, (tenant, held, held_kind), <span class="kw">_</span>, <span class="kw">_</span>), <span class="kw">_</span>| {
-<a href=#180 id=180 data-nosnippet>180</a>            !(<span class="kw-2">*</span>tenant == <span class="self">self</span>.tenant &amp;&amp; held == purpose &amp;&amp; <span class="kw-2">*</span>held_kind == kind)
-<a href=#181 id=181 data-nosnippet>181</a>        });
-<a href=#182 id=182 data-nosnippet>182</a>        <span class="prelude-val">Ok</span>(deleted)
-<a href=#183 id=183 data-nosnippet>183</a>    }
-<a href=#184 id=184 data-nosnippet>184</a>}
+<a href=#164 id=164 data-nosnippet>164</a><span class="doccomment">/// Holds the key row of `tenant` (an update that changes nothing) while it records the key `check`, not destroyed: the first statement of the
+<a href=#165 id=165 data-nosnippet>165</a>/// transaction that creates a data key wrapped with the tenant key, which fails when it changes no row. Same row, same
+<a href=#166 id=166 data-nosnippet>166</a>/// order as [`mark_tenant_key_destroyed`] in the erasure (Postgres READ COMMITTED: the update waits for the row lock,
+<a href=#167 id=167 data-nosnippet>167</a>/// then checks its condition on the newest row), so no such key is created after the erasure counted the keys to keep,
+<a href=#168 id=168 data-nosnippet>168</a>/// and the two cannot deadlock.
+<a href=#169 id=169 data-nosnippet>169</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>hold_tenant_key(tenant: TenantId, check: <span class="kw-2">&amp;</span>KeyCheck) -&gt; UpdateStatement {
+<a href=#170 id=170 data-nosnippet>170</a>    Query::update()
+<a href=#171 id=171 data-nosnippet>171</a>        .table(Alias::new(<span class="kw">super</span>::schema::TENANT_KEYS))
+<a href=#172 id=172 data-nosnippet>172</a>        .value(Alias::new(<span class="string">"tenant_id"</span>), Expr::col(Alias::new(<span class="string">"tenant_id"</span>)))
+<a href=#173 id=173 data-nosnippet>173</a>        .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.as_uuid()))
+<a href=#174 id=174 data-nosnippet>174</a>        .and_where(Expr::col(Alias::new(<span class="string">"check_value"</span>)).eq(check.as_str()))
+<a href=#175 id=175 data-nosnippet>175</a>        .and_where(Expr::col(Alias::new(<span class="string">"destroyed_at"</span>)).is_null())
+<a href=#176 id=176 data-nosnippet>176</a>        .to_owned()
+<a href=#177 id=177 data-nosnippet>177</a>}
+<a href=#178 id=178 data-nosnippet>178</a>
+<a href=#179 id=179 data-nosnippet>179</a><span class="doccomment">/// Deletes every data key of `tenant` except the purposes in `retained` (run in the erasure transaction, after
+<a href=#180 id=180 data-nosnippet>180</a>/// [`DataKeys::retain`]).
+<a href=#181 id=181 data-nosnippet>181</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>delete_unretained(tenant: TenantId, retained: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>str]) -&gt; DeleteStatement {
+<a href=#182 id=182 data-nosnippet>182</a>    <span class="kw">let </span><span class="kw-2">mut </span>delete = Query::delete();
+<a href=#183 id=183 data-nosnippet>183</a>    delete
+<a href=#184 id=184 data-nosnippet>184</a>        .from_table(Alias::new(DATA_KEYS))
+<a href=#185 id=185 data-nosnippet>185</a>        .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.as_uuid()));
+<a href=#186 id=186 data-nosnippet>186</a>    <span class="kw">if </span>!retained.is_empty() {
+<a href=#187 id=187 data-nosnippet>187</a>        delete.and_where(Expr::col(Alias::new(<span class="string">"purpose"</span>)).is_not_in(retained.iter().copied()));
+<a href=#188 id=188 data-nosnippet>188</a>    }
+<a href=#189 id=189 data-nosnippet>189</a>    delete.to_owned()
+<a href=#190 id=190 data-nosnippet>190</a>}
+<a href=#191 id=191 data-nosnippet>191</a>
+<a href=#192 id=192 data-nosnippet>192</a><span class="kw">impl </span>DataKeysOn {
+<a href=#193 id=193 data-nosnippet>193</a>    <span class="doccomment">/// Deletes every key of (`purpose`, `kind`) of this tenant, retired ones included; returns how many. What they
+<a href=#194 id=194 data-nosnippet>194</a>    /// protected can no longer be opened, also in backups of the database. For a module whose retained rows of an
+<a href=#195 id=195 data-nosnippet>195</a>    /// erased tenant reached the end of their retention period (`Manifest::retained_keys`); never for data still kept.
+<a href=#196 id=196 data-nosnippet>196</a>    </span><span class="kw">pub async fn </span>discard(<span class="kw-2">&amp;</span><span class="self">self</span>, purpose: <span class="kw-2">&amp;</span>str, kind: KeyKind) -&gt; <span class="prelude-ty">Result</span>&lt;u64, Error&gt; {
+<a href=#197 id=197 data-nosnippet>197</a>        <span class="kw">super</span>::store::check_purpose(purpose)<span class="question-mark">?</span>;
+<a href=#198 id=198 data-nosnippet>198</a>        <span class="kw">let </span>delete = Query::delete()
+<a href=#199 id=199 data-nosnippet>199</a>            .from_table(Alias::new(DATA_KEYS))
+<a href=#200 id=200 data-nosnippet>200</a>            .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(<span class="self">self</span>.tenant.as_uuid()))
+<a href=#201 id=201 data-nosnippet>201</a>            .and_where(Expr::col(Alias::new(<span class="string">"purpose"</span>)).eq(purpose))
+<a href=#202 id=202 data-nosnippet>202</a>            .and_where(Expr::col(Alias::new(<span class="string">"kind"</span>)).eq(kind.as_str()))
+<a href=#203 id=203 data-nosnippet>203</a>            .to_owned();
+<a href=#204 id=204 data-nosnippet>204</a>        <span class="kw">let </span>deleted = <span class="self">self</span>.database.write().execute(<span class="kw-2">&amp;</span>delete).<span class="kw">await</span><span class="question-mark">?</span>.rows_affected();
+<a href=#205 id=205 data-nosnippet>205</a>        <span class="kw">let </span>inner = <span class="kw-2">&amp;</span><span class="self">self</span>.keys.<span class="number">0</span>;
+<a href=#206 id=206 data-nosnippet>206</a>        lock(<span class="kw-2">&amp;</span>inner.active).remove(<span class="kw-2">&amp;</span>(<span class="self">self</span>.tenant, purpose.to_owned(), kind));
+<a href=#207 id=207 data-nosnippet>207</a>        lock(<span class="kw-2">&amp;</span>inner.opened).retain(|(<span class="kw">_</span>, (tenant, held, held_kind), <span class="kw">_</span>, <span class="kw">_</span>), <span class="kw">_</span>| {
+<a href=#208 id=208 data-nosnippet>208</a>            !(<span class="kw-2">*</span>tenant == <span class="self">self</span>.tenant &amp;&amp; held == purpose &amp;&amp; <span class="kw-2">*</span>held_kind == kind)
+<a href=#209 id=209 data-nosnippet>209</a>        });
+<a href=#210 id=210 data-nosnippet>210</a>        <span class="prelude-val">Ok</span>(deleted)
+<a href=#211 id=211 data-nosnippet>211</a>    }
+<a href=#212 id=212 data-nosnippet>212</a>}
 </code></pre></div></section></main></body></html>

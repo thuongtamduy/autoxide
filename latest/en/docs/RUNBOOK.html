@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Runbook - Autoxide documentation v0.9.1</title>
+        <title>Runbook - Autoxide documentation v0.10.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-8f7a0475.js";
+            window.path_to_searchindex_js = "../searchindex-b917b1fe.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-9d883031.js"></script>
+        <script src="../toc-12c3a150.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -192,7 +192,7 @@ backups copied off their storage and a restore practised (<a href="OPERATIONS.ht
 can sign in as platform staff and one can run <code>autoxide</code> on the server; <code>AUTOXIDE_SECRET_KEY</code> and
 <code>AUTOXIDE_AUTH_TOKEN_SECRET</code> stored outside the repository and the backups.</p>
 <h2 id="alerts"><a class="header" href="#alerts">Alerts</a></h2>
-<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.1/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
+<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
 annotation. Thresholds are starting points: tune them after a few weeks.</p>
 <div class="table-wrapper">
 <table>
@@ -219,19 +219,9 @@ annotation. Thresholds are starting points: tune them after a few weeks.</p>
 <p>Worth a panel without an alert: <code>database_write_retries_total</code>, <code>kernel_request_log_dropped_total</code>,
 <code>entitlement_denials_total</code>, <code>mcp_tool_calls_total</code>, <code>jobs_retried_total</code>, <code>backup_size_bytes</code>,
 <code>backup_duration_seconds</code>.</p>
-<p><code>kernel_placement_failures_total</code> (multi-database setups): the job worker and event dispatcher could not open, or got a
-database error from, a tenant placement’s own database, and skipped that placement. It counts one per failed try; the
-placement is skipped and retried after 5 seconds, doubling per consecutive failure up to 5 minutes, so one broken
-placement cannot stall the others. Each try logs <code>placement database failed</code> (fields <code>placement</code>, <code>failures</code>, <code>error</code>);
-<code>placement database works again</code> follows recovery. Alert when <code>increase(kernel_placement_failures_total[15m]) &gt; 0</code>
-persists: that placement’s jobs and events are not running, and its tenants see delayed mail, webhooks and
-notifications. Fix: read the <code>error</code> in the log (wrong or rotated URL, database down, network, missing tables), repair
-the placement database or its URL, then run <code>autoxide migrate up --all</code> if tables are missing. No restart is needed.
-Errors of the control (<code>main</code>) database are not counted here; they stop the worker round as usual.</p>
-<p><code>privacy_deletions_held_total</code> (<code>reason</code>): deleting the data of someone whose account is gone has waited for over a day; it counts
-once per retry (hourly). <code>modules</code>: a module keeps failing on the <code>auth.user_deleted</code> event — read <code>last_error</code> of its delivery in
-the log or in <code>kernel_event_deliveries</code>, and fix that module. <code>tenants_moving</code>: a tenant move, split or merge has not finished —
-finish or abort it. Alert when <code>increase(privacy_deletions_held_total[3h]) &gt; 0</code>: the law sets a deadline for a request to delete.</p>
+<p><code>privacy_deletions_held_total</code>: deleting the data of someone who deleted their account has waited for over a day; it counts
+once per retry (hourly). A module keeps failing on the <code>auth.user_deleted</code> event — read <code>last_error</code> of its delivery in
+the log or in <code>kernel_event_deliveries</code>, and fix that module. Alert when <code>increase(privacy_deletions_held_total[3h]) &gt; 0</code>: the law sets a deadline for a request to delete.</p>
 <h2 id="server-down-or-no-worker"><a class="header" href="#server-down-or-no-worker">Server down or no worker</a></h2>
 <p>Two alerts watch for silence, which the other rules cannot see: a server that is down exports nothing.</p>
 <ul>
@@ -296,7 +286,7 @@ it, unset <code>DATABASE_READ_URL</code> and restart (reads then use the main da
 <code>read_replica</code>.</p>
 <h2 id="personal-data-left-behind"><a class="header" href="#personal-data-left-behind">Personal data left behind</a></h2>
 <p><code>AutoxidePersonalDataSweepIncomplete</code>: every night the job <code>privacy.forget_gone</code> asks each module whose data it holds, then
-has the data of people without an account erased. A module that returned an error, panicked or gave no answer in two minutes
+has the data of people who deleted their account erased. A module that returned an error, panicked or gave no answer in two minutes
 was left out (<code>kernel_people_failures_total</code>, by <code>module</code>); the people of every other module were still handled.</p>
 <ul>
 <li><strong>Find it:</strong> the warning <code>a module failed to list the people it holds data about</code> names the <code>module</code>, the error <code>code</code> and
@@ -307,14 +297,13 @@ law sets a deadline for a request to delete, so do not leave it for weeks.</li>
 <h2 id="stuck-queue-and-dead-letter-queue"><a class="header" href="#stuck-queue-and-dead-letter-queue">Stuck queue and dead-letter queue</a></h2>
 <ol>
 <li><strong>A worker runs?</strong> At least one process with <code>AUTOXIDE_PROCESS_ROLE</code> <code>all</code> or <code>worker</code>: its <code>/health/ready</code> and logs.</li>
-<li><strong>Which module?</strong> <code>jobs_pending</code>, <code>jobs_oldest_pending_seconds</code> by <code>module</code> and <code>database</code>, or
+<li><strong>Which module?</strong> <code>jobs_pending</code>, <code>jobs_oldest_pending_seconds</code> by <code>module</code>, or
 <code>curl -H "Authorization: Bearer $TOKEN" "$API/api/v1/kernel/ops/backlog"</code> (<code>kernel.ops.read</code>).</li>
-<li><strong>Multi-tenant:</strong> a database being migrated (<code>503 tenant_maintenance</code>) waits for <code>autoxide migrate up --all</code>.</li>
 <li><strong>Jobs that gave up:</strong> <code>GET /api/v1/kernel/dead-letter/jobs?module=&lt;module&gt;</code> (<code>kernel.jobs.read</code>; MCP
 <code>kernel.list_dead_jobs</code>) lists a tenant’s failed jobs with the last error. Fix the cause (SMTP password, partner
 down) <strong>before</strong> <code>POST /api/v1/kernel/dead-letter/jobs/&lt;module&gt;/&lt;id&gt;/retry</code> (<code>kernel.jobs.manage</code>; MCP
-<code>kernel.retry_dead_job</code>). Platform staff reach another tenant with the <code>Autoxide-Tenant</code> header. Jobs of a whole
-database (no tenant), or every tenant at once: <code>autoxide jobs failed [--module &lt;module&gt;] [--limit &lt;n&gt;]</code> and
+<code>kernel.retry_dead_job</code>). Platform staff reach another tenant with the <code>Autoxide-Tenant</code> header. Jobs that belong to no
+tenant, or every tenant at once: <code>autoxide jobs failed [--module &lt;module&gt;] [--limit &lt;n&gt;]</code> and
 <code>autoxide jobs retry &lt;module&gt; &lt;id&gt;</code>.</li>
 <li><strong>Events that gave up:</strong> logs say <code>event delivery failed</code>. <code>GET /api/v1/kernel/dead-letter/events</code>
 (<code>kernel.jobs.read</code>; MCP <code>kernel.list_dead_event_deliveries</code>) lists each event one subscriber module never got,
@@ -416,15 +405,12 @@ problems); fix or revoke a runaway integration, limit a flood in the reverse pro
 </ul>
 <p>Afterwards, read the audit log for what the credentials did (<a href="#a-customer-reports-lost-data">lost data</a>).</p>
 <h2 id="restoring-one-tenant-from-a-backup"><a class="header" href="#restoring-one-tenant-from-a-backup">Restoring one tenant from a backup</a></h2>
-<p>No command restores one tenant into a live shared database (it would overwrite newer data irreversibly).</p>
+<p>No command restores one tenant into a live database (it would overwrite newer data of every tenant irreversibly).</p>
 <ul>
-<li><strong>Own placement</strong>: suspend the tenant, restore that placement’s database (<a href="OPERATIONS.html#restoring-step-by-step">steps</a>)
-or a PostgreSQL point-in-time recovery, <code>autoxide doctor</code>, <code>autoxide migrate up --all</code>, resume.</li>
-<li><strong>Shared database</strong>: restore into a temporary installation (empty database and storage, same <code>AUTOXIDE_SECRET_KEY</code>):
+<li>Restore into a temporary installation (empty database and storage, same <code>AUTOXIDE_SECRET_KEY</code>):
 <code>autoxide restore ./restore-dir</code>, <code>autoxide doctor</code>, <code>autoxide serve</code>. Read the tenant’s data there (API, or
 <code>POST /api/v1/kernel/tenants/{id}/exports</code> with <code>kernel.data.export</code>, then <code>GET …/exports/{export_id}/content</code>) and put
-back what was lost through the live API (records, revisions, trash, CSV <a href="guides/bulk-import.html">imports</a> where the module has them). After a
-large loss, <a href="OPERATIONS.html#moving-a-tenant-to-another-database">move the tenant</a> to its own placement.</li>
+back what was lost through the live API (records, revisions, trash, CSV <a href="guides/bulk-import.html">imports</a> where the module has them).</li>
 <li>Run the module’s checks (<code>autoxide task &lt;module&gt;.&lt;task&gt;</code>) and tell the tenant what was restored and what is lost.</li>
 </ul>
 <h2 id="an-upgrade-failed-or-went-wrong"><a class="header" href="#an-upgrade-failed-or-went-wrong">An upgrade failed or went wrong</a></h2>
@@ -437,12 +423,82 @@ errors, database addresses included, are in the command’s log.</p>
 </thead>
 <tbody>
 <tr><td><code>refused</code> (1)</td><td>Nothing changed; old servers keep working</td><td>Fix what it names (release too old, <code>--confirm</code> a manual step, <code>kernel.database_newer</code>, failed backup), rerun</td></tr>
-<tr><td><code>failed</code> (1)</td><td>Main database failed; earlier migrations stay applied</td><td>Keep old servers stopped; fix, rerun (applied ones are skipped), or follow <code>rollback</code></td></tr>
-<tr><td><code>partial</code> (3)</td><td>Main upgraded; tenant databases with <code>error</code> not (their tenants 503)</td><td>Fix, rerun</td></tr>
+<tr><td><code>failed</code> (1)</td><td>A migration failed; earlier ones stay applied</td><td>Keep old servers stopped; fix, rerun (applied ones are skipped), or follow <code>rollback</code></td></tr>
+<tr><td><code>refused</code> (1), naming moves, splits or merges, sandboxes, guardrails, placements or plans</td><td>Nothing changed, no backup taken</td><td><a href="#upgrading-from-09">Upgrading from 0.9</a>: do on the 0.9.1 servers what the message lists, upgrade again</td></tr>
 <tr><td>done, but misbehaving</td><td>—</td><td>Stop servers; with the new binary <code>autoxide rollback --to &lt;earlier&gt; --dry-run</code>, then <code>--yes</code> (<a href="OPERATIONS.html#rolling-back-to-an-earlier-release">rollback</a>). If it refuses, restore the upgrade’s backup (<code>backup</code> in the report)</td></tr>
 </tbody>
 </table>
 </div>
+<h3 id="upgrading-from-09"><a class="header" href="#upgrading-from-09">Upgrading from 0.9</a></h3>
+<p>Release 0.10 keeps every tenant in one database (<code>DATABASE_URL</code>) and makes all tenants equals: no sandboxes, no parent and child
+tenants, no placements, no moves, splits or merges, and no plans (limits per tenant instead). It cannot finish or clean up what those left, so the upgrade checks first
+and <strong>stops, with the database unchanged</strong>, while something of the table below exists. The error names each item.</p>
+<ol>
+<li><strong>On a release older than 0.9?</strong> Upgrade to 0.9.1 first (the upgrade stops otherwise, with the database unchanged); also from
+0.9.0 when something of the table below exists.</li>
+<li><strong>While the 0.9.1 servers run</strong>, do what the table says.</li>
+<li><strong>Stop every 0.9 server and worker.</strong> This upgrade is not a rolling one: 0.9 cannot work on the upgraded database.</li>
+<li><code>autoxide upgrade</code> with the new binary, then start the new servers (<code>--dry-run</code> tells whether it would stop, also while the 0.9.1
+servers still run). If it stops, the 0.9.1 servers can start again on the same
+database: finish what the error lists there, stop them, upgrade again.</li>
+</ol>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Left in 0.9</th><th>Find it</th><th>End it on 0.9.1</th><th>Why the upgrade does not do it for you</th></tr>
+</thead>
+<tbody>
+<tr><td>A move that is not over</td><td>the error</td><td><code>autoxide tenant move &lt;tenant&gt; --to &lt;placement&gt;</code> resumes, <code>--abort</code> gives up</td><td>Only 0.9 knows how to finish it</td></tr>
+<tr><td>A split or merge that is not over</td><td>the error</td><td><code>autoxide tenant split --resume &lt;id&gt;</code> / <code>tenant merge --resume &lt;id&gt;</code></td><td>as above</td></tr>
+<tr><td>A copy of a tenant left on another placement</td><td>the error</td><td><code>autoxide tenant purge-copy &lt;tenant&gt; --placement &lt;placement&gt;</code> (database gone for good: <a href="#a-copy-on-a-placement-whose-database-is-gone">below</a>)</td><td>Nothing would know about the copy any more</td></tr>
+<tr><td>A tenant left half-made by a failed split</td><td>the error</td><td>Erase it: <code>POST /api/v1/kernel/tenants/{id}/erase</code></td><td>as above</td></tr>
+<tr><td>A sandbox</td><td><code>GET /api/v1/kernel/tenants/{id}/sandboxes</code></td><td>In its tenant, or as platform staff with <code>kernel.tenants.manage</code>: <code>DELETE /api/v1/kernel/sandboxes/{id}</code></td><td>A sandbox holds mail and webhooks back; as an ordinary tenant it would send them for real</td></tr>
+<tr><td>A guardrail</td><td><code>GET /api/v1/auth/guardrails</code> in each tenant with child tenants</td><td>The tenant that set it: <code>DELETE /api/v1/auth/guardrails/{tenant_id}</code>. That tenant was merged into another one: erase it (<code>POST /api/v1/kernel/tenants/{id}/erase</code>)</td><td>Without it people in the child tenant can do more: someone who may decide that has to</td></tr>
+<tr><td>A tenant on a placement other than <code>main</code></td><td><code>GET /api/v1/kernel/tenants?expand=placement</code></td><td><code>autoxide tenant move &lt;tenant&gt; --to main</code>, then <code>tenant purge-copy</code> if a copy is left. Only an active tenant moves: resume a suspended one, move it, suspend it again; erase an abandoned one</td><td>Its data is in a database the new release does not open</td></tr>
+<tr><td>As above, and the tenant came from a split, or was split</td><td>the error (<code>share ids with</code>)</td><td><code>tenant move … --to main</code> fails: a split keeps the ids of the roles in both tenants. Merge one into the other (<code>autoxide tenant merge &lt;tenant&gt; --into &lt;other&gt; --under-org &lt;unit&gt; --reason &lt;text&gt;</code>), then erase the merged one. Without merging, suspend a tenant before you erase it. They cannot stay two tenants on the new release</td><td>as above</td></tr>
+<tr><td>A tenant still <code>moving</code> or <code>maintenance</code> that no move, split or merge holds</td><td>the error</td><td>No command changes it. Find out why, back up, then on the main database: <code>UPDATE kernel_tenants SET status = 'active' WHERE slug = '&lt;tenant&gt;'</code></td><td>The new release has no such status</td></tr>
+<tr><td>A plan of a tenant that leaves out a module or a feature</td><td>the error</td><td>Suspend the tenants that must not get it, then set <code>modules</code> and <code>features</code> of the plan to <code>["*"]</code>: <code>PATCH /api/v1/kernel/plans/{plan}</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/CHANGELOG.md">changelog</a>)</td><td>Every module is on for every tenant afterwards: API keys issued earlier would work again</td></tr>
+<tr><td>A plan without a level that the default plan has</td><td>the error</td><td>Add the level to the plan (a number, or <code>null</code> for no limit); <code>PATCH</code> replaces the whole <code>limits</code> map</td><td>“No level” was decided by the server’s configuration, which the upgrade cannot see</td></tr>
+</tbody>
+</table>
+</div>
+<p>Module <code>auth</code> checks guardrails after the kernel checked the rest: when both have something left, the second error comes once the
+first list is done.</p>
+<p><strong>Before you delete the database of a former placement:</strong> a tenant erased there keeps the records the law makes you keep (the audit
+log, documents) in that database, and the new release does not read them. Keep the database, or a backup of it, until their retention
+period is over.</p>
+<p>Rather keep tenants on databases of their own, sandboxes or parent and child tenants? Stay on 0.9.x.</p>
+<p>These do not stop the upgrade, but change:</p>
+<ul>
+<li><strong>Child tenants</strong> become independent tenants and keep all their data.</li>
+<li><strong>Delegations end.</strong> People of the former parent tenant can no longer enter the former child tenant
+(<code>GET /api/v1/auth/delegations</code> on 0.9 lists who could). Whoever still needs to gets an account in that tenant
+(<a href="OPERATIONS.html#accounts-of-a-tenant">invitation</a>).</li>
+<li><strong>Webhooks someone from outside set up in a former child tenant are paused</strong> (<code>paused_reason</code> <code>creator_outside_tenant</code>; the
+upgrade logs a warning per tenant): endpoints of the whole tenant that people of the parent tenant, support or platform staff
+created, or were the last to change the address or events of or to turn on, also in a tenant a child tenant was merged into.
+<ul>
+<li><strong>Tell each tenant in the log</strong>: the upgrade sends it no notice and writes nothing in its audit log.</li>
+<li>Someone of the tenant (not support or platform staff: only a person of the tenant becomes answerable for the endpoint) goes
+through <code>GET /api/v1/webhooks?status=disabled</code> and checks the address; the audit log says who created the endpoint. They delete it, or turn it on
+(<code>PATCH</code> with <code>"disabled": false</code>) and, within <code>AUTOXIDE_WEBHOOKS_KEEP_BODIES_DAYS</code>, send what was missed:
+<code>POST /api/v1/webhooks/{id}/recover</code> (deliveries that were waiting) and <code>…/replay-skipped</code> (events since).</li>
+<li>Two kinds are not marked, so check their addresses too: an endpoint made by someone from outside whose events a person
+of the tenant changed later, or that they turned on again, stays on, and one that was off before the upgrade keeps the <code>paused_reason</code> it had (or none).</li>
+<li><code>rollback</code> leaves the paused ones paused.</li>
+</ul>
+</li>
+<li><strong>Links handed out before</strong> by such people (shared files, a finished data export) work until they expire or are revoked.</li>
+<li><strong>Events recorded through a delegation and not delivered before the upgrade</strong> appear in the audit log as <code>support</code> access.</li>
+</ul>
+<h4 id="a-copy-on-a-placement-whose-database-is-gone"><a class="header" href="#a-copy-on-a-placement-whose-database-is-gone">A copy on a placement whose database is gone</a></h4>
+<p>A copy of a tenant on a placement whose database <strong>no longer exists</strong> needs no deleting. Make sure it is gone (not just unreachable: the copy would
+stay there unnoticed), back up, then forget the copy on the main database and upgrade again:</p>
+<pre><code class="language-sql">UPDATE kernel_tenant_moves SET error = NULL, keep_source = FALSE
+WHERE state IN ('done', 'aborted')
+  AND tenant_id = (SELECT id FROM kernel_tenants WHERE slug = '&lt;tenant&gt;')
+  AND (SELECT id FROM kernel_placements WHERE name = '&lt;placement&gt;') IN (from_placement_id, to_placement_id);
+</code></pre>
 <h2 id="a-customer-reports-lost-data"><a class="header" href="#a-customer-reports-lost-data">A customer reports lost data</a></h2>
 <ol>
 <li><strong>Change nothing yet.</strong> Note tenant, record, when it was last seen, who can act in the tenant.</li>
@@ -468,7 +524,7 @@ process. Find what was reached with the audit log
 <h2 id="after-the-incident"><a class="header" href="#after-the-incident">After the incident</a></h2>
 <p>Within a week: what happened and when, how it was found, what was done, the cost, what changes (an alert, a check, a
 step here). Fix this page where reality differed. A vulnerability in Autoxide goes through
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.1/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
 
                     </main>
 

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Mail: delivery, bounces, suppression and test mails - Autoxide documentation v0.9.1</title>
+        <title>Mail: delivery, bounces, suppression and test mails - Autoxide documentation v0.10.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-8f7a0475.js";
+            window.path_to_searchindex_js = "../../searchindex-b917b1fe.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-9d883031.js"></script>
+        <script src="../../toc-12c3a150.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -207,7 +207,7 @@ content. 10 per hour per tenant (<code>429 mail.test_throttled</code>). Not arri
 <code>mail.send</code> jobs (<code>GET /api/v1/kernel/jobs</code>), and the suppression list.</li>
 <li><strong>Sending limits per tenant:</strong> <code>AUTOXIDE_MAIL_TENANT_PER_MINUTE</code> / <code>_PER_HOUR</code> (<code>0</code> = off). Over the limit, mail
 waits (status <code>waiting</code>), is not dropped and not a failed attempt. Servers share the count (in the tenant’s
-database). Plan limits <code>mail.rate_per_minute</code> / <code>mail.rate_per_hour</code> override the server level (<code>0</code> holds all
+database). The tenant’s <a href="limits.html">limits</a> <code>mail.rate_per_minute</code> / <code>mail.rate_per_hour</code> override the server level (<code>0</code> holds all
 mail); tenant settings <code>mail.rate.per_minute</code> / <code>mail.rate.per_hour</code> can only lower it. Metric:
 <code>mail_rate_limited_total</code>.</li>
 <li><strong>Mail no longer wanted:</strong> a module can have its mail checked again right before it is sent (<code>Mail::recheck</code>), e.g. a
@@ -262,7 +262,7 @@ plain <code>smtp://user:password@…</code> and <code>?tls=opportunistic</code> 
 <code>List-Id</code> and <code>Auto-Submitted</code> are allowed. The core sends only security and transaction mail; <code>notifications</code> adds
 these headers to email of kinds people may turn off (<a href="../NOTIFICATIONS.html#turning-email-off-from-the-mail">NOTIFICATIONS.md</a>).</li>
 <li>Permissions: <code>mail.bounces.read</code> (list, stats), <code>mail.bounces.manage</code> (suppress, release, delete). MCP tools:
-<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.1/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
+<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
 </ul>
 <h2 id="example"><a class="header" href="#example">Example</a></h2>
 <!-- example: sign-in -->
@@ -312,7 +312,7 @@ these headers to email of kinds people may turn off (<a href="../NOTIFICATIONS.h
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../../docs/guides/identity-verification.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../../docs/guides/limits.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -326,7 +326,7 @@ these headers to email of kinds people may turn off (<a href="../NOTIFICATIONS.h
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../../docs/guides/identity-verification.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../../docs/guides/limits.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 

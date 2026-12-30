@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["REMEMBERED_DAYS"],"enum":["InboundCheck"],"struct":["InboundAnswer","InboundRequest","InboundWebhook","InboundWebhooks"],"trait":["InboundReceiver"]};

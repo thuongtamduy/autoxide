@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Organization units - Autoxide documentation v0.9.1</title>
+        <title>Organization units - Autoxide documentation v0.10.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-8f7a0475.js";
+            window.path_to_searchindex_js = "../searchindex-b917b1fe.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-9d883031.js"></script>
+        <script src="../toc-12c3a150.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -221,7 +221,7 @@ without the <code>address</code> module refuses an address (<code>422 organizati
 <code>409 organizations.invalid_transition</code>; the root never changes (<code>409 org_root_immutable</code>).</p>
 <ul>
 <li>A unit created by someone without <code>organizations.units.manage</code> at the parent starts <code>pending</code> (approval needed);
-otherwise <code>active</code>. <strong>Reject</strong> it with <code>{"status": "archived", "reason": "…"}</code>: its place in the plan’s limit is freed,
+otherwise <code>active</code>. <strong>Reject</strong> it with <code>{"status": "archived", "reason": "…"}</code>: its place in the limit is freed,
 and it can still be reactivated later.</li>
 <li>Only an <code>active</code> unit whose parents are all <code>active</code> can be written to: suspending or archiving a unit stops writes
 to its whole branch (<code>403 org_frozen</code>).</li>
@@ -250,7 +250,7 @@ the body). Send it back in <code>If-Match</code> on <code>PATCH</code>, <code>PU
 between answers <code>412 precondition_failed</code> instead of being overwritten or deleted. The version of a group changes with
 its members; the version of a setting is that of the value set on the unit itself, and a value only inherited has none.</p>
 <h2 id="limits"><a class="header" href="#limits">Limits</a></h2>
-<p>A plan can cap the number of units (<code>organizations.units</code>, every unit but the root, archived units not counted) and
+<p>Platform staff can cap the number of units (<a href="guides/limits.html">limits</a>: <code>organizations.units</code>, every unit but the root, archived units not counted) and
 the number per type (<code>organizations.units.&lt;type&gt;</code>). Creating, reactivating or retyping a unit over the cap answers
 <code>403 limit_exceeded</code>. Archiving frees a place.</p>
 <h2 id="for-module-authors"><a class="header" href="#for-module-authors">For module authors</a></h2>

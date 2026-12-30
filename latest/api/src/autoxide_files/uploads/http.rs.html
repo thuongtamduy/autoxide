@@ -356,7 +356,7 @@
 <a href=#356 id=356 data-nosnippet>356</a>    });
 <a href=#357 id=357 data-nosnippet>357</a>    <span class="kw">let </span>linked = http.service.linked_upload(<span class="kw-2">&amp;</span>tenant, id, number, raw).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#358 id=358 data-nosnippet>358</a>    <span class="comment">// Khách lấy từ token không qua chốt "khách chỉ đọc" của request: kiểm ở đây, sau chữ ký, trước khi ghi.
-<a href=#359 id=359 data-nosnippet>359</a>    </span>http.tenants.ensure_writable(<span class="kw-2">&amp;</span>tenant).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#359 id=359 data-nosnippet>359</a>    </span>http.tenants.ensure_writable(<span class="kw-2">&amp;</span>tenant)<span class="question-mark">?</span>;
 <a href=#360 id=360 data-nosnippet>360</a>    <span class="kw">let </span>part = http.service.receive_part(<span class="kw-2">&amp;</span>tenant, linked, number, content).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#361 id=361 data-nosnippet>361</a>    <span class="prelude-val">Ok</span>(Data { data: part.into() })
 <a href=#362 id=362 data-nosnippet>362</a>}

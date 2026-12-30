@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Audit log - Autoxide documentation v0.9.1</title>
+        <title>Audit log - Autoxide documentation v0.10.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-8f7a0475.js";
+            window.path_to_searchindex_js = "../searchindex-b917b1fe.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-9d883031.js"></script>
+        <script src="../toc-12c3a150.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -200,10 +200,10 @@ emits about its own changes, so a new module is audited without changing <code>a
 </div>
 <ul>
 <li>Filters (AND, same on list, export and tool): <code>actor_user_id</code>, <code>actor_kind</code> (<code>user</code>, <code>agent</code>, <code>service</code>, <code>support</code>,
-<code>app</code>, <code>scim</code>, <code>system</code>, <code>public</code>), <code>subject</code> (<code>auth.user:&lt;id&gt;</code>), <code>action</code> (event name), <code>module</code>, <code>from</code> (included)
-/ <code>to</code> (excluded). A nonsensical value answers <code>422 validation_failed</code> listing every problem, never an empty list.
-<code>include=actor</code> (tool <code>include_actor</code>) adds who made each change.</li>
-<li><code>details.access</code> tells how the actor came in, when not plainly: <code>kind</code> and <code>id</code> of a delegation, support grant, automation
+<code>app</code>, <code>system</code>, <code>public</code>; <code>scim</code> finds entries of 0.9 and earlier), <code>subject</code> (<code>auth.user:&lt;id&gt;</code>), <code>action</code> (event
+name), <code>module</code>, <code>from</code> (included) / <code>to</code> (excluded). A nonsensical value answers <code>422 validation_failed</code> listing
+every problem, never an empty list. <code>include=actor</code> (tool <code>include_actor</code>) adds who made each change.</li>
+<li><code>details.access</code> tells how the actor came in, when not plainly: <code>kind</code> and <code>id</code> of a support grant, automation
 run or OAuth grant, and <code>via: "mcp"</code> when the call went through the MCP endpoint. <code>actor_kind</code> tells the credential, so an
 agent using a person’s own session is <code>user</code> with <code>via: "mcp"</code>: to find everything agents did, take <code>actor_kind=agent</code> and
 the entries with that mark (no filter for it: read <code>details.access.via</code> of the list or the export).</li>
@@ -268,8 +268,7 @@ among failed events after 10 attempts.</p>
 <li>Fields an event declares <code>hashed</code> (emails of people without an account in invitations, verified phone numbers) are
 stored only as a keyed hash per tenant: <code>hmac:&lt;hex&gt;</code>, HMAC-SHA256 with a key derived from the server’s root key for
 that tenant. The same value gives the same hash within a tenant (entries can be matched), another value or tenant
-another hash; a new root key gives new hashes, and entries copied to another tenant by a split or merge keep the
-hash of the tenant they came from. Entries an older version wrote with a plain SHA-256 (<code>sha256:</code>) have their data
+another hash; a new root key gives new hashes. Entries an older version wrote with a plain SHA-256 (<code>sha256:</code>) have their data
 removed by the data upgrade <code>u0003_unkeyed_hashes</code>, which keeps the chain checkable (a signed proof per entry); as
 when an account is deleted, the entry keeps who did what, when and the request origin, but loses <code>access</code> (it lies in
 <code>details</code>). A

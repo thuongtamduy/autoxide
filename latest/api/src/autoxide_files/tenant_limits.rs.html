@@ -165,21 +165,20 @@
 <a href=#165 id=165 data-nosnippet>165</a>                <span class="string">"b"</span>,
 <a href=#166 id=166 data-nosnippet>166</a>                <span class="string">"B"</span>,
 <a href=#167 id=167 data-nosnippet>167</a>                autoxide_kernel::unstable::tenancy::TenantStatus::Active,
-<a href=#168 id=168 data-nosnippet>168</a>                autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
-<a href=#169 id=169 data-nosnippet>169</a>                database.clone(),
-<a href=#170 id=170 data-nosnippet>170</a>            );
-<a href=#171 id=171 data-nosnippet>171</a>            settings.set(a.id(), <span class="string">"files.allowed_types"</span>, <span class="string">"image/*"</span>);
-<a href=#172 id=172 data-nosnippet>172</a>            settings.set(a.id(), <span class="string">"files.max_bytes"</span>, <span class="string">"10"</span>);
-<a href=#173 id=173 data-nosnippet>173</a>            <span class="kw">let </span>ada = Principal::with_all_permissions(Uuid::now_v7());
-<a href=#174 id=174 data-nosnippet>174</a>
-<a href=#175 id=175 data-nosnippet>175</a>            <span class="kw">let </span>refused = files.start_upload(<span class="kw-2">&amp;</span>a, <span class="kw-2">&amp;</span>ada, zip(<span class="number">11</span>)).<span class="kw">await</span>.unwrap_err();
-<a href=#176 id=176 data-nosnippet>176</a>            <span class="kw">let </span>fields: Vec&lt;(<span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span>str)&gt; =
-<a href=#177 id=177 data-nosnippet>177</a>                refused.fields().iter().map(|e| (e.field.as_str(), e.code.as_str())).collect();
-<a href=#178 id=178 data-nosnippet>178</a>            <span class="macro">assert_eq!</span>(fields, [(<span class="string">"content_type"</span>, <span class="string">"not_allowed"</span>), (<span class="string">"size"</span>, <span class="string">"out_of_range"</span>)]);
-<a href=#179 id=179 data-nosnippet>179</a>            files.start_upload(<span class="kw-2">&amp;</span>b, <span class="kw-2">&amp;</span>ada, zip(<span class="number">11</span>)).<span class="kw">await</span>.unwrap();
-<a href=#180 id=180 data-nosnippet>180</a>        })
-<a href=#181 id=181 data-nosnippet>181</a>        .<span class="kw">await
-<a href=#182 id=182 data-nosnippet>182</a>        </span>.unwrap();
-<a href=#183 id=183 data-nosnippet>183</a>    }
-<a href=#184 id=184 data-nosnippet>184</a>}
+<a href=#168 id=168 data-nosnippet>168</a>                database.clone(),
+<a href=#169 id=169 data-nosnippet>169</a>            );
+<a href=#170 id=170 data-nosnippet>170</a>            settings.set(a.id(), <span class="string">"files.allowed_types"</span>, <span class="string">"image/*"</span>);
+<a href=#171 id=171 data-nosnippet>171</a>            settings.set(a.id(), <span class="string">"files.max_bytes"</span>, <span class="string">"10"</span>);
+<a href=#172 id=172 data-nosnippet>172</a>            <span class="kw">let </span>ada = Principal::with_all_permissions(Uuid::now_v7());
+<a href=#173 id=173 data-nosnippet>173</a>
+<a href=#174 id=174 data-nosnippet>174</a>            <span class="kw">let </span>refused = files.start_upload(<span class="kw-2">&amp;</span>a, <span class="kw-2">&amp;</span>ada, zip(<span class="number">11</span>)).<span class="kw">await</span>.unwrap_err();
+<a href=#175 id=175 data-nosnippet>175</a>            <span class="kw">let </span>fields: Vec&lt;(<span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span>str)&gt; =
+<a href=#176 id=176 data-nosnippet>176</a>                refused.fields().iter().map(|e| (e.field.as_str(), e.code.as_str())).collect();
+<a href=#177 id=177 data-nosnippet>177</a>            <span class="macro">assert_eq!</span>(fields, [(<span class="string">"content_type"</span>, <span class="string">"not_allowed"</span>), (<span class="string">"size"</span>, <span class="string">"out_of_range"</span>)]);
+<a href=#178 id=178 data-nosnippet>178</a>            files.start_upload(<span class="kw-2">&amp;</span>b, <span class="kw-2">&amp;</span>ada, zip(<span class="number">11</span>)).<span class="kw">await</span>.unwrap();
+<a href=#179 id=179 data-nosnippet>179</a>        })
+<a href=#180 id=180 data-nosnippet>180</a>        .<span class="kw">await
+<a href=#181 id=181 data-nosnippet>181</a>        </span>.unwrap();
+<a href=#182 id=182 data-nosnippet>182</a>    }
+<a href=#183 id=183 data-nosnippet>183</a>}
 </code></pre></div></section></main></body></html>

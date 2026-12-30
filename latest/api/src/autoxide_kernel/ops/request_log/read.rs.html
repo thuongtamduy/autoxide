@@ -25,7 +25,7 @@
 <a href=#25 id=25 data-nosnippet>25</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>LoggedRequest {
 <a href=#26 id=26 data-nosnippet>26</a>    <span class="kw">pub </span>id: Uuid,
 <a href=#27 id=27 data-nosnippet>27</a>    <span class="kw">pub </span>at: Timestamp,
-<a href=#28 id=28 data-nosnippet>28</a>    <span class="doccomment">/// `user`, `agent`, `service`, `system`, `support`, `app` or `scim`.
+<a href=#28 id=28 data-nosnippet>28</a>    <span class="doccomment">/// `user`, `agent`, `service`, `system`, `support` or `app`.
 <a href=#29 id=29 data-nosnippet>29</a>    </span><span class="attr">#[schema(example = <span class="string">"agent"</span>)]
 <a href=#30 id=30 data-nosnippet>30</a>    </span><span class="kw">pub </span>actor_kind: String,
 <a href=#31 id=31 data-nosnippet>31</a>    <span class="kw">pub </span>user_id: <span class="prelude-ty">Option</span>&lt;Uuid&gt;,
@@ -50,11 +50,11 @@
 <a href=#50 id=50 data-nosnippet>50</a>    </span><span class="kw">pub </span>request_id: <span class="prelude-ty">Option</span>&lt;String&gt;,
 <a href=#51 id=51 data-nosnippet>51</a>    <span class="doccomment">/// OpenTelemetry trace id, when traces are exported.
 <a href=#52 id=52 data-nosnippet>52</a>    </span><span class="kw">pub </span>trace_id: <span class="prelude-ty">Option</span>&lt;String&gt;,
-<a href=#53 id=53 data-nosnippet>53</a>    <span class="doccomment">/// How the caller entered the tenant: `direct`, `delegation` (acting for another user) or `support` (platform
+<a href=#53 id=53 data-nosnippet>53</a>    <span class="doccomment">/// How the caller entered the tenant: `direct` or `support` (platform
 <a href=#54 id=54 data-nosnippet>54</a>    /// staff under a support grant). An OAuth client is `direct`; its grant is in `api_key_id`.
 <a href=#55 id=55 data-nosnippet>55</a>    </span><span class="attr">#[schema(example = <span class="string">"support"</span>)]
 <a href=#56 id=56 data-nosnippet>56</a>    </span><span class="kw">pub </span>access: String,
-<a href=#57 id=57 data-nosnippet>57</a>    <span class="doccomment">/// The delegation or support grant the caller entered through; filter by it to see every call made under
+<a href=#57 id=57 data-nosnippet>57</a>    <span class="doccomment">/// The support grant the caller entered through; filter by it to see every call made under
 <a href=#58 id=58 data-nosnippet>58</a>    /// one grant.
 <a href=#59 id=59 data-nosnippet>59</a>    </span><span class="kw">pub </span>access_id: <span class="prelude-ty">Option</span>&lt;Uuid&gt;,
 <a href=#60 id=60 data-nosnippet>60</a>    <span class="doccomment">/// The "view as" session the call was made in (`user_id` is then the person viewing); filter by it to see
@@ -95,7 +95,7 @@
 <a href=#95 id=95 data-nosnippet>95</a>    </span><span class="kw">pub </span>actor_kind: <span class="prelude-ty">Option</span>&lt;String&gt;,
 <a href=#96 id=96 data-nosnippet>96</a>    <span class="doccomment">/// Only calls made with this API key.
 <a href=#97 id=97 data-nosnippet>97</a>    </span><span class="kw">pub </span>api_key_id: <span class="prelude-ty">Option</span>&lt;Uuid&gt;,
-<a href=#98 id=98 data-nosnippet>98</a>    <span class="doccomment">/// Only calls made under this delegation or support grant.
+<a href=#98 id=98 data-nosnippet>98</a>    <span class="doccomment">/// Only calls made under this support grant.
 <a href=#99 id=99 data-nosnippet>99</a>    </span><span class="kw">pub </span>access_id: <span class="prelude-ty">Option</span>&lt;Uuid&gt;,
 <a href=#100 id=100 data-nosnippet>100</a>    <span class="doccomment">/// Only calls made in this "view as" session.
 <a href=#101 id=101 data-nosnippet>101</a>    </span><span class="kw">pub </span>view_session_id: <span class="prelude-ty">Option</span>&lt;Uuid&gt;,
@@ -131,7 +131,7 @@
 <a href=#131 id=131 data-nosnippet>131</a>            <span class="prelude-val">None </span>=&gt; problems.push(FieldError::new(
 <a href=#132 id=132 data-nosnippet>132</a>                <span class="string">"actor_kind"</span>,
 <a href=#133 id=133 data-nosnippet>133</a>                <span class="string">"invalid"</span>,
-<a href=#134 id=134 data-nosnippet>134</a>                <span class="string">"must be `user`, `agent`, `service`, `system`, `support`, `app` or `scim`, comma-separated"</span>,
+<a href=#134 id=134 data-nosnippet>134</a>                <span class="string">"must be `user`, `agent`, `service`, `system`, `support` or `app`, comma-separated"</span>,
 <a href=#135 id=135 data-nosnippet>135</a>            )),
 <a href=#136 id=136 data-nosnippet>136</a>        }
 <a href=#137 id=137 data-nosnippet>137</a>    }
@@ -192,7 +192,7 @@
 <a href=#192 id=192 data-nosnippet>192</a>///
 <a href=#193 id=193 data-nosnippet>193</a>/// Requires `kernel.devtools.read`. Signed-in REST calls and MCP tool calls (path `mcp:&lt;tool&gt;`),
 <a href=#194 id=194 data-nosnippet>194</a>/// newest first, kept `AUTOXIDE_REQUEST_LOG_DAYS` days (14 by default). `access_id` lists every
-<a href=#195 id=195 data-nosnippet>195</a>/// call made under one support grant or delegation, `view_session_id` every call of one "view as"
+<a href=#195 id=195 data-nosnippet>195</a>/// call made under one support grant, `view_session_id` every call of one "view as"
 <a href=#196 id=196 data-nosnippet>196</a>/// session. Paths are route templates without real ids; bodies, tokens and query strings are
 <a href=#197 id=197 data-nosnippet>197</a>/// never logged. Calls are written a moment after they finish.
 <a href=#198 id=198 data-nosnippet>198</a></span><span class="attr">#[utoipa::path(
@@ -235,7 +235,7 @@
 <a href=#235 id=235 data-nosnippet>235</a>    </span>actor_kind: <span class="prelude-ty">Option</span>&lt;String&gt;,
 <a href=#236 id=236 data-nosnippet>236</a>    <span class="doccomment">/// Only calls made with this API key.
 <a href=#237 id=237 data-nosnippet>237</a>    </span>api_key_id: <span class="prelude-ty">Option</span>&lt;Uuid&gt;,
-<a href=#238 id=238 data-nosnippet>238</a>    <span class="doccomment">/// Only calls made under this delegation or support grant.
+<a href=#238 id=238 data-nosnippet>238</a>    <span class="doccomment">/// Only calls made under this support grant.
 <a href=#239 id=239 data-nosnippet>239</a>    </span>access_id: <span class="prelude-ty">Option</span>&lt;Uuid&gt;,
 <a href=#240 id=240 data-nosnippet>240</a>    <span class="doccomment">/// Only calls made in this "view as" session.
 <a href=#241 id=241 data-nosnippet>241</a>    </span>view_session_id: <span class="prelude-ty">Option</span>&lt;Uuid&gt;,
@@ -263,7 +263,7 @@
 <a href=#263 id=263 data-nosnippet>263</a>            <span class="string">"request_log"</span>,
 <a href=#264 id=264 data-nosnippet>264</a>            <span class="string">"List the recent API and MCP calls made in this tenant (who, which route or tool, \
 <a href=#265 id=265 data-nosnippet>265</a>             status, error code), newest first. Filter by `actor_kind` (e.g. `agent`), \
-<a href=#266 id=266 data-nosnippet>266</a>             `api_key_id`, `access_id` (a support grant or delegation), `view_session_id` (a \
+<a href=#266 id=266 data-nosnippet>266</a>             `api_key_id`, `access_id` (a support grant), `view_session_id` (a \
 <a href=#267 id=267 data-nosnippet>267</a>             \"view as\" session), exact `path` (e.g. `mcp:notes.create_note`), `status` or \
 <a href=#268 id=268 data-nosnippet>268</a>             `status_class` (e.g. `5xx`)."</span>,
 <a href=#269 id=269 data-nosnippet>269</a>            |tenant: TenantContext, principal: Principal, input: RequestLogInput| <span class="kw">async move </span>{

@@ -228,51 +228,49 @@
 <a href=#228 id=228 data-nosnippet>228</a>///
 <a href=#229 id=229 data-nosnippet>229</a>/// - **Same rule as the permission check.** For a permission some enabled module declares, an account is listed if
 <a href=#230 id=230 data-nosnippet>230</a>///   and only if the check described by the [`HolderQuery`] passes for it when it acts on its own outside a request
-<a href=#231 id=231 data-nosnippet>231</a>///   (whether the permission is scoped is read from the declaration, not from the value passed): deny wins, the
-<a href=#232 id=232 data-nosnippet>232</a>///   tenant's guardrail
-<a href=#233 id=233 data-nosnippet>233</a>///   applies, a role requiring two-step sign-in counts only once the account has turned it on, an eligible role
-<a href=#234 id=234 data-nosnippet>234</a>///   only while an activation runs.
-<a href=#235 id=235 data-nosnippet>235</a>/// - **Conditions only known at call time count as met**: the IP range and time window of a membership, and
-<a href=#236 id=236 data-nosnippet>236</a>///   re-authentication (step-up). Whoever acts on the answer for a person (sends, assigns) checks again then.
-<a href=#237 id=237 data-nosnippet>237</a>/// - **Only accounts of `tenant`**: never people who enter it through a delegation from a parent tenant or a
-<a href=#238 id=238 data-nosnippet>238</a>///   platform support grant (they have no account here), never end users (no permissions), never locked or
-<a href=#239 id=239 data-nosnippet>239</a>///   deleted accounts. A tenant that is not serving (suspended, maintenance) is an error, as for a request.
-<a href=#240 id=240 data-nosnippet>240</a>/// - A unit that is not a unit of `tenant` is 404 `org_not_found`. A permission no enabled module declares is
-<a href=#241 id=241 data-nosnippet>241</a>///   held by nobody (no route or tool of the program checks it).
-<a href=#242 id=242 data-nosnippet>242</a>/// - [`members`](Self::members) follows [`MemberQuery`], with the same account rules (only accounts of `tenant`,
-<a href=#243 id=243 data-nosnippet>243</a>///   never end users, locked or deleted accounts; a tenant that is not serving is an error).
-<a href=#244 id=244 data-nosnippet>244</a>/// - [`reach`](Self::reach) answers for many units at once exactly what `holders` / `members` answer for each: same
-<a href=#245 id=245 data-nosnippet>245</a>///   account rules, same errors (one unit that is not a unit of `tenant` fails the call). The number of statements per
-<a href=#246 id=246 data-nosnippet>246</a>///   page is fixed: it grows neither with the units nor with the people.
-<a href=#247 id=247 data-nosnippet>247</a>/// - Pages are keyset pages ordered by user id (`limit`, `cursor`, `order`, optional `total`), read from the
-<a href=#248 id=248 data-nosnippet>248</a>///   latest committed state (someone who just lost the permission is not listed).
-<a href=#249 id=249 data-nosnippet>249</a></span><span class="comment">//
-<a href=#250 id=250 data-nosnippet>250</a>// `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`.
-<a href=#251 id=251 data-nosnippet>251</a></span><span class="attr">#[async_trait::async_trait]
-<a href=#252 id=252 data-nosnippet>252</a></span><span class="kw">pub trait </span>PermissionHolders: Send + Sync {
-<a href=#253 id=253 data-nosnippet>253</a>    <span class="doccomment">/// One page of the accounts of `tenant` that hold `query.permission` at `query.unit`.
-<a href=#254 id=254 data-nosnippet>254</a>    </span><span class="kw">async fn </span>holders(
-<a href=#255 id=255 data-nosnippet>255</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#256 id=256 data-nosnippet>256</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#257 id=257 data-nosnippet>257</a>        query: <span class="kw-2">&amp;</span>HolderQuery,
-<a href=#258 id=258 data-nosnippet>258</a>        page: <span class="kw-2">&amp;</span>PageRequest,
-<a href=#259 id=259 data-nosnippet>259</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Page&lt;Holder&gt;, Error&gt;;
-<a href=#260 id=260 data-nosnippet>260</a>
-<a href=#261 id=261 data-nosnippet>261</a>    <span class="doccomment">/// One page of the accounts of `tenant` that are members of `query.unit` (see [`MemberQuery`]).
-<a href=#262 id=262 data-nosnippet>262</a>    </span><span class="kw">async fn </span>members(
-<a href=#263 id=263 data-nosnippet>263</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#264 id=264 data-nosnippet>264</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#265 id=265 data-nosnippet>265</a>        query: <span class="kw-2">&amp;</span>MemberQuery,
-<a href=#266 id=266 data-nosnippet>266</a>        page: <span class="kw-2">&amp;</span>PageRequest,
-<a href=#267 id=267 data-nosnippet>267</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Page&lt;Holder&gt;, Error&gt;;
-<a href=#268 id=268 data-nosnippet>268</a>
-<a href=#269 id=269 data-nosnippet>269</a>    <span class="doccomment">/// One page of the people of `tenant` that reach at least one of `query.units`, each once, with the units they
-<a href=#270 id=270 data-nosnippet>270</a>    /// reach (see [`ReachQuery`]). No units: nobody.
-<a href=#271 id=271 data-nosnippet>271</a>    </span><span class="kw">async fn </span>reach(
-<a href=#272 id=272 data-nosnippet>272</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#273 id=273 data-nosnippet>273</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#274 id=274 data-nosnippet>274</a>        query: <span class="kw-2">&amp;</span>ReachQuery,
-<a href=#275 id=275 data-nosnippet>275</a>        page: <span class="kw-2">&amp;</span>PageRequest,
-<a href=#276 id=276 data-nosnippet>276</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Page&lt;Reach&gt;, Error&gt;;
-<a href=#277 id=277 data-nosnippet>277</a>}
+<a href=#231 id=231 data-nosnippet>231</a>///   (whether the permission is scoped is read from the declaration, not from the value passed): deny wins, a role requiring two-step sign-in counts only once the account has turned it on, an eligible role
+<a href=#232 id=232 data-nosnippet>232</a>///   only while an activation runs.
+<a href=#233 id=233 data-nosnippet>233</a>/// - **Conditions only known at call time count as met**: the IP range and time window of a membership, and
+<a href=#234 id=234 data-nosnippet>234</a>///   re-authentication (step-up). Whoever acts on the answer for a person (sends, assigns) checks again then.
+<a href=#235 id=235 data-nosnippet>235</a>/// - **Only accounts of `tenant`**: never people who enter it through a
+<a href=#236 id=236 data-nosnippet>236</a>///   platform support grant (they have no account here), never end users (no permissions), never locked or
+<a href=#237 id=237 data-nosnippet>237</a>///   deleted accounts. A tenant that is not serving (suspended, maintenance) is an error, as for a request.
+<a href=#238 id=238 data-nosnippet>238</a>/// - A unit that is not a unit of `tenant` is 404 `org_not_found`. A permission no enabled module declares is
+<a href=#239 id=239 data-nosnippet>239</a>///   held by nobody (no route or tool of the program checks it).
+<a href=#240 id=240 data-nosnippet>240</a>/// - [`members`](Self::members) follows [`MemberQuery`], with the same account rules (only accounts of `tenant`,
+<a href=#241 id=241 data-nosnippet>241</a>///   never end users, locked or deleted accounts; a tenant that is not serving is an error).
+<a href=#242 id=242 data-nosnippet>242</a>/// - [`reach`](Self::reach) answers for many units at once exactly what `holders` / `members` answer for each: same
+<a href=#243 id=243 data-nosnippet>243</a>///   account rules, same errors (one unit that is not a unit of `tenant` fails the call). The number of statements per
+<a href=#244 id=244 data-nosnippet>244</a>///   page is fixed: it grows neither with the units nor with the people.
+<a href=#245 id=245 data-nosnippet>245</a>/// - Pages are keyset pages ordered by user id (`limit`, `cursor`, `order`, optional `total`), read from the
+<a href=#246 id=246 data-nosnippet>246</a>///   latest committed state (someone who just lost the permission is not listed).
+<a href=#247 id=247 data-nosnippet>247</a></span><span class="comment">//
+<a href=#248 id=248 data-nosnippet>248</a>// `#[async_trait]`: Rust chưa cho gọi hàm `async` của trait qua `dyn Trait`.
+<a href=#249 id=249 data-nosnippet>249</a></span><span class="attr">#[async_trait::async_trait]
+<a href=#250 id=250 data-nosnippet>250</a></span><span class="kw">pub trait </span>PermissionHolders: Send + Sync {
+<a href=#251 id=251 data-nosnippet>251</a>    <span class="doccomment">/// One page of the accounts of `tenant` that hold `query.permission` at `query.unit`.
+<a href=#252 id=252 data-nosnippet>252</a>    </span><span class="kw">async fn </span>holders(
+<a href=#253 id=253 data-nosnippet>253</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#254 id=254 data-nosnippet>254</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#255 id=255 data-nosnippet>255</a>        query: <span class="kw-2">&amp;</span>HolderQuery,
+<a href=#256 id=256 data-nosnippet>256</a>        page: <span class="kw-2">&amp;</span>PageRequest,
+<a href=#257 id=257 data-nosnippet>257</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Page&lt;Holder&gt;, Error&gt;;
+<a href=#258 id=258 data-nosnippet>258</a>
+<a href=#259 id=259 data-nosnippet>259</a>    <span class="doccomment">/// One page of the accounts of `tenant` that are members of `query.unit` (see [`MemberQuery`]).
+<a href=#260 id=260 data-nosnippet>260</a>    </span><span class="kw">async fn </span>members(
+<a href=#261 id=261 data-nosnippet>261</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#262 id=262 data-nosnippet>262</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#263 id=263 data-nosnippet>263</a>        query: <span class="kw-2">&amp;</span>MemberQuery,
+<a href=#264 id=264 data-nosnippet>264</a>        page: <span class="kw-2">&amp;</span>PageRequest,
+<a href=#265 id=265 data-nosnippet>265</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Page&lt;Holder&gt;, Error&gt;;
+<a href=#266 id=266 data-nosnippet>266</a>
+<a href=#267 id=267 data-nosnippet>267</a>    <span class="doccomment">/// One page of the people of `tenant` that reach at least one of `query.units`, each once, with the units they
+<a href=#268 id=268 data-nosnippet>268</a>    /// reach (see [`ReachQuery`]). No units: nobody.
+<a href=#269 id=269 data-nosnippet>269</a>    </span><span class="kw">async fn </span>reach(
+<a href=#270 id=270 data-nosnippet>270</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#271 id=271 data-nosnippet>271</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#272 id=272 data-nosnippet>272</a>        query: <span class="kw-2">&amp;</span>ReachQuery,
+<a href=#273 id=273 data-nosnippet>273</a>        page: <span class="kw-2">&amp;</span>PageRequest,
+<a href=#274 id=274 data-nosnippet>274</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Page&lt;Reach&gt;, Error&gt;;
+<a href=#275 id=275 data-nosnippet>275</a>}
 </code></pre></div></section></main></body></html>

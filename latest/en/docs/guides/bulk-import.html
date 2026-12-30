@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Bulk import: CSV and Excel files - Autoxide documentation v0.9.1</title>
+        <title>Bulk import: CSV and Excel files - Autoxide documentation v0.10.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-8f7a0475.js";
+            window.path_to_searchindex_js = "../../searchindex-b917b1fe.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-9d883031.js"></script>
+        <script src="../../toc-12c3a150.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -195,7 +195,7 @@ refused). Answers <code>201</code>, <code>queued</code>; a job then reads the fi
 read; some may have failed), <code>failed</code> (unreadable file, missing required column, too many rows, the starter may
 no longer import; reason in <code>error</code>), <code>cancelled</code>. The file is deleted when the import ends.</li>
 <li><strong>Checks per row:</strong> the column types, then the module’s own endpoint checks (your permission at the row’s unit,
-unique values, plan limits). Valid rows are written in batches of 200, one short transaction each, and the person
+unique values, the tenant’s limits). Valid rows are written in batches of 200, one short transaction each, and the person
 who started the import is checked again before each batch.</li>
 <li><strong><code>dry_run=true</code>:</strong> check and report errors, write nothing.</li>
 <li><strong>Crash-safe:</strong> a stopped server resumes after the last saved batch; no row is written twice. A batch refused for
@@ -226,7 +226,7 @@ the <code>error</code> of a failed import) is in the language of the reader’s 
 <li><strong>Visibility:</strong> your own imports; all of the tenant’s with <code>kernel.imports.manage</code>.</li>
 <li><strong>The starter is checked again</strong> before each batch: a revoked API key or OAuth grant (<code>credential_revoked</code>), an
 account deleted or locked (<code>actor_revoked</code>), or a lost importer permission (<code>permission_revoked</code>) stops the run
-before the next batch; written rows stay. Callers who entered from another tenant (delegation, support, platform staff) cannot start one
+before the next batch; written rows stay. Platform staff who entered the tenant (support access) cannot start one
 (<code>403 actor_revoked</code>).</li>
 <li><strong>Cancel:</strong> <code>POST …/imports/{id}/cancel</code> stops before the next batch; written rows stay. An ended import answers
 <code>409 import_not_cancellable</code>.</li>

@@ -5,9 +5,9 @@
 <a href=#5 id=5 data-nosnippet>5</a>//!
 <a href=#6 id=6 data-nosnippet>6</a>//! The only source is the module's OpenAPI document (like the permission layer): every `Query&lt;T&gt;` of a handler is
 <a href=#7 id=7 data-nosnippet>7</a>//! described there (`params(…)` / `IntoParams`), so the check holds for every endpoint without a line in the
-<a href=#8 id=8 data-nosnippet>8</a>//! handler, also for a GraphQL field (it runs the REST route in process) and a command of a sync batch.
+<a href=#8 id=8 data-nosnippet>8</a>//! handler, also for a command of a sync batch (it runs the REST route in process).
 <a href=#9 id=9 data-nosnippet>9</a>//!
-<a href=#10 id=10 data-nosnippet>10</a>//! Exception, on purpose: public operations (no `x-permissions`: OAuth, SCIM, inbound webhooks, provider
+<a href=#10 id=10 data-nosnippet>10</a>//! Exception, on purpose: public operations (no `x-permissions`: OAuth, inbound webhooks, provider
 <a href=#11 id=11 data-nosnippet>11</a>//! callbacks, public forms) are not checked. They follow other standards or receive calls from systems we do not
 <a href=#12 id=12 data-nosnippet>12</a>//! write, which add their own parameters (RFC 6749 §3.1: the authorization server MUST ignore unrecognized request
 <a href=#13 id=13 data-nosnippet>13</a>//! parameters); refusing those would break the integration, not help a caller.

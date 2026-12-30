@@ -147,8 +147,8 @@
 <a href=#147 id=147 data-nosnippet>147</a>        <span class="prelude-val">Ok</span>(client)
 <a href=#148 id=148 data-nosnippet>148</a>    }
 <a href=#149 id=149 data-nosnippet>149</a>
-<a href=#150 id=150 data-nosnippet>150</a>    <span class="doccomment">/// Sends `name: value` with every later request — e.g. `Autoxide-Tenant: &lt;sandbox id&gt;` to act inside a
-<a href=#151 id=151 data-nosnippet>151</a>    /// sandbox the token may enter.
+<a href=#150 id=150 data-nosnippet>150</a>    <span class="doccomment">/// Sends `name: value` with every later request — e.g. `Autoxide-Tenant: &lt;tenant id&gt;` to act inside a
+<a href=#151 id=151 data-nosnippet>151</a>    /// tenant the token may enter.
 <a href=#152 id=152 data-nosnippet>152</a>    </span><span class="attr">#[must_use]
 <a href=#153 id=153 data-nosnippet>153</a>    </span><span class="kw">pub fn </span>with_header(<span class="kw-2">mut </span><span class="self">self</span>, name: <span class="kw-2">&amp;</span>str, value: <span class="kw-2">&amp;</span>str) -&gt; <span class="self">Self </span>{
 <a href=#154 id=154 data-nosnippet>154</a>        <span class="self">self</span>.headers.push((name.to_owned(), value.to_owned()));

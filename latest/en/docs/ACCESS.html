@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Access control - Autoxide documentation v0.9.1</title>
+        <title>Access control - Autoxide documentation v0.10.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-8f7a0475.js";
+            window.path_to_searchindex_js = "../searchindex-b917b1fe.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-9d883031.js"></script>
+        <script src="../toc-12c3a150.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -193,7 +193,7 @@ endpoint of that unit (the person an endpoint answers to is not its owner in thi
 <li>The access token carries identity only: roles, denies, conditions and key limits load per request, so changes apply
 to the next request.</li>
 <li>Every endpoint declares <code>x-permissions</code> or <code>x-public</code> in OpenAPI; a gate test checks it (no token → 401, no
-permission → 403). REST, MCP and GraphQL run the <strong>same service code</strong> with the same <code>Principal</code>: an agent can never
+permission → 403). REST and MCP run the <strong>same service code</strong> with the same <code>Principal</code>: an agent can never
 do what the same permission cannot do over REST.</li>
 </ul>
 <h3 id="how-a-request-is-decided"><a class="header" href="#how-a-request-is-decided">How a request is decided</a></h3>
@@ -203,15 +203,13 @@ do what the same permission cannot do over REST.</li>
 and of an <em>eligible</em> role not activated. The built-in <code>admin</code> role requires MFA by default; the tenant setting
 <code>auth.require_mfa</code> = <code>true</code> treats every role of a staff account as <code>requires_mfa</code> (end users and service accounts
 excepted).</li>
-<li>Subtract role <strong>denies</strong> (beat every allow, <code>admin</code> included). Entering another tenant (delegation, support grant),
-a person keeps the denies of every role they hold at home.</li>
+<li>Subtract role <strong>denies</strong> (beat every allow, <code>admin</code> included). Platform staff who enter a tenant (support grant)
+keep the denies of every role they hold in the platform tenant.</li>
 <li>API key: intersect with the key’s permissions; apply its unit fence, record fence and IP list.</li>
-<li>Subtract what is outside the parent tenants’ <strong>guardrail</strong>.</li>
 </ol>
-<p>Results: missing → 403 <code>permission_denied</code> with <code>reason</code> <code>missing</code> / <code>denied_by_role</code> / <code>outside_guardrail</code> /
-<code>read_only</code> / <code>outside_grant_scope</code>; held back only by <code>requires_mfa</code> → 403 <code>mfa_enrollment_required</code> (not for
-delegation into a child tenant); record or unit outside scope → 403 <code>org_out_of_scope</code> (a module may answer 404 to
-hide existence, as <code>notes</code> does). A <code>POST</code> to an endpoint with permissions needs <code>Idempotency-Key</code> (400
+<p>Results: missing → 403 <code>permission_denied</code> with <code>reason</code> <code>missing</code> / <code>denied_by_role</code> / <code>read_only</code> /
+<code>outside_grant_scope</code>; held back only by <code>requires_mfa</code> → 403 <code>mfa_enrollment_required</code>; record or unit outside scope →
+403 <code>org_out_of_scope</code> (a module may answer 404 to hide existence, as <code>notes</code> does). A <code>POST</code> to an endpoint with permissions needs <code>Idempotency-Key</code> (400
 <code>idempotency_key_required</code>).</p>
 <h2 id="2-for-operators"><a class="header" href="#2-for-operators">2. For operators</a></h2>
 <h3 id="roles-and-memberships"><a class="header" href="#roles-and-memberships">Roles and memberships</a></h3>
@@ -222,34 +220,17 @@ hide existence, as <code>notes</code> does). A <code>POST</code> to an endpoint 
 <li>A role has <code>permissions</code>, <code>grants</code> (permission + scope) and <code>denies</code>, each permission in one of them. Name:
 lowercase letters, digits, <code>_</code>, <code>-</code>, starting with a letter.</li>
 <li>You give only roles whose permissions you hold at least as widely (403 <code>auth.role_beyond_you</code>); acting on an account
-(lock, reset MFA, revoke keys) needs covering all its permissions (403 <code>auth.target_has_more_permissions</code>); removing
+(lock, reset MFA, revoke keys) needs covering all its permissions, and with a key bound to a unit (<code>org_id</code>) an account that has
+a role and holds all its roles in that unit or below it (403 <code>auth.target_has_more_permissions</code>); removing
 a deny needs that permission at <code>tenant</code>; moving a unit must not widen the mover’s access there or below (403
 <code>organizations.move_widens_access</code>).</li>
 </ul>
 <p><strong>Conditions</strong> on a membership: <code>allowed_ips</code> (IPs / CIDRs, ≤ 50) and <code>hours</code> (<code>days</code> 1–7, <code>from</code>, <code>to</code>, IANA
 <code>time_zone</code>). All must hold on each request (sessions, the owner’s API keys, OAuth); a failure just drops that
 membership’s grants (<code>reason: missing</code>); an unknown client IP fails. An automation rule running as the user checks
-<code>hours</code> at run time, not <code>allowed_ips</code>. Checks <em>about</em> a user (an inviter, a SCIM token owner) count conditions as
+<code>hours</code> at run time, not <code>allowed_ips</code>. Checks <em>about</em> a user (an inviter) count conditions as
 met. Platform staff on a support grant must meet their own platform memberships’ conditions. A user with conditional
 memberships cannot give themselves roles or change their conditions (403 <code>auth.own_conditions</code>).</p>
-<h3 id="guardrails-parent-tenant-limits-like-an-aws-scp"><a class="header" href="#guardrails-parent-tenant-limits-like-an-aws-scp">Guardrails (parent tenant limits, like an AWS SCP)</a></h3>
-<p>A parent with <code>auth.guardrails.manage</code> sets a child’s <code>max_permissions</code>: <code>PUT</code> / <code>DELETE /api/v1/auth/guardrails/{tenant_id}</code>, <code>GET /guardrails</code>, <code>GET /guardrails/applied</code> (what applies to you). The
-effective guardrail is the intersection along the path from the root; nothing outside it can be used in the child,
-<code>admin</code> included (<code>reason: outside_guardrail</code>). Applies to sessions, API keys, OAuth clients, delegation, support
-access, a view-as viewer, background jobs and automations, and to whatever acts with a person’s current permissions: a
-SCIM token (its creator), an invitation being accepted (its inviter), a sign-in provider linking accounts (its
-configurer) — re-checked on each use (a change applies from the next request; other servers see it within 30 s). When
-checking whether someone may give a role, delegate it, edit it, or act on another account (disable, delete, set a
-first password, change email, take a role away…), a permission the guardrail cuts from them counts as theirs only if
-their own lasting roles (eligible roles left out) hold it that widely: a real administrator of a guardrailed tenant
-still manages other administrators, but a role that holds everything inside a narrow guardrail is not an
-administrator, and nobody gives a permission they do not hold to have it wake up when the guardrail is lifted. Callers
-with an API key, an OAuth client, a view-as session, conditional memberships (IP ranges, hours), or who entered
-through a delegation or support access, get no such allowance. Single-tenant installs have none. Granting a delegation
-needs the right to give its role (403 <code>auth.role_beyond_you</code>); delegating <code>admin</code> needs all permissions (it also
-covers permissions added later). The platform tenant never delegates (422, field code
-<code>auth.delegation_from_platform</code>): its staff enter through §3. A child tenant may revoke a delegation it received with
-the same <code>DELETE /api/v1/auth/delegations/{id}</code> (<code>auth.delegations.manage</code> in the child); events go to both tenants.</p>
 <h3 id="api-keys-and-scope"><a class="header" href="#api-keys-and-scope">API keys and scope</a></h3>
 <p>Create / use / revoke / rate limits: <a href="guides/api-keys.html"><code>guides/api-keys.md</code></a>.</p>
 <ul>
@@ -265,10 +246,13 @@ sees only those records.</li>
 <li>Setting <code>auth.api_keys.require_approval</code>: new keys stay <code>pending</code> (401 <code>auth.api_key_pending</code>) until a person with
 <code>auth.api_keys.approve</code> calls <code>POST /all-api-keys/{id}/approve</code>; a key cannot approve.</li>
 <li><code>kind</code> <code>human</code> (default) / <code>service</code> / <code>agent</code>. An <code>x-approval: agent</code> endpoint answers an agent key 202 with an
-approval request (<a href="guides/mcp.html#commands-that-wait-for-a-person">flow</a>). One approval = one run, valid 24 hours,
-that credential only (409 <code>kernel.approval_invalid</code>), never reaching further than the agent did when it asked, and,
+approval request (<a href="guides/mcp.html#commands-that-wait-for-a-person">flow</a>). One approval = one run, valid until 24 hours after the request,
+that credential only (409 <code>kernel.approval_invalid</code>), never reaching further than the agent did when it asked or than
+the approver does, both as they decided and now (403 <code>kernel.approval_too_narrow</code>: the approval is used up, ask again;
+what the agent itself lacks keeps its own error), and,
 where the endpoint takes <code>If-Match</code>, for that version of the record, or for “no record yet” with <code>If-None-Match: *</code>
-where it takes that (412 <code>kernel.approval_outdated</code>). MCP
+where it takes that (412 <code>kernel.approval_outdated</code>). The approver must still be able to approve when the agent
+resends (409 <code>kernel.approval_approver_revoked</code>, the approval expires). MCP
 tools marked so answer 403 <code>approval_required</code>: call REST.</li>
 </ul>
 <h3 id="ai-agents-and-mcp"><a class="header" href="#ai-agents-and-mcp">AI agents and MCP</a></h3>
@@ -287,28 +271,28 @@ never asked); settings <code>auth.step_up</code>, <code>auth.step_up_permissions
 connections, <code>kernel.public_url</code>, <code>auth.link.*</code>, <code>auth.passkey_rp_id</code>; another user’s first password
 (<code>PUT /users/{id}/password</code>), turning off their MFA (<code>DELETE /users/{id}/mfa</code>), deleting their account
 (<code>DELETE /users/{id}</code>, <code>DELETE /end-users/{id}</code>), enabling a disabled account (<code>PATCH /users/{id}</code>, <code>PATCH /end-users/{id}</code>); creating a webhook endpoint or changing its <code>url</code> / <code>events</code> (<code>webhooks.manage</code> is
-<code>sensitive_data</code>); recording that you compared someone’s identity documents. An automation rule never does these (403 <code>step_up_not_automatable</code>). Protect exports or reads by
+<code>sensitive_data</code>); taking a copy of a tenant’s data (starting an export, downloading it, making a download link); recording that you compared someone’s identity documents.
+API keys and OAuth clients cannot do any of these (403 <code>step_up_not_delegable</code>), except an agent’s command a person approved. An automation rule never does these (403 <code>step_up_not_automatable</code>). Protect exports or reads by
 adding their permissions to <code>auth.step_up_permissions</code>.</p>
 <p><strong>Giving high-risk access</strong> asks too (error names <code>auth.roles.grant</code>). High-risk role: <code>admin</code>, or holding a
 <code>destructive</code>, <code>money</code>, <code>sensitive_data</code> or tenant-marked permission (wider than for use: an accomplice always passes
 step-up in its own new session). Asked when a person gives such a role (<code>PUT /users/{id}/roles</code>,
 <code>PUT /users/{id}/memberships</code>, also as eligible or changing its conditions / eligibility) or invites with it; adds or
-widens such a permission in a role or lifts a ban on one (<code>PUT /roles/{id}</code>, even if nobody holds it: SCIM / OIDC
-rules may point at it); drops <code>requires_mfa</code> of such a role; deletes or removes a role banning such a permission; sets
+widens such a permission in a role or lifts a ban on one (<code>PUT /roles/{id}</code>, even if nobody holds it: an OIDC
+provider may point at it); drops <code>requires_mfa</code> of such a role; deletes or removes a role banning such a permission; sets
 its activation rule; shares a record with a relation carrying such a permission; changes a per-unit setting a module
-declares as loosening a control, or moves a unit while such settings exist. SCIM group mappings and tokens, OIDC
-providers, delegations, platform support grants and guardrails need a <code>destructive</code> permission, so always ask; SCIM
-syncs and OIDC sign-ins then follow saved rules. A SCIM group mapping gives its role for good: its author must be able
-to give the role with lasting permissions, not an activated eligible role (403 <code>auth.role_beyond_you</code>).</p>
+declares as loosening a control, or moves a unit while such settings exist. OIDC providers and platform support grants
+need a <code>destructive</code> permission, so always ask; OIDC sign-ins then follow saved rules.</p>
 <p>Tenant settings (<code>PUT /api/v1/kernel/settings/{name}</code>, <code>kernel.settings.manage</code> at the root): <code>auth.step_up</code> =
-<code>true</code> (default) / <code>multi_factor</code> (needs <code>acr = mfa</code>, TOTP or passkey) / <code>false</code> (off for every caller, OAuth
-included; while on, OAuth clients cannot do these actions); <code>auth.step_up_permissions</code> = extra permissions. <strong>API keys
+<code>true</code> (default) / <code>multi_factor</code> (needs <code>acr = mfa</code>, TOTP or passkey) / <code>false</code> (nobody is asked;
+OAuth clients may then use the <code>destructive</code>, <code>money</code> and tenant-marked permissions, which they cannot while it is on
+except in a command a person approved, but still none of the actions the service asks for explicitly, above); <code>auth.step_up_permissions</code> = extra permissions. <strong>API keys
 are never asked</strong>: sensitive agent work goes through approval; keep <code>kernel.settings.manage</code> off keys. With
 <code>auth.api_keys.require_approval</code> on, a key made by a holder of <code>auth.api_keys.approve</code> works at once only if their
 session would pass step-up.</p>
 <h3 id="field-level-access-personal-data"><a class="header" href="#field-level-access-personal-data">Field-level access (personal data)</a></h3>
 <p>OpenAPI marks fields <code>x-data-class</code> (<code>personal</code>, <code>sensitive</code>, <code>financial</code>). Without <code>&lt;module&gt;.read_personal</code> the
-<strong>service</strong> masks them (<code>a•••@example.com</code>, <code>090•••567</code>, <code>•••</code>), so REST, MCP and GraphQL agree; your own data is
+<strong>service</strong> masks them (<code>a•••@example.com</code>, <code>090•••567</code>, <code>•••</code>), so REST and MCP agree; your own data is
 never masked; filtering or sorting on such a field needs the permission. Among foundation modules only <code>auth</code> declares
 <code>read_personal</code>; yours may, also per unit. Held but session too old for a tenant that requires step-up → 401
 <code>step_up_required</code>, never a silently masked answer. A masked body has its own <code>ETag</code> (<code>"…-masked"</code>), valid in
@@ -318,7 +302,7 @@ creator holds it; the audit log and the webhook delivery history hide their payl
 in a delivery says why); they are never streamed.</p>
 <h3 id="sharing-a-record-with-an-expiry"><a class="header" href="#sharing-a-record-with-an-expiry">Sharing a record (with an expiry)</a></h3>
 <p>A shareable kind lets people share one record with a user, role, unit (or a key at creation). A share widens <em>which
-records</em> a permission reaches, never adds a permission; deny and guardrail still win; you share only what you hold on
+records</em> a permission reaches, never adds a permission; deny still wins; you share only what you hold on
 the record (403 <code>kernel.share_escalation</code>). Under <code>/api/v1/kernel</code>: <code>GET /shares/kinds</code>, <code>GET</code> / <code>POST /shares</code>,
 <code>DELETE /shares/{id}</code> (MCP <code>list_share_kinds</code>, <code>list_shares</code>, <code>share_record</code>, <code>revoke_share</code>). <code>expires_at</code> must be
 in the future; expired shares stop at once. Sharing with yourself, a role you hold or your unit is cut to your
@@ -342,13 +326,18 @@ not count; <code>reason</code> follows <code>Accept-Language</code>).</p>
 person decides (no key or agent). The decider holds each of the command’s permissions the agent holds, at least as
 widely (403 <code>kernel.approval_out_of_scope</code>): one grant covering each agent grant, or <code>unit</code> / <code>subtree</code> grants
 together covering its branch; <code>subtree</code> at the root covers the tenant; an agent’s <code>own</code> grant (its owner’s records at
-every unit) is covered only by the same person’s <code>own</code> at that unit or reach over the whole tree. Module-raised
+every unit) is covered only by the same person’s <code>own</code> at that unit or reach over the whole tree. A permission the
+agent holds at the root is decided by someone who holds it at the root, scoped or not: to let a branch decide, give the
+agent the permission at that branch or bind its key to it (<code>org_id</code>). Whatever else
+the command checks as it runs (what a role it gives holds, a second permission) is checked for what agent and approver
+both hold, and the rules about one’s own account count the approver too. Module-raised
 requests (role activation, support access) need a person of the same tenant, entered directly, with step-up, not the
 requester (403 <code>kernel.approval_self</code>), checked against the approver’s permissions at decision time (that request’s
-guardrail and membership conditions applied).</p>
+membership conditions applied).</p>
 <h2 id="3-platform-staff-entering-a-tenants-data"><a class="header" href="#3-platform-staff-entering-a-tenants-data">3. Platform staff entering a tenant’s data</a></h2>
-<p>Only through a <strong>support grant</strong> (never a delegation, see §2 Guardrails): <code>basis = support</code>, or <code>legal_request</code> for an authority’s order. Mode per tenant
-(table <code>auth_support_policy</code>):</p>
+<p>Tenants are equals: an account works in its own tenant only. The one way into another tenant is a <strong>support grant</strong> for
+platform staff: <code>basis = support</code>, or <code>legal_request</code> for an authority’s order. Mode per tenant (table
+<code>auth_support_policy</code>):</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -372,8 +361,9 @@ hours; <code>GET /support-requests[/{id}]</code>; <code>POST /support-requests/{
 <code>auth.support_request_closed</code>).</li>
 <li><strong>Approval</strong>: kind <code>auth.support_access</code> in <code>/kernel/approvals</code>; <code>auth.support_access.approve</code> at the root, step-up.
 The grant gets the asked scope and hours; role permissions frozen at grant time.</li>
-<li><strong>Scope <code>read</code></strong>: only <code>read</code>-risk permissions; any method but <code>GET</code> / <code>HEAD</code> / <code>OPTIONS</code> and any non-<code>read_only</code>
-MCP tool → 403 <code>read_only_access</code> before the handler.</li>
+<li><strong>Scope <code>read</code></strong>: only <code>read</code>-risk permissions; any method but <code>GET</code> / <code>HEAD</code> / <code>OPTIONS</code> (except a <code>POST</code> its module
+declares as only reading, <code>Routes::reads_only</code>) and any non-<code>read_only</code> MCP tool → 403 <code>read_only_access</code> before the
+handler.</li>
 <li><strong><code>legal_request</code></strong>: <code>POST /api/v1/auth/support-grants</code> with required <code>legal_reference</code>, any mode; scope <code>read</code> when
 <code>withhold_notice = true</code> (grant, events and request log hidden from the tenant until
 <code>POST /support-grants/{id}/disclose</code>); the tenant cannot revoke it (403 <code>auth.support_grant_legal_request</code>).</li>
@@ -397,7 +387,7 @@ MCP tool → 403 <code>read_only_access</code> before the handler.</li>
 </tbody>
 </table>
 </div>
-<p>Refused from an API key, another view-as session, a read-only grant or a delegation (403 <code>auth.view_as_not_allowed</code>),
+<p>Refused from an API key, another view-as session or a read-only grant (403 <code>auth.view_as_not_allowed</code>),
 and for yourself (403 <code>auth.view_as_self</code>). Read-only at the kernel (REST and MCP, 403 <code>read_only_access</code>) except
 ending the session. Events <code>auth.view_as_started</code>, <code>auth.view_as_ended</code>, <code>auth.view_as_consent_issued</code>.</p>
 <h2 id="4-for-module-authors"><a class="header" href="#4-for-module-authors">4. For module authors</a></h2>
@@ -419,6 +409,13 @@ ending the session. Events <code>auth.view_as_started</code>, <code>auth.view_as
 <li><strong>Risk</strong>: <code>Permission::with_risk(Risk::…)</code> (<code>read</code>, <code>write</code>, <code>destructive</code>, <code>sensitive_data</code>, <code>money</code>); default from
 the name (<code>….read</code> → <code>read</code>, else <code>write</code>). For a <code>sensitive_data</code> action handing out access call
 <code>principal.require_fresh(&amp;P)?</code>.</li>
+<li><strong>Rules that are not permissions</strong> (“the caller’s own”, “someone of this tenant”, “not for yourself”): ask them of
+everyone behind an approved agent command, <code>principal.each_behind(|who| …)?</code> (the caller alone otherwise); a rule about
+one account wraps its error in <code>principal.refusal_about(user_id, error)</code>. Permissions are already narrowed to both, and
+<code>require_on</code> / <code>scope_on</code> ask both.</li>
+<li><strong>Your own rules about how much the caller holds</strong> (“you cannot give more than you have”): <code>principal.ask(|who| …)?</code>, or
+<code>unstable::access::who_lacks</code> with <code>principal.alone()</code> when the rule reads the database. When an approved agent command is
+refused, the answer then says whether the agent or the approval falls short. <code>require*</code> / <code>scope*</code> already do.</li>
 <li><strong>Field classes</strong>: <code>#[schema(extensions(("x-data-class" = json!("personal"))))]</code>; mask in the service (never the
 handler) unless <code>principal.sees_personal(&amp;READ_PERSONAL)?</code> (<code>sees_personal_at</code> per unit), with
 <code>autoxide_kernel::privacy</code> (<code>mask_email</code>, <code>mask_phone</code>, <code>mask_url</code>, <code>mask_text</code>; <code>SensitiveReads::record</code> for the
@@ -435,7 +432,7 @@ for kinds whose readers see a masked view unless they hold <code>&lt;module&gt;.
 <ul>
 <li>Not available: role simulation, a “who can access this record” query, an unused-permission report, periodic access
 reviews, OpenID AuthZEN, <code>on_behalf_of</code> for agents, a permission-decision cache, the metric <code>access_denied_total</code>.
-<code>POST /api/v1/me/can</code> explains only <code>missing_permission</code>, module off, plan and quota.</li>
+<code>POST /api/v1/me/can</code> explains only <code>missing_permission</code>, module off, read-only and quota.</li>
 <li>View-as: no <code>Autoxide-View-As</code> response header, <code>secret</code> fields are not dropped, the viewed user is not notified.</li>
 <li>Request-log rows are not tied to a support grant or view-as session; there is no
 <code>GET /support-access/{id}/requests</code>.</li>

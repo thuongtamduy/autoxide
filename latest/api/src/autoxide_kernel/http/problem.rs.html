@@ -19,11 +19,11 @@
 <a href=#19 id=19 data-nosnippet>19</a><span class="doccomment">/// A text error body longer than this is not copied into `detail`.
 <a href=#20 id=20 data-nosnippet>20</a></span><span class="kw">const </span>MAX_DETAIL_BYTES: usize = <span class="number">4096</span>;
 <a href=#21 id=21 data-nosnippet>21</a>
-<a href=#22 id=22 data-nosnippet>22</a><span class="doccomment">/// Marker for an error response whose body follows another standard on purpose (e.g. SCIM
-<a href=#23 id=23 data-nosnippet>23</a>/// errors, RFC 7644 §3.12): put it in the response extensions and the error is passed through
+<a href=#22 id=22 data-nosnippet>22</a><span class="doccomment">/// Marker for an error response whose body follows another standard on purpose (e.g. OAuth
+<a href=#23 id=23 data-nosnippet>23</a>/// errors, RFC 6749 §5.2): put it in the response extensions and the error is passed through
 <a href=#24 id=24 data-nosnippet>24</a>/// unchanged instead of being turned into Problem Details.
 <a href=#25 id=25 data-nosnippet>25</a></span><span class="comment">//
-<a href=#26 id=26 data-nosnippet>26</a>// Endpoint theo chuẩn ngành khác (SCIM) tự định dạng lỗi; lớp này chỉ chuẩn hoá lỗi do thư viện
+<a href=#26 id=26 data-nosnippet>26</a>// Endpoint theo chuẩn ngành khác (OAuth) tự định dạng lỗi; lớp này chỉ chuẩn hoá lỗi do thư viện
 <a href=#27 id=27 data-nosnippet>27</a>// trả. Cộng thêm, không phá vỡ: response không mang marker vẫn như cũ.
 <a href=#28 id=28 data-nosnippet>28</a></span><span class="attr">#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 <a href=#29 id=29 data-nosnippet>29</a></span><span class="kw">pub struct </span>StandardErrorBody;
@@ -218,14 +218,14 @@
 <a href=#218 id=218 data-nosnippet>218</a>
 <a href=#219 id=219 data-nosnippet>219</a>    <span class="attr">#[tokio::test]
 <a href=#220 id=220 data-nosnippet>220</a>    </span><span class="kw">async fn </span>loi_mang_marker_giu_nguyen_than() {
-<a href=#221 id=221 data-nosnippet>221</a>        <span class="comment">// Lỗi theo chuẩn khác (SCIM): giữ nguyên thân và content-type.
+<a href=#221 id=221 data-nosnippet>221</a>        <span class="comment">// Lỗi theo chuẩn khác: giữ nguyên thân và content-type.
 <a href=#222 id=222 data-nosnippet>222</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>response = (StatusCode::BAD_REQUEST, <span class="string">"{\"status\":\"400\"}"</span>).into_response();
 <a href=#223 id=223 data-nosnippet>223</a>        response
 <a href=#224 id=224 data-nosnippet>224</a>            .headers_mut()
-<a href=#225 id=225 data-nosnippet>225</a>            .insert(header::CONTENT_TYPE, HeaderValue::from_static(<span class="string">"application/scim+json"</span>));
+<a href=#225 id=225 data-nosnippet>225</a>            .insert(header::CONTENT_TYPE, HeaderValue::from_static(<span class="string">"application/vnd.example+json"</span>));
 <a href=#226 id=226 data-nosnippet>226</a>        response.extensions_mut().insert(StandardErrorBody);
 <a href=#227 id=227 data-nosnippet>227</a>        <span class="kw">let </span>kept = normalize(response).<span class="kw">await</span>;
-<a href=#228 id=228 data-nosnippet>228</a>        <span class="macro">assert_eq!</span>(kept.headers()[header::CONTENT_TYPE], <span class="string">"application/scim+json"</span>);
+<a href=#228 id=228 data-nosnippet>228</a>        <span class="macro">assert_eq!</span>(kept.headers()[header::CONTENT_TYPE], <span class="string">"application/vnd.example+json"</span>);
 <a href=#229 id=229 data-nosnippet>229</a>        <span class="kw">let </span>body = axum::body::to_bytes(kept.into_body(), <span class="number">1024</span>).<span class="kw">await</span>.unwrap();
 <a href=#230 id=230 data-nosnippet>230</a>        <span class="macro">assert_eq!</span>(<span class="kw-2">&amp;</span>body[..], <span class="string">b"{\"status\":\"400\"}"</span>);
 <a href=#231 id=231 data-nosnippet>231</a>

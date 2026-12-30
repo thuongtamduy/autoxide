@@ -64,7 +64,7 @@
 <a href=#64 id=64 data-nosnippet>64</a>
 <a href=#65 id=65 data-nosnippet>65</a><span class="doccomment">/// Whether `operation` (one this layer guards: it lists `x-permissions`) with `method` must carry `Idempotency-Key`:
 <a href=#66 id=66 data-nosnippet>66</a>/// every `POST` (the one method that is not idempotent, RFC 9110 §9.2.2), unless the operation declares the header
-<a href=#67 id=67 data-nosnippet>67</a>/// itself — then its module decides (e.g. checkout answers its own `428`). Public operations (SCIM, OAuth,
+<a href=#67 id=67 data-nosnippet>67</a>/// itself — then its module decides (e.g. checkout answers its own `428`). Public operations (OAuth,
 <a href=#68 id=68 data-nosnippet>68</a>/// webhooks, public forms) are not guarded and keep the key optional. `PUT` and `DELETE` are idempotent by
 <a href=#69 id=69 data-nosnippet>69</a>/// definition, `PATCH` here sets fields (and takes `If-Match`): the key stays optional for them.
 <a href=#70 id=70 data-nosnippet>70</a></span><span class="comment">//
@@ -72,7 +72,7 @@
 <a href=#72 id=72 data-nosnippet>72</a>// không quên được. Cùng điều kiện với tham số `Idempotency-Key` bắt buộc mà `openapi::finish` ghi vào tài liệu.
 <a href=#73 id=73 data-nosnippet>73</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>key_required(method: <span class="kw-2">&amp;</span>str, operation: <span class="kw-2">&amp;</span>utoipa::openapi::path::Operation) -&gt; bool {
 <a href=#74 id=74 data-nosnippet>74</a>    <span class="comment">// Chỉ thao tác lớp này canh (`x-permissions`): endpoint công khai (kể cả công khai mà nhận đăng nhập tuỳ chọn,
-<a href=#75 id=75 data-nosnippet>75</a>    // SCIM, OAuth, webhook) đứng ngoài — tài liệu và lúc chạy dùng chung điều kiện này.
+<a href=#75 id=75 data-nosnippet>75</a>    // OAuth, webhook) đứng ngoài — tài liệu và lúc chạy dùng chung điều kiện này.
 <a href=#76 id=76 data-nosnippet>76</a>    </span><span class="kw">let </span>guarded = operation
 <a href=#77 id=77 data-nosnippet>77</a>        .extensions
 <a href=#78 id=78 data-nosnippet>78</a>        .as_ref()

@@ -83,50 +83,49 @@
 <a href=#83 id=83 data-nosnippet>83</a>            context.tenancy(),
 <a href=#84 id=84 data-nosnippet>84</a>            context.outbox()<span class="question-mark">?</span>,
 <a href=#85 id=85 data-nosnippet>85</a>            <span class="self">self</span>.settings,
-<a href=#86 id=86 data-nosnippet>86</a>            context.entitlements(),
-<a href=#87 id=87 data-nosnippet>87</a>            context.recheck(),
-<a href=#88 id=88 data-nosnippet>88</a>            context.translations().clone(),
-<a href=#89 id=89 data-nosnippet>89</a>        )));
-<a href=#90 id=90 data-nosnippet>90</a>        <span class="prelude-val">Ok</span>(())
-<a href=#91 id=91 data-nosnippet>91</a>    }
-<a href=#92 id=92 data-nosnippet>92</a>
-<a href=#93 id=93 data-nosnippet>93</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>retention_policy(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; RetentionPolicy {
-<a href=#94 id=94 data-nosnippet>94</a>        <span class="comment">// `Sensitive`: file chứa cột nào là do module khai, kernel không biết — xếp theo mức cao nhất có thể.
-<a href=#95 id=95 data-nosnippet>95</a>        </span>RetentionPolicy::new(
-<a href=#96 id=96 data-nosnippet>96</a>            <span class="string">"kernel.exports"</span>,
-<a href=#97 id=97 data-nosnippet>97</a>            <span class="string">"Bulk export runs and their files, which hold rows of a module as the person exporting could see them, \
-<a href=#98 id=98 data-nosnippet>98</a>             personal data included. Deleted sooner when that person deletes the export or their account is deleted."</span>,
-<a href=#99 id=99 data-nosnippet>99</a>            DataCategory::Sensitive,
-<a href=#100 id=100 data-nosnippet>100</a>            Keep::Days(u32::try_from(<span class="self">self</span>.settings.retention().as_days()).unwrap_or(<span class="number">1</span>)),
-<a href=#101 id=101 data-nosnippet>101</a>        )
-<a href=#102 id=102 data-nosnippet>102</a>        .setting(RETENTION_DAYS.name)
-<a href=#103 id=103 data-nosnippet>103</a>    }
-<a href=#104 id=104 data-nosnippet>104</a>
-<a href=#105 id=105 data-nosnippet>105</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>routes(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; utoipa_axum::router::OpenApiRouter {
-<a href=#106 id=106 data-nosnippet>106</a>        <span class="self">self</span>.service
-<a href=#107 id=107 data-nosnippet>107</a>            .clone()
-<a href=#108 id=108 data-nosnippet>108</a>            .map_or_else(utoipa_axum::router::OpenApiRouter::new, <span class="kw">super</span>::rest::routes)
-<a href=#109 id=109 data-nosnippet>109</a>    }
-<a href=#110 id=110 data-nosnippet>110</a>
-<a href=#111 id=111 data-nosnippet>111</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>tools(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;<span class="kw">crate</span>::mcp::Tool&gt; {
-<a href=#112 id=112 data-nosnippet>112</a>        <span class="self">self</span>.service.clone().map_or_else(Vec::new, <span class="kw">super</span>::tools::all)
-<a href=#113 id=113 data-nosnippet>113</a>    }
-<a href=#114 id=114 data-nosnippet>114</a>
-<a href=#115 id=115 data-nosnippet>115</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>jobs(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;JobRegistration&gt; {
-<a href=#116 id=116 data-nosnippet>116</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(service) = <span class="kw-2">&amp;</span><span class="self">self</span>.service <span class="kw">else </span>{ <span class="kw">return </span>Vec::new() };
-<a href=#117 id=117 data-nosnippet>117</a>        <span class="kw">let </span>run = |kind| {
-<a href=#118 id=118 data-nosnippet>118</a>            JobRegistration::new(kind, Arc::new(ExportRunner(service.clone())))
-<a href=#119 id=119 data-nosnippet>119</a>                .timeout(std::time::Duration::from_secs(<span class="number">3600</span>))
-<a href=#120 id=120 data-nosnippet>120</a>        };
-<a href=#121 id=121 data-nosnippet>121</a>        <span class="macro">vec!</span>[
-<a href=#122 id=122 data-nosnippet>122</a>            run(RUN_EXPORT),
-<a href=#123 id=123 data-nosnippet>123</a>            run(RUN_FILTERED_EXPORT),
-<a href=#124 id=124 data-nosnippet>124</a>            JobRegistration::new(
-<a href=#125 id=125 data-nosnippet>125</a>                CLEAN_EXPORT_FILES,
-<a href=#126 id=126 data-nosnippet>126</a>                Arc::new(CleanExports(service.databases.clone())),
-<a href=#127 id=127 data-nosnippet>127</a>            )
-<a href=#128 id=128 data-nosnippet>128</a>            .timeout(std::time::Duration::from_secs(<span class="number">3600</span>)),
-<a href=#129 id=129 data-nosnippet>129</a>        ]
-<a href=#130 id=130 data-nosnippet>130</a>    }
-<a href=#131 id=131 data-nosnippet>131</a>}
+<a href=#86 id=86 data-nosnippet>86</a>            context.recheck(),
+<a href=#87 id=87 data-nosnippet>87</a>            context.translations().clone(),
+<a href=#88 id=88 data-nosnippet>88</a>        )));
+<a href=#89 id=89 data-nosnippet>89</a>        <span class="prelude-val">Ok</span>(())
+<a href=#90 id=90 data-nosnippet>90</a>    }
+<a href=#91 id=91 data-nosnippet>91</a>
+<a href=#92 id=92 data-nosnippet>92</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>retention_policy(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; RetentionPolicy {
+<a href=#93 id=93 data-nosnippet>93</a>        <span class="comment">// `Sensitive`: file chứa cột nào là do module khai, kernel không biết — xếp theo mức cao nhất có thể.
+<a href=#94 id=94 data-nosnippet>94</a>        </span>RetentionPolicy::new(
+<a href=#95 id=95 data-nosnippet>95</a>            <span class="string">"kernel.exports"</span>,
+<a href=#96 id=96 data-nosnippet>96</a>            <span class="string">"Bulk export runs and their files, which hold rows of a module as the person exporting could see them, \
+<a href=#97 id=97 data-nosnippet>97</a>             personal data included. Deleted sooner when that person deletes the export or their account is deleted."</span>,
+<a href=#98 id=98 data-nosnippet>98</a>            DataCategory::Sensitive,
+<a href=#99 id=99 data-nosnippet>99</a>            Keep::Days(u32::try_from(<span class="self">self</span>.settings.retention().as_days()).unwrap_or(<span class="number">1</span>)),
+<a href=#100 id=100 data-nosnippet>100</a>        )
+<a href=#101 id=101 data-nosnippet>101</a>        .setting(RETENTION_DAYS.name)
+<a href=#102 id=102 data-nosnippet>102</a>    }
+<a href=#103 id=103 data-nosnippet>103</a>
+<a href=#104 id=104 data-nosnippet>104</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>routes(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; utoipa_axum::router::OpenApiRouter {
+<a href=#105 id=105 data-nosnippet>105</a>        <span class="self">self</span>.service
+<a href=#106 id=106 data-nosnippet>106</a>            .clone()
+<a href=#107 id=107 data-nosnippet>107</a>            .map_or_else(utoipa_axum::router::OpenApiRouter::new, <span class="kw">super</span>::rest::routes)
+<a href=#108 id=108 data-nosnippet>108</a>    }
+<a href=#109 id=109 data-nosnippet>109</a>
+<a href=#110 id=110 data-nosnippet>110</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>tools(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;<span class="kw">crate</span>::mcp::Tool&gt; {
+<a href=#111 id=111 data-nosnippet>111</a>        <span class="self">self</span>.service.clone().map_or_else(Vec::new, <span class="kw">super</span>::tools::all)
+<a href=#112 id=112 data-nosnippet>112</a>    }
+<a href=#113 id=113 data-nosnippet>113</a>
+<a href=#114 id=114 data-nosnippet>114</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>jobs(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;JobRegistration&gt; {
+<a href=#115 id=115 data-nosnippet>115</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(service) = <span class="kw-2">&amp;</span><span class="self">self</span>.service <span class="kw">else </span>{ <span class="kw">return </span>Vec::new() };
+<a href=#116 id=116 data-nosnippet>116</a>        <span class="kw">let </span>run = |kind| {
+<a href=#117 id=117 data-nosnippet>117</a>            JobRegistration::new(kind, Arc::new(ExportRunner(service.clone())))
+<a href=#118 id=118 data-nosnippet>118</a>                .timeout(std::time::Duration::from_secs(<span class="number">3600</span>))
+<a href=#119 id=119 data-nosnippet>119</a>        };
+<a href=#120 id=120 data-nosnippet>120</a>        <span class="macro">vec!</span>[
+<a href=#121 id=121 data-nosnippet>121</a>            run(RUN_EXPORT),
+<a href=#122 id=122 data-nosnippet>122</a>            run(RUN_FILTERED_EXPORT),
+<a href=#123 id=123 data-nosnippet>123</a>            JobRegistration::new(
+<a href=#124 id=124 data-nosnippet>124</a>                CLEAN_EXPORT_FILES,
+<a href=#125 id=125 data-nosnippet>125</a>                Arc::new(CleanExports(service.databases.clone())),
+<a href=#126 id=126 data-nosnippet>126</a>            )
+<a href=#127 id=127 data-nosnippet>127</a>            .timeout(std::time::Duration::from_secs(<span class="number">3600</span>)),
+<a href=#128 id=128 data-nosnippet>128</a>        ]
+<a href=#129 id=129 data-nosnippet>129</a>    }
+<a href=#130 id=130 data-nosnippet>130</a>}
 </code></pre></div></section></main></body></html>

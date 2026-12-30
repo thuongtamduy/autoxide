@@ -157,8 +157,8 @@
 <a href=#157 id=157 data-nosnippet>157</a>    }
 <a href=#158 id=158 data-nosnippet>158</a>}
 <a href=#159 id=159 data-nosnippet>159</a>
-<a href=#160 id=160 data-nosnippet>160</a><span class="doccomment">/// One connection of one tenant on one opened database ([`Database::instance`](crate::database::Database)): two
-<a href=#161 id=161 data-nosnippet>161</a>/// databases may hold the same tenant ID (the default tenant), and each has its own row.
+<a href=#160 id=160 data-nosnippet>160</a><span class="doccomment">/// One connection of one tenant on one opened database ([`Database::instance`](crate::database::Database)): the
+<a href=#161 id=161 data-nosnippet>161</a>/// databases of two tests hold the same tenant ID (the default tenant), and each has its own row.
 <a href=#162 id=162 data-nosnippet>162</a></span><span class="attr">#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 <a href=#163 id=163 data-nosnippet>163</a></span><span class="kw">struct </span>Key {
 <a href=#164 id=164 data-nosnippet>164</a>    database: u64,
@@ -434,7 +434,7 @@
 <a href=#434 id=434 data-nosnippet>434</a>    }
 <a href=#435 id=435 data-nosnippet>435</a>
 <a href=#436 id=436 data-nosnippet>436</a>    <span class="comment">// Đường nóng: dùng kết nối liên tục với cùng kết quả chỉ ghi một lần mỗi phút; đổi kết quả thì ghi ngay. Một lần
-<a href=#437 id=437 data-nosnippet>437</a>    // mở database khác (test khác, placement khác) với cùng mã khách (khách mặc định) không bị bỏ ghi theo bộ nhớ của
+<a href=#437 id=437 data-nosnippet>437</a>    // mở database khác (test khác) với cùng mã khách (khách mặc định) không bị bỏ ghi theo bộ nhớ của
 <a href=#438 id=438 data-nosnippet>438</a>    // lần mở trước.
 <a href=#439 id=439 data-nosnippet>439</a>    </span><span class="attr">#[tokio::test]
 <a href=#440 id=440 data-nosnippet>440</a>    </span><span class="kw">async fn </span>chi_ghi_khi_trang_thai_doi() {

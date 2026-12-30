@@ -31,7 +31,7 @@
 <a href=#31 id=31 data-nosnippet>31</a></span><span class="kw">pub struct </span>StaleReport {
 <a href=#32 id=32 data-nosnippet>32</a>    <span class="doccomment">/// The stale settings, by tenant then name.
 <a href=#33 id=33 data-nosnippet>33</a>    </span><span class="kw">pub </span>settings: Vec&lt;StaleSetting&gt;,
-<a href=#34 id=34 data-nosnippet>34</a>    <span class="doccomment">/// Tenants that could not be opened (a placement out of reach…) and were NOT looked at: run again once they
+<a href=#34 id=34 data-nosnippet>34</a>    <span class="doccomment">/// Tenants that could not be opened and were NOT looked at: run again once they
 <a href=#35 id=35 data-nosnippet>35</a>    /// can be.
 <a href=#36 id=36 data-nosnippet>36</a>    </span><span class="kw">pub </span>skipped_tenants: u64,
 <a href=#37 id=37 data-nosnippet>37</a>}
@@ -126,7 +126,7 @@
 <a href=#126 id=126 data-nosnippet>126</a>            .from(sea_orm::sea_query::Alias::new(<span class="string">"kernel_tenants"</span>))
 <a href=#127 id=127 data-nosnippet>127</a>            .and_where(
 <a href=#128 id=128 data-nosnippet>128</a>                sea_orm::sea_query::Expr::col(sea_orm::sea_query::Alias::new(<span class="string">"status"</span>))
-<a href=#129 id=129 data-nosnippet>129</a>                    .is_not_in([<span class="string">"deleted"</span>, <span class="string">"merged"</span>]),
+<a href=#129 id=129 data-nosnippet>129</a>                    .ne(<span class="string">"deleted"</span>),
 <a href=#130 id=130 data-nosnippet>130</a>            )
 <a href=#131 id=131 data-nosnippet>131</a>            .to_owned();
 <a href=#132 id=132 data-nosnippet>132</a>        <span class="kw">let </span>row =

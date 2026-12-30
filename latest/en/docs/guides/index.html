@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Guides - Autoxide documentation v0.9.1</title>
+        <title>Guides - Autoxide documentation v0.10.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-8f7a0475.js";
+            window.path_to_searchindex_js = "../../searchindex-b917b1fe.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-9d883031.js"></script>
+        <script src="../../toc-12c3a150.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -185,7 +185,7 @@ an empty <code>Idempotency-Key</code> answers <code>idempotency_key_required</co
 Examples sign in as <code>admin@example.com</code> (password <code>correct horse battery staple</code>), which has two-step sign-in on: the
 built-in <code>admin</code> role requires it (<a href="../GETTING-STARTED.html#your-first-requests">Getting started</a>). <code>$TOTP_SECRET</code> is
 the secret shown when it was turned on, and <code>oathtool --totp -b "$TOTP_SECRET"</code> prints the current code; without
-<code>oathtool</code>, type the 6 digits from your authenticator app. TypeScript examples use <a href="https://github.com/thuongtamduy/autoxide/tree/v0.9.1/sdk/typescript"><code>sdk/typescript</code></a>.</p>
+<code>oathtool</code>, type the 6 digits from your authenticator app. TypeScript examples use <a href="https://github.com/thuongtamduy/autoxide/tree/v0.10.0/sdk/typescript"><code>sdk/typescript</code></a>.</p>
 <h2 id="calling-the-api"><a class="header" href="#calling-the-api">Calling the API</a></h2>
 <div class="table-wrapper">
 <table>
@@ -197,9 +197,7 @@ the secret shown when it was turned on, and <code>oathtool --totp -b "$TOTP_SECR
 <tr><td><a href="mobile.html">mobile.md</a></td><td>you build a mobile or desktop app: SDKs, PKCE, push, offline sync</td></tr>
 <tr><td><a href="authentication.html">authentication.md</a></td><td>you sign users in and keep them signed in (access and refresh tokens)</td></tr>
 <tr><td><a href="oidc.html">oidc.md</a></td><td>users sign in with Google, Microsoft, GitHub or another OpenID Connect provider</td></tr>
-<tr><td><a href="scim.html">scim.md</a></td><td>an identity provider (Entra ID, Okta, Google Workspace) manages staff accounts</td></tr>
 <tr><td><a href="api-keys.html">api-keys.md</a></td><td>a program or AI agent needs a key, or a service account (a key no person owns)</td></tr>
-<tr><td><a href="graphql.html">graphql.md</a></td><td>you read several things in one request, or pick fields (<code>POST /api/v1/graphql</code>)</td></tr>
 <tr><td><a href="errors.html">errors.md</a></td><td>you handle an error (<code>code</code>, <code>errors</code>, <code>Retry-After</code>)</td></tr>
 <tr><td><a href="realtime-events.html">realtime-events.md</a></td><td>a screen should update live (Server-Sent Events)</td></tr>
 <tr><td><a href="webhooks.html">webhooks.md</a></td><td>another system should receive events</td></tr>
@@ -209,8 +207,7 @@ the secret shown when it was turned on, and <code>oathtool --totp -b "$TOTP_SECR
 <tr><td><a href="bulk-import.html">bulk-import.md</a></td><td>you import CSV or Excel files</td></tr>
 <tr><td><a href="bulk-export.html">bulk-export.md</a></td><td>you export records to a CSV file</td></tr>
 <tr><td><a href="trash.html">trash.md</a></td><td>you restore deleted records, or add a trash to a module</td></tr>
-<tr><td><a href="sandbox.html">sandbox.md</a></td><td>you try changes on a test copy of a tenant</td></tr>
-<tr><td><a href="plans.html">plans.md</a></td><td>you put tenants on plans and limits</td></tr>
+<tr><td><a href="limits.html">limits.md</a></td><td>you limit how much a tenant may use</td></tr>
 <tr><td><a href="feature-flags.html">feature-flags.md</a></td><td>you roll out a feature to some tenants or users first</td></tr>
 </tbody>
 </table>

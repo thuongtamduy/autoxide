@@ -186,7 +186,7 @@
 <a href=#186 id=186 data-nosnippet>186</a>        plan.sql(<span class="macro">format!</span>(
 <a href=#187 id=187 data-nosnippet>187</a>            <span class="string">"INSERT INTO \"{fts}\"(rowid, \"{column}\") SELECT rowid, \"{column}\" FROM \"{table}\""
 <a href=#188 id=188 data-nosnippet>188</a>        </span>));
-<a href=#189 id=189 data-nosnippet>189</a>        <span class="comment">// Trigger giữ chỉ mục khớp bảng nguồn với mọi đường ghi (index, xoá khách, tách / gộp, khôi phục):
+<a href=#189 id=189 data-nosnippet>189</a>        <span class="comment">// Trigger giữ chỉ mục khớp bảng nguồn với mọi đường ghi (index, xoá khách, khôi phục):
 <a href=#190 id=190 data-nosnippet>190</a>        // không đường nào phải nhớ cập nhật bảng FTS.
 <a href=#191 id=191 data-nosnippet>191</a>        </span>plan.sql(<span class="macro">format!</span>(
 <a href=#192 id=192 data-nosnippet>192</a>            <span class="string">"CREATE TRIGGER \"{fts}_insert\" AFTER INSERT ON \"{table}\" BEGIN \

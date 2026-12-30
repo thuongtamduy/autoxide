@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Bulk export: CSV files - Autoxide documentation v0.9.1</title>
+        <title>Bulk export: CSV files - Autoxide documentation v0.10.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-8f7a0475.js";
+            window.path_to_searchindex_js = "../../searchindex-b917b1fe.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-9d883031.js"></script>
+        <script src="../../toc-12c3a150.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -214,16 +214,14 @@ Numbers are not touched. Open the file as comma-separated.</li>
 everything they reached when the file was started: every permission, role and unit, no record share ended, no unit moved
 out of their branch, with the sign-in or API key they use now (a “selected records only” key gets only its own files).
 Otherwise <code>403 export_access_narrowed</code>: start the export again. <code>kernel.exports.manage</code> sees and deletes every export of the
-tenant but never gets a file (<code>403 export_not_yours</code>). Callers who entered from another tenant (delegation, support,
-platform staff) cannot export (<code>403 actor_revoked</code>).</li>
+tenant but never gets a file (<code>403 export_not_yours</code>). Platform staff who entered the tenant
+(support access) cannot export (<code>403 actor_revoked</code>).</li>
 <li><strong>How long:</strong> <code>AUTOXIDE_EXPORT_RETENTION_DAYS</code> (7; never longer than <code>AUTOXIDE_SYNC_RETENTION_DAYS</code>, while an ended record
 share is still known), then <code>410 export_expired</code> and the file is deleted. Sooner with
-<code>DELETE …/exports/{id}</code> (an AI agent’s call waits for a person’s approval), when the person’s account is deleted, and
-for every export of a tenant that is split or merged.</li>
+<code>DELETE …/exports/{id}</code> (an AI agent’s call waits for a person’s approval), and when the person’s account is deleted.</li>
 <li><strong>Limits:</strong> <code>AUTOXIDE_EXPORT_MAX_ROWS</code> (<code>export_too_many_rows</code>); three exports queued or running per person
 (<code>409 export_too_many_open</code>). Files are in the server’s file storage (module
 <code>files</code>); without one, <code>503 kernel.export_storage_unavailable</code>.</li>
-<li><strong>Read-only tenants</strong> by plan can still export; the plan must include the exporter’s module.</li>
 <li><strong>Events:</strong> <code>kernel.export_created</code>, <code>kernel.export_finished</code>, <code>kernel.export_downloaded</code>, <code>kernel.export_deleted</code> (kept
 by the audit log). <code>kernel.export_finished</code> names the person who started it (<code>requested_by</code>).</li>
 <li><strong>MCP:</strong> <code>kernel.list_exporters</code>, <code>kernel.create_export</code>, <code>kernel.get_export</code>, <code>kernel.list_exports</code>,

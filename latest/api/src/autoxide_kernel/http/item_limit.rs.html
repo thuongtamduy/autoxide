@@ -22,7 +22,7 @@
 <a href=#22 id=22 data-nosnippet>22</a>//! - Order: a `ValidJson` body without a JSON `content-type` is not scanned (`415` as before). Malformed JSON is
 <a href=#23 id=23 data-nosnippet>23</a>//!   not judged here, but an over-cap array that comes before the syntax error is reported as `too_many_items`.
 <a href=#24 id=24 data-nosnippet>24</a>//! - MCP tool arguments are checked the same way after the JSON-RPC message is parsed (the tree already exists).
-<a href=#25 id=25 data-nosnippet>25</a>//! - Bodies read as raw bytes (`Body`, `RawBody`) and the GraphQL and MCP envelopes are outside this check; they
+<a href=#25 id=25 data-nosnippet>25</a>//! - Bodies read as raw bytes (`Body`, `RawBody`) and the MCP envelope are outside this check; they
 <a href=#26 id=26 data-nosnippet>26</a>//!   have their own caps.
 <a href=#27 id=27 data-nosnippet>27</a>
 <a href=#28 id=28 data-nosnippet>28</a></span><span class="kw">use </span>serde_json::Value;

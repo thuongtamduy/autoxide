@@ -39,7 +39,7 @@
 <a href=#39 id=39 data-nosnippet>39</a><span class="kw">use </span>utoipa_axum::routes;
 <a href=#40 id=40 data-nosnippet>40</a><span class="kw">use </span>zeroize::Zeroizing;
 <a href=#41 id=41 data-nosnippet>41</a>
-<a href=#42 id=42 data-nosnippet>42</a><span class="kw">use super</span>::{DatabaseRegistry, TenantContext, TenantId, TenantStatus};
+<a href=#42 id=42 data-nosnippet>42</a><span class="kw">use super</span>::{DatabaseRegistry, TenantContext, TenantId};
 <a href=#43 id=43 data-nosnippet>43</a><span class="kw">use </span><span class="kw">crate</span>::access::{Permission, Principal, Risk};
 <a href=#44 id=44 data-nosnippet>44</a><span class="kw">use </span><span class="kw">crate</span>::db::{Queries <span class="kw">as _</span>, TenantKey};
 <a href=#45 id=45 data-nosnippet>45</a><span class="kw">use </span><span class="kw">crate</span>::error::{Error, FieldError};
@@ -726,7 +726,7 @@
 <a href=#726 id=726 data-nosnippet>726</a><span class="kw">mod </span>stale;
 <a href=#727 id=727 data-nosnippet>727</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>system;
 <a href=#728 id=728 data-nosnippet>728</a><span class="kw">mod </span>tools;
-<a href=#729 id=729 data-nosnippet>729</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>catalog::{Catalog, copy_plain, declaration_problems};
+<a href=#729 id=729 data-nosnippet>729</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>catalog::{Catalog, declaration_problems};
 <a href=#730 id=730 data-nosnippet>730</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>changed::SETTING_CHANGED;
 <a href=#731 id=731 data-nosnippet>731</a><span class="kw">pub use </span>changed::SettingChanged;
 <a href=#732 id=732 data-nosnippet>732</a><span class="kw">pub use </span>guard::{ProposedSetting, SettingGuard};

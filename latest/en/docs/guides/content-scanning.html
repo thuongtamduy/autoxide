@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Content scanning - Autoxide documentation v0.9.1</title>
+        <title>Content scanning - Autoxide documentation v0.10.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-8f7a0475.js";
+            window.path_to_searchindex_js = "../../searchindex-b917b1fe.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-9d883031.js"></script>
+        <script src="../../toc-12c3a150.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -184,7 +184,8 @@ or spam with words or an AI service.</p>
 <code>unstable</code>): modules declare which inputs may be read, a scanner in its own repository reads them. Without a scanner
 nothing runs.</p>
 <h2 id="declare-your-fields"><a class="header" href="#declare-your-fields">Declare your fields</a></h2>
-<p>Every input field of the module is declared once, named as in the OpenAPI document (<code>&lt;schema&gt;.&lt;property&gt;</code>):</p>
+<p>Optional: a module that declares nothing is never read. Once it declares, every input field is declared once, named as
+in the OpenAPI document (<code>&lt;schema&gt;.&lt;property&gt;</code>):</p>
 <div class="table-wrapper">
 <table>
 <thead>
@@ -260,7 +261,7 @@ start order.</p>
 <ol>
 <li>Subscribe one handler to each of <code>contents.events()</code>; <code>contents.change(&amp;event)</code> names the record, or says it is gone.</li>
 <li><code>contents.load(…)</code> reads it. The scanner’s own tables keep ids and <code>ContentRecord::stamp()</code>, never the text.</li>
-<li>When a tenant turns scanning on, walk <code>contents.kinds_for(tenant)</code> with <code>ids_after</code> and <code>load</code> in a job, storing the
+<li>When a tenant turns scanning on, walk <code>contents.kinds()</code> with <code>ids_after</code> and <code>load</code> in a job, storing the
 last id after each page.</li>
 <li>Send an outside service only what <code>contents.outside(kind, &amp;record)</code> returns, only when the tenant turned it on, and
 declare that service as a data processor (<code>DataProcessors</code>).</li>
@@ -276,8 +277,7 @@ their own. A job that read a record just before may still store its result after
 answered <code>true</code> for, and walk your own rows on a schedule, dropping those whose record no longer loads. If it offers <code>ContentChecker</code>, it calls
 <code>contents.only_declared(kind, draft)?</code> first.</p>
 <p>Walk everything again (step 3) when a module declares its fields another way than the last time (an upgrade changed
-<code>here</code> to <code>outside</code>): no event tells it. Also use <code>Manifest::after_missed_events</code> and the event <code>kernel.relocation_finished</code> to scan again after being turned off or
-after tenants were split or merged. A module the tenant’s plan leaves out answers <code>module_not_enabled</code>.</p>
+<code>here</code> to <code>outside</code>): no event tells it. Also use <code>Manifest::after_missed_events</code> to scan again after being turned off.</p>
 <h2 id="test"><a class="header" href="#test">Test</a></h2>
 <p>With the test kit’s feature <code>unstable</code>:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]

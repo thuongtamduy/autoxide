@@ -15,8 +15,8 @@
 <a href=#15 id=15 data-nosnippet>15</a>    <span class="doccomment">/// An anonymous stranger who is not logged in (a sign-up, a contact request, a consent given on a public page)
 <a href=#16 id=16 data-nosnippet>16</a>    /// — different from the system, even though neither has a `user_id`.
 <a href=#17 id=17 data-nosnippet>17</a>    </span><span class="kw">pub </span>public: bool,
-<a href=#18 id=18 data-nosnippet>18</a>    <span class="doccomment">/// The path through which the actor entered the tenant: directly, delegated from a parent
-<a href=#19 id=19 data-nosnippet>19</a>    /// tenant, or the platform staff's support access - the tenant's audit shows who came in by which path.
+<a href=#18 id=18 data-nosnippet>18</a>    <span class="doccomment">/// The path through which the actor entered the tenant: directly, or by the
+<a href=#19 id=19 data-nosnippet>19</a>    /// platform staff's support access - the tenant's audit shows who came in by which path.
 <a href=#20 id=20 data-nosnippet>20</a>    </span><span class="kw">pub </span>access: <span class="kw">crate</span>::access::AccessPath,
 <a href=#21 id=21 data-nosnippet>21</a>    <span class="doccomment">/// Kind of actor; `None`: inferred from `user_id` / `public` as before.
 <a href=#22 id=22 data-nosnippet>22</a>    </span><span class="kw">pub </span>kind: <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::access::ActorKind&gt;,
@@ -76,7 +76,7 @@
 <a href=#76 id=76 data-nosnippet>76</a>            api_key_id: principal.api_key_id(),
 <a href=#77 id=77 data-nosnippet>77</a>            public: <span class="bool-val">false</span>,
 <a href=#78 id=78 data-nosnippet>78</a>            <span class="comment">// Client OAuth làm thay người dùng: audit ghi grant của nó.
-<a href=#79 id=79 data-nosnippet>79</a>            // Đường vào khác (uỷ quyền, hỗ trợ, luật tự động — chốt chống lặp của `automations` đọc nó) giữ nguyên.
+<a href=#79 id=79 data-nosnippet>79</a>            // Đường vào khác (hỗ trợ, luật tự động — chốt chống lặp của `automations` đọc nó) giữ nguyên.
 <a href=#80 id=80 data-nosnippet>80</a>            </span>access: <span class="kw">match </span>(principal.oauth(), principal.access()) {
 <a href=#81 id=81 data-nosnippet>81</a>                (<span class="prelude-val">Some</span>(oauth), <span class="kw">crate</span>::access::AccessPath::Direct) =&gt; {
 <a href=#82 id=82 data-nosnippet>82</a>                    <span class="kw">crate</span>::access::AccessPath::OAuthGrant(oauth.grant_id())

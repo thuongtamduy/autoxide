@@ -14,8 +14,8 @@
 <a href=#14 id=14 data-nosnippet>14</a></span><span class="attr">#[derive(Clone, PartialEq, Eq)]
 <a href=#15 id=15 data-nosnippet>15</a>#[non_exhaustive]
 <a href=#16 id=16 data-nosnippet>16</a></span><span class="kw">pub enum </span>Subject {
-<a href=#17 id=17 data-nosnippet>17</a>    <span class="doccomment">/// A user account of the tenant, by id: one the module knows to be an account, never an id only typed by a caller. What
-<a href=#18 id=18 data-nosnippet>18</a>    /// is recorded under an id that has no account is deleted the next night.
+<a href=#17 id=17 data-nosnippet>17</a>    <span class="doccomment">/// A user account of the tenant, by id: one the module knows to be an account, never an id only typed by a caller, which may
+<a href=#18 id=18 data-nosnippet>18</a>    /// be a stranger's. What is recorded under the id of an account that was deleted is deleted the next night.
 <a href=#19 id=19 data-nosnippet>19</a>    </span>User(Uuid),
 <a href=#20 id=20 data-nosnippet>20</a>    <span class="doccomment">/// A person known by email address.
 <a href=#21 id=21 data-nosnippet>21</a>    </span>Email(String),
@@ -167,7 +167,7 @@
 <a href=#167 id=167 data-nosnippet>167</a></span><span class="kw">pub trait </span>SubjectConsents: Send + Sync {
 <a href=#168 id=168 data-nosnippet>168</a>    <span class="doccomment">/// The notice in use of the purpose with key `purpose`, to show the person before recording their consent.
 <a href=#169 id=169 data-nosnippet>169</a>    /// `privacy.purpose_not_found` when the purpose does not exist, is turned off, or its notice cannot take consent
-<a href=#170 id=170 data-nosnippet>170</a>    /// yet (published by a merged tenant, or the key changed since it was published).
+<a href=#170 id=170 data-nosnippet>170</a>    /// yet (published by a tenant that a 0.9 release merged into this one, or the key changed since it was published).
 <a href=#171 id=171 data-nosnippet>171</a>    </span><span class="kw">async fn </span>current_notice(
 <a href=#172 id=172 data-nosnippet>172</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
 <a href=#173 id=173 data-nosnippet>173</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,

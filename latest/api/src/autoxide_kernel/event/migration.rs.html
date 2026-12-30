@@ -52,7 +52,7 @@
 <a href=#52 id=52 data-nosnippet>52</a>            .column(schema::text_null(<span class="string">"last_error"</span>))
 <a href=#53 id=53 data-nosnippet>53</a>            <span class="comment">// `system` / `user` / `public`: event do người lạ gây ra (form công khai) khác event của hệ thống.
 <a href=#54 id=54 data-nosnippet>54</a>            </span>.column(schema::string_len_null(<span class="string">"actor_kind"</span>, <span class="number">16</span>))
-<a href=#55 id=55 data-nosnippet>55</a>            <span class="comment">// Đường người làm vào khách (`direct` / `delegation` / `support`) và ID của lượt vào đó.
+<a href=#55 id=55 data-nosnippet>55</a>            <span class="comment">// Đường người làm vào khách (`direct` / `support`) và ID của lượt vào đó.
 <a href=#56 id=56 data-nosnippet>56</a>            </span>.column(schema::string_len_null(<span class="string">"actor_access"</span>, <span class="number">16</span>))
 <a href=#57 id=57 data-nosnippet>57</a>            .column(schema::uuid_null(<span class="string">"actor_access_id"</span>))
 <a href=#58 id=58 data-nosnippet>58</a>            <span class="comment">// `traceparent` (W3C) của request ghi event: lượt giao nối vào trace của request.

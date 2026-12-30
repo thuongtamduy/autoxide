@@ -1,0 +1,84 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Webhooks a tenant’s outside provider sends to a module: a payment notification, an order from a marketplace, a message from a chat service. The module says how to check one and what to store; the kernel does the rest."><title>autoxide_kernel::inbound - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../sidebar-items.js"></script><script defer src="../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc mod"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Module inbound</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../autoxide_kernel/index.html">autoxide_<wbr>kernel</a><span class="version">0.10.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Module inbound</a></h2><h3><a href="#structs">Module Items</a></h3><ul class="block"><li><a href="#structs" title="Structs">Structs</a></li><li><a href="#enums" title="Enums">Enums</a></li><li><a href="#constants" title="Constants">Constants</a></li><li><a href="#traits" title="Traits">Traits</a></li></ul></section><div id="rustdoc-modnav"><h2 class="in-crate"><a href="../index.html">In crate autoxide_<wbr>kernel</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../index.html">autoxide_kernel</a></div><h1>Module <span>inbound</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../src/autoxide_kernel/contracts/inbound.rs.html#1-360">Source</a> </span></div><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Webhooks a tenant’s outside provider sends to a module: a payment notification, an order from a marketplace, a message
+from a chat service. The module says how to check one and what to store; the kernel does the rest.</p>
+<ul>
+<li><strong>An address per tenant.</strong> A module declares an <a href="struct.InboundWebhook.html" title="struct autoxide_kernel::inbound::InboundWebhook"><code>InboundWebhook</code></a> with
+<a href="../module/struct.StartContext.html#method.inbound_webhook" title="method autoxide_kernel::module::StartContext::inbound_webhook"><code>StartContext::inbound_webhook</code></a> and writes no route: the kernel serves
+<code>&lt;path&gt;/{token}</code>. The token names the tenant and cannot be guessed. The tenant copies its address from
+<code>GET /api/v1/kernel/connections/webhooks</code>; code gets it from <a href="struct.InboundWebhooks.html" title="struct autoxide_kernel::inbound::InboundWebhooks"><code>InboundWebhooks</code></a>.</li>
+<li><strong>The raw request.</strong> An <a href="trait.InboundReceiver.html" title="trait autoxide_kernel::inbound::InboundReceiver"><code>InboundReceiver</code></a> gets the bytes as they were sent (<a href="struct.InboundRequest.html" title="struct autoxide_kernel::inbound::InboundRequest"><code>InboundRequest</code></a>), because signatures cover
+bytes. A body over <a href="struct.InboundWebhook.html#method.max_bytes" title="method autoxide_kernel::inbound::InboundWebhook::max_bytes"><code>max_bytes</code></a> is refused (413) before the module sees it; more than
+<a href="struct.InboundWebhook.html#method.per_minute" title="method autoxide_kernel::inbound::InboundWebhook::per_minute"><code>per_minute</code></a> requests from one address get 429. The kernel logs neither the body, nor the
+headers, nor the address.</li>
+<li><strong>Checked, then stored once.</strong> <a href="trait.InboundReceiver.html#tymethod.check" title="method autoxide_kernel::inbound::InboundReceiver::check"><code>check</code></a> verifies the signature with the secret of the tenant it is
+given and names the notification by the provider’s own id. <a href="trait.InboundReceiver.html#tymethod.receive" title="method autoxide_kernel::inbound::InboundReceiver::receive"><code>receive</code></a> then runs in a write
+transaction that also remembers that id for <a href="constant.REMEMBERED_DAYS.html" title="constant autoxide_kernel::inbound::REMEMBERED_DAYS"><code>REMEMBERED_DAYS</code></a> days: a notification sent again, even at the same moment
+to another server, is not received twice and gets the answer the first one got.</li>
+<li><strong>The module chooses the answer</strong> (<a href="struct.InboundAnswer.html" title="struct autoxide_kernel::inbound::InboundAnswer"><code>InboundAnswer</code></a>), body included: some providers send again until they read
+exactly what they expect.</li>
+<li><strong>The tenant’s state applies.</strong> A notification of a read-only tenant gets <code>403 tenant_read_only</code>, of a suspended one <code>403 tenant_suspended</code>.</li>
+</ul>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="kw">use </span>std::sync::Arc;
+
+<span class="kw">use </span>autoxide_kernel::db::TenantTx;
+<span class="kw">use </span>autoxide_kernel::error::Error;
+<span class="kw">use </span>autoxide_kernel::inbound::{
+    InboundAnswer, InboundCheck, InboundReceiver, InboundRequest, InboundWebhook,
+};
+<span class="kw">use </span>autoxide_kernel::module::StartContext;
+<span class="kw">use </span>autoxide_kernel::secret::{constant_time_eq, hex, hmac_sha256};
+<span class="kw">use </span>autoxide_kernel::tenancy::{TenantContext, TenantSetting, TenantSettings};
+
+<span class="doccomment">/// What the provider signs with, set by each tenant.
+</span><span class="kw">const </span>SECRET: TenantSetting =
+    TenantSetting::new(<span class="string">"shop.connection.pay.secret"</span>, <span class="string">"Webhook secret of the Pay account."</span>).secret();
+
+<span class="kw">const </span>PAID: InboundWebhook = InboundWebhook::new(
+    <span class="string">"shop.connection.pay"</span>,
+    <span class="string">"/api/v1/shop/webhooks/pay"</span>,
+    <span class="string">"Paste into Pay &gt; Developers &gt; Webhooks."</span>,
+);
+
+<span class="attr">#[derive(serde::Deserialize)]
+</span><span class="kw">struct </span>Notice {
+    event_id: String,
+}
+
+<span class="kw">struct </span>Payments {
+    settings: Arc&lt;<span class="kw">dyn </span>TenantSettings&gt;,
+}
+
+<span class="attr">#[autoxide_kernel::async_trait]
+</span><span class="kw">impl </span>InboundReceiver <span class="kw">for </span>Payments {
+    <span class="kw">async fn </span>check(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: <span class="kw-2">&amp;</span>TenantContext, request: <span class="kw-2">&amp;</span>InboundRequest) -&gt; <span class="prelude-ty">Result</span>&lt;InboundCheck, Error&gt; {
+        <span class="kw">let </span><span class="prelude-val">Some</span>(secret) = <span class="self">self</span>.settings.get(tenant, <span class="kw-2">&amp;</span>SECRET).<span class="kw">await</span><span class="question-mark">? </span><span class="kw">else </span>{
+            <span class="kw">return </span><span class="prelude-val">Ok</span>(InboundCheck::Refused);
+        };
+        <span class="kw">let </span>wanted = hex(<span class="kw-2">&amp;</span>hmac_sha256(secret.as_str().as_bytes(), request.body()));
+        <span class="kw">let </span>given = request.headers().get(<span class="string">"x-pay-signature"</span>).unwrap_or_default();
+        <span class="kw">if </span>!constant_time_eq(wanted.as_bytes(), given.as_bytes()) {
+            <span class="kw">return </span><span class="prelude-val">Ok</span>(InboundCheck::Refused);
+        }
+        <span class="prelude-val">Ok</span>(InboundCheck::Delivery(request.json::&lt;Notice&gt;()<span class="question-mark">?</span>.event_id))
+    }
+
+    <span class="kw">async fn </span>receive(
+        <span class="kw-2">&amp;</span><span class="self">self</span>,
+        _tenant: <span class="kw-2">&amp;</span>TenantContext,
+        transaction: <span class="kw-2">&amp;</span>TenantTx,
+        request: <span class="kw-2">&amp;</span>InboundRequest,
+    ) -&gt; <span class="prelude-ty">Result</span>&lt;InboundAnswer, Error&gt; {
+        <span class="kw">let </span>notice: Notice = request.json()<span class="question-mark">?</span>;
+        <span class="comment">// Store it through `transaction`, or queue a job in it; the kernel commits.
+        </span><span class="prelude-val">Ok</span>(InboundAnswer::json(<span class="number">200</span>, <span class="string">r#"{"received":true}"#</span>))
+    }
+}
+
+<span class="kw">fn </span>start(context: <span class="kw-2">&amp;mut </span>StartContext&lt;<span class="lifetime">'_</span>&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+    <span class="kw">let </span>settings = context.require::&lt;<span class="kw">dyn </span>TenantSettings&gt;()<span class="question-mark">?</span>;
+    context.inbound_webhook(PAID, Arc::new(Payments { settings }))
+}</code></pre></div></div></details><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.InboundAnswer.html" title="struct autoxide_kernel::inbound::InboundAnswer">Inbound<wbr>Answer</a></dt><dd>What the module answers to the provider: always a success (2xx). To say that something failed and the provider must
+send again, return an error instead.</dd><dt><a class="struct" href="struct.InboundRequest.html" title="struct autoxide_kernel::inbound::InboundRequest">Inbound<wbr>Request</a></dt><dd>A request to a webhook, exactly as it was sent. <code>Debug</code> shows neither the body, nor the query, nor header values.</dd><dt><a class="struct" href="struct.InboundWebhook.html" title="struct autoxide_kernel::inbound::InboundWebhook">Inbound<wbr>Webhook</a></dt><dd>A webhook a module receives from a provider of its tenants, declared as a constant and registered with
+<a href="../module/struct.StartContext.html#method.inbound_webhook" title="method autoxide_kernel::module::StartContext::inbound_webhook"><code>StartContext::inbound_webhook</code></a>.</dd><dt><a class="struct" href="struct.InboundWebhooks.html" title="struct autoxide_kernel::inbound::InboundWebhooks">Inbound<wbr>Webhooks</a></dt><dd>The addresses of the inbound webhooks, for a module that sends one to its provider in a request (<code>ipnUrl</code>,
+<code>callback_url</code>) instead of having the tenant paste it: <code>context.require::&lt;InboundWebhooks&gt;()?</code>. Cheap to clone.</dd></dl><h2 id="enums" class="section-header">Enums<a href="#enums" class="anchor">§</a></h2><dl class="item-table"><dt><a class="enum" href="enum.InboundCheck.html" title="enum autoxide_kernel::inbound::InboundCheck">Inbound<wbr>Check</a></dt><dd>What <a href="trait.InboundReceiver.html#tymethod.check" title="method autoxide_kernel::inbound::InboundReceiver::check"><code>InboundReceiver::check</code></a> found.</dd></dl><h2 id="constants" class="section-header">Constants<a href="#constants" class="anchor">§</a></h2><dl class="item-table"><dt><a class="constant" href="constant.REMEMBERED_DAYS.html" title="constant autoxide_kernel::inbound::REMEMBERED_DAYS">REMEMBERED_<wbr>DAYS</a></dt><dd>How long the kernel remembers a notification, in days: one with the same id is not received again meanwhile. Longer than
+providers keep sending. A provider that signs the time of sending lets <a href="trait.InboundReceiver.html#tymethod.check" title="method autoxide_kernel::inbound::InboundReceiver::check"><code>InboundReceiver::check</code></a> refuse an old one.</dd></dl><h2 id="traits" class="section-header">Traits<a href="#traits" class="anchor">§</a></h2><dl class="item-table"><dt><a class="trait" href="trait.InboundReceiver.html" title="trait autoxide_kernel::inbound::InboundReceiver">Inbound<wbr>Receiver</a></dt><dd>Checks and stores the requests of one <a href="struct.InboundWebhook.html" title="struct autoxide_kernel::inbound::InboundWebhook"><code>InboundWebhook</code></a>.</dd></dl></section></div></main></body></html>

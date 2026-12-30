@@ -163,87 +163,81 @@
 <a href=#163 id=163 data-nosnippet>163</a>    <span class="comment">// Khách CHỈ lấy từ token, không từ request (tên miền, header `Autoxide-Tenant`, credential, `Origin`): câu trả lời
 <a href=#164 id=164 data-nosnippet>164</a>    // chỉ phụ thuộc URL, nên cache dùng chung (CDN, khoá theo URL) không bao giờ trả bản của khách này cho request kia.
 <a href=#165 id=165 data-nosnippet>165</a>    // Token không tiền tố là khách mặc định. Token sai dạng, nêu khách không có / không phục vụ: như không công khai.
-<a href=#166 id=166 data-nosnippet>166</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>tenants = public
+<a href=#166 id=166 data-nosnippet>166</a>    </span><span class="kw">let </span>(tenant, raw) = public
 <a href=#167 id=167 data-nosnippet>167</a>        .tenants
-<a href=#168 id=168 data-nosnippet>168</a>        .link_tenants(<span class="kw-2">&amp;</span>PUBLIC_FILE_REASON, <span class="prelude-val">None</span>, token)<span class="question-mark">?
-<a href=#169 id=169 data-nosnippet>169</a>        </span>.ok_or_else(public_file_not_found)<span class="question-mark">?</span>;
-<a href=#170 id=170 data-nosnippet>170</a>    <span class="kw">let </span>id = Uuid::try_parse(tenants.raw()).map_err(|<span class="kw">_</span>| public_file_not_found())<span class="question-mark">?</span>;
-<a href=#171 id=171 data-nosnippet>171</a>    <span class="comment">// Mỗi khách cấp cho một file đúng một địa chỉ (dạng UUID chuẩn; khách mặc định không tiền tố), như `public_url_of`:
-<a href=#172 id=172 data-nosnippet>172</a>    // không có bản sao dưới cách viết khác mà thôi công khai / xoá cache CDN bỏ sót.
-<a href=#173 id=173 data-nosnippet>173</a>    </span><span class="kw">if </span>address_token(tenants.issued_by(), id) != token {
-<a href=#174 id=174 data-nosnippet>174</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(public_file_not_found());
-<a href=#175 id=175 data-nosnippet>175</a>    }
-<a href=#176 id=176 data-nosnippet>176</a>    <span class="comment">// Khách đầu tiên có dòng của file quyết định, kể cả khi file ở đó không (còn) công khai: file đã sang khách khác
-<a href=#177 id=177 data-nosnippet>177</a>    // (tách / gộp) thì khách cấp địa chỉ không còn dòng nào.
-<a href=#178 id=178 data-nosnippet>178</a>    </span><span class="kw">let </span>(tenant, file) = <span class="kw">loop </span>{
-<a href=#179 id=179 data-nosnippet>179</a>        <span class="kw">let </span>tenant = tenants.next().<span class="kw">await</span><span class="question-mark">?</span>.ok_or_else(public_file_not_found)<span class="question-mark">?</span>;
-<a href=#180 id=180 data-nosnippet>180</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(file) = public.service.addressed(<span class="kw-2">&amp;</span>tenant, tenants.issued_by(), id).<span class="kw">await</span><span class="question-mark">? </span>{
-<a href=#181 id=181 data-nosnippet>181</a>            <span class="kw">break </span>(tenant, file);
-<a href=#182 id=182 data-nosnippet>182</a>        }
-<a href=#183 id=183 data-nosnippet>183</a>    };
-<a href=#184 id=184 data-nosnippet>184</a>    <span class="comment">// Không nhận `Range`: câu trả lời luôn là cả file (200 / 304), không có 206 / 416 mang `Cache-Control: public` mà
-<a href=#185 id=185 data-nosnippet>185</a>    // cache dùng chung giữ nhầm cho mọi người xem.
-<a href=#186 id=186 data-nosnippet>186</a>    </span><span class="kw">let </span>range = RangeRequest { head, ..RangeRequest::default() };
-<a href=#187 id=187 data-nosnippet>187</a>    <span class="kw">let </span><span class="kw-2">mut </span>matched = <span class="prelude-val">None</span>;
-<a href=#188 id=188 data-nosnippet>188</a>    <span class="kw">let </span>unchanged = none_match(request_headers, <span class="kw-2">&amp;mut </span>matched);
-<a href=#189 id=189 data-nosnippet>189</a>    <span class="kw">let </span>download =
-<a href=#190 id=190 data-nosnippet>190</a>        public.service.download_public(<span class="kw-2">&amp;</span>tenant, file, variant, <span class="kw-2">&amp;</span>range, unchanged).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#191 id=191 data-nosnippet>191</a>    <span class="kw">let </span>inline =
-<a href=#192 id=192 data-nosnippet>192</a>        download.as_ref().is_some_and(|download| shown_inline(<span class="kw-2">&amp;</span>download.served.content_type));
-<a href=#193 id=193 data-nosnippet>193</a>    <span class="kw">let </span>reply = reply(download, matched, <span class="string">"public, no-cache"</span>, <span class="bool-val">false</span>)<span class="question-mark">?</span>;
-<a href=#194 id=194 data-nosnippet>194</a>    <span class="kw">let </span>reply = <span class="kw">if </span>inline { reply.inline() } <span class="kw">else </span>{ reply };
-<a href=#195 id=195 data-nosnippet>195</a>    <span class="comment">// `public, no-cache`: lớp cache của kernel đổi thành chính sách CDN đã cấu hình; trình duyệt luôn hỏi lại (rẻ nhờ
-<a href=#196 id=196 data-nosnippet>196</a>    // `ETag` / 304), nên thôi công khai có hiệu lực ngay với trình duyệt.
-<a href=#197 id=197 data-nosnippet>197</a>    </span><span class="prelude-val">Ok</span>(PublicCache::revalidate(reply))
-<a href=#198 id=198 data-nosnippet>198</a>}
-<a href=#199 id=199 data-nosnippet>199</a>
-<a href=#200 id=200 data-nosnippet>200</a><span class="doccomment">/// Loại hiển thị thẳng trong trình duyệt (`inline`) ở địa chỉ công khai: chỉ ảnh raster mà loại đã được xác nhận bằng
-<a href=#201 id=201 data-nosnippet>201</a>/// chữ ký nội dung lúc tải lên (`sniff.rs`) và không chạy được script. SVG, HTML, XML, PDF… gửi `attachment`: mở thẳng
-<a href=#202 id=202 data-nosnippet>202</a>/// địa chỉ thì tải về chứ không hiển thị dưới origin của API (dù CSP `sandbox` đã chặn script, không dựa vào một lớp).
-<a href=#203 id=203 data-nosnippet>203</a>/// `&lt;img src&gt;` không xét `Content-Disposition`, nên icon SVG vẫn hiện trên website.
-<a href=#204 id=204 data-nosnippet>204</a></span><span class="kw">fn </span>shown_inline(content_type: <span class="kw-2">&amp;</span>str) -&gt; bool {
-<a href=#205 id=205 data-nosnippet>205</a>    <span class="kw">let </span>essence = content_type.split(<span class="string">';'</span>).next().unwrap_or_default().trim().to_ascii_lowercase();
-<a href=#206 id=206 data-nosnippet>206</a>    <span class="macro">matches!</span>(
-<a href=#207 id=207 data-nosnippet>207</a>        essence.as_str(),
-<a href=#208 id=208 data-nosnippet>208</a>        <span class="string">"image/png" </span>| <span class="string">"image/jpeg" </span>| <span class="string">"image/gif" </span>| <span class="string">"image/webp" </span>| <span class="string">"image/avif"
-<a href=#209 id=209 data-nosnippet>209</a>    </span>)
-<a href=#210 id=210 data-nosnippet>210</a>}
-<a href=#211 id=211 data-nosnippet>211</a>
-<a href=#212 id=212 data-nosnippet>212</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>tools(service: <span class="kw-2">&amp;</span>Arc&lt;FileService&gt;) -&gt; Vec&lt;Tool&gt; {
-<a href=#213 id=213 data-nosnippet>213</a>    <span class="kw">let </span>(publish, unpublish) = (service.clone(), service.clone());
-<a href=#214 id=214 data-nosnippet>214</a>    <span class="macro">vec!</span>[
-<a href=#215 id=215 data-nosnippet>215</a>        Tool::new(
-<a href=#216 id=216 data-nosnippet>216</a>            <span class="string">"publish_file"</span>,
-<a href=#217 id=217 data-nosnippet>217</a>            <span class="string">"Make a file public: anyone may download it at the returned `url` without signing in (for images on \
-<a href=#218 id=218 data-nosnippet>218</a>             a website). The address stays the same when made public again. Needs `files.share`, \
-<a href=#219 id=219 data-nosnippet>219</a>             `files.share_permanent` and seeing the file (`files.upload` for your own, `files.manage` for \
-<a href=#220 id=220 data-nosnippet>220</a>             anyone's); the file must be cleared by the virus scan and not hidden with a record it is attached to \
-<a href=#221 id=221 data-nosnippet>221</a>             (`files.file_withheld`)."</span>,
-<a href=#222 id=222 data-nosnippet>222</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: FileId| {
-<a href=#223 id=223 data-nosnippet>223</a>                <span class="kw">let </span>service = publish.clone();
-<a href=#224 id=224 data-nosnippet>224</a>                <span class="kw">async move </span>{
-<a href=#225 id=225 data-nosnippet>225</a>                    <span class="kw">let </span>publication = service.publish(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#226 id=226 data-nosnippet>226</a>                    <span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, Error&gt;(PublicFileResponse::from(publication))
-<a href=#227 id=227 data-nosnippet>227</a>                }
-<a href=#228 id=228 data-nosnippet>228</a>            },
-<a href=#229 id=229 data-nosnippet>229</a>        )
-<a href=#230 id=230 data-nosnippet>230</a>        .idempotent()
-<a href=#231 id=231 data-nosnippet>231</a>        .requires(FILES_SHARE_PERMANENT)
-<a href=#232 id=232 data-nosnippet>232</a>        .also_requires(FILES_SHARE),
-<a href=#233 id=233 data-nosnippet>233</a>        Tool::new(
-<a href=#234 id=234 data-nosnippet>234</a>            <span class="string">"unpublish_file"</span>,
-<a href=#235 id=235 data-nosnippet>235</a>            <span class="string">"Stop a file being public: its public address answers 404 at once. Same access as `get_file`."</span>,
-<a href=#236 id=236 data-nosnippet>236</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: FileId| {
-<a href=#237 id=237 data-nosnippet>237</a>                <span class="kw">let </span>service = unpublish.clone();
-<a href=#238 id=238 data-nosnippet>238</a>                <span class="kw">async move </span>{
-<a href=#239 id=239 data-nosnippet>239</a>                    <span class="kw">let </span>file = service.unpublish(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#240 id=240 data-nosnippet>240</a>                    <span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, Error&gt;(PublicFileResponse::from(Publication { file, url: <span class="prelude-val">None </span>}))
-<a href=#241 id=241 data-nosnippet>241</a>                }
-<a href=#242 id=242 data-nosnippet>242</a>            },
-<a href=#243 id=243 data-nosnippet>243</a>        )
-<a href=#244 id=244 data-nosnippet>244</a>        .idempotent()
-<a href=#245 id=245 data-nosnippet>245</a>        .requires(FILES_UPLOAD)
-<a href=#246 id=246 data-nosnippet>246</a>        .or_requires(FILES_MANAGE),
-<a href=#247 id=247 data-nosnippet>247</a>    ]
-<a href=#248 id=248 data-nosnippet>248</a>}
+<a href=#168 id=168 data-nosnippet>168</a>        .resolve_link_token(<span class="kw-2">&amp;</span>PUBLIC_FILE_REASON, <span class="prelude-val">None</span>, token)
+<a href=#169 id=169 data-nosnippet>169</a>        .<span class="kw">await</span><span class="question-mark">?
+<a href=#170 id=170 data-nosnippet>170</a>        </span>.ok_or_else(public_file_not_found)<span class="question-mark">?</span>;
+<a href=#171 id=171 data-nosnippet>171</a>    <span class="kw">let </span>id = Uuid::try_parse(raw).map_err(|<span class="kw">_</span>| public_file_not_found())<span class="question-mark">?</span>;
+<a href=#172 id=172 data-nosnippet>172</a>    <span class="comment">// Mỗi file đúng một địa chỉ (dạng UUID chuẩn; khách mặc định không tiền tố), như `public_url_of`: không có bản sao
+<a href=#173 id=173 data-nosnippet>173</a>    // dưới cách viết khác mà thôi công khai / xoá cache CDN bỏ sót.
+<a href=#174 id=174 data-nosnippet>174</a>    </span><span class="kw">if </span>address_token(tenant.id(), id) != token {
+<a href=#175 id=175 data-nosnippet>175</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(public_file_not_found());
+<a href=#176 id=176 data-nosnippet>176</a>    }
+<a href=#177 id=177 data-nosnippet>177</a>    <span class="kw">let </span>file = public.service.addressed(<span class="kw-2">&amp;</span>tenant, id).<span class="kw">await</span><span class="question-mark">?</span>.ok_or_else(public_file_not_found)<span class="question-mark">?</span>;
+<a href=#178 id=178 data-nosnippet>178</a>    <span class="comment">// Không nhận `Range`: câu trả lời luôn là cả file (200 / 304), không có 206 / 416 mang `Cache-Control: public` mà
+<a href=#179 id=179 data-nosnippet>179</a>    // cache dùng chung giữ nhầm cho mọi người xem.
+<a href=#180 id=180 data-nosnippet>180</a>    </span><span class="kw">let </span>range = RangeRequest { head, ..RangeRequest::default() };
+<a href=#181 id=181 data-nosnippet>181</a>    <span class="kw">let </span><span class="kw-2">mut </span>matched = <span class="prelude-val">None</span>;
+<a href=#182 id=182 data-nosnippet>182</a>    <span class="kw">let </span>unchanged = none_match(request_headers, <span class="kw-2">&amp;mut </span>matched);
+<a href=#183 id=183 data-nosnippet>183</a>    <span class="kw">let </span>download =
+<a href=#184 id=184 data-nosnippet>184</a>        public.service.download_public(<span class="kw-2">&amp;</span>tenant, file, variant, <span class="kw-2">&amp;</span>range, unchanged).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#185 id=185 data-nosnippet>185</a>    <span class="kw">let </span>inline =
+<a href=#186 id=186 data-nosnippet>186</a>        download.as_ref().is_some_and(|download| shown_inline(<span class="kw-2">&amp;</span>download.served.content_type));
+<a href=#187 id=187 data-nosnippet>187</a>    <span class="kw">let </span>reply = reply(download, matched, <span class="string">"public, no-cache"</span>, <span class="bool-val">false</span>)<span class="question-mark">?</span>;
+<a href=#188 id=188 data-nosnippet>188</a>    <span class="kw">let </span>reply = <span class="kw">if </span>inline { reply.inline() } <span class="kw">else </span>{ reply };
+<a href=#189 id=189 data-nosnippet>189</a>    <span class="comment">// `public, no-cache`: lớp cache của kernel đổi thành chính sách CDN đã cấu hình; trình duyệt luôn hỏi lại (rẻ nhờ
+<a href=#190 id=190 data-nosnippet>190</a>    // `ETag` / 304), nên thôi công khai có hiệu lực ngay với trình duyệt.
+<a href=#191 id=191 data-nosnippet>191</a>    </span><span class="prelude-val">Ok</span>(PublicCache::revalidate(reply))
+<a href=#192 id=192 data-nosnippet>192</a>}
+<a href=#193 id=193 data-nosnippet>193</a>
+<a href=#194 id=194 data-nosnippet>194</a><span class="doccomment">/// Loại hiển thị thẳng trong trình duyệt (`inline`) ở địa chỉ công khai: chỉ ảnh raster mà loại đã được xác nhận bằng
+<a href=#195 id=195 data-nosnippet>195</a>/// chữ ký nội dung lúc tải lên (`sniff.rs`) và không chạy được script. SVG, HTML, XML, PDF… gửi `attachment`: mở thẳng
+<a href=#196 id=196 data-nosnippet>196</a>/// địa chỉ thì tải về chứ không hiển thị dưới origin của API (dù CSP `sandbox` đã chặn script, không dựa vào một lớp).
+<a href=#197 id=197 data-nosnippet>197</a>/// `&lt;img src&gt;` không xét `Content-Disposition`, nên icon SVG vẫn hiện trên website.
+<a href=#198 id=198 data-nosnippet>198</a></span><span class="kw">fn </span>shown_inline(content_type: <span class="kw-2">&amp;</span>str) -&gt; bool {
+<a href=#199 id=199 data-nosnippet>199</a>    <span class="kw">let </span>essence = content_type.split(<span class="string">';'</span>).next().unwrap_or_default().trim().to_ascii_lowercase();
+<a href=#200 id=200 data-nosnippet>200</a>    <span class="macro">matches!</span>(
+<a href=#201 id=201 data-nosnippet>201</a>        essence.as_str(),
+<a href=#202 id=202 data-nosnippet>202</a>        <span class="string">"image/png" </span>| <span class="string">"image/jpeg" </span>| <span class="string">"image/gif" </span>| <span class="string">"image/webp" </span>| <span class="string">"image/avif"
+<a href=#203 id=203 data-nosnippet>203</a>    </span>)
+<a href=#204 id=204 data-nosnippet>204</a>}
+<a href=#205 id=205 data-nosnippet>205</a>
+<a href=#206 id=206 data-nosnippet>206</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>tools(service: <span class="kw-2">&amp;</span>Arc&lt;FileService&gt;) -&gt; Vec&lt;Tool&gt; {
+<a href=#207 id=207 data-nosnippet>207</a>    <span class="kw">let </span>(publish, unpublish) = (service.clone(), service.clone());
+<a href=#208 id=208 data-nosnippet>208</a>    <span class="macro">vec!</span>[
+<a href=#209 id=209 data-nosnippet>209</a>        Tool::new(
+<a href=#210 id=210 data-nosnippet>210</a>            <span class="string">"publish_file"</span>,
+<a href=#211 id=211 data-nosnippet>211</a>            <span class="string">"Make a file public: anyone may download it at the returned `url` without signing in (for images on \
+<a href=#212 id=212 data-nosnippet>212</a>             a website). The address stays the same when made public again. Needs `files.share`, \
+<a href=#213 id=213 data-nosnippet>213</a>             `files.share_permanent` and seeing the file (`files.upload` for your own, `files.manage` for \
+<a href=#214 id=214 data-nosnippet>214</a>             anyone's); the file must be cleared by the virus scan and not hidden with a record it is attached to \
+<a href=#215 id=215 data-nosnippet>215</a>             (`files.file_withheld`)."</span>,
+<a href=#216 id=216 data-nosnippet>216</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: FileId| {
+<a href=#217 id=217 data-nosnippet>217</a>                <span class="kw">let </span>service = publish.clone();
+<a href=#218 id=218 data-nosnippet>218</a>                <span class="kw">async move </span>{
+<a href=#219 id=219 data-nosnippet>219</a>                    <span class="kw">let </span>publication = service.publish(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#220 id=220 data-nosnippet>220</a>                    <span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, Error&gt;(PublicFileResponse::from(publication))
+<a href=#221 id=221 data-nosnippet>221</a>                }
+<a href=#222 id=222 data-nosnippet>222</a>            },
+<a href=#223 id=223 data-nosnippet>223</a>        )
+<a href=#224 id=224 data-nosnippet>224</a>        .idempotent()
+<a href=#225 id=225 data-nosnippet>225</a>        .requires(FILES_SHARE_PERMANENT)
+<a href=#226 id=226 data-nosnippet>226</a>        .also_requires(FILES_SHARE),
+<a href=#227 id=227 data-nosnippet>227</a>        Tool::new(
+<a href=#228 id=228 data-nosnippet>228</a>            <span class="string">"unpublish_file"</span>,
+<a href=#229 id=229 data-nosnippet>229</a>            <span class="string">"Stop a file being public: its public address answers 404 at once. Same access as `get_file`."</span>,
+<a href=#230 id=230 data-nosnippet>230</a>            <span class="kw">move </span>|tenant: TenantContext, principal: Principal, input: FileId| {
+<a href=#231 id=231 data-nosnippet>231</a>                <span class="kw">let </span>service = unpublish.clone();
+<a href=#232 id=232 data-nosnippet>232</a>                <span class="kw">async move </span>{
+<a href=#233 id=233 data-nosnippet>233</a>                    <span class="kw">let </span>file = service.unpublish(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, input.id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#234 id=234 data-nosnippet>234</a>                    <span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, Error&gt;(PublicFileResponse::from(Publication { file, url: <span class="prelude-val">None </span>}))
+<a href=#235 id=235 data-nosnippet>235</a>                }
+<a href=#236 id=236 data-nosnippet>236</a>            },
+<a href=#237 id=237 data-nosnippet>237</a>        )
+<a href=#238 id=238 data-nosnippet>238</a>        .idempotent()
+<a href=#239 id=239 data-nosnippet>239</a>        .requires(FILES_UPLOAD)
+<a href=#240 id=240 data-nosnippet>240</a>        .or_requires(FILES_MANAGE),
+<a href=#241 id=241 data-nosnippet>241</a>    ]
+<a href=#242 id=242 data-nosnippet>242</a>}
 </code></pre></div></section></main></body></html>

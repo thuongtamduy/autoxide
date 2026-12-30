@@ -75,12 +75,12 @@
 <a href=#75 id=75 data-nosnippet>75</a>)]
 <a href=#76 id=76 data-nosnippet>76</a><span class="kw">async fn </span>list_importers(
 <a href=#77 id=77 data-nosnippet>77</a>    State(service): State&lt;Arc&lt;ImportService&gt;&gt;,
-<a href=#78 id=78 data-nosnippet>78</a>    tenant: TenantContext,
+<a href=#78 id=78 data-nosnippet>78</a>    _tenant: TenantContext,
 <a href=#79 id=79 data-nosnippet>79</a>    principal: Principal,
 <a href=#80 id=80 data-nosnippet>80</a>    Query(page): Query&lt;NaturalOrderPageQuery&gt;,
 <a href=#81 id=81 data-nosnippet>81</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Page&lt;ImporterView&gt;, Error&gt; {
-<a href=#82 id=82 data-nosnippet>82</a>    service.importers(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, <span class="kw-2">&amp;</span>PageRequest::try_from(page)<span class="question-mark">?</span>).<span class="kw">await
-<a href=#83 id=83 data-nosnippet>83</a></span>}
+<a href=#82 id=82 data-nosnippet>82</a>    service.importers(<span class="kw-2">&amp;</span>principal, <span class="kw-2">&amp;</span>PageRequest::try_from(page)<span class="question-mark">?</span>)
+<a href=#83 id=83 data-nosnippet>83</a>}
 <a href=#84 id=84 data-nosnippet>84</a>
 <a href=#85 id=85 data-nosnippet>85</a><span class="doccomment">/// Download the CSV template of an importer.
 <a href=#86 id=86 data-nosnippet>86</a>///
@@ -95,17 +95,17 @@
 <a href=#95 id=95 data-nosnippet>95</a>    responses(
 <a href=#96 id=96 data-nosnippet>96</a>        (status = <span class="number">200</span>, description = <span class="string">"The template."</span>, body = String, content_type = <span class="string">"text/csv"</span>),
 <a href=#97 id=97 data-nosnippet>97</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in; code `unauthorized` or the code of the authentication module."</span>, body = Problem),
-<a href=#98 id=98 data-nosnippet>98</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing the permission of the importer (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), your tenant is read-only (`tenant_read_only`), or the run could not check you again later (`actor_revoked`: you entered from another tenant, or the server has no account module)."</span>, body = Problem),
+<a href=#98 id=98 data-nosnippet>98</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing the permission of the importer (`permission_denied`), your tenant is read-only (`tenant_read_only`), or the run could not check you again later (`actor_revoked`: you entered from another tenant, or the server has no account module)."</span>, body = Problem),
 <a href=#99 id=99 data-nosnippet>99</a>        (status = <span class="number">404</span>, description = <span class="string">"No installed module offers this importer; code `import_importer_not_found`."</span>, body = Problem),
 <a href=#100 id=100 data-nosnippet>100</a>    )
 <a href=#101 id=101 data-nosnippet>101</a>)]
 <a href=#102 id=102 data-nosnippet>102</a><span class="kw">async fn </span>download_import_template(
 <a href=#103 id=103 data-nosnippet>103</a>    State(service): State&lt;Arc&lt;ImportService&gt;&gt;,
-<a href=#104 id=104 data-nosnippet>104</a>    tenant: TenantContext,
+<a href=#104 id=104 data-nosnippet>104</a>    _tenant: TenantContext,
 <a href=#105 id=105 data-nosnippet>105</a>    principal: Principal,
 <a href=#106 id=106 data-nosnippet>106</a>    Path(key): Path&lt;String&gt;,
 <a href=#107 id=107 data-nosnippet>107</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Download, Error&gt; {
-<a href=#108 id=108 data-nosnippet>108</a>    <span class="kw">let </span>template = service.template(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, <span class="kw-2">&amp;</span>key).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#108 id=108 data-nosnippet>108</a>    <span class="kw">let </span>template = service.template(<span class="kw-2">&amp;</span>principal, <span class="kw-2">&amp;</span>key)<span class="question-mark">?</span>;
 <a href=#109 id=109 data-nosnippet>109</a>    <span class="kw">let </span>name = <span class="macro">format!</span>(<span class="string">"{}.csv"</span>, key.replace(<span class="string">'.'</span>, <span class="string">"-"</span>));
 <a href=#110 id=110 data-nosnippet>110</a>    <span class="prelude-val">Ok</span>(Download::new(template.into_bytes(), <span class="string">"text/csv; charset=utf-8"</span>, name))
 <a href=#111 id=111 data-nosnippet>111</a>}
@@ -135,7 +135,7 @@
 <a href=#135 id=135 data-nosnippet>135</a>        (status = <span class="number">201</span>, description = <span class="string">"The import, `queued`."</span>, body = Data&lt;ImportView&gt;),
 <a href=#136 id=136 data-nosnippet>136</a>        (status = <span class="number">400</span>, description = <span class="string">"The upload was cut off; code `import_upload_interrupted`."</span>, body = Problem),
 <a href=#137 id=137 data-nosnippet>137</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in; code `unauthorized` or the code of the authentication module."</span>, body = Problem),
-<a href=#138 id=138 data-nosnippet>138</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing the permission of the importer (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), or your tenant is read-only (`tenant_read_only`)."</span>, body = Problem),
+<a href=#138 id=138 data-nosnippet>138</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing the permission of the importer (`permission_denied`) or your tenant is read-only (`tenant_read_only`)."</span>, body = Problem),
 <a href=#139 id=139 data-nosnippet>139</a>        (status = <span class="number">404</span>, description = <span class="string">"No installed module offers this importer; code `import_importer_not_found`."</span>, body = Problem),
 <a href=#140 id=140 data-nosnippet>140</a>        (status = <span class="number">409</span>, description = <span class="string">"The import was cancelled while its file was uploading; code `import_cancelled`."</span>, body = Problem),
 <a href=#141 id=141 data-nosnippet>141</a>        (status = <span class="number">413</span>, description = <span class="string">"The file is too large; code `import_too_large` (or `payload_too_large` when `Content-Length` already says so)."</span>, body = Problem),

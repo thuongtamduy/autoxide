@@ -2,7 +2,7 @@
 <a href=#2 id=2 data-nosnippet>2</a>//! job duyệt danh sách khách theo lô 50, mỗi khách gửi tới mọi quản trị viên (in-app + email). Khoá
 <a href=#3 id=3 data-nosnippet>3</a>//! chống trùng theo ID thông báo: job chạy lại không gửi trùng ai.
 <a href=#4 id=4 data-nosnippet>4</a>//!
-<a href=#5 id=5 data-nosnippet>5</a>//! Khách lỗi tạm (database của khách không trả lời, đang bảo trì hay chuyển database) không chặn khách khác và không bị bỏ:
+<a href=#5 id=5 data-nosnippet>5</a>//! Khách lỗi tạm (database của khách không trả lời, đang bảo trì) không chặn khách khác và không bị bỏ:
 <a href=#6 id=6 data-nosnippet>6</a>//! mỗi khách như vậy thành một job riêng ([`TenantNoticeJob`]) ghi cùng transaction với lượt kế, thử lại theo job queue tới
 <a href=#7 id=7 data-nosnippet>7</a>//! [`TENANT_ATTEMPTS`] lần rồi vào dead-letter cho người vận hành thấy. Khách không gửi được hẳn (đã xoá, tạm khoá) thì bỏ
 <a href=#8 id=8 data-nosnippet>8</a>//! qua; khách đang dựng cũng vậy, vì chưa có ai ở đó khi thông báo được gửi.
@@ -30,11 +30,11 @@
 <a href=#30 id=30 data-nosnippet>30</a></span><span class="kw">const </span>BATCH: u32 = <span class="number">50</span>;
 <a href=#31 id=31 data-nosnippet>31</a>
 <a href=#32 id=32 data-nosnippet>32</a><span class="doccomment">/// Số lần thử của job riêng một khách lỗi tạm: vài ngày (backoff của job queue tới một giờ mỗi lần, như thư của `mail`), vì
-<a href=#33 id=33 data-nosnippet>33</a>/// database hỏng hay chuyển khách có thể lâu hơn nhiều một lỗi mạng.
+<a href=#33 id=33 data-nosnippet>33</a>/// database hỏng có thể lâu hơn nhiều một lỗi mạng.
 <a href=#34 id=34 data-nosnippet>34</a></span><span class="kw">const </span>TENANT_ATTEMPTS: i32 = <span class="number">120</span>;
 <a href=#35 id=35 data-nosnippet>35</a>
 <a href=#36 id=36 data-nosnippet>36</a><span class="doccomment">/// Trạng thái khách nhận được thông báo, ngay hay sau khi phục vụ lại.
-<a href=#37 id=37 data-nosnippet>37</a></span><span class="kw">const </span>REACHABLE: [<span class="kw-2">&amp;</span>str; <span class="number">3</span>] = [<span class="string">"active"</span>, <span class="string">"maintenance"</span>, <span class="string">"moving"</span>];
+<a href=#37 id=37 data-nosnippet>37</a></span><span class="kw">const </span>REACHABLE: [<span class="kw-2">&amp;</span>str; <span class="number">1</span>] = [<span class="string">"active"</span>];
 <a href=#38 id=38 data-nosnippet>38</a>
 <a href=#39 id=39 data-nosnippet>39</a><span class="doccomment">/// Một thông báo của nền tảng cần gửi.
 <a href=#40 id=40 data-nosnippet>40</a></span><span class="attr">#[derive(Debug, Clone)]
@@ -180,7 +180,7 @@
 <a href=#180 id=180 data-nosnippet>180</a>            job.cursor.clone(),
 <a href=#181 id=181 data-nosnippet>181</a>            <span class="prelude-val">Some</span>(<span class="string">"asc"</span>.to_owned()),
 <a href=#182 id=182 data-nosnippet>182</a>        ))<span class="question-mark">?</span>;
-<a href=#183 id=183 data-nosnippet>183</a>        <span class="comment">// Không lọc `active` trong câu: khách đang bảo trì hay chuyển database phải có job riêng, không thì mất tin.
+<a href=#183 id=183 data-nosnippet>183</a>        <span class="comment">// Không lọc `active` trong câu: khách mà database đang nâng cấp phải có job riêng, không thì mất tin.
 <a href=#184 id=184 data-nosnippet>184</a>        </span><span class="kw">let </span>page = tenants.list(<span class="kw-2">&amp;</span>TenantFilter::new(), <span class="kw-2">&amp;</span>request).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#185 id=185 data-nosnippet>185</a>        <span class="kw">let </span><span class="kw-2">mut </span>later = Vec::new();
 <a href=#186 id=186 data-nosnippet>186</a>        <span class="kw">for </span>tenant <span class="kw">in </span>page.data.iter().filter(|row| REACHABLE.contains(<span class="kw-2">&amp;</span>row.status.as_str())) {
@@ -233,7 +233,7 @@
 <a href=#233 id=233 data-nosnippet>233</a>    </span><span class="kw">async fn </span>notice_to_tenant(<span class="kw-2">&amp;</span><span class="self">self</span>, id: Uuid, job: <span class="kw-2">&amp;</span>PlatformNoticeJob) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
 <a href=#234 id=234 data-nosnippet>234</a>        <span class="kw">let </span>reason = <span class="kw-2">&amp;</span><span class="kw">crate</span>::cross_tenant::PLATFORM_NOTICE;
 <a href=#235 id=235 data-nosnippet>235</a>        <span class="kw">let </span>sent = <span class="kw">match </span><span class="self">self</span>.directory.open_other_tenant(TenantId::from_uuid(id), reason).<span class="kw">await </span>{
-<a href=#236 id=236 data-nosnippet>236</a>            <span class="comment">// Khách đang bảo trì / chuyển database: chưa ghi gì vào đó, lỗi tạm `tenant_maintenance`.
+<a href=#236 id=236 data-nosnippet>236</a>            <span class="comment">// Khách đang bảo trì: chưa ghi gì vào đó, lỗi tạm `tenant_maintenance`.
 <a href=#237 id=237 data-nosnippet>237</a>            </span><span class="prelude-val">Ok</span>(tenant) =&gt; <span class="kw">match </span>ensure_serving(<span class="kw-2">&amp;</span>tenant) {
 <a href=#238 id=238 data-nosnippet>238</a>                <span class="prelude-val">Ok</span>(()) =&gt; <span class="self">self</span>.notice_to(<span class="kw-2">&amp;</span>tenant, job).<span class="kw">await</span>,
 <a href=#239 id=239 data-nosnippet>239</a>                <span class="prelude-val">Err</span>(error) =&gt; <span class="prelude-val">Err</span>(error),

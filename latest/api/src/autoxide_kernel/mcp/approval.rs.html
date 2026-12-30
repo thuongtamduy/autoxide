@@ -58,27 +58,28 @@
 <a href=#58 id=58 data-nosnippet>58</a>        {
 <a href=#59 id=59 data-nosnippet>59</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(Error::forbidden(
 <a href=#60 id=60 data-nosnippet>60</a>                <span class="string">"approval_required"</span>,
-<a href=#61 id=61 data-nosnippet>61</a>                <span class="string">"Tool `{tool}` needs a person's approval when an agent calls it: call its REST \
-<a href=#62 id=62 data-nosnippet>62</a>                 endpoint instead, which answers 202 with an approval request."</span>,
-<a href=#63 id=63 data-nosnippet>63</a>            )
-<a href=#64 id=64 data-nosnippet>64</a>            .with_param(<span class="string">"tool"</span>, <span class="self">self</span>.name.clone()));
-<a href=#65 id=65 data-nosnippet>65</a>        }
-<a href=#66 id=66 data-nosnippet>66</a>        <span class="prelude-val">Ok</span>(())
-<a href=#67 id=67 data-nosnippet>67</a>    }
-<a href=#68 id=68 data-nosnippet>68</a>
-<a href=#69 id=69 data-nosnippet>69</a>    <span class="doccomment">/// What is wrong with the declared exceptions: a field the input does not have would never spare a call.
-<a href=#70 id=70 data-nosnippet>70</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>approval_problems(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;String&gt; {
-<a href=#71 id=71 data-nosnippet>71</a>        <span class="kw">let </span><span class="kw-2">mut </span>problems = Vec::new();
-<a href=#72 id=72 data-nosnippet>72</a>        <span class="kw">for </span>field <span class="kw">in </span><span class="self">self</span>.approval_unless.keys() {
-<a href=#73 id=73 data-nosnippet>73</a>            <span class="kw">let </span>declared = <span class="self">self</span>.input_schema.pointer(<span class="string">"/properties"</span>).and_then(|all| all.get(field));
-<a href=#74 id=74 data-nosnippet>74</a>            <span class="kw">if </span>declared.is_none() {
-<a href=#75 id=75 data-nosnippet>75</a>                problems.push(<span class="macro">format!</span>(
-<a href=#76 id=76 data-nosnippet>76</a>                    <span class="string">"tool `{}`: `requires_approval_for_agent_unless` names `{field}`, which its input does not have"</span>,
-<a href=#77 id=77 data-nosnippet>77</a>                    <span class="self">self</span>.name
-<a href=#78 id=78 data-nosnippet>78</a>                ));
-<a href=#79 id=79 data-nosnippet>79</a>            }
-<a href=#80 id=80 data-nosnippet>80</a>        }
-<a href=#81 id=81 data-nosnippet>81</a>        problems
-<a href=#82 id=82 data-nosnippet>82</a>    }
-<a href=#83 id=83 data-nosnippet>83</a>}
+<a href=#61 id=61 data-nosnippet>61</a>                <span class="string">"Tool `{tool}` needs a person's approval when an agent calls it, and MCP cannot ask for one: \
+<a href=#62 id=62 data-nosnippet>62</a>                 call the REST endpoint that does the same. It answers 202 with an approval request; once a \
+<a href=#63 id=63 data-nosnippet>63</a>                 person approves it, send the same request again with the header `Autoxide-Approval: &lt;id&gt;`."</span>,
+<a href=#64 id=64 data-nosnippet>64</a>            )
+<a href=#65 id=65 data-nosnippet>65</a>            .with_param(<span class="string">"tool"</span>, <span class="self">self</span>.name.clone()));
+<a href=#66 id=66 data-nosnippet>66</a>        }
+<a href=#67 id=67 data-nosnippet>67</a>        <span class="prelude-val">Ok</span>(())
+<a href=#68 id=68 data-nosnippet>68</a>    }
+<a href=#69 id=69 data-nosnippet>69</a>
+<a href=#70 id=70 data-nosnippet>70</a>    <span class="doccomment">/// What is wrong with the declared exceptions: a field the input does not have would never spare a call.
+<a href=#71 id=71 data-nosnippet>71</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>approval_problems(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Vec&lt;String&gt; {
+<a href=#72 id=72 data-nosnippet>72</a>        <span class="kw">let </span><span class="kw-2">mut </span>problems = Vec::new();
+<a href=#73 id=73 data-nosnippet>73</a>        <span class="kw">for </span>field <span class="kw">in </span><span class="self">self</span>.approval_unless.keys() {
+<a href=#74 id=74 data-nosnippet>74</a>            <span class="kw">let </span>declared = <span class="self">self</span>.input_schema.pointer(<span class="string">"/properties"</span>).and_then(|all| all.get(field));
+<a href=#75 id=75 data-nosnippet>75</a>            <span class="kw">if </span>declared.is_none() {
+<a href=#76 id=76 data-nosnippet>76</a>                problems.push(<span class="macro">format!</span>(
+<a href=#77 id=77 data-nosnippet>77</a>                    <span class="string">"tool `{}`: `requires_approval_for_agent_unless` names `{field}`, which its input does not have"</span>,
+<a href=#78 id=78 data-nosnippet>78</a>                    <span class="self">self</span>.name
+<a href=#79 id=79 data-nosnippet>79</a>                ));
+<a href=#80 id=80 data-nosnippet>80</a>            }
+<a href=#81 id=81 data-nosnippet>81</a>        }
+<a href=#82 id=82 data-nosnippet>82</a>        problems
+<a href=#83 id=83 data-nosnippet>83</a>    }
+<a href=#84 id=84 data-nosnippet>84</a>}
 </code></pre></div></section></main></body></html>

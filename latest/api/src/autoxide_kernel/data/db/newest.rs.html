@@ -18,7 +18,7 @@
 <a href=#18 id=18 data-nosnippet>18</a>
 <a href=#19 id=19 data-nosnippet>19</a><span class="kw">impl</span>&lt;H: Handle, R: Record&gt; Find&lt;<span class="lifetime">'_</span>, H, R&gt; {
 <a href=#20 id=20 data-nosnippet>20</a>    <span class="doccomment">/// For each of `keys`, the matching row with the greatest `newest`; among rows tied on `newest`, the one with
-<a href=#21 id=21 data-nosnippet>21</a>    /// the greatest primary key (a UUIDv7 id: the later one), so the answer is stable. A key with no row gives none; a key listed twice gives its row once.
+<a href=#21 id=21 data-nosnippet>21</a>    /// the greatest primary key (a UUIDv7 id: the later one), so the answer is stable. A `NULL` in `newest` counts as the greatest, as in [`order_desc`](Self::order_desc); filter it out when it means "not yet". A key with no row gives none; a key listed twice gives its row once.
 <a href=#22 id=22 data-nosnippet>22</a>    /// A `UNION ALL` with one branch per key that picks the newest primary key — `WHERE key = ? ORDER BY newest
 <a href=#23 id=23 data-nosnippet>23</a>    /// DESC, id DESC LIMIT 1` — and an outer fetch of those rows by primary key, so the cost is one index seek per
 <a href=#24 id=24 data-nosnippet>24</a>    /// key, however many rows each key has (a `MAX … GROUP BY` reads them all). Back it with an index on
@@ -103,23 +103,27 @@
 <a href=#103 id=103 data-nosnippet>103</a>        <span class="kw">let </span><span class="kw-2">mut </span>union: <span class="prelude-ty">Option</span>&lt;SelectStatement&gt; = <span class="prelude-val">None</span>;
 <a href=#104 id=104 data-nosnippet>104</a>        <span class="kw">for </span>value <span class="kw">in </span>keys {
 <a href=#105 id=105 data-nosnippet>105</a>            <span class="kw">let </span><span class="kw-2">mut </span>branch = slim.clone();
-<a href=#106 id=106 data-nosnippet>106</a>            branch
-<a href=#107 id=107 data-nosnippet>107</a>                .and_where(key.sq().eq(value.into_value().<span class="number">0</span>))
-<a href=#108 id=108 data-nosnippet>108</a>                .order_by_expr(newest.sq(), sea_query::Order::Desc)
-<a href=#109 id=109 data-nosnippet>109</a>                .order_by_expr(qualified::&lt;R&gt;(primary), sea_query::Order::Desc)
-<a href=#110 id=110 data-nosnippet>110</a>                .limit(<span class="number">1</span>);
-<a href=#111 id=111 data-nosnippet>111</a>            <span class="kw">let </span><span class="kw-2">mut </span>outer = Query::select();
-<a href=#112 id=112 data-nosnippet>112</a>            outer.expr(sea_query::Expr::SubQuery(<span class="prelude-val">None</span>, Box::new(branch.into())));
-<a href=#113 id=113 data-nosnippet>113</a>            <span class="kw">match </span><span class="kw-2">&amp;mut </span>union {
-<a href=#114 id=114 data-nosnippet>114</a>                <span class="prelude-val">None </span>=&gt; union = <span class="prelude-val">Some</span>(outer),
-<a href=#115 id=115 data-nosnippet>115</a>                <span class="prelude-val">Some</span>(statement) =&gt; {
-<a href=#116 id=116 data-nosnippet>116</a>                    statement.union(UnionType::All, outer);
-<a href=#117 id=117 data-nosnippet>117</a>                }
-<a href=#118 id=118 data-nosnippet>118</a>            }
-<a href=#119 id=119 data-nosnippet>119</a>        }
-<a href=#120 id=120 data-nosnippet>120</a>        <span class="kw">let </span><span class="kw-2">mut </span>rows = <span class="self">self</span>.statement.clone();
-<a href=#121 id=121 data-nosnippet>121</a>        rows.and_where(qualified::&lt;R&gt;(primary).in_subquery(union.unwrap_or_else(Query::select)));
-<a href=#122 id=122 data-nosnippet>122</a>        rows
-<a href=#123 id=123 data-nosnippet>123</a>    }
-<a href=#124 id=124 data-nosnippet>124</a>}
+<a href=#106 id=106 data-nosnippet>106</a>            branch.and_where(key.sq().eq(value.into_value().<span class="number">0</span>));
+<a href=#107 id=107 data-nosnippet>107</a>            <span class="kw">super</span>::order::by_column(
+<a href=#108 id=108 data-nosnippet>108</a>                <span class="kw-2">&amp;mut </span>branch,
+<a href=#109 id=109 data-nosnippet>109</a>                newest,
+<a href=#110 id=110 data-nosnippet>110</a>                sea_query::Order::Desc,
+<a href=#111 id=111 data-nosnippet>111</a>                sea_query::NullOrdering::First,
+<a href=#112 id=112 data-nosnippet>112</a>                <span class="kw-2">&amp;</span><span class="self">self</span>.present,
+<a href=#113 id=113 data-nosnippet>113</a>            );
+<a href=#114 id=114 data-nosnippet>114</a>            branch.order_by_expr(qualified::&lt;R&gt;(primary), sea_query::Order::Desc).limit(<span class="number">1</span>);
+<a href=#115 id=115 data-nosnippet>115</a>            <span class="kw">let </span><span class="kw-2">mut </span>outer = Query::select();
+<a href=#116 id=116 data-nosnippet>116</a>            outer.expr(sea_query::Expr::SubQuery(<span class="prelude-val">None</span>, Box::new(branch.into())));
+<a href=#117 id=117 data-nosnippet>117</a>            <span class="kw">match </span><span class="kw-2">&amp;mut </span>union {
+<a href=#118 id=118 data-nosnippet>118</a>                <span class="prelude-val">None </span>=&gt; union = <span class="prelude-val">Some</span>(outer),
+<a href=#119 id=119 data-nosnippet>119</a>                <span class="prelude-val">Some</span>(statement) =&gt; {
+<a href=#120 id=120 data-nosnippet>120</a>                    statement.union(UnionType::All, outer);
+<a href=#121 id=121 data-nosnippet>121</a>                }
+<a href=#122 id=122 data-nosnippet>122</a>            }
+<a href=#123 id=123 data-nosnippet>123</a>        }
+<a href=#124 id=124 data-nosnippet>124</a>        <span class="kw">let </span><span class="kw-2">mut </span>rows = <span class="self">self</span>.statement.clone();
+<a href=#125 id=125 data-nosnippet>125</a>        rows.and_where(qualified::&lt;R&gt;(primary).in_subquery(union.unwrap_or_else(Query::select)));
+<a href=#126 id=126 data-nosnippet>126</a>        rows
+<a href=#127 id=127 data-nosnippet>127</a>    }
+<a href=#128 id=128 data-nosnippet>128</a>}
 </code></pre></div></section></main></body></html>

@@ -74,42 +74,41 @@
 <a href=#74 id=74 data-nosnippet>74</a>            admin().via_api_key(id()).with_actor_kind(ActorKind::Agent),
 <a href=#75 id=75 data-nosnippet>75</a>            admin().via_api_key(id()).with_actor_kind(ActorKind::Service),
 <a href=#76 id=76 data-nosnippet>76</a>            admin().with_oauth(OAuthAccess::new(id(), <span class="string">"client"</span>, <span class="string">"https://a.example/mcp"</span>)),
-<a href=#77 id=77 data-nosnippet>77</a>            admin().with_access(AccessPath::Delegation(id())),
-<a href=#78 id=78 data-nosnippet>78</a>            admin().with_access(AccessPath::Support(id())),
-<a href=#79 id=79 data-nosnippet>79</a>            admin().with_access(AccessPath::Automation(id())),
-<a href=#80 id=80 data-nosnippet>80</a>            admin().viewed_by(id()),
-<a href=#81 id=81 data-nosnippet>81</a>        ];
-<a href=#82 id=82 data-nosnippet>82</a>        <span class="kw">for </span>caller <span class="kw">in </span>callers {
-<a href=#83 id=83 data-nosnippet>83</a>            <span class="kw">for </span>caller <span class="kw">in </span>[caller.clone(), caller.through_mcp()] {
-<a href=#84 id=84 data-nosnippet>84</a>                <span class="kw">let </span>actor = Actor::from(<span class="kw-2">&amp;</span>caller);
-<a href=#85 id=85 data-nosnippet>85</a>                <span class="kw">let </span>rebuilt = Principal::from_actor(<span class="kw-2">&amp;</span>actor, tenant()).unwrap();
-<a href=#86 id=86 data-nosnippet>86</a>                <span class="macro">assert_eq!</span>(Actor::from(<span class="kw-2">&amp;</span>rebuilt), actor);
-<a href=#87 id=87 data-nosnippet>87</a>                <span class="macro">assert_eq!</span>(rebuilt.via_mcp(), caller.via_mcp());
-<a href=#88 id=88 data-nosnippet>88</a>                <span class="macro">assert_eq!</span>(rebuilt.actor_kind(), caller.actor_kind());
-<a href=#89 id=89 data-nosnippet>89</a>                <span class="macro">assert_eq!</span>(rebuilt.credential_id(), caller.credential_id());
-<a href=#90 id=90 data-nosnippet>90</a>                <span class="macro">assert_eq!</span>(rebuilt.tenant_id(), tenant());
-<a href=#91 id=91 data-nosnippet>91</a>                <span class="macro">assert!</span>(!rebuilt.is_session());
-<a href=#92 id=92 data-nosnippet>92</a>                <span class="macro">assert!</span>(!rebuilt.has_all_permissions() &amp;&amp; rebuilt.permissions().is_empty());
-<a href=#93 id=93 data-nosnippet>93</a>                <span class="macro">assert!</span>(rebuilt.roles().is_empty());
-<a href=#94 id=94 data-nosnippet>94</a>                <span class="macro">assert_eq!</span>(rebuilt.require(<span class="kw-2">&amp;</span>READ).unwrap_err().code(), <span class="string">"permission_denied"</span>);
-<a href=#95 id=95 data-nosnippet>95</a>                <span class="macro">assert!</span>(rebuilt.require_fresh(<span class="kw-2">&amp;</span>READ).is_err());
-<a href=#96 id=96 data-nosnippet>96</a>                <span class="comment">// Bản chụp của nó cũng không có gì hơn, và còn dấu.
-<a href=#97 id=97 data-nosnippet>97</a>                </span><span class="kw">let </span>again = rebuilt.snapshot().restore();
-<a href=#98 id=98 data-nosnippet>98</a>                <span class="macro">assert_eq!</span>(Actor::from(<span class="kw-2">&amp;</span>again), actor);
-<a href=#99 id=99 data-nosnippet>99</a>                <span class="macro">assert!</span>(again.permissions().is_empty() &amp;&amp; again.require_fresh(<span class="kw-2">&amp;</span>READ).is_err());
-<a href=#100 id=100 data-nosnippet>100</a>            }
-<a href=#101 id=101 data-nosnippet>101</a>        }
-<a href=#102 id=102 data-nosnippet>102</a>    }
-<a href=#103 id=103 data-nosnippet>103</a>
-<a href=#104 id=104 data-nosnippet>104</a>    <span class="attr">#[test]
-<a href=#105 id=105 data-nosnippet>105</a>    </span><span class="kw">fn </span>khong_co_tai_khoan_thi_khong_co_principal() {
-<a href=#106 id=106 data-nosnippet>106</a>        <span class="kw">let </span><span class="kw-2">mut </span>odd = Actor::user(Uuid::now_v7());
-<a href=#107 id=107 data-nosnippet>107</a>        odd.public = <span class="bool-val">true</span>;
-<a href=#108 id=108 data-nosnippet>108</a>        <span class="kw">for </span>actor <span class="kw">in </span>[Actor::system(), Actor::public(), odd] {
-<a href=#109 id=109 data-nosnippet>109</a>            <span class="macro">assert!</span>(Principal::from_actor(<span class="kw-2">&amp;</span>actor, tenant()).is_none(), <span class="string">"{actor:?}"</span>);
-<a href=#110 id=110 data-nosnippet>110</a>        }
-<a href=#111 id=111 data-nosnippet>111</a>        <span class="kw">let </span>person = Principal::from_actor(<span class="kw-2">&amp;</span>Actor::user(Uuid::now_v7()), tenant()).unwrap();
-<a href=#112 id=112 data-nosnippet>112</a>        <span class="macro">assert_eq!</span>(person.credential(), Credential::Job);
-<a href=#113 id=113 data-nosnippet>113</a>    }
-<a href=#114 id=114 data-nosnippet>114</a>}
+<a href=#77 id=77 data-nosnippet>77</a>            admin().with_access(AccessPath::Support(id())),
+<a href=#78 id=78 data-nosnippet>78</a>            admin().with_access(AccessPath::Automation(id())),
+<a href=#79 id=79 data-nosnippet>79</a>            admin().viewed_by(id()),
+<a href=#80 id=80 data-nosnippet>80</a>        ];
+<a href=#81 id=81 data-nosnippet>81</a>        <span class="kw">for </span>caller <span class="kw">in </span>callers {
+<a href=#82 id=82 data-nosnippet>82</a>            <span class="kw">for </span>caller <span class="kw">in </span>[caller.clone(), caller.through_mcp()] {
+<a href=#83 id=83 data-nosnippet>83</a>                <span class="kw">let </span>actor = Actor::from(<span class="kw-2">&amp;</span>caller);
+<a href=#84 id=84 data-nosnippet>84</a>                <span class="kw">let </span>rebuilt = Principal::from_actor(<span class="kw-2">&amp;</span>actor, tenant()).unwrap();
+<a href=#85 id=85 data-nosnippet>85</a>                <span class="macro">assert_eq!</span>(Actor::from(<span class="kw-2">&amp;</span>rebuilt), actor);
+<a href=#86 id=86 data-nosnippet>86</a>                <span class="macro">assert_eq!</span>(rebuilt.via_mcp(), caller.via_mcp());
+<a href=#87 id=87 data-nosnippet>87</a>                <span class="macro">assert_eq!</span>(rebuilt.actor_kind(), caller.actor_kind());
+<a href=#88 id=88 data-nosnippet>88</a>                <span class="macro">assert_eq!</span>(rebuilt.credential_id(), caller.credential_id());
+<a href=#89 id=89 data-nosnippet>89</a>                <span class="macro">assert_eq!</span>(rebuilt.tenant_id(), tenant());
+<a href=#90 id=90 data-nosnippet>90</a>                <span class="macro">assert!</span>(!rebuilt.is_session());
+<a href=#91 id=91 data-nosnippet>91</a>                <span class="macro">assert!</span>(!rebuilt.has_all_permissions() &amp;&amp; rebuilt.permissions().is_empty());
+<a href=#92 id=92 data-nosnippet>92</a>                <span class="macro">assert!</span>(rebuilt.roles().is_empty());
+<a href=#93 id=93 data-nosnippet>93</a>                <span class="macro">assert_eq!</span>(rebuilt.require(<span class="kw-2">&amp;</span>READ).unwrap_err().code(), <span class="string">"permission_denied"</span>);
+<a href=#94 id=94 data-nosnippet>94</a>                <span class="macro">assert!</span>(rebuilt.require_fresh(<span class="kw-2">&amp;</span>READ).is_err());
+<a href=#95 id=95 data-nosnippet>95</a>                <span class="comment">// Bản chụp của nó cũng không có gì hơn, và còn dấu.
+<a href=#96 id=96 data-nosnippet>96</a>                </span><span class="kw">let </span>again = rebuilt.snapshot().restore();
+<a href=#97 id=97 data-nosnippet>97</a>                <span class="macro">assert_eq!</span>(Actor::from(<span class="kw-2">&amp;</span>again), actor);
+<a href=#98 id=98 data-nosnippet>98</a>                <span class="macro">assert!</span>(again.permissions().is_empty() &amp;&amp; again.require_fresh(<span class="kw-2">&amp;</span>READ).is_err());
+<a href=#99 id=99 data-nosnippet>99</a>            }
+<a href=#100 id=100 data-nosnippet>100</a>        }
+<a href=#101 id=101 data-nosnippet>101</a>    }
+<a href=#102 id=102 data-nosnippet>102</a>
+<a href=#103 id=103 data-nosnippet>103</a>    <span class="attr">#[test]
+<a href=#104 id=104 data-nosnippet>104</a>    </span><span class="kw">fn </span>khong_co_tai_khoan_thi_khong_co_principal() {
+<a href=#105 id=105 data-nosnippet>105</a>        <span class="kw">let </span><span class="kw-2">mut </span>odd = Actor::user(Uuid::now_v7());
+<a href=#106 id=106 data-nosnippet>106</a>        odd.public = <span class="bool-val">true</span>;
+<a href=#107 id=107 data-nosnippet>107</a>        <span class="kw">for </span>actor <span class="kw">in </span>[Actor::system(), Actor::public(), odd] {
+<a href=#108 id=108 data-nosnippet>108</a>            <span class="macro">assert!</span>(Principal::from_actor(<span class="kw-2">&amp;</span>actor, tenant()).is_none(), <span class="string">"{actor:?}"</span>);
+<a href=#109 id=109 data-nosnippet>109</a>        }
+<a href=#110 id=110 data-nosnippet>110</a>        <span class="kw">let </span>person = Principal::from_actor(<span class="kw-2">&amp;</span>Actor::user(Uuid::now_v7()), tenant()).unwrap();
+<a href=#111 id=111 data-nosnippet>111</a>        <span class="macro">assert_eq!</span>(person.credential(), Credential::Job);
+<a href=#112 id=112 data-nosnippet>112</a>    }
+<a href=#113 id=113 data-nosnippet>113</a>}
 </code></pre></div></section></main></body></html>

@@ -529,7 +529,7 @@
 <a href=#529 id=529 data-nosnippet>529</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>IMPORT_JOB: <span class="kw-2">&amp;</span>str = <span class="string">"address.import_bundled"</span>;
 <a href=#530 id=530 data-nosnippet>530</a>
 <a href=#531 id=531 data-nosnippet>531</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>schedule() -&gt; Schedule {
-<a href=#532 id=532 data-nosnippet>532</a>    Schedule::new(IMPORT_JOB, IMPORT_JOB, std::time::Duration::from_secs(<span class="number">3600</span>)).on_control_only()
+<a href=#532 id=532 data-nosnippet>532</a>    Schedule::new(IMPORT_JOB, IMPORT_JOB, std::time::Duration::from_secs(<span class="number">3600</span>))
 <a href=#533 id=533 data-nosnippet>533</a>}
 <a href=#534 id=534 data-nosnippet>534</a>
 <a href=#535 id=535 data-nosnippet>535</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>ImportJob(<span class="kw">pub </span>Arc&lt;AddressService&gt;);

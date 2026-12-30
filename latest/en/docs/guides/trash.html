@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>The trash: soft delete in a module - Autoxide documentation v0.9.1</title>
+        <title>The trash: soft delete in a module - Autoxide documentation v0.10.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-8f7a0475.js";
+            window.path_to_searchindex_js = "../../searchindex-b917b1fe.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-9d883031.js"></script>
+        <script src="../../toc-12c3a150.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -191,8 +191,8 @@ deletes trashed rows. Each matches only rows in the right state, so two racing r
 <li>A <strong>daily job</strong> purges rows trashed longer than <code>AUTOXIDE_TRASH_RETENTION_DAYS</code>, calling the module’s own purge in
 each row’s tenant (events, stored files and quotas handled as a manual purge).</li>
 <li><strong>Unique values</strong> belong to live rows only; restoring a row whose value was taken meanwhile is a unique violation
-the module reports (<code>notes.title_taken</code>). Tenant split / merge compare these indexes on live rows too.</li>
-<li>Export, backup, copy, split and merge carry trashed rows like any other, <code>deleted_at</code> included.</li>
+the module reports (<code>notes.title_taken</code>).</li>
+<li>Export, backup and copy carry trashed rows like any other, <code>deleted_at</code> included.</li>
 </ul>
 <h2 id="steps"><a class="header" href="#steps">Steps</a></h2>
 <div class="table-wrapper">
@@ -233,13 +233,13 @@ against quotas until purged, so restoring needs no new reservation and cannot ov
 <h2 id="personal-data"><a class="header" href="#personal-data">Personal data</a></h2>
 <p>Trashed rows are still personal data: include them in the export (with <code>deleted_at</code>); deleting an account deletes
 them (<code>delete</code> matches trashed rows) and clears their id in <code>deleted_by</code> of other people’s rows. See <code>export_notes</code> and <code>forget_user</code> in
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.1/modules/notes/src/service/privacy.rs"><code>modules/notes/src/service/privacy.rs</code></a>.</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/modules/notes/src/service/privacy.rs"><code>modules/notes/src/service/privacy.rs</code></a>.</p>
 
                     </main>
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../../docs/guides/scim.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../../docs/guides/realtime-events.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -253,7 +253,7 @@ them (<code>delete</code> matches trashed rows) and clears their id in <code>del
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../../docs/guides/scim.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../../docs/guides/realtime-events.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 

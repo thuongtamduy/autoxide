@@ -11,7 +11,7 @@
 <a href=#11 id=11 data-nosnippet>11</a>
 <a href=#12 id=12 data-nosnippet>12</a><span class="kw">pub const </span>INTERVAL_HOURS: Setting = Setting::new(
 <a href=#13 id=13 data-nosnippet>13</a>    <span class="string">"AUTOXIDE_BACKUP_INTERVAL_HOURS"</span>,
-<a href=#14 id=14 data-nosnippet>14</a>    <span class="string">"Back up every database automatically every this many hours (1 to 720) into the file storage \
+<a href=#14 id=14 data-nosnippet>14</a>    <span class="string">"Back up the database automatically every this many hours (1 to 720) into the file storage \
 <a href=#15 id=15 data-nosnippet>15</a>     (module `files`, a directory or S3) under `kernel/backups/`; `0` turns scheduled backups \
 <a href=#16 id=16 data-nosnippet>16</a>     off. The `doctor` command warns when the newest backup is older than twice this."</span>,
 <a href=#17 id=17 data-nosnippet>17</a>)
@@ -105,67 +105,66 @@
 <a href=#105 id=105 data-nosnippet>105</a>    </span><span class="kw">pub fn </span>schedule(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="prelude-ty">Option</span>&lt;Schedule&gt; {
 <a href=#106 id=106 data-nosnippet>106</a>        (<span class="self">self</span>.interval_hours &gt; <span class="number">0</span>).then(|| {
 <a href=#107 id=107 data-nosnippet>107</a>            Schedule::new(BACKUP_JOB, BACKUP_JOB, Duration::from_secs(<span class="self">self</span>.interval_hours * <span class="number">3600</span>))
-<a href=#108 id=108 data-nosnippet>108</a>                .on_control_only()
-<a href=#109 id=109 data-nosnippet>109</a>        })
-<a href=#110 id=110 data-nosnippet>110</a>    }
-<a href=#111 id=111 data-nosnippet>111</a>
-<a href=#112 id=112 data-nosnippet>112</a>    <span class="doccomment">/// The pace of a scheduled backup of a `backend` database: the configured one, else 50% on SQLite and full speed
-<a href=#113 id=113 data-nosnippet>113</a>    /// on PostgreSQL.
-<a href=#114 id=114 data-nosnippet>114</a>    </span><span class="kw">pub fn </span>pace_for(<span class="kw-2">&amp;</span><span class="self">self</span>, backend: <span class="kw">crate</span>::config::DatabaseBackend) -&gt; Pace {
-<a href=#115 id=115 data-nosnippet>115</a>        <span class="comment">// Đo trên bộ `large` (BENCH_SCALE=10): SQLite mất thông lượng ghi vì CPU của lượt chép, nghỉ 50% đưa về gần như
-<a href=#116 id=116 data-nosnippet>116</a>        // không backup. Postgres mất vì snapshot mở (giữ `xmin`, dòng bị ghi liên tục không dọn được) — một snapshot
-<a href=#117 id=117 data-nosnippet>117</a>        // rảnh không đọc gì cũng gây cùng mức giảm — nên nghỉ chỉ kéo dài lúc bị giảm, chép liền là ít hại nhất.
-<a href=#118 id=118 data-nosnippet>118</a>        </span><span class="self">self</span>.pace.unwrap_or(<span class="kw">match </span>backend {
-<a href=#119 id=119 data-nosnippet>119</a>            <span class="kw">crate</span>::config::DatabaseBackend::Sqlite =&gt; Pace::percent(<span class="number">50</span>),
-<a href=#120 id=120 data-nosnippet>120</a>            <span class="kw">crate</span>::config::DatabaseBackend::Postgres =&gt; Pace::FULL,
-<a href=#121 id=121 data-nosnippet>121</a>        })
-<a href=#122 id=122 data-nosnippet>122</a>    }
-<a href=#123 id=123 data-nosnippet>123</a>
-<a href=#124 id=124 data-nosnippet>124</a>    <span class="doccomment">/// The slowest pace a scheduled backup may run at, for its time limit.
-<a href=#125 id=125 data-nosnippet>125</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>slowest_pace(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Pace {
-<a href=#126 id=126 data-nosnippet>126</a>        <span class="self">self</span>.pace.unwrap_or(Pace::percent(<span class="number">50</span>))
-<a href=#127 id=127 data-nosnippet>127</a>    }
-<a href=#128 id=128 data-nosnippet>128</a>
-<a href=#129 id=129 data-nosnippet>129</a>    <span class="doccomment">/// How long a process waits after it starts before its first scheduled backup: `first_delay_minutes` plus
-<a href=#130 id=130 data-nosnippet>130</a>    /// `random` / `u16::MAX` of a quarter of it, never more than half the interval (so the first slot still gets
-<a href=#131 id=131 data-nosnippet>131</a>    /// its backup).
-<a href=#132 id=132 data-nosnippet>132</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>first_wait(<span class="kw-2">&amp;</span><span class="self">self</span>, random: u16) -&gt; Duration {
-<a href=#133 id=133 data-nosnippet>133</a>        <span class="kw">let </span>base = <span class="self">self</span>.first_delay_minutes.saturating_mul(<span class="number">60</span>);
-<a href=#134 id=134 data-nosnippet>134</a>        <span class="kw">let </span>jitter = base / <span class="number">4 </span>* u64::from(random) / u64::from(u16::MAX);
-<a href=#135 id=135 data-nosnippet>135</a>        <span class="kw">let </span>cap = <span class="self">self</span>.interval_hours.saturating_mul(<span class="number">3600</span>) / <span class="number">2</span>;
-<a href=#136 id=136 data-nosnippet>136</a>        Duration::from_secs(base.saturating_add(jitter).min(cap))
-<a href=#137 id=137 data-nosnippet>137</a>    }
-<a href=#138 id=138 data-nosnippet>138</a>}
-<a href=#139 id=139 data-nosnippet>139</a>
-<a href=#140 id=140 data-nosnippet>140</a><span class="attr">#[cfg(test)]
-<a href=#141 id=141 data-nosnippet>141</a></span><span class="kw">mod </span>tests {
-<a href=#142 id=142 data-nosnippet>142</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
-<a href=#143 id=143 data-nosnippet>143</a>
-<a href=#144 id=144 data-nosnippet>144</a>    <span class="kw">fn </span>config(interval_hours: u64, first_delay_minutes: u64) -&gt; BackupConfig {
-<a href=#145 id=145 data-nosnippet>145</a>        BackupConfig { interval_hours, first_delay_minutes, ..BackupConfig::default() }
-<a href=#146 id=146 data-nosnippet>146</a>    }
-<a href=#147 id=147 data-nosnippet>147</a>
-<a href=#148 id=148 data-nosnippet>148</a>    <span class="comment">// Chờ = độ trễ + jitter tối đa một phần tư, không quá nửa chu kỳ; 0 thì không chờ.
-<a href=#149 id=149 data-nosnippet>149</a>    </span><span class="attr">#[test]
-<a href=#150 id=150 data-nosnippet>150</a>    </span><span class="kw">fn </span>lan_dau_cho_do_tre_cong_jitter_khong_qua_nua_chu_ky() {
-<a href=#151 id=151 data-nosnippet>151</a>        <span class="macro">assert_eq!</span>(config(<span class="number">24</span>, <span class="number">10</span>).first_wait(<span class="number">0</span>), Duration::from_secs(<span class="number">600</span>));
-<a href=#152 id=152 data-nosnippet>152</a>        <span class="macro">assert_eq!</span>(config(<span class="number">24</span>, <span class="number">10</span>).first_wait(u16::MAX), Duration::from_secs(<span class="number">750</span>));
-<a href=#153 id=153 data-nosnippet>153</a>        <span class="kw">let </span>middle = config(<span class="number">24</span>, <span class="number">10</span>).first_wait(u16::MAX / <span class="number">2</span>);
-<a href=#154 id=154 data-nosnippet>154</a>        <span class="macro">assert!</span>(middle &gt; Duration::from_secs(<span class="number">600</span>) &amp;&amp; middle &lt; Duration::from_secs(<span class="number">750</span>));
-<a href=#155 id=155 data-nosnippet>155</a>        <span class="macro">assert_eq!</span>(config(<span class="number">1</span>, <span class="number">720</span>).first_wait(u16::MAX), Duration::from_secs(<span class="number">1800</span>));
-<a href=#156 id=156 data-nosnippet>156</a>        <span class="macro">assert_eq!</span>(config(<span class="number">24</span>, <span class="number">0</span>).first_wait(u16::MAX), Duration::ZERO);
-<a href=#157 id=157 data-nosnippet>157</a>    }
-<a href=#158 id=158 data-nosnippet>158</a>
-<a href=#159 id=159 data-nosnippet>159</a>    <span class="comment">// Không đặt: SQLite chép 50%, Postgres chép liền; đặt thì theo giá trị đặt ở cả hai.
-<a href=#160 id=160 data-nosnippet>160</a>    </span><span class="attr">#[test]
-<a href=#161 id=161 data-nosnippet>161</a>    </span><span class="kw">fn </span>nhip_mac_dinh_theo_loai_database() {
-<a href=#162 id=162 data-nosnippet>162</a>        <span class="kw">use </span><span class="kw">crate</span>::config::DatabaseBackend::{Postgres, Sqlite};
-<a href=#163 id=163 data-nosnippet>163</a>        <span class="kw">let </span>unset = BackupConfig::default();
-<a href=#164 id=164 data-nosnippet>164</a>        <span class="macro">assert_eq!</span>(unset.pace_for(Sqlite), Pace::percent(<span class="number">50</span>));
-<a href=#165 id=165 data-nosnippet>165</a>        <span class="macro">assert_eq!</span>(unset.pace_for(Postgres), Pace::FULL);
-<a href=#166 id=166 data-nosnippet>166</a>        <span class="kw">let </span>set = BackupConfig { pace: <span class="prelude-val">Some</span>(Pace::percent(<span class="number">20</span>)), ..BackupConfig::default() };
-<a href=#167 id=167 data-nosnippet>167</a>        <span class="macro">assert_eq!</span>(set.pace_for(Sqlite), Pace::percent(<span class="number">20</span>));
-<a href=#168 id=168 data-nosnippet>168</a>        <span class="macro">assert_eq!</span>(set.pace_for(Postgres), Pace::percent(<span class="number">20</span>));
-<a href=#169 id=169 data-nosnippet>169</a>    }
-<a href=#170 id=170 data-nosnippet>170</a>}
+<a href=#108 id=108 data-nosnippet>108</a>        })
+<a href=#109 id=109 data-nosnippet>109</a>    }
+<a href=#110 id=110 data-nosnippet>110</a>
+<a href=#111 id=111 data-nosnippet>111</a>    <span class="doccomment">/// The pace of a scheduled backup of a `backend` database: the configured one, else 50% on SQLite and full speed
+<a href=#112 id=112 data-nosnippet>112</a>    /// on PostgreSQL.
+<a href=#113 id=113 data-nosnippet>113</a>    </span><span class="kw">pub fn </span>pace_for(<span class="kw-2">&amp;</span><span class="self">self</span>, backend: <span class="kw">crate</span>::config::DatabaseBackend) -&gt; Pace {
+<a href=#114 id=114 data-nosnippet>114</a>        <span class="comment">// Đo trên bộ `large` (BENCH_SCALE=10): SQLite mất thông lượng ghi vì CPU của lượt chép, nghỉ 50% đưa về gần như
+<a href=#115 id=115 data-nosnippet>115</a>        // không backup. Postgres mất vì snapshot mở (giữ `xmin`, dòng bị ghi liên tục không dọn được) — một snapshot
+<a href=#116 id=116 data-nosnippet>116</a>        // rảnh không đọc gì cũng gây cùng mức giảm — nên nghỉ chỉ kéo dài lúc bị giảm, chép liền là ít hại nhất.
+<a href=#117 id=117 data-nosnippet>117</a>        </span><span class="self">self</span>.pace.unwrap_or(<span class="kw">match </span>backend {
+<a href=#118 id=118 data-nosnippet>118</a>            <span class="kw">crate</span>::config::DatabaseBackend::Sqlite =&gt; Pace::percent(<span class="number">50</span>),
+<a href=#119 id=119 data-nosnippet>119</a>            <span class="kw">crate</span>::config::DatabaseBackend::Postgres =&gt; Pace::FULL,
+<a href=#120 id=120 data-nosnippet>120</a>        })
+<a href=#121 id=121 data-nosnippet>121</a>    }
+<a href=#122 id=122 data-nosnippet>122</a>
+<a href=#123 id=123 data-nosnippet>123</a>    <span class="doccomment">/// The slowest pace a scheduled backup may run at, for its time limit.
+<a href=#124 id=124 data-nosnippet>124</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>slowest_pace(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; Pace {
+<a href=#125 id=125 data-nosnippet>125</a>        <span class="self">self</span>.pace.unwrap_or(Pace::percent(<span class="number">50</span>))
+<a href=#126 id=126 data-nosnippet>126</a>    }
+<a href=#127 id=127 data-nosnippet>127</a>
+<a href=#128 id=128 data-nosnippet>128</a>    <span class="doccomment">/// How long a process waits after it starts before its first scheduled backup: `first_delay_minutes` plus
+<a href=#129 id=129 data-nosnippet>129</a>    /// `random` / `u16::MAX` of a quarter of it, never more than half the interval (so the first slot still gets
+<a href=#130 id=130 data-nosnippet>130</a>    /// its backup).
+<a href=#131 id=131 data-nosnippet>131</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>first_wait(<span class="kw-2">&amp;</span><span class="self">self</span>, random: u16) -&gt; Duration {
+<a href=#132 id=132 data-nosnippet>132</a>        <span class="kw">let </span>base = <span class="self">self</span>.first_delay_minutes.saturating_mul(<span class="number">60</span>);
+<a href=#133 id=133 data-nosnippet>133</a>        <span class="kw">let </span>jitter = base / <span class="number">4 </span>* u64::from(random) / u64::from(u16::MAX);
+<a href=#134 id=134 data-nosnippet>134</a>        <span class="kw">let </span>cap = <span class="self">self</span>.interval_hours.saturating_mul(<span class="number">3600</span>) / <span class="number">2</span>;
+<a href=#135 id=135 data-nosnippet>135</a>        Duration::from_secs(base.saturating_add(jitter).min(cap))
+<a href=#136 id=136 data-nosnippet>136</a>    }
+<a href=#137 id=137 data-nosnippet>137</a>}
+<a href=#138 id=138 data-nosnippet>138</a>
+<a href=#139 id=139 data-nosnippet>139</a><span class="attr">#[cfg(test)]
+<a href=#140 id=140 data-nosnippet>140</a></span><span class="kw">mod </span>tests {
+<a href=#141 id=141 data-nosnippet>141</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#142 id=142 data-nosnippet>142</a>
+<a href=#143 id=143 data-nosnippet>143</a>    <span class="kw">fn </span>config(interval_hours: u64, first_delay_minutes: u64) -&gt; BackupConfig {
+<a href=#144 id=144 data-nosnippet>144</a>        BackupConfig { interval_hours, first_delay_minutes, ..BackupConfig::default() }
+<a href=#145 id=145 data-nosnippet>145</a>    }
+<a href=#146 id=146 data-nosnippet>146</a>
+<a href=#147 id=147 data-nosnippet>147</a>    <span class="comment">// Chờ = độ trễ + jitter tối đa một phần tư, không quá nửa chu kỳ; 0 thì không chờ.
+<a href=#148 id=148 data-nosnippet>148</a>    </span><span class="attr">#[test]
+<a href=#149 id=149 data-nosnippet>149</a>    </span><span class="kw">fn </span>lan_dau_cho_do_tre_cong_jitter_khong_qua_nua_chu_ky() {
+<a href=#150 id=150 data-nosnippet>150</a>        <span class="macro">assert_eq!</span>(config(<span class="number">24</span>, <span class="number">10</span>).first_wait(<span class="number">0</span>), Duration::from_secs(<span class="number">600</span>));
+<a href=#151 id=151 data-nosnippet>151</a>        <span class="macro">assert_eq!</span>(config(<span class="number">24</span>, <span class="number">10</span>).first_wait(u16::MAX), Duration::from_secs(<span class="number">750</span>));
+<a href=#152 id=152 data-nosnippet>152</a>        <span class="kw">let </span>middle = config(<span class="number">24</span>, <span class="number">10</span>).first_wait(u16::MAX / <span class="number">2</span>);
+<a href=#153 id=153 data-nosnippet>153</a>        <span class="macro">assert!</span>(middle &gt; Duration::from_secs(<span class="number">600</span>) &amp;&amp; middle &lt; Duration::from_secs(<span class="number">750</span>));
+<a href=#154 id=154 data-nosnippet>154</a>        <span class="macro">assert_eq!</span>(config(<span class="number">1</span>, <span class="number">720</span>).first_wait(u16::MAX), Duration::from_secs(<span class="number">1800</span>));
+<a href=#155 id=155 data-nosnippet>155</a>        <span class="macro">assert_eq!</span>(config(<span class="number">24</span>, <span class="number">0</span>).first_wait(u16::MAX), Duration::ZERO);
+<a href=#156 id=156 data-nosnippet>156</a>    }
+<a href=#157 id=157 data-nosnippet>157</a>
+<a href=#158 id=158 data-nosnippet>158</a>    <span class="comment">// Không đặt: SQLite chép 50%, Postgres chép liền; đặt thì theo giá trị đặt ở cả hai.
+<a href=#159 id=159 data-nosnippet>159</a>    </span><span class="attr">#[test]
+<a href=#160 id=160 data-nosnippet>160</a>    </span><span class="kw">fn </span>nhip_mac_dinh_theo_loai_database() {
+<a href=#161 id=161 data-nosnippet>161</a>        <span class="kw">use </span><span class="kw">crate</span>::config::DatabaseBackend::{Postgres, Sqlite};
+<a href=#162 id=162 data-nosnippet>162</a>        <span class="kw">let </span>unset = BackupConfig::default();
+<a href=#163 id=163 data-nosnippet>163</a>        <span class="macro">assert_eq!</span>(unset.pace_for(Sqlite), Pace::percent(<span class="number">50</span>));
+<a href=#164 id=164 data-nosnippet>164</a>        <span class="macro">assert_eq!</span>(unset.pace_for(Postgres), Pace::FULL);
+<a href=#165 id=165 data-nosnippet>165</a>        <span class="kw">let </span>set = BackupConfig { pace: <span class="prelude-val">Some</span>(Pace::percent(<span class="number">20</span>)), ..BackupConfig::default() };
+<a href=#166 id=166 data-nosnippet>166</a>        <span class="macro">assert_eq!</span>(set.pace_for(Sqlite), Pace::percent(<span class="number">20</span>));
+<a href=#167 id=167 data-nosnippet>167</a>        <span class="macro">assert_eq!</span>(set.pace_for(Postgres), Pace::percent(<span class="number">20</span>));
+<a href=#168 id=168 data-nosnippet>168</a>    }
+<a href=#169 id=169 data-nosnippet>169</a>}
 </code></pre></div></section></main></body></html>

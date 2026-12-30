@@ -8,7 +8,7 @@
 <a href=#8 id=8 data-nosnippet>8</a>//!   (`event/dispatcher`), so "skipped" and "will catch up" are saved together or not at all. The event itself may be
 <a href=#9 id=9 data-nosnippet>9</a>//!   deleted later: nothing reads it again.
 <a href=#10 id=10 data-nosnippet>10</a>//! - The job waits by itself while the module is off: nobody claims a job of a module turned off on the server
-<a href=#11 id=11 data-nosnippet>11</a>//!   (retention jobs aside), and a plan that lacks the module, or holds it read-only, puts the job off (`Gate`).
+<a href=#11 id=11 data-nosnippet>11</a>//!   (retention jobs aside).
 <a href=#12 id=12 data-nosnippet>12</a>//! - At most one such job waits per tenant ([`KEY`]). The job gives the key up as it starts ([`CatchUp`]): an event
 <a href=#13 id=13 data-nosnippet>13</a>//!   skipped from then on queues another job, while the change behind an event skipped before was committed before the
 <a href=#14 id=14 data-nosnippet>14</a>//!   module's runner reads anything.

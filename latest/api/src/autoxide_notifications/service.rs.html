@@ -99,7 +99,7 @@
 <a href=#99 id=99 data-nosnippet>99</a>    </span><span class="kw">pub </span>permissions: autoxide_kernel::unstable::access::PermissionCatalog,
 <a href=#100 id=100 data-nosnippet>100</a>    <span class="kw">pub </span>tenants: <span class="prelude-ty">Option</span>&lt;Arc&lt;TenantAdmin&gt;&gt;,
 <a href=#101 id=101 data-nosnippet>101</a>    <span class="kw">pub </span>mailer: <span class="prelude-ty">Option</span>&lt;Arc&lt;<span class="kw">dyn </span>Mailer&gt;&gt;,
-<a href=#102 id=102 data-nosnippet>102</a>    <span class="doccomment">/// Bên gửi của các kênh ngoài email là module cắm thêm: đọc theo gói của khách (`Later::for_tenant`).
+<a href=#102 id=102 data-nosnippet>102</a>    <span class="doccomment">/// Bên gửi của các kênh ngoài email là module cắm thêm: `None` khi máy chủ không cắm.
 <a href=#103 id=103 data-nosnippet>103</a>    </span><span class="kw">pub </span>sms: Later&lt;<span class="kw">dyn </span>SmsSender&gt;,
 <a href=#104 id=104 data-nosnippet>104</a>    <span class="kw">pub </span>web_push: Later&lt;<span class="kw">dyn </span>WebPushSender&gt;,
 <a href=#105 id=105 data-nosnippet>105</a>    <span class="kw">pub </span>mobile_push: Later&lt;<span class="kw">dyn </span>MobilePushSender&gt;,
@@ -412,373 +412,369 @@
 <a href=#412 id=412 data-nosnippet>412</a>            .collect())
 <a href=#413 id=413 data-nosnippet>413</a>    }
 <a href=#414 id=414 data-nosnippet>414</a>
-<a href=#415 id=415 data-nosnippet>415</a>    <span class="doccomment">/// Kênh `channel` có bên gửi cho khách `tenant` không: máy chủ có cắm, và gói của khách gồm module đó.
-<a href=#416 id=416 data-nosnippet>416</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>channel_available(
-<a href=#417 id=417 data-nosnippet>417</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#418 id=418 data-nosnippet>418</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#419 id=419 data-nosnippet>419</a>        channel: Channel,
-<a href=#420 id=420 data-nosnippet>420</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
-<a href=#421 id=421 data-nosnippet>421</a>        <span class="prelude-val">Ok</span>(<span class="kw">match </span>channel {
-<a href=#422 id=422 data-nosnippet>422</a>            Channel::Email =&gt; <span class="self">self</span>.mailer.is_some(),
-<a href=#423 id=423 data-nosnippet>423</a>            Channel::Sms =&gt; <span class="self">self</span>.sms.for_tenant(tenant).<span class="kw">await</span><span class="question-mark">?</span>.is_some(),
-<a href=#424 id=424 data-nosnippet>424</a>            Channel::WebPush =&gt; <span class="self">self</span>.web_push.for_tenant(tenant).<span class="kw">await</span><span class="question-mark">?</span>.is_some(),
-<a href=#425 id=425 data-nosnippet>425</a>            Channel::MobilePush =&gt; <span class="self">self</span>.mobile_push.for_tenant(tenant).<span class="kw">await</span><span class="question-mark">?</span>.is_some(),
-<a href=#426 id=426 data-nosnippet>426</a>            Channel::InApp =&gt; <span class="bool-val">true</span>,
-<a href=#427 id=427 data-nosnippet>427</a>        })
-<a href=#428 id=428 data-nosnippet>428</a>    }
-<a href=#429 id=429 data-nosnippet>429</a>
-<a href=#430 id=430 data-nosnippet>430</a>    <span class="kw">async fn </span>has_push(
-<a href=#431 id=431 data-nosnippet>431</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#432 id=432 data-nosnippet>432</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#433 id=433 data-nosnippet>433</a>        user: Uuid,
-<a href=#434 id=434 data-nosnippet>434</a>        channel: Channel,
-<a href=#435 id=435 data-nosnippet>435</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
-<a href=#436 id=436 data-nosnippet>436</a>        <span class="comment">// Quyết định kênh đẩy có người nhận hay không: bản vừa commit (thiết bị vừa đăng ký cũng thấy).
-<a href=#437 id=437 data-nosnippet>437</a>        </span><span class="kw">let </span>db = tenant.db();
-<a href=#438 id=438 data-nosnippet>438</a>        <span class="kw">let </span>read = db.read_latest();
-<a href=#439 id=439 data-nosnippet>439</a>        <span class="kw">match </span>channel {
-<a href=#440 id=440 data-nosnippet>440</a>            Channel::WebPush =&gt; {
-<a href=#441 id=441 data-nosnippet>441</a>                read.find::&lt;PushSubscription&gt;()
-<a href=#442 id=442 data-nosnippet>442</a>                    .filter(PushSubscription::USER_ID.eq(user))
-<a href=#443 id=443 data-nosnippet>443</a>                    .exists()
-<a href=#444 id=444 data-nosnippet>444</a>                    .<span class="kw">await
-<a href=#445 id=445 data-nosnippet>445</a>            </span>}
-<a href=#446 id=446 data-nosnippet>446</a>            <span class="kw">_ </span>=&gt; read.find::&lt;DeviceToken&gt;().filter(DeviceToken::USER_ID.eq(user)).exists().<span class="kw">await</span>,
-<a href=#447 id=447 data-nosnippet>447</a>        }
-<a href=#448 id=448 data-nosnippet>448</a>    }
-<a href=#449 id=449 data-nosnippet>449</a>
-<a href=#450 id=450 data-nosnippet>450</a>    <span class="doccomment">/// Kết quả của thông báo loại `kind` tới người nhận `recipient_key` mang khoá `dedupe_key` đã ghi trước đó, nếu có
-<a href=#451 id=451 data-nosnippet>451</a>    /// (`read_latest`: thấy cả tin vừa ghi bởi lần gọi trước, không giữ write lock).
-<a href=#452 id=452 data-nosnippet>452</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>existing_outcome(
-<a href=#453 id=453 data-nosnippet>453</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#454 id=454 data-nosnippet>454</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#455 id=455 data-nosnippet>455</a>        kind: <span class="kw-2">&amp;</span>str,
-<a href=#456 id=456 data-nosnippet>456</a>        recipient_key: <span class="kw-2">&amp;</span>str,
-<a href=#457 id=457 data-nosnippet>457</a>        dedupe_key: <span class="kw-2">&amp;</span>str,
-<a href=#458 id=458 data-nosnippet>458</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Outcome&gt;, Error&gt; {
-<a href=#459 id=459 data-nosnippet>459</a>        <span class="kw">let </span>rows = tenant
-<a href=#460 id=460 data-nosnippet>460</a>            .db()
-<a href=#461 id=461 data-nosnippet>461</a>            .read_latest()
-<a href=#462 id=462 data-nosnippet>462</a>            .find::&lt;Message&gt;()
-<a href=#463 id=463 data-nosnippet>463</a>            .filter(Message::KIND.eq(kind.to_owned()))
-<a href=#464 id=464 data-nosnippet>464</a>            .filter(Message::DEDUPE_KEY.eq(dedupe_key.to_owned()))
-<a href=#465 id=465 data-nosnippet>465</a>            .filter(Message::RECIPIENT_KEY.eq(recipient_key.to_owned()))
-<a href=#466 id=466 data-nosnippet>466</a>            .all()
-<a href=#467 id=467 data-nosnippet>467</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#468 id=468 data-nosnippet>468</a>        <span class="prelude-val">Ok</span>((!rows.is_empty()).then(|| outcome_of(<span class="kw-2">&amp;</span>rows)))
-<a href=#469 id=469 data-nosnippet>469</a>    }
-<a href=#470 id=470 data-nosnippet>470</a>
-<a href=#471 id=471 data-nosnippet>471</a>    <span class="doccomment">/// Email gửi tay `manual` (`crate::manual_email`): chỉ kênh `email`. Gọi sau khi đã kiểm permission và đầu vào.
-<a href=#472 id=472 data-nosnippet>472</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>notify_email(
-<a href=#473 id=473 data-nosnippet>473</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#474 id=474 data-nosnippet>474</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#475 id=475 data-nosnippet>475</a>        kind: <span class="kw-2">&amp;</span>NotificationKind,
-<a href=#476 id=476 data-nosnippet>476</a>        notification: Notification,
-<a href=#477 id=477 data-nosnippet>477</a>        manual: <span class="kw-2">&amp;</span>ManualEmail,
-<a href=#478 id=478 data-nosnippet>478</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Outcome, Error&gt; {
-<a href=#479 id=479 data-nosnippet>479</a>        <span class="self">self</span>.notify_one(tenant, kind, notification, <span class="prelude-val">Some</span>(manual)).<span class="kw">await
-<a href=#480 id=480 data-nosnippet>480</a>    </span>}
-<a href=#481 id=481 data-nosnippet>481</a>
-<a href=#482 id=482 data-nosnippet>482</a>    <span class="doccomment">/// Một người nhận. `manual`: email gửi tay có bản sao / đính kèm — chỉ kênh `email`, không gom vào mail tổng hợp
-<a href=#483 id=483 data-nosnippet>483</a>    /// (mail tổng hợp không mang bản sao hay file của từng tin), nội dung dựng ngay (chụp lại, không dựng lại lúc gửi).
-<a href=#484 id=484 data-nosnippet>484</a>    </span><span class="kw">async fn </span>notify_one(
-<a href=#485 id=485 data-nosnippet>485</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#486 id=486 data-nosnippet>486</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#487 id=487 data-nosnippet>487</a>        kind: <span class="kw-2">&amp;</span>NotificationKind,
-<a href=#488 id=488 data-nosnippet>488</a>        notification: Notification,
-<a href=#489 id=489 data-nosnippet>489</a>        manual: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>ManualEmail&gt;,
-<a href=#490 id=490 data-nosnippet>490</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Outcome, Error&gt; {
-<a href=#491 id=491 data-nosnippet>491</a>        <span class="comment">// Tin `privacy` tới địa chỉ thô: không ghi nhật ký gửi (`crate::private_mail`).
-<a href=#492 id=492 data-nosnippet>492</a>        </span><span class="kw">if </span>manual.is_none() &amp;&amp; <span class="kw">crate</span>::private_mail::is_private(kind, <span class="kw-2">&amp;</span>notification.recipient) {
-<a href=#493 id=493 data-nosnippet>493</a>            <span class="kw">return </span><span class="self">self</span>.notify_private(tenant, kind, notification).<span class="kw">await</span>;
-<a href=#494 id=494 data-nosnippet>494</a>        }
-<a href=#495 id=495 data-nosnippet>495</a>        <span class="comment">// Đọc trên kết nối ghi (transaction ngắn): thấy cả tin vừa ghi bởi lần gọi trước. Chỉ tin tới CHÍNH người nhận
-<a href=#496 id=496 data-nosnippet>496</a>        // này: địa chỉ sai dạng (không có khoá) thì để `prepare` báo lỗi.
-<a href=#497 id=497 data-nosnippet>497</a>        </span><span class="kw">if let </span><span class="prelude-val">Some</span>(recipient_key) = recipient_key(
-<a href=#498 id=498 data-nosnippet>498</a>            <span class="self">self</span>.secret.as_ref(),
-<a href=#499 id=499 data-nosnippet>499</a>            tenant,
-<a href=#500 id=500 data-nosnippet>500</a>            <span class="kw-2">&amp;</span>notification.recipient,
-<a href=#501 id=501 data-nosnippet>501</a>            <span class="self">self</span>.config.phone_country_code.as_deref(),
-<a href=#502 id=502 data-nosnippet>502</a>        )
-<a href=#503 id=503 data-nosnippet>503</a>        .<span class="kw">await</span><span class="question-mark">?
-<a href=#504 id=504 data-nosnippet>504</a>        </span>{
-<a href=#505 id=505 data-nosnippet>505</a>            <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#506 id=506 data-nosnippet>506</a>            <span class="kw">let </span>rows =
-<a href=#507 id=507 data-nosnippet>507</a>                messages_of(<span class="kw-2">&amp;</span>transaction, kind.key(), <span class="kw-2">&amp;</span>recipient_key, <span class="kw-2">&amp;</span>notification.dedupe_key)
-<a href=#508 id=508 data-nosnippet>508</a>                    .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#509 id=509 data-nosnippet>509</a>            transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#510 id=510 data-nosnippet>510</a>            <span class="kw">if </span>!rows.is_empty() {
-<a href=#511 id=511 data-nosnippet>511</a>                <span class="kw">return </span><span class="prelude-val">Ok</span>(outcome_of(<span class="kw-2">&amp;</span>rows));
-<a href=#512 id=512 data-nosnippet>512</a>            }
-<a href=#513 id=513 data-nosnippet>513</a>        }
-<a href=#514 id=514 data-nosnippet>514</a>        <span class="kw">let </span>dedupe_key = notification.dedupe_key.clone();
-<a href=#515 id=515 data-nosnippet>515</a>        <span class="kw">let </span>prepared = <span class="self">self</span>.prepare(tenant, kind, notification, manual).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#516 id=516 data-nosnippet>516</a>        <span class="kw">let </span>recipient_key = prepared.who.recipient_key.clone();
-<a href=#517 id=517 data-nosnippet>517</a>        <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#518 id=518 data-nosnippet>518</a>        <span class="self">self</span>.write_prepared(<span class="kw-2">&amp;</span>transaction, tenant, prepared, manual).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#519 id=519 data-nosnippet>519</a>        <span class="kw">let </span>rows = messages_of(<span class="kw-2">&amp;</span>transaction, kind.key(), <span class="kw-2">&amp;</span>recipient_key, <span class="kw-2">&amp;</span>dedupe_key).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#520 id=520 data-nosnippet>520</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#521 id=521 data-nosnippet>521</a>        <span class="prelude-val">Ok</span>(outcome_of(<span class="kw-2">&amp;</span>rows))
-<a href=#522 id=522 data-nosnippet>522</a>    }
-<a href=#523 id=523 data-nosnippet>523</a>
-<a href=#524 id=524 data-nosnippet>524</a>    <span class="doccomment">/// Phần đọc của một người nhận (NGOÀI transaction ghi): tra người nhận, đồng ý, tuỳ chọn, giới hạn mỗi giờ, lịch
-<a href=#525 id=525 data-nosnippet>525</a>    /// gửi, nội dung chụp của email gửi tay. Ghi bằng [`Self::write_prepared`].
-<a href=#526 id=526 data-nosnippet>526</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>prepare(
-<a href=#527 id=527 data-nosnippet>527</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#528 id=528 data-nosnippet>528</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#529 id=529 data-nosnippet>529</a>        kind: <span class="kw-2">&amp;</span>NotificationKind,
-<a href=#530 id=530 data-nosnippet>530</a>        notification: Notification,
-<a href=#531 id=531 data-nosnippet>531</a>        manual: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>ManualEmail&gt;,
-<a href=#532 id=532 data-nosnippet>532</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Prepared, Error&gt; {
-<a href=#533 id=533 data-nosnippet>533</a>        <span class="kw">let </span>extras = manual.map(|manual| <span class="kw-2">&amp;</span>manual.extras);
-<a href=#534 id=534 data-nosnippet>534</a>        <span class="kw">let </span>who = <span class="self">self</span>.resolve(tenant, <span class="kw-2">&amp;</span>notification.recipient).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#535 id=535 data-nosnippet>535</a>        <span class="kw">let </span>consented = <span class="self">self</span>.consent_allows(tenant, kind, who.user_id).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#536 id=536 data-nosnippet>536</a>        <span class="kw">if </span>!consented {
-<a href=#537 id=537 data-nosnippet>537</a>            <span class="macro">tracing::info!</span>(
-<a href=#538 id=538 data-nosnippet>538</a>                kind = kind.key(),
-<a href=#539 id=539 data-nosnippet>539</a>                <span class="string">"notification skipped: the recipient's consent does not count"
-<a href=#540 id=540 data-nosnippet>540</a>            </span>);
-<a href=#541 id=541 data-nosnippet>541</a>        }
-<a href=#542 id=542 data-nosnippet>542</a>        <span class="kw">let </span>locale = notification
-<a href=#543 id=543 data-nosnippet>543</a>            .locale
-<a href=#544 id=544 data-nosnippet>544</a>            .as_deref()
-<a href=#545 id=545 data-nosnippet>545</a>            .or(who.locale.as_deref())
-<a href=#546 id=546 data-nosnippet>546</a>            .and_then(Language::from_tag)
-<a href=#547 id=547 data-nosnippet>547</a>            .unwrap_or(Language::En)
-<a href=#548 id=548 data-nosnippet>548</a>            .tag();
-<a href=#549 id=549 data-nosnippet>549</a>        <span class="comment">// Tin bảo mật không bị tuỳ chọn hay giới hạn giờ chặn.
-<a href=#550 id=550 data-nosnippet>550</a>        </span><span class="kw">let </span>security = kind.category == Category::Security;
-<a href=#551 id=551 data-nosnippet>551</a>        <span class="kw">let </span>preferences = <span class="kw">match </span>(who.user_id, security) {
-<a href=#552 id=552 data-nosnippet>552</a>            (<span class="prelude-val">Some</span>(user), <span class="bool-val">false</span>) =&gt; <span class="self">self</span>.preferences_for(tenant, user, kind).<span class="kw">await</span><span class="question-mark">?</span>,
-<a href=#553 id=553 data-nosnippet>553</a>            <span class="kw">_ </span>=&gt; HashMap::new(),
-<a href=#554 id=554 data-nosnippet>554</a>        };
-<a href=#555 id=555 data-nosnippet>555</a>        <span class="kw">let </span><span class="kw-2">mut </span>plans = Vec::new();
-<a href=#556 id=556 data-nosnippet>556</a>        <span class="kw">for </span>channel <span class="kw">in
-<a href=#557 id=557 data-nosnippet>557</a>            </span>kind.channels.iter().copied().filter(|c| extras.is_none() || <span class="kw-2">*</span>c == Channel::Email)
-<a href=#558 id=558 data-nosnippet>558</a>        {
-<a href=#559 id=559 data-nosnippet>559</a>            <span class="comment">// Kênh có thể gửi nếu có địa chỉ: đã đồng ý, tuỳ chọn không tắt, có bên gửi cho khách này.
-<a href=#560 id=560 data-nosnippet>560</a>            </span><span class="kw">let </span>available = <span class="self">self</span>.channel_available(tenant, channel).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#561 id=561 data-nosnippet>561</a>            <span class="kw">let </span>may_send =
-<a href=#562 id=562 data-nosnippet>562</a>                consented &amp;&amp; preferences.get(channel.as_str()) != <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span><span class="bool-val">false</span>) &amp;&amp; available;
-<a href=#563 id=563 data-nosnippet>563</a>            <span class="comment">// Số của tài khoản: số đã xác minh ở `auth`, chỉ tra khi kênh SMS thật sự sẽ gửi (không tốn query, không
-<a href=#564 id=564 data-nosnippet>564</a>            // ghi số vào dòng bị bỏ); job gửi còn kiểm lại ngay trước khi gửi.
-<a href=#565 id=565 data-nosnippet>565</a>            </span><span class="kw">let </span>account_sms = channel == Channel::Sms &amp;&amp; who.user_id.is_some();
-<a href=#566 id=566 data-nosnippet>566</a>            <span class="kw">let </span>address = <span class="kw">match </span>(channel, who.user_id) {
-<a href=#567 id=567 data-nosnippet>567</a>                (Channel::Email, <span class="kw">_</span>) =&gt; who.email.clone(),
-<a href=#568 id=568 data-nosnippet>568</a>                (Channel::Sms, <span class="prelude-val">Some</span>(user)) <span class="kw">if </span>may_send =&gt; {
-<a href=#569 id=569 data-nosnippet>569</a>                    <span class="self">self</span>.account_phone(tenant, user, who.active).<span class="kw">await</span><span class="question-mark">?
-<a href=#570 id=570 data-nosnippet>570</a>                </span>}
-<a href=#571 id=571 data-nosnippet>571</a>                (Channel::Sms, <span class="prelude-val">Some</span>(<span class="kw">_</span>)) =&gt; <span class="prelude-val">None</span>,
-<a href=#572 id=572 data-nosnippet>572</a>                (Channel::Sms, <span class="prelude-val">None</span>) =&gt; who.phone.clone(),
-<a href=#573 id=573 data-nosnippet>573</a>                <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#574 id=574 data-nosnippet>574</a>            };
-<a href=#575 id=575 data-nosnippet>575</a>            <span class="kw">let </span>reachable = <span class="kw">match </span>channel {
-<a href=#576 id=576 data-nosnippet>576</a>                <span class="comment">// Chưa tra (sẽ bị bỏ vì lý do khác): để lý do đó hiện ra, không phải `no_address`.
-<a href=#577 id=577 data-nosnippet>577</a>                </span>Channel::Sms <span class="kw">if </span>account_sms &amp;&amp; !may_send =&gt; <span class="bool-val">true</span>,
-<a href=#578 id=578 data-nosnippet>578</a>                Channel::Email | Channel::Sms =&gt; address.is_some(),
-<a href=#579 id=579 data-nosnippet>579</a>                Channel::InApp =&gt; who.user_id.is_some(),
-<a href=#580 id=580 data-nosnippet>580</a>                Channel::WebPush | Channel::MobilePush =&gt; <span class="kw">match </span>who.user_id {
-<a href=#581 id=581 data-nosnippet>581</a>                    <span class="prelude-val">Some</span>(user) =&gt; <span class="self">self</span>.has_push(tenant, user, channel).<span class="kw">await</span><span class="question-mark">?</span>,
-<a href=#582 id=582 data-nosnippet>582</a>                    <span class="prelude-val">None </span>=&gt; <span class="bool-val">false</span>,
-<a href=#583 id=583 data-nosnippet>583</a>                },
-<a href=#584 id=584 data-nosnippet>584</a>            };
-<a href=#585 id=585 data-nosnippet>585</a>            <span class="kw">let </span>skip = <span class="kw">if </span>!consented {
-<a href=#586 id=586 data-nosnippet>586</a>                <span class="prelude-val">Some</span>(SkipReason::NoConsent)
-<a href=#587 id=587 data-nosnippet>587</a>            } <span class="kw">else if </span>preferences.get(channel.as_str()) == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span><span class="bool-val">false</span>) {
-<a href=#588 id=588 data-nosnippet>588</a>                <span class="prelude-val">Some</span>(SkipReason::PreferenceOff)
-<a href=#589 id=589 data-nosnippet>589</a>            } <span class="kw">else if </span>!reachable {
-<a href=#590 id=590 data-nosnippet>590</a>                <span class="prelude-val">Some</span>(SkipReason::NoAddress)
-<a href=#591 id=591 data-nosnippet>591</a>            } <span class="kw">else if </span>!available {
-<a href=#592 id=592 data-nosnippet>592</a>                <span class="prelude-val">Some</span>(SkipReason::ChannelDisabled)
-<a href=#593 id=593 data-nosnippet>593</a>            } <span class="kw">else </span>{
-<a href=#594 id=594 data-nosnippet>594</a>                <span class="prelude-val">None
-<a href=#595 id=595 data-nosnippet>595</a>            </span>};
-<a href=#596 id=596 data-nosnippet>596</a>            plans.push(Planned { channel, address, skip, after: <span class="prelude-val">None</span>, digest_at: <span class="prelude-val">None </span>});
-<a href=#597 id=597 data-nosnippet>597</a>        }
-<a href=#598 id=598 data-nosnippet>598</a>        <span class="comment">// Giới hạn mỗi giờ chỉ đếm khi có kênh sẽ gửi; tin bảo mật không bị giới hạn.
-<a href=#599 id=599 data-nosnippet>599</a>        </span><span class="kw">if </span>!security
-<a href=#600 id=600 data-nosnippet>600</a>            &amp;&amp; plans.iter().any(|plan| plan.skip.is_none())
-<a href=#601 id=601 data-nosnippet>601</a>            &amp;&amp; !<span class="self">self
-<a href=#602 id=602 data-nosnippet>602</a>                </span>.throttle
-<a href=#603 id=603 data-nosnippet>603</a>                .hit(tenant, <span class="kw-2">&amp;</span>throttle_key(<span class="kw-2">&amp;</span>notification.dedupe_key, <span class="kw-2">&amp;</span>who.recipient_key))
-<a href=#604 id=604 data-nosnippet>604</a>                .<span class="kw">await</span><span class="question-mark">?
-<a href=#605 id=605 data-nosnippet>605</a>                </span>.is_allowed()
-<a href=#606 id=606 data-nosnippet>606</a>        {
-<a href=#607 id=607 data-nosnippet>607</a>            <span class="kw">for </span>plan <span class="kw">in </span>plans.iter_mut().filter(|plan| plan.skip.is_none()) {
-<a href=#608 id=608 data-nosnippet>608</a>                plan.skip = <span class="prelude-val">Some</span>(SkipReason::Throttled);
-<a href=#609 id=609 data-nosnippet>609</a>            }
-<a href=#610 id=610 data-nosnippet>610</a>        }
-<a href=#611 id=611 data-nosnippet>611</a>        <span class="comment">// Số của tài khoản không nằm lại trên dòng SMS bị bỏ (nhật ký gửi không thành chỗ đọc số của người khác).
-<a href=#612 id=612 data-nosnippet>612</a>        </span><span class="kw">if </span>who.user_id.is_some() {
-<a href=#613 id=613 data-nosnippet>613</a>            <span class="kw">for </span>plan <span class="kw">in
-<a href=#614 id=614 data-nosnippet>614</a>                </span>plans.iter_mut().filter(|plan| plan.channel == Channel::Sms &amp;&amp; plan.skip.is_some())
-<a href=#615 id=615 data-nosnippet>615</a>            {
-<a href=#616 id=616 data-nosnippet>616</a>                plan.address = <span class="prelude-val">None</span>;
-<a href=#617 id=617 data-nosnippet>617</a>            }
-<a href=#618 id=618 data-nosnippet>618</a>        }
-<a href=#619 id=619 data-nosnippet>619</a>        <span class="comment">// Giờ yên lặng và gom tin: chỉ tin giao dịch tới một người dùng.
-<a href=#620 id=620 data-nosnippet>620</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>schedule = <span class="prelude-val">None</span>;
-<a href=#621 id=621 data-nosnippet>621</a>        <span class="kw">if let </span>(<span class="prelude-val">Some</span>(user), <span class="bool-val">false</span>) = (who.user_id, security) {
-<a href=#622 id=622 data-nosnippet>622</a>            <span class="kw">let </span>found = <span class="self">self</span>.schedule_for(tenant, user, who.time_zone.as_deref()).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#623 id=623 data-nosnippet>623</a>            <span class="kw">let </span>at = Timestamp::now();
-<a href=#624 id=624 data-nosnippet>624</a>            <span class="kw">let </span>quiet = found.quiet_until(at);
-<a href=#625 id=625 data-nosnippet>625</a>            <span class="kw">let </span>digest = found.next_digest(at);
-<a href=#626 id=626 data-nosnippet>626</a>            <span class="kw">for </span>plan <span class="kw">in </span>plans.iter_mut().filter(|plan| plan.skip.is_none()) {
-<a href=#627 id=627 data-nosnippet>627</a>                <span class="kw">match </span>plan.channel {
-<a href=#628 id=628 data-nosnippet>628</a>                    Channel::Email <span class="kw">if </span>extras.is_some() =&gt; {}
-<a href=#629 id=629 data-nosnippet>629</a>                    Channel::Email =&gt; plan.digest_at = digest,
-<a href=#630 id=630 data-nosnippet>630</a>                    Channel::Sms | Channel::WebPush | Channel::MobilePush =&gt; plan.after = quiet,
-<a href=#631 id=631 data-nosnippet>631</a>                    Channel::InApp =&gt; {}
-<a href=#632 id=632 data-nosnippet>632</a>                }
-<a href=#633 id=633 data-nosnippet>633</a>            }
-<a href=#634 id=634 data-nosnippet>634</a>            schedule = <span class="prelude-val">Some</span>(found);
-<a href=#635 id=635 data-nosnippet>635</a>        }
-<a href=#636 id=636 data-nosnippet>636</a>        <span class="kw">let </span>params = <span class="kw">if </span>notification.params.is_null() {
-<a href=#637 id=637 data-nosnippet>637</a>            <span class="string">"{}"</span>.to_owned()
-<a href=#638 id=638 data-nosnippet>638</a>        } <span class="kw">else </span>{
-<a href=#639 id=639 data-nosnippet>639</a>            notification.params.to_string()
-<a href=#640 id=640 data-nosnippet>640</a>        };
-<a href=#641 id=641 data-nosnippet>641</a>        <span class="comment">// Email gửi tay: dựng nội dung một lần, NGOÀI transaction (đọc mẫu, thương hiệu), lưu cùng phần thêm.
-<a href=#642 id=642 data-nosnippet>642</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>snapshot: <span class="prelude-ty">Option</span>&lt;(String, bool)&gt; = <span class="prelude-val">None</span>;
-<a href=#643 id=643 data-nosnippet>643</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(manual) = manual
-<a href=#644 id=644 data-nosnippet>644</a>            &amp;&amp; plans.iter().any(|plan| plan.channel == Channel::Email &amp;&amp; plan.skip.is_none())
-<a href=#645 id=645 data-nosnippet>645</a>        {
-<a href=#646 id=646 data-nosnippet>646</a>            <span class="kw">let </span>(content, fallback) = <span class="self">self
-<a href=#647 id=647 data-nosnippet>647</a>                </span>.manual_content(tenant, kind, locale, <span class="kw-2">&amp;</span>params, notification.link.as_deref())
-<a href=#648 id=648 data-nosnippet>648</a>                .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#649 id=649 data-nosnippet>649</a>            <span class="kw">let </span><span class="kw-2">mut </span>extras = manual.extras.clone();
-<a href=#650 id=650 data-nosnippet>650</a>            extras.content = <span class="prelude-val">Some</span>(content);
-<a href=#651 id=651 data-nosnippet>651</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(stored) = extras.stored()<span class="question-mark">? </span>{
-<a href=#652 id=652 data-nosnippet>652</a>                snapshot = <span class="prelude-val">Some</span>((stored, fallback));
-<a href=#653 id=653 data-nosnippet>653</a>            }
-<a href=#654 id=654 data-nosnippet>654</a>        }
-<a href=#655 id=655 data-nosnippet>655</a>        <span class="prelude-val">Ok</span>(Prepared { kind: <span class="kw-2">*</span>kind, notification, who, plans, schedule, params, locale, snapshot })
-<a href=#656 id=656 data-nosnippet>656</a>    }
-<a href=#657 id=657 data-nosnippet>657</a>
-<a href=#658 id=658 data-nosnippet>658</a>    <span class="doccomment">/// Phần ghi của một người nhận, trong `transaction` của bên gọi (một người, hay cả một trang người nhận của
-<a href=#659 id=659 data-nosnippet>659</a>    /// lần gửi theo nhóm): dòng tin (trùng khoá thì bỏ qua) và job gửi.
-<a href=#660 id=660 data-nosnippet>660</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>write_prepared(
-<a href=#661 id=661 data-nosnippet>661</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#662 id=662 data-nosnippet>662</a>        transaction: <span class="kw-2">&amp;</span>TenantTx,
-<a href=#663 id=663 data-nosnippet>663</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#664 id=664 data-nosnippet>664</a>        prepared: Prepared,
-<a href=#665 id=665 data-nosnippet>665</a>        manual: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>ManualEmail&gt;,
-<a href=#666 id=666 data-nosnippet>666</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#667 id=667 data-nosnippet>667</a>        <span class="kw">let </span>Prepared { kind, notification, who, <span class="kw-2">mut </span>plans, schedule, params, locale, snapshot } =
-<a href=#668 id=668 data-nosnippet>668</a>            prepared;
-<a href=#669 id=669 data-nosnippet>669</a>        <span class="kw">let </span>kind = <span class="kw-2">&amp;</span>kind;
-<a href=#670 id=670 data-nosnippet>670</a>        <span class="comment">// Tin gom: giữ khoá gom của người nhận (job gom giữ cùng khoá khi đọc tin `batched`) rồi tính lượt gom.
-<a href=#671 id=671 data-nosnippet>671</a>        </span><span class="kw">if let </span>(<span class="prelude-val">Some</span>(user), <span class="prelude-val">Some</span>(schedule)) = (who.user_id, <span class="kw-2">&amp;</span>schedule)
-<a href=#672 id=672 data-nosnippet>672</a>            &amp;&amp; plans.iter().any(|plan| plan.digest_at.is_some())
-<a href=#673 id=673 data-nosnippet>673</a>        {
-<a href=#674 id=674 data-nosnippet>674</a>            <span class="kw">crate</span>::digest::lock_digest(transaction, user).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#675 id=675 data-nosnippet>675</a>            <span class="kw">let </span>digest = schedule.next_digest(Timestamp::now());
-<a href=#676 id=676 data-nosnippet>676</a>            <span class="kw">for </span>plan <span class="kw">in </span>plans.iter_mut().filter(|plan| plan.digest_at.is_some()) {
-<a href=#677 id=677 data-nosnippet>677</a>                plan.digest_at = digest;
-<a href=#678 id=678 data-nosnippet>678</a>            }
-<a href=#679 id=679 data-nosnippet>679</a>        }
-<a href=#680 id=680 data-nosnippet>680</a>        <span class="kw">let </span>at = Timestamp::now();
-<a href=#681 id=681 data-nosnippet>681</a>        <span class="kw">for </span>plan <span class="kw">in </span><span class="kw-2">&amp;mut </span>plans {
-<a href=#682 id=682 data-nosnippet>682</a>            <span class="kw">let </span>id = Uuid::now_v7();
-<a href=#683 id=683 data-nosnippet>683</a>            <span class="kw">let </span>inserted = transaction
-<a href=#684 id=684 data-nosnippet>684</a>                .insert(Message {
-<a href=#685 id=685 data-nosnippet>685</a>                    id,
-<a href=#686 id=686 data-nosnippet>686</a>                    tenant_id: TenantKey::new(tenant.id()),
-<a href=#687 id=687 data-nosnippet>687</a>                    kind: kind.key().to_owned(),
-<a href=#688 id=688 data-nosnippet>688</a>                    category: kind.category.as_str().to_owned(),
-<a href=#689 id=689 data-nosnippet>689</a>                    reason: notification.reason.unwrap_or(Reason::Activity).as_str().to_owned(),
-<a href=#690 id=690 data-nosnippet>690</a>                    channel: plan.channel.as_str().to_owned(),
-<a href=#691 id=691 data-nosnippet>691</a>                    user_id: who.user_id,
-<a href=#692 id=692 data-nosnippet>692</a>                    address: plan.address.clone(),
-<a href=#693 id=693 data-nosnippet>693</a>                    locale: locale.to_owned(),
-<a href=#694 id=694 data-nosnippet>694</a>                    params: params.clone(),
-<a href=#695 id=695 data-nosnippet>695</a>                    link: notification.link.clone(),
-<a href=#696 id=696 data-nosnippet>696</a>                    status: <span class="kw">match </span>(plan.skip, plan.digest_at) {
-<a href=#697 id=697 data-nosnippet>697</a>                        (<span class="prelude-val">Some</span>(<span class="kw">_</span>), <span class="kw">_</span>) =&gt; <span class="string">"skipped"</span>,
-<a href=#698 id=698 data-nosnippet>698</a>                        (<span class="prelude-val">None</span>, <span class="prelude-val">Some</span>(<span class="kw">_</span>)) =&gt; <span class="string">"batched"</span>,
-<a href=#699 id=699 data-nosnippet>699</a>                        (<span class="prelude-val">None</span>, <span class="prelude-val">None</span>) =&gt; <span class="string">"queued"</span>,
-<a href=#700 id=700 data-nosnippet>700</a>                    }
-<a href=#701 id=701 data-nosnippet>701</a>                    .to_owned(),
-<a href=#702 id=702 data-nosnippet>702</a>                    skip_reason: plan.skip.map_or(<span class="string">""</span>, SkipReason::as_str).to_owned(),
-<a href=#703 id=703 data-nosnippet>703</a>                    attempts: <span class="number">0</span>,
-<a href=#704 id=704 data-nosnippet>704</a>                    provider_reference: <span class="prelude-val">None</span>,
-<a href=#705 id=705 data-nosnippet>705</a>                    <span class="comment">// Mẫu của khách không dựng được lúc chụp nội dung: đã dùng mẫu mặc định.
-<a href=#706 id=706 data-nosnippet>706</a>                    </span>error_code: <span class="kw">match </span>(<span class="kw-2">&amp;</span>snapshot, plan.skip) {
-<a href=#707 id=707 data-nosnippet>707</a>                        (<span class="prelude-val">Some</span>((<span class="kw">_</span>, <span class="bool-val">true</span>)), <span class="prelude-val">None</span>) =&gt; <span class="prelude-val">Some</span>(<span class="string">"template_fallback"</span>.to_owned()),
-<a href=#708 id=708 data-nosnippet>708</a>                        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#709 id=709 data-nosnippet>709</a>                    },
-<a href=#710 id=710 data-nosnippet>710</a>                    dedupe_key: notification.dedupe_key.clone(),
-<a href=#711 id=711 data-nosnippet>711</a>                    recipient_key: who.recipient_key.clone(),
-<a href=#712 id=712 data-nosnippet>712</a>                    created_at: at,
-<a href=#713 id=713 data-nosnippet>713</a>                    sent_at: <span class="prelude-val">None</span>,
-<a href=#714 id=714 data-nosnippet>714</a>                    deliver_after: plan.after,
-<a href=#715 id=715 data-nosnippet>715</a>                    <span class="comment">// Tin bị bỏ qua không bao giờ gửi: không giữ bcc / bản chụp quyền của nó.
-<a href=#716 id=716 data-nosnippet>716</a>                    </span>mail_extras: <span class="kw">match </span>(<span class="kw-2">&amp;</span>snapshot, plan.skip) {
-<a href=#717 id=717 data-nosnippet>717</a>                        (<span class="prelude-val">Some</span>((stored, <span class="kw">_</span>)), <span class="prelude-val">None</span>) =&gt; <span class="prelude-val">Some</span>(stored.clone()),
-<a href=#718 id=718 data-nosnippet>718</a>                        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#719 id=719 data-nosnippet>719</a>                    },
-<a href=#720 id=720 data-nosnippet>720</a>                })
-<a href=#721 id=721 data-nosnippet>721</a>                .on_conflict_do_nothing([
-<a href=#722 id=722 data-nosnippet>722</a>                    Message::TENANT_ID.key(),
-<a href=#723 id=723 data-nosnippet>723</a>                    Message::KIND.key(),
-<a href=#724 id=724 data-nosnippet>724</a>                    Message::DEDUPE_KEY.key(),
-<a href=#725 id=725 data-nosnippet>725</a>                    Message::RECIPIENT_KEY.key(),
-<a href=#726 id=726 data-nosnippet>726</a>                    Message::CHANNEL.key(),
-<a href=#727 id=727 data-nosnippet>727</a>                ])
-<a href=#728 id=728 data-nosnippet>728</a>                .exec()
-<a href=#729 id=729 data-nosnippet>729</a>                .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#730 id=730 data-nosnippet>730</a>            <span class="comment">// Email gửi tay: ghi event audit cùng transaction (người gọi, loại, SỐ người nhận, ID file — không địa chỉ).
-<a href=#731 id=731 data-nosnippet>731</a>            </span><span class="kw">if let </span><span class="prelude-val">Some</span>(manual) = manual
-<a href=#732 id=732 data-nosnippet>732</a>                &amp;&amp; inserted &gt; <span class="number">0
-<a href=#733 id=733 data-nosnippet>733</a>            </span>{
-<a href=#734 id=734 data-nosnippet>734</a>                manual.record(<span class="kw-2">&amp;</span><span class="self">self</span>.outbox, transaction, tenant, kind, id, plan.skip).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#735 id=735 data-nosnippet>735</a>            }
-<a href=#736 id=736 data-nosnippet>736</a>            <span class="kw">if </span>inserted == <span class="number">0 </span>|| plan.skip.is_some() {
-<a href=#737 id=737 data-nosnippet>737</a>                <span class="kw">continue</span>;
-<a href=#738 id=738 data-nosnippet>738</a>            }
-<a href=#739 id=739 data-nosnippet>739</a>            <span class="kw">match </span>(plan.digest_at, who.user_id) {
-<a href=#740 id=740 data-nosnippet>740</a>                <span class="comment">// Mỗi email gom một job riêng, không dùng chung với tin khác: job chạy (tới hạn hay chạy lại tay) lúc
-<a href=#741 id=741 data-nosnippet>741</a>                // nào cũng gửi mọi tin đang gom, nên không tin nào nằm `batched` mà không còn job sẽ chạy.
-<a href=#742 id=742 data-nosnippet>742</a>                </span>(<span class="prelude-val">Some</span>(digest_at), <span class="prelude-val">Some</span>(user)) =&gt; {
-<a href=#743 id=743 data-nosnippet>743</a>                    <span class="self">self</span>.jobs
-<a href=#744 id=744 data-nosnippet>744</a>                        .enqueue(
-<a href=#745 id=745 data-nosnippet>745</a>                            transaction,
-<a href=#746 id=746 data-nosnippet>746</a>                            tenant,
-<a href=#747 id=747 data-nosnippet>747</a>                            <span class="kw-2">&amp;</span>SendDigest { user_id: user, message_id: id },
-<a href=#748 id=748 data-nosnippet>748</a>                            EnqueueOptions::default()
-<a href=#749 id=749 data-nosnippet>749</a>                                .unique_key(<span class="macro">format!</span>(<span class="string">"digest:{id}"</span>))
-<a href=#750 id=750 data-nosnippet>750</a>                                .run_at(digest_at),
-<a href=#751 id=751 data-nosnippet>751</a>                        )
-<a href=#752 id=752 data-nosnippet>752</a>                        .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#753 id=753 data-nosnippet>753</a>                }
-<a href=#754 id=754 data-nosnippet>754</a>                <span class="kw">_ </span>=&gt; {
-<a href=#755 id=755 data-nosnippet>755</a>                    <span class="self">self</span>.jobs
-<a href=#756 id=756 data-nosnippet>756</a>                        .enqueue(
-<a href=#757 id=757 data-nosnippet>757</a>                            transaction,
-<a href=#758 id=758 data-nosnippet>758</a>                            tenant,
-<a href=#759 id=759 data-nosnippet>759</a>                            <span class="kw-2">&amp;</span>Deliver { message_id: id },
-<a href=#760 id=760 data-nosnippet>760</a>                            deliver_options(id, plan.after),
-<a href=#761 id=761 data-nosnippet>761</a>                        )
-<a href=#762 id=762 data-nosnippet>762</a>                        .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#763 id=763 data-nosnippet>763</a>                }
-<a href=#764 id=764 data-nosnippet>764</a>            }
-<a href=#765 id=765 data-nosnippet>765</a>        }
-<a href=#766 id=766 data-nosnippet>766</a>        <span class="prelude-val">Ok</span>(())
-<a href=#767 id=767 data-nosnippet>767</a>    }
-<a href=#768 id=768 data-nosnippet>768</a>
-<a href=#769 id=769 data-nosnippet>769</a>    <span class="doccomment">/// Tham số của mẫu từ JSON đã lưu: chữ giữ nguyên, số và đúng / sai thành chữ.
-<a href=#770 id=770 data-nosnippet>770</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>params_of(raw: <span class="kw-2">&amp;</span>str) -&gt; Vec&lt;(String, String)&gt; {
-<a href=#771 id=771 data-nosnippet>771</a>        <span class="kw">let </span><span class="prelude-val">Ok</span>(Value::Object(map)) = serde_json::from_str::&lt;Value&gt;(raw) <span class="kw">else </span>{
-<a href=#772 id=772 data-nosnippet>772</a>            <span class="kw">return </span>Vec::new();
-<a href=#773 id=773 data-nosnippet>773</a>        };
-<a href=#774 id=774 data-nosnippet>774</a>        map.into_iter()
-<a href=#775 id=775 data-nosnippet>775</a>            .filter_map(|(name, value)| <span class="kw">match </span>value {
-<a href=#776 id=776 data-nosnippet>776</a>                Value::String(text) =&gt; <span class="prelude-val">Some</span>((name, text)),
-<a href=#777 id=777 data-nosnippet>777</a>                Value::Number(number) =&gt; <span class="prelude-val">Some</span>((name, number.to_string())),
-<a href=#778 id=778 data-nosnippet>778</a>                Value::Bool(flag) =&gt; <span class="prelude-val">Some</span>((name, flag.to_string())),
-<a href=#779 id=779 data-nosnippet>779</a>                <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#780 id=780 data-nosnippet>780</a>            })
-<a href=#781 id=781 data-nosnippet>781</a>            .collect()
-<a href=#782 id=782 data-nosnippet>782</a>    }
-<a href=#783 id=783 data-nosnippet>783</a>}
+<a href=#415 id=415 data-nosnippet>415</a>    <span class="doccomment">/// Kênh `channel` có bên gửi không (máy chủ có cắm module gửi kênh đó).
+<a href=#416 id=416 data-nosnippet>416</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>channel_available(<span class="kw-2">&amp;</span><span class="self">self</span>, channel: Channel) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
+<a href=#417 id=417 data-nosnippet>417</a>        <span class="prelude-val">Ok</span>(<span class="kw">match </span>channel {
+<a href=#418 id=418 data-nosnippet>418</a>            Channel::Email =&gt; <span class="self">self</span>.mailer.is_some(),
+<a href=#419 id=419 data-nosnippet>419</a>            Channel::Sms =&gt; <span class="self">self</span>.sms.get()<span class="question-mark">?</span>.is_some(),
+<a href=#420 id=420 data-nosnippet>420</a>            Channel::WebPush =&gt; <span class="self">self</span>.web_push.get()<span class="question-mark">?</span>.is_some(),
+<a href=#421 id=421 data-nosnippet>421</a>            Channel::MobilePush =&gt; <span class="self">self</span>.mobile_push.get()<span class="question-mark">?</span>.is_some(),
+<a href=#422 id=422 data-nosnippet>422</a>            Channel::InApp =&gt; <span class="bool-val">true</span>,
+<a href=#423 id=423 data-nosnippet>423</a>        })
+<a href=#424 id=424 data-nosnippet>424</a>    }
+<a href=#425 id=425 data-nosnippet>425</a>
+<a href=#426 id=426 data-nosnippet>426</a>    <span class="kw">async fn </span>has_push(
+<a href=#427 id=427 data-nosnippet>427</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#428 id=428 data-nosnippet>428</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#429 id=429 data-nosnippet>429</a>        user: Uuid,
+<a href=#430 id=430 data-nosnippet>430</a>        channel: Channel,
+<a href=#431 id=431 data-nosnippet>431</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
+<a href=#432 id=432 data-nosnippet>432</a>        <span class="comment">// Quyết định kênh đẩy có người nhận hay không: bản vừa commit (thiết bị vừa đăng ký cũng thấy).
+<a href=#433 id=433 data-nosnippet>433</a>        </span><span class="kw">let </span>db = tenant.db();
+<a href=#434 id=434 data-nosnippet>434</a>        <span class="kw">let </span>read = db.read_latest();
+<a href=#435 id=435 data-nosnippet>435</a>        <span class="kw">match </span>channel {
+<a href=#436 id=436 data-nosnippet>436</a>            Channel::WebPush =&gt; {
+<a href=#437 id=437 data-nosnippet>437</a>                read.find::&lt;PushSubscription&gt;()
+<a href=#438 id=438 data-nosnippet>438</a>                    .filter(PushSubscription::USER_ID.eq(user))
+<a href=#439 id=439 data-nosnippet>439</a>                    .exists()
+<a href=#440 id=440 data-nosnippet>440</a>                    .<span class="kw">await
+<a href=#441 id=441 data-nosnippet>441</a>            </span>}
+<a href=#442 id=442 data-nosnippet>442</a>            <span class="kw">_ </span>=&gt; read.find::&lt;DeviceToken&gt;().filter(DeviceToken::USER_ID.eq(user)).exists().<span class="kw">await</span>,
+<a href=#443 id=443 data-nosnippet>443</a>        }
+<a href=#444 id=444 data-nosnippet>444</a>    }
+<a href=#445 id=445 data-nosnippet>445</a>
+<a href=#446 id=446 data-nosnippet>446</a>    <span class="doccomment">/// Kết quả của thông báo loại `kind` tới người nhận `recipient_key` mang khoá `dedupe_key` đã ghi trước đó, nếu có
+<a href=#447 id=447 data-nosnippet>447</a>    /// (`read_latest`: thấy cả tin vừa ghi bởi lần gọi trước, không giữ write lock).
+<a href=#448 id=448 data-nosnippet>448</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>existing_outcome(
+<a href=#449 id=449 data-nosnippet>449</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#450 id=450 data-nosnippet>450</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#451 id=451 data-nosnippet>451</a>        kind: <span class="kw-2">&amp;</span>str,
+<a href=#452 id=452 data-nosnippet>452</a>        recipient_key: <span class="kw-2">&amp;</span>str,
+<a href=#453 id=453 data-nosnippet>453</a>        dedupe_key: <span class="kw-2">&amp;</span>str,
+<a href=#454 id=454 data-nosnippet>454</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Outcome&gt;, Error&gt; {
+<a href=#455 id=455 data-nosnippet>455</a>        <span class="kw">let </span>rows = tenant
+<a href=#456 id=456 data-nosnippet>456</a>            .db()
+<a href=#457 id=457 data-nosnippet>457</a>            .read_latest()
+<a href=#458 id=458 data-nosnippet>458</a>            .find::&lt;Message&gt;()
+<a href=#459 id=459 data-nosnippet>459</a>            .filter(Message::KIND.eq(kind.to_owned()))
+<a href=#460 id=460 data-nosnippet>460</a>            .filter(Message::DEDUPE_KEY.eq(dedupe_key.to_owned()))
+<a href=#461 id=461 data-nosnippet>461</a>            .filter(Message::RECIPIENT_KEY.eq(recipient_key.to_owned()))
+<a href=#462 id=462 data-nosnippet>462</a>            .all()
+<a href=#463 id=463 data-nosnippet>463</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#464 id=464 data-nosnippet>464</a>        <span class="prelude-val">Ok</span>((!rows.is_empty()).then(|| outcome_of(<span class="kw-2">&amp;</span>rows)))
+<a href=#465 id=465 data-nosnippet>465</a>    }
+<a href=#466 id=466 data-nosnippet>466</a>
+<a href=#467 id=467 data-nosnippet>467</a>    <span class="doccomment">/// Email gửi tay `manual` (`crate::manual_email`): chỉ kênh `email`. Gọi sau khi đã kiểm permission và đầu vào.
+<a href=#468 id=468 data-nosnippet>468</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>notify_email(
+<a href=#469 id=469 data-nosnippet>469</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#470 id=470 data-nosnippet>470</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#471 id=471 data-nosnippet>471</a>        kind: <span class="kw-2">&amp;</span>NotificationKind,
+<a href=#472 id=472 data-nosnippet>472</a>        notification: Notification,
+<a href=#473 id=473 data-nosnippet>473</a>        manual: <span class="kw-2">&amp;</span>ManualEmail,
+<a href=#474 id=474 data-nosnippet>474</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Outcome, Error&gt; {
+<a href=#475 id=475 data-nosnippet>475</a>        <span class="self">self</span>.notify_one(tenant, kind, notification, <span class="prelude-val">Some</span>(manual)).<span class="kw">await
+<a href=#476 id=476 data-nosnippet>476</a>    </span>}
+<a href=#477 id=477 data-nosnippet>477</a>
+<a href=#478 id=478 data-nosnippet>478</a>    <span class="doccomment">/// Một người nhận. `manual`: email gửi tay có bản sao / đính kèm — chỉ kênh `email`, không gom vào mail tổng hợp
+<a href=#479 id=479 data-nosnippet>479</a>    /// (mail tổng hợp không mang bản sao hay file của từng tin), nội dung dựng ngay (chụp lại, không dựng lại lúc gửi).
+<a href=#480 id=480 data-nosnippet>480</a>    </span><span class="kw">async fn </span>notify_one(
+<a href=#481 id=481 data-nosnippet>481</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#482 id=482 data-nosnippet>482</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#483 id=483 data-nosnippet>483</a>        kind: <span class="kw-2">&amp;</span>NotificationKind,
+<a href=#484 id=484 data-nosnippet>484</a>        notification: Notification,
+<a href=#485 id=485 data-nosnippet>485</a>        manual: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>ManualEmail&gt;,
+<a href=#486 id=486 data-nosnippet>486</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Outcome, Error&gt; {
+<a href=#487 id=487 data-nosnippet>487</a>        <span class="comment">// Tin `privacy` tới địa chỉ thô: không ghi nhật ký gửi (`crate::private_mail`).
+<a href=#488 id=488 data-nosnippet>488</a>        </span><span class="kw">if </span>manual.is_none() &amp;&amp; <span class="kw">crate</span>::private_mail::is_private(kind, <span class="kw-2">&amp;</span>notification.recipient) {
+<a href=#489 id=489 data-nosnippet>489</a>            <span class="kw">return </span><span class="self">self</span>.notify_private(tenant, kind, notification).<span class="kw">await</span>;
+<a href=#490 id=490 data-nosnippet>490</a>        }
+<a href=#491 id=491 data-nosnippet>491</a>        <span class="comment">// Đọc trên kết nối ghi (transaction ngắn): thấy cả tin vừa ghi bởi lần gọi trước. Chỉ tin tới CHÍNH người nhận
+<a href=#492 id=492 data-nosnippet>492</a>        // này: địa chỉ sai dạng (không có khoá) thì để `prepare` báo lỗi.
+<a href=#493 id=493 data-nosnippet>493</a>        </span><span class="kw">if let </span><span class="prelude-val">Some</span>(recipient_key) = recipient_key(
+<a href=#494 id=494 data-nosnippet>494</a>            <span class="self">self</span>.secret.as_ref(),
+<a href=#495 id=495 data-nosnippet>495</a>            tenant,
+<a href=#496 id=496 data-nosnippet>496</a>            <span class="kw-2">&amp;</span>notification.recipient,
+<a href=#497 id=497 data-nosnippet>497</a>            <span class="self">self</span>.config.phone_country_code.as_deref(),
+<a href=#498 id=498 data-nosnippet>498</a>        )
+<a href=#499 id=499 data-nosnippet>499</a>        .<span class="kw">await</span><span class="question-mark">?
+<a href=#500 id=500 data-nosnippet>500</a>        </span>{
+<a href=#501 id=501 data-nosnippet>501</a>            <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#502 id=502 data-nosnippet>502</a>            <span class="kw">let </span>rows =
+<a href=#503 id=503 data-nosnippet>503</a>                messages_of(<span class="kw-2">&amp;</span>transaction, kind.key(), <span class="kw-2">&amp;</span>recipient_key, <span class="kw-2">&amp;</span>notification.dedupe_key)
+<a href=#504 id=504 data-nosnippet>504</a>                    .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#505 id=505 data-nosnippet>505</a>            transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#506 id=506 data-nosnippet>506</a>            <span class="kw">if </span>!rows.is_empty() {
+<a href=#507 id=507 data-nosnippet>507</a>                <span class="kw">return </span><span class="prelude-val">Ok</span>(outcome_of(<span class="kw-2">&amp;</span>rows));
+<a href=#508 id=508 data-nosnippet>508</a>            }
+<a href=#509 id=509 data-nosnippet>509</a>        }
+<a href=#510 id=510 data-nosnippet>510</a>        <span class="kw">let </span>dedupe_key = notification.dedupe_key.clone();
+<a href=#511 id=511 data-nosnippet>511</a>        <span class="kw">let </span>prepared = <span class="self">self</span>.prepare(tenant, kind, notification, manual).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#512 id=512 data-nosnippet>512</a>        <span class="kw">let </span>recipient_key = prepared.who.recipient_key.clone();
+<a href=#513 id=513 data-nosnippet>513</a>        <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#514 id=514 data-nosnippet>514</a>        <span class="self">self</span>.write_prepared(<span class="kw-2">&amp;</span>transaction, tenant, prepared, manual).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#515 id=515 data-nosnippet>515</a>        <span class="kw">let </span>rows = messages_of(<span class="kw-2">&amp;</span>transaction, kind.key(), <span class="kw-2">&amp;</span>recipient_key, <span class="kw-2">&amp;</span>dedupe_key).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#516 id=516 data-nosnippet>516</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#517 id=517 data-nosnippet>517</a>        <span class="prelude-val">Ok</span>(outcome_of(<span class="kw-2">&amp;</span>rows))
+<a href=#518 id=518 data-nosnippet>518</a>    }
+<a href=#519 id=519 data-nosnippet>519</a>
+<a href=#520 id=520 data-nosnippet>520</a>    <span class="doccomment">/// Phần đọc của một người nhận (NGOÀI transaction ghi): tra người nhận, đồng ý, tuỳ chọn, giới hạn mỗi giờ, lịch
+<a href=#521 id=521 data-nosnippet>521</a>    /// gửi, nội dung chụp của email gửi tay. Ghi bằng [`Self::write_prepared`].
+<a href=#522 id=522 data-nosnippet>522</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>prepare(
+<a href=#523 id=523 data-nosnippet>523</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#524 id=524 data-nosnippet>524</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#525 id=525 data-nosnippet>525</a>        kind: <span class="kw-2">&amp;</span>NotificationKind,
+<a href=#526 id=526 data-nosnippet>526</a>        notification: Notification,
+<a href=#527 id=527 data-nosnippet>527</a>        manual: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>ManualEmail&gt;,
+<a href=#528 id=528 data-nosnippet>528</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Prepared, Error&gt; {
+<a href=#529 id=529 data-nosnippet>529</a>        <span class="kw">let </span>extras = manual.map(|manual| <span class="kw-2">&amp;</span>manual.extras);
+<a href=#530 id=530 data-nosnippet>530</a>        <span class="kw">let </span>who = <span class="self">self</span>.resolve(tenant, <span class="kw-2">&amp;</span>notification.recipient).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#531 id=531 data-nosnippet>531</a>        <span class="kw">let </span>consented = <span class="self">self</span>.consent_allows(tenant, kind, who.user_id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#532 id=532 data-nosnippet>532</a>        <span class="kw">if </span>!consented {
+<a href=#533 id=533 data-nosnippet>533</a>            <span class="macro">tracing::info!</span>(
+<a href=#534 id=534 data-nosnippet>534</a>                kind = kind.key(),
+<a href=#535 id=535 data-nosnippet>535</a>                <span class="string">"notification skipped: the recipient's consent does not count"
+<a href=#536 id=536 data-nosnippet>536</a>            </span>);
+<a href=#537 id=537 data-nosnippet>537</a>        }
+<a href=#538 id=538 data-nosnippet>538</a>        <span class="kw">let </span>locale = notification
+<a href=#539 id=539 data-nosnippet>539</a>            .locale
+<a href=#540 id=540 data-nosnippet>540</a>            .as_deref()
+<a href=#541 id=541 data-nosnippet>541</a>            .or(who.locale.as_deref())
+<a href=#542 id=542 data-nosnippet>542</a>            .and_then(Language::from_tag)
+<a href=#543 id=543 data-nosnippet>543</a>            .unwrap_or(Language::En)
+<a href=#544 id=544 data-nosnippet>544</a>            .tag();
+<a href=#545 id=545 data-nosnippet>545</a>        <span class="comment">// Tin bảo mật không bị tuỳ chọn hay giới hạn giờ chặn.
+<a href=#546 id=546 data-nosnippet>546</a>        </span><span class="kw">let </span>security = kind.category == Category::Security;
+<a href=#547 id=547 data-nosnippet>547</a>        <span class="kw">let </span>preferences = <span class="kw">match </span>(who.user_id, security) {
+<a href=#548 id=548 data-nosnippet>548</a>            (<span class="prelude-val">Some</span>(user), <span class="bool-val">false</span>) =&gt; <span class="self">self</span>.preferences_for(tenant, user, kind).<span class="kw">await</span><span class="question-mark">?</span>,
+<a href=#549 id=549 data-nosnippet>549</a>            <span class="kw">_ </span>=&gt; HashMap::new(),
+<a href=#550 id=550 data-nosnippet>550</a>        };
+<a href=#551 id=551 data-nosnippet>551</a>        <span class="kw">let </span><span class="kw-2">mut </span>plans = Vec::new();
+<a href=#552 id=552 data-nosnippet>552</a>        <span class="kw">for </span>channel <span class="kw">in
+<a href=#553 id=553 data-nosnippet>553</a>            </span>kind.channels.iter().copied().filter(|c| extras.is_none() || <span class="kw-2">*</span>c == Channel::Email)
+<a href=#554 id=554 data-nosnippet>554</a>        {
+<a href=#555 id=555 data-nosnippet>555</a>            <span class="comment">// Kênh có thể gửi nếu có địa chỉ: đã đồng ý, tuỳ chọn không tắt, có bên gửi cho khách này.
+<a href=#556 id=556 data-nosnippet>556</a>            </span><span class="kw">let </span>available = <span class="self">self</span>.channel_available(channel)<span class="question-mark">?</span>;
+<a href=#557 id=557 data-nosnippet>557</a>            <span class="kw">let </span>may_send =
+<a href=#558 id=558 data-nosnippet>558</a>                consented &amp;&amp; preferences.get(channel.as_str()) != <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span><span class="bool-val">false</span>) &amp;&amp; available;
+<a href=#559 id=559 data-nosnippet>559</a>            <span class="comment">// Số của tài khoản: số đã xác minh ở `auth`, chỉ tra khi kênh SMS thật sự sẽ gửi (không tốn query, không
+<a href=#560 id=560 data-nosnippet>560</a>            // ghi số vào dòng bị bỏ); job gửi còn kiểm lại ngay trước khi gửi.
+<a href=#561 id=561 data-nosnippet>561</a>            </span><span class="kw">let </span>account_sms = channel == Channel::Sms &amp;&amp; who.user_id.is_some();
+<a href=#562 id=562 data-nosnippet>562</a>            <span class="kw">let </span>address = <span class="kw">match </span>(channel, who.user_id) {
+<a href=#563 id=563 data-nosnippet>563</a>                (Channel::Email, <span class="kw">_</span>) =&gt; who.email.clone(),
+<a href=#564 id=564 data-nosnippet>564</a>                (Channel::Sms, <span class="prelude-val">Some</span>(user)) <span class="kw">if </span>may_send =&gt; {
+<a href=#565 id=565 data-nosnippet>565</a>                    <span class="self">self</span>.account_phone(tenant, user, who.active).<span class="kw">await</span><span class="question-mark">?
+<a href=#566 id=566 data-nosnippet>566</a>                </span>}
+<a href=#567 id=567 data-nosnippet>567</a>                (Channel::Sms, <span class="prelude-val">Some</span>(<span class="kw">_</span>)) =&gt; <span class="prelude-val">None</span>,
+<a href=#568 id=568 data-nosnippet>568</a>                (Channel::Sms, <span class="prelude-val">None</span>) =&gt; who.phone.clone(),
+<a href=#569 id=569 data-nosnippet>569</a>                <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#570 id=570 data-nosnippet>570</a>            };
+<a href=#571 id=571 data-nosnippet>571</a>            <span class="kw">let </span>reachable = <span class="kw">match </span>channel {
+<a href=#572 id=572 data-nosnippet>572</a>                <span class="comment">// Chưa tra (sẽ bị bỏ vì lý do khác): để lý do đó hiện ra, không phải `no_address`.
+<a href=#573 id=573 data-nosnippet>573</a>                </span>Channel::Sms <span class="kw">if </span>account_sms &amp;&amp; !may_send =&gt; <span class="bool-val">true</span>,
+<a href=#574 id=574 data-nosnippet>574</a>                Channel::Email | Channel::Sms =&gt; address.is_some(),
+<a href=#575 id=575 data-nosnippet>575</a>                Channel::InApp =&gt; who.user_id.is_some(),
+<a href=#576 id=576 data-nosnippet>576</a>                Channel::WebPush | Channel::MobilePush =&gt; <span class="kw">match </span>who.user_id {
+<a href=#577 id=577 data-nosnippet>577</a>                    <span class="prelude-val">Some</span>(user) =&gt; <span class="self">self</span>.has_push(tenant, user, channel).<span class="kw">await</span><span class="question-mark">?</span>,
+<a href=#578 id=578 data-nosnippet>578</a>                    <span class="prelude-val">None </span>=&gt; <span class="bool-val">false</span>,
+<a href=#579 id=579 data-nosnippet>579</a>                },
+<a href=#580 id=580 data-nosnippet>580</a>            };
+<a href=#581 id=581 data-nosnippet>581</a>            <span class="kw">let </span>skip = <span class="kw">if </span>!consented {
+<a href=#582 id=582 data-nosnippet>582</a>                <span class="prelude-val">Some</span>(SkipReason::NoConsent)
+<a href=#583 id=583 data-nosnippet>583</a>            } <span class="kw">else if </span>preferences.get(channel.as_str()) == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span><span class="bool-val">false</span>) {
+<a href=#584 id=584 data-nosnippet>584</a>                <span class="prelude-val">Some</span>(SkipReason::PreferenceOff)
+<a href=#585 id=585 data-nosnippet>585</a>            } <span class="kw">else if </span>!reachable {
+<a href=#586 id=586 data-nosnippet>586</a>                <span class="prelude-val">Some</span>(SkipReason::NoAddress)
+<a href=#587 id=587 data-nosnippet>587</a>            } <span class="kw">else if </span>!available {
+<a href=#588 id=588 data-nosnippet>588</a>                <span class="prelude-val">Some</span>(SkipReason::ChannelDisabled)
+<a href=#589 id=589 data-nosnippet>589</a>            } <span class="kw">else </span>{
+<a href=#590 id=590 data-nosnippet>590</a>                <span class="prelude-val">None
+<a href=#591 id=591 data-nosnippet>591</a>            </span>};
+<a href=#592 id=592 data-nosnippet>592</a>            plans.push(Planned { channel, address, skip, after: <span class="prelude-val">None</span>, digest_at: <span class="prelude-val">None </span>});
+<a href=#593 id=593 data-nosnippet>593</a>        }
+<a href=#594 id=594 data-nosnippet>594</a>        <span class="comment">// Giới hạn mỗi giờ chỉ đếm khi có kênh sẽ gửi; tin bảo mật không bị giới hạn.
+<a href=#595 id=595 data-nosnippet>595</a>        </span><span class="kw">if </span>!security
+<a href=#596 id=596 data-nosnippet>596</a>            &amp;&amp; plans.iter().any(|plan| plan.skip.is_none())
+<a href=#597 id=597 data-nosnippet>597</a>            &amp;&amp; !<span class="self">self
+<a href=#598 id=598 data-nosnippet>598</a>                </span>.throttle
+<a href=#599 id=599 data-nosnippet>599</a>                .hit(tenant, <span class="kw-2">&amp;</span>throttle_key(<span class="kw-2">&amp;</span>notification.dedupe_key, <span class="kw-2">&amp;</span>who.recipient_key))
+<a href=#600 id=600 data-nosnippet>600</a>                .<span class="kw">await</span><span class="question-mark">?
+<a href=#601 id=601 data-nosnippet>601</a>                </span>.is_allowed()
+<a href=#602 id=602 data-nosnippet>602</a>        {
+<a href=#603 id=603 data-nosnippet>603</a>            <span class="kw">for </span>plan <span class="kw">in </span>plans.iter_mut().filter(|plan| plan.skip.is_none()) {
+<a href=#604 id=604 data-nosnippet>604</a>                plan.skip = <span class="prelude-val">Some</span>(SkipReason::Throttled);
+<a href=#605 id=605 data-nosnippet>605</a>            }
+<a href=#606 id=606 data-nosnippet>606</a>        }
+<a href=#607 id=607 data-nosnippet>607</a>        <span class="comment">// Số của tài khoản không nằm lại trên dòng SMS bị bỏ (nhật ký gửi không thành chỗ đọc số của người khác).
+<a href=#608 id=608 data-nosnippet>608</a>        </span><span class="kw">if </span>who.user_id.is_some() {
+<a href=#609 id=609 data-nosnippet>609</a>            <span class="kw">for </span>plan <span class="kw">in
+<a href=#610 id=610 data-nosnippet>610</a>                </span>plans.iter_mut().filter(|plan| plan.channel == Channel::Sms &amp;&amp; plan.skip.is_some())
+<a href=#611 id=611 data-nosnippet>611</a>            {
+<a href=#612 id=612 data-nosnippet>612</a>                plan.address = <span class="prelude-val">None</span>;
+<a href=#613 id=613 data-nosnippet>613</a>            }
+<a href=#614 id=614 data-nosnippet>614</a>        }
+<a href=#615 id=615 data-nosnippet>615</a>        <span class="comment">// Giờ yên lặng và gom tin: chỉ tin giao dịch tới một người dùng.
+<a href=#616 id=616 data-nosnippet>616</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>schedule = <span class="prelude-val">None</span>;
+<a href=#617 id=617 data-nosnippet>617</a>        <span class="kw">if let </span>(<span class="prelude-val">Some</span>(user), <span class="bool-val">false</span>) = (who.user_id, security) {
+<a href=#618 id=618 data-nosnippet>618</a>            <span class="kw">let </span>found = <span class="self">self</span>.schedule_for(tenant, user, who.time_zone.as_deref()).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#619 id=619 data-nosnippet>619</a>            <span class="kw">let </span>at = Timestamp::now();
+<a href=#620 id=620 data-nosnippet>620</a>            <span class="kw">let </span>quiet = found.quiet_until(at);
+<a href=#621 id=621 data-nosnippet>621</a>            <span class="kw">let </span>digest = found.next_digest(at);
+<a href=#622 id=622 data-nosnippet>622</a>            <span class="kw">for </span>plan <span class="kw">in </span>plans.iter_mut().filter(|plan| plan.skip.is_none()) {
+<a href=#623 id=623 data-nosnippet>623</a>                <span class="kw">match </span>plan.channel {
+<a href=#624 id=624 data-nosnippet>624</a>                    Channel::Email <span class="kw">if </span>extras.is_some() =&gt; {}
+<a href=#625 id=625 data-nosnippet>625</a>                    Channel::Email =&gt; plan.digest_at = digest,
+<a href=#626 id=626 data-nosnippet>626</a>                    Channel::Sms | Channel::WebPush | Channel::MobilePush =&gt; plan.after = quiet,
+<a href=#627 id=627 data-nosnippet>627</a>                    Channel::InApp =&gt; {}
+<a href=#628 id=628 data-nosnippet>628</a>                }
+<a href=#629 id=629 data-nosnippet>629</a>            }
+<a href=#630 id=630 data-nosnippet>630</a>            schedule = <span class="prelude-val">Some</span>(found);
+<a href=#631 id=631 data-nosnippet>631</a>        }
+<a href=#632 id=632 data-nosnippet>632</a>        <span class="kw">let </span>params = <span class="kw">if </span>notification.params.is_null() {
+<a href=#633 id=633 data-nosnippet>633</a>            <span class="string">"{}"</span>.to_owned()
+<a href=#634 id=634 data-nosnippet>634</a>        } <span class="kw">else </span>{
+<a href=#635 id=635 data-nosnippet>635</a>            notification.params.to_string()
+<a href=#636 id=636 data-nosnippet>636</a>        };
+<a href=#637 id=637 data-nosnippet>637</a>        <span class="comment">// Email gửi tay: dựng nội dung một lần, NGOÀI transaction (đọc mẫu, thương hiệu), lưu cùng phần thêm.
+<a href=#638 id=638 data-nosnippet>638</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>snapshot: <span class="prelude-ty">Option</span>&lt;(String, bool)&gt; = <span class="prelude-val">None</span>;
+<a href=#639 id=639 data-nosnippet>639</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(manual) = manual
+<a href=#640 id=640 data-nosnippet>640</a>            &amp;&amp; plans.iter().any(|plan| plan.channel == Channel::Email &amp;&amp; plan.skip.is_none())
+<a href=#641 id=641 data-nosnippet>641</a>        {
+<a href=#642 id=642 data-nosnippet>642</a>            <span class="kw">let </span>(content, fallback) = <span class="self">self
+<a href=#643 id=643 data-nosnippet>643</a>                </span>.manual_content(tenant, kind, locale, <span class="kw-2">&amp;</span>params, notification.link.as_deref())
+<a href=#644 id=644 data-nosnippet>644</a>                .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#645 id=645 data-nosnippet>645</a>            <span class="kw">let </span><span class="kw-2">mut </span>extras = manual.extras.clone();
+<a href=#646 id=646 data-nosnippet>646</a>            extras.content = <span class="prelude-val">Some</span>(content);
+<a href=#647 id=647 data-nosnippet>647</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(stored) = extras.stored()<span class="question-mark">? </span>{
+<a href=#648 id=648 data-nosnippet>648</a>                snapshot = <span class="prelude-val">Some</span>((stored, fallback));
+<a href=#649 id=649 data-nosnippet>649</a>            }
+<a href=#650 id=650 data-nosnippet>650</a>        }
+<a href=#651 id=651 data-nosnippet>651</a>        <span class="prelude-val">Ok</span>(Prepared { kind: <span class="kw-2">*</span>kind, notification, who, plans, schedule, params, locale, snapshot })
+<a href=#652 id=652 data-nosnippet>652</a>    }
+<a href=#653 id=653 data-nosnippet>653</a>
+<a href=#654 id=654 data-nosnippet>654</a>    <span class="doccomment">/// Phần ghi của một người nhận, trong `transaction` của bên gọi (một người, hay cả một trang người nhận của
+<a href=#655 id=655 data-nosnippet>655</a>    /// lần gửi theo nhóm): dòng tin (trùng khoá thì bỏ qua) và job gửi.
+<a href=#656 id=656 data-nosnippet>656</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>write_prepared(
+<a href=#657 id=657 data-nosnippet>657</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#658 id=658 data-nosnippet>658</a>        transaction: <span class="kw-2">&amp;</span>TenantTx,
+<a href=#659 id=659 data-nosnippet>659</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#660 id=660 data-nosnippet>660</a>        prepared: Prepared,
+<a href=#661 id=661 data-nosnippet>661</a>        manual: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>ManualEmail&gt;,
+<a href=#662 id=662 data-nosnippet>662</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#663 id=663 data-nosnippet>663</a>        <span class="kw">let </span>Prepared { kind, notification, who, <span class="kw-2">mut </span>plans, schedule, params, locale, snapshot } =
+<a href=#664 id=664 data-nosnippet>664</a>            prepared;
+<a href=#665 id=665 data-nosnippet>665</a>        <span class="kw">let </span>kind = <span class="kw-2">&amp;</span>kind;
+<a href=#666 id=666 data-nosnippet>666</a>        <span class="comment">// Tin gom: giữ khoá gom của người nhận (job gom giữ cùng khoá khi đọc tin `batched`) rồi tính lượt gom.
+<a href=#667 id=667 data-nosnippet>667</a>        </span><span class="kw">if let </span>(<span class="prelude-val">Some</span>(user), <span class="prelude-val">Some</span>(schedule)) = (who.user_id, <span class="kw-2">&amp;</span>schedule)
+<a href=#668 id=668 data-nosnippet>668</a>            &amp;&amp; plans.iter().any(|plan| plan.digest_at.is_some())
+<a href=#669 id=669 data-nosnippet>669</a>        {
+<a href=#670 id=670 data-nosnippet>670</a>            <span class="kw">crate</span>::digest::lock_digest(transaction, user).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#671 id=671 data-nosnippet>671</a>            <span class="kw">let </span>digest = schedule.next_digest(Timestamp::now());
+<a href=#672 id=672 data-nosnippet>672</a>            <span class="kw">for </span>plan <span class="kw">in </span>plans.iter_mut().filter(|plan| plan.digest_at.is_some()) {
+<a href=#673 id=673 data-nosnippet>673</a>                plan.digest_at = digest;
+<a href=#674 id=674 data-nosnippet>674</a>            }
+<a href=#675 id=675 data-nosnippet>675</a>        }
+<a href=#676 id=676 data-nosnippet>676</a>        <span class="kw">let </span>at = Timestamp::now();
+<a href=#677 id=677 data-nosnippet>677</a>        <span class="kw">for </span>plan <span class="kw">in </span><span class="kw-2">&amp;mut </span>plans {
+<a href=#678 id=678 data-nosnippet>678</a>            <span class="kw">let </span>id = Uuid::now_v7();
+<a href=#679 id=679 data-nosnippet>679</a>            <span class="kw">let </span>inserted = transaction
+<a href=#680 id=680 data-nosnippet>680</a>                .insert(Message {
+<a href=#681 id=681 data-nosnippet>681</a>                    id,
+<a href=#682 id=682 data-nosnippet>682</a>                    tenant_id: TenantKey::new(tenant.id()),
+<a href=#683 id=683 data-nosnippet>683</a>                    kind: kind.key().to_owned(),
+<a href=#684 id=684 data-nosnippet>684</a>                    category: kind.category.as_str().to_owned(),
+<a href=#685 id=685 data-nosnippet>685</a>                    reason: notification.reason.unwrap_or(Reason::Activity).as_str().to_owned(),
+<a href=#686 id=686 data-nosnippet>686</a>                    channel: plan.channel.as_str().to_owned(),
+<a href=#687 id=687 data-nosnippet>687</a>                    user_id: who.user_id,
+<a href=#688 id=688 data-nosnippet>688</a>                    address: plan.address.clone(),
+<a href=#689 id=689 data-nosnippet>689</a>                    locale: locale.to_owned(),
+<a href=#690 id=690 data-nosnippet>690</a>                    params: params.clone(),
+<a href=#691 id=691 data-nosnippet>691</a>                    link: notification.link.clone(),
+<a href=#692 id=692 data-nosnippet>692</a>                    status: <span class="kw">match </span>(plan.skip, plan.digest_at) {
+<a href=#693 id=693 data-nosnippet>693</a>                        (<span class="prelude-val">Some</span>(<span class="kw">_</span>), <span class="kw">_</span>) =&gt; <span class="string">"skipped"</span>,
+<a href=#694 id=694 data-nosnippet>694</a>                        (<span class="prelude-val">None</span>, <span class="prelude-val">Some</span>(<span class="kw">_</span>)) =&gt; <span class="string">"batched"</span>,
+<a href=#695 id=695 data-nosnippet>695</a>                        (<span class="prelude-val">None</span>, <span class="prelude-val">None</span>) =&gt; <span class="string">"queued"</span>,
+<a href=#696 id=696 data-nosnippet>696</a>                    }
+<a href=#697 id=697 data-nosnippet>697</a>                    .to_owned(),
+<a href=#698 id=698 data-nosnippet>698</a>                    skip_reason: plan.skip.map_or(<span class="string">""</span>, SkipReason::as_str).to_owned(),
+<a href=#699 id=699 data-nosnippet>699</a>                    attempts: <span class="number">0</span>,
+<a href=#700 id=700 data-nosnippet>700</a>                    provider_reference: <span class="prelude-val">None</span>,
+<a href=#701 id=701 data-nosnippet>701</a>                    <span class="comment">// Mẫu của khách không dựng được lúc chụp nội dung: đã dùng mẫu mặc định.
+<a href=#702 id=702 data-nosnippet>702</a>                    </span>error_code: <span class="kw">match </span>(<span class="kw-2">&amp;</span>snapshot, plan.skip) {
+<a href=#703 id=703 data-nosnippet>703</a>                        (<span class="prelude-val">Some</span>((<span class="kw">_</span>, <span class="bool-val">true</span>)), <span class="prelude-val">None</span>) =&gt; <span class="prelude-val">Some</span>(<span class="string">"template_fallback"</span>.to_owned()),
+<a href=#704 id=704 data-nosnippet>704</a>                        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#705 id=705 data-nosnippet>705</a>                    },
+<a href=#706 id=706 data-nosnippet>706</a>                    dedupe_key: notification.dedupe_key.clone(),
+<a href=#707 id=707 data-nosnippet>707</a>                    recipient_key: who.recipient_key.clone(),
+<a href=#708 id=708 data-nosnippet>708</a>                    created_at: at,
+<a href=#709 id=709 data-nosnippet>709</a>                    sent_at: <span class="prelude-val">None</span>,
+<a href=#710 id=710 data-nosnippet>710</a>                    deliver_after: plan.after,
+<a href=#711 id=711 data-nosnippet>711</a>                    <span class="comment">// Tin bị bỏ qua không bao giờ gửi: không giữ bcc / bản chụp quyền của nó.
+<a href=#712 id=712 data-nosnippet>712</a>                    </span>mail_extras: <span class="kw">match </span>(<span class="kw-2">&amp;</span>snapshot, plan.skip) {
+<a href=#713 id=713 data-nosnippet>713</a>                        (<span class="prelude-val">Some</span>((stored, <span class="kw">_</span>)), <span class="prelude-val">None</span>) =&gt; <span class="prelude-val">Some</span>(stored.clone()),
+<a href=#714 id=714 data-nosnippet>714</a>                        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#715 id=715 data-nosnippet>715</a>                    },
+<a href=#716 id=716 data-nosnippet>716</a>                })
+<a href=#717 id=717 data-nosnippet>717</a>                .on_conflict_do_nothing([
+<a href=#718 id=718 data-nosnippet>718</a>                    Message::TENANT_ID.key(),
+<a href=#719 id=719 data-nosnippet>719</a>                    Message::KIND.key(),
+<a href=#720 id=720 data-nosnippet>720</a>                    Message::DEDUPE_KEY.key(),
+<a href=#721 id=721 data-nosnippet>721</a>                    Message::RECIPIENT_KEY.key(),
+<a href=#722 id=722 data-nosnippet>722</a>                    Message::CHANNEL.key(),
+<a href=#723 id=723 data-nosnippet>723</a>                ])
+<a href=#724 id=724 data-nosnippet>724</a>                .exec()
+<a href=#725 id=725 data-nosnippet>725</a>                .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#726 id=726 data-nosnippet>726</a>            <span class="comment">// Email gửi tay: ghi event audit cùng transaction (người gọi, loại, SỐ người nhận, ID file — không địa chỉ).
+<a href=#727 id=727 data-nosnippet>727</a>            </span><span class="kw">if let </span><span class="prelude-val">Some</span>(manual) = manual
+<a href=#728 id=728 data-nosnippet>728</a>                &amp;&amp; inserted &gt; <span class="number">0
+<a href=#729 id=729 data-nosnippet>729</a>            </span>{
+<a href=#730 id=730 data-nosnippet>730</a>                manual.record(<span class="kw-2">&amp;</span><span class="self">self</span>.outbox, transaction, tenant, kind, id, plan.skip).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#731 id=731 data-nosnippet>731</a>            }
+<a href=#732 id=732 data-nosnippet>732</a>            <span class="kw">if </span>inserted == <span class="number">0 </span>|| plan.skip.is_some() {
+<a href=#733 id=733 data-nosnippet>733</a>                <span class="kw">continue</span>;
+<a href=#734 id=734 data-nosnippet>734</a>            }
+<a href=#735 id=735 data-nosnippet>735</a>            <span class="kw">match </span>(plan.digest_at, who.user_id) {
+<a href=#736 id=736 data-nosnippet>736</a>                <span class="comment">// Mỗi email gom một job riêng, không dùng chung với tin khác: job chạy (tới hạn hay chạy lại tay) lúc
+<a href=#737 id=737 data-nosnippet>737</a>                // nào cũng gửi mọi tin đang gom, nên không tin nào nằm `batched` mà không còn job sẽ chạy.
+<a href=#738 id=738 data-nosnippet>738</a>                </span>(<span class="prelude-val">Some</span>(digest_at), <span class="prelude-val">Some</span>(user)) =&gt; {
+<a href=#739 id=739 data-nosnippet>739</a>                    <span class="self">self</span>.jobs
+<a href=#740 id=740 data-nosnippet>740</a>                        .enqueue(
+<a href=#741 id=741 data-nosnippet>741</a>                            transaction,
+<a href=#742 id=742 data-nosnippet>742</a>                            tenant,
+<a href=#743 id=743 data-nosnippet>743</a>                            <span class="kw-2">&amp;</span>SendDigest { user_id: user, message_id: id },
+<a href=#744 id=744 data-nosnippet>744</a>                            EnqueueOptions::default()
+<a href=#745 id=745 data-nosnippet>745</a>                                .unique_key(<span class="macro">format!</span>(<span class="string">"digest:{id}"</span>))
+<a href=#746 id=746 data-nosnippet>746</a>                                .run_at(digest_at),
+<a href=#747 id=747 data-nosnippet>747</a>                        )
+<a href=#748 id=748 data-nosnippet>748</a>                        .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#749 id=749 data-nosnippet>749</a>                }
+<a href=#750 id=750 data-nosnippet>750</a>                <span class="kw">_ </span>=&gt; {
+<a href=#751 id=751 data-nosnippet>751</a>                    <span class="self">self</span>.jobs
+<a href=#752 id=752 data-nosnippet>752</a>                        .enqueue(
+<a href=#753 id=753 data-nosnippet>753</a>                            transaction,
+<a href=#754 id=754 data-nosnippet>754</a>                            tenant,
+<a href=#755 id=755 data-nosnippet>755</a>                            <span class="kw-2">&amp;</span>Deliver { message_id: id },
+<a href=#756 id=756 data-nosnippet>756</a>                            deliver_options(id, plan.after),
+<a href=#757 id=757 data-nosnippet>757</a>                        )
+<a href=#758 id=758 data-nosnippet>758</a>                        .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#759 id=759 data-nosnippet>759</a>                }
+<a href=#760 id=760 data-nosnippet>760</a>            }
+<a href=#761 id=761 data-nosnippet>761</a>        }
+<a href=#762 id=762 data-nosnippet>762</a>        <span class="prelude-val">Ok</span>(())
+<a href=#763 id=763 data-nosnippet>763</a>    }
+<a href=#764 id=764 data-nosnippet>764</a>
+<a href=#765 id=765 data-nosnippet>765</a>    <span class="doccomment">/// Tham số của mẫu từ JSON đã lưu: chữ giữ nguyên, số và đúng / sai thành chữ.
+<a href=#766 id=766 data-nosnippet>766</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>params_of(raw: <span class="kw-2">&amp;</span>str) -&gt; Vec&lt;(String, String)&gt; {
+<a href=#767 id=767 data-nosnippet>767</a>        <span class="kw">let </span><span class="prelude-val">Ok</span>(Value::Object(map)) = serde_json::from_str::&lt;Value&gt;(raw) <span class="kw">else </span>{
+<a href=#768 id=768 data-nosnippet>768</a>            <span class="kw">return </span>Vec::new();
+<a href=#769 id=769 data-nosnippet>769</a>        };
+<a href=#770 id=770 data-nosnippet>770</a>        map.into_iter()
+<a href=#771 id=771 data-nosnippet>771</a>            .filter_map(|(name, value)| <span class="kw">match </span>value {
+<a href=#772 id=772 data-nosnippet>772</a>                Value::String(text) =&gt; <span class="prelude-val">Some</span>((name, text)),
+<a href=#773 id=773 data-nosnippet>773</a>                Value::Number(number) =&gt; <span class="prelude-val">Some</span>((name, number.to_string())),
+<a href=#774 id=774 data-nosnippet>774</a>                Value::Bool(flag) =&gt; <span class="prelude-val">Some</span>((name, flag.to_string())),
+<a href=#775 id=775 data-nosnippet>775</a>                <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#776 id=776 data-nosnippet>776</a>            })
+<a href=#777 id=777 data-nosnippet>777</a>            .collect()
+<a href=#778 id=778 data-nosnippet>778</a>    }
+<a href=#779 id=779 data-nosnippet>779</a>}
 </code></pre></div></section></main></body></html>

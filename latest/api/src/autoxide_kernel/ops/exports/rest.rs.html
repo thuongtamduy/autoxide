@@ -55,12 +55,12 @@
 <a href=#55 id=55 data-nosnippet>55</a>)]
 <a href=#56 id=56 data-nosnippet>56</a><span class="kw">async fn </span>list_exporters(
 <a href=#57 id=57 data-nosnippet>57</a>    State(service): State&lt;Arc&lt;ExportService&gt;&gt;,
-<a href=#58 id=58 data-nosnippet>58</a>    tenant: TenantContext,
+<a href=#58 id=58 data-nosnippet>58</a>    _tenant: TenantContext,
 <a href=#59 id=59 data-nosnippet>59</a>    principal: Principal,
 <a href=#60 id=60 data-nosnippet>60</a>    Query(page): Query&lt;NaturalOrderPageQuery&gt;,
 <a href=#61 id=61 data-nosnippet>61</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Page&lt;ExporterView&gt;, Error&gt; {
-<a href=#62 id=62 data-nosnippet>62</a>    service.exporters(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, <span class="kw-2">&amp;</span>PageRequest::try_from(page)<span class="question-mark">?</span>).<span class="kw">await
-<a href=#63 id=63 data-nosnippet>63</a></span>}
+<a href=#62 id=62 data-nosnippet>62</a>    service.exporters(<span class="kw-2">&amp;</span>principal, <span class="kw-2">&amp;</span>PageRequest::try_from(page)<span class="question-mark">?</span>)
+<a href=#63 id=63 data-nosnippet>63</a>}
 <a href=#64 id=64 data-nosnippet>64</a>
 <a href=#65 id=65 data-nosnippet>65</a><span class="doccomment">/// Start a bulk export.
 <a href=#66 id=66 data-nosnippet>66</a>///
@@ -79,7 +79,7 @@
 <a href=#79 id=79 data-nosnippet>79</a>    responses(
 <a href=#80 id=80 data-nosnippet>80</a>        (status = <span class="number">201</span>, description = <span class="string">"The export, `queued`."</span>, body = Data&lt;ExportView&gt;),
 <a href=#81 id=81 data-nosnippet>81</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in; code `unauthorized` or the code of the authentication module."</span>, body = Problem),
-<a href=#82 id=82 data-nosnippet>82</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing the permission of the exporter (`permission_denied`), the plan of your tenant leaves its module out (`module_not_enabled`), or the run could not check you again later (`actor_revoked`: you entered from another tenant, or the server has no account module)."</span>, body = Problem),
+<a href=#82 id=82 data-nosnippet>82</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing the permission of the exporter (`permission_denied`) or the run could not check you again later (`actor_revoked`: you entered from another tenant, or the server has no account module)."</span>, body = Problem),
 <a href=#83 id=83 data-nosnippet>83</a>        (status = <span class="number">404</span>, description = <span class="string">"No installed module offers this exporter; code `export_exporter_not_found`."</span>, body = Problem),
 <a href=#84 id=84 data-nosnippet>84</a>        (status = <span class="number">409</span>, description = <span class="string">"You already have three exports queued or running; code `export_too_many_open`."</span>, body = Problem),
 <a href=#85 id=85 data-nosnippet>85</a>        (status = <span class="number">422</span>, description = <span class="string">"The body is invalid, or a filter is unknown or has a wrong value (`filters.&lt;name&gt;`); every problem in `errors`."</span>, body = Problem),
@@ -163,7 +163,7 @@
 <a href=#163 id=163 data-nosnippet>163</a>    responses(
 <a href=#164 id=164 data-nosnippet>164</a>        (status = <span class="number">200</span>, description = <span class="string">"The file."</span>, body = String, content_type = <span class="string">"text/csv"</span>),
 <a href=#165 id=165 data-nosnippet>165</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in; code `unauthorized` or the code of the authentication module."</span>, body = Problem),
-<a href=#166 id=166 data-nosnippet>166</a>        (status = <span class="number">403</span>, description = <span class="string">"Someone else started the export (`export_not_yours`), you no longer have the permission of the exporter (`permission_denied`), what you may see is narrower than when the file was made (`export_access_narrowed`: start the export again), the plan of your tenant leaves the module out (`module_not_enabled`), or you entered from another tenant (`actor_revoked`)."</span>, body = Problem),
+<a href=#166 id=166 data-nosnippet>166</a>        (status = <span class="number">403</span>, description = <span class="string">"Someone else started the export (`export_not_yours`), you no longer have the permission of the exporter (`permission_denied`), what you may see is narrower than when the file was made (`export_access_narrowed`: start the export again), or you entered from another tenant (`actor_revoked`)."</span>, body = Problem),
 <a href=#167 id=167 data-nosnippet>167</a>        (status = <span class="number">404</span>, description = <span class="string">"No export with this id that you may see (`export_not_found`), or its exporter is no longer installed (`export_exporter_not_found`)."</span>, body = Problem),
 <a href=#168 id=168 data-nosnippet>168</a>        (status = <span class="number">409</span>, description = <span class="string">"The export has no file: it is still running, or failed; code `export_not_ready`."</span>, body = Problem),
 <a href=#169 id=169 data-nosnippet>169</a>        (status = <span class="number">410</span>, description = <span class="string">"The file is no longer kept; code `export_expired`."</span>, body = Problem),

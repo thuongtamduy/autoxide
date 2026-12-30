@@ -120,7 +120,7 @@
 <a href=#120 id=120 data-nosnippet>120</a>        <span class="self">self</span>.jobs.enqueue(transaction, tenant, <span class="kw-2">&amp;</span>job, options).<span class="kw">await</span>.map(drop)
 <a href=#121 id=121 data-nosnippet>121</a>    }
 <a href=#122 id=122 data-nosnippet>122</a>
-<a href=#123 id=123 data-nosnippet>123</a>    <span class="doccomment">/// Trả chỗ giữ trong hạn mức của lượt `id`. Lỗi chỉ ghi log: chỗ sót được job đối soát của gói sửa lại (bộ đếm chỉ
+<a href=#123 id=123 data-nosnippet>123</a>    <span class="doccomment">/// Trả chỗ giữ trong hạn mức của lượt `id`. Lỗi chỉ ghi log: chỗ sót được job đối soát hạn mức sửa lại (bộ đếm chỉ
 <a href=#124 id=124 data-nosnippet>124</a>    /// cộng lượt còn sống).
 <a href=#125 id=125 data-nosnippet>125</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>release_hold(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: <span class="kw-2">&amp;</span>TenantContext, id: Uuid) {
 <a href=#126 id=126 data-nosnippet>126</a>        release_hold(<span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span><span class="self">self</span>.entitlements), tenant, id).<span class="kw">await</span>;
@@ -193,7 +193,7 @@
 <a href=#193 id=193 data-nosnippet>193</a>        <span class="kw">let </span>ended = <span class="self">self</span>.sweep_ended(tenants, <span class="kw-2">&amp;</span>sweep, now).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#194 id=194 data-nosnippet>194</a>        <span class="kw">let </span>stale = <span class="self">self</span>.sweep_stale_scans(tenants, <span class="kw-2">&amp;</span>sweep, now).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#195 id=195 data-nosnippet>195</a>        <span class="kw">let </span>evidence = <span class="self">self</span>.sweep_evidence(tenants, <span class="kw-2">&amp;</span>sweep, now).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#196 id=196 data-nosnippet>196</a>        <span class="kw">let </span>unscanned = <span class="self">self</span>.sweep_unscanned(tenants, <span class="kw-2">&amp;</span>sweep, now - <span class="self">self</span>.scan_deadline()).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#196 id=196 data-nosnippet>196</a>        <span class="kw">let </span>unscanned = <span class="self">self</span>.sweep_unscanned(tenants, <span class="kw-2">&amp;</span>sweep, now).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#197 id=197 data-nosnippet>197</a>        <span class="kw">let </span>expired = <span class="self">self</span>.sweep_expired(tenants, <span class="kw-2">&amp;</span>sweep, now).<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#198 id=198 data-nosnippet>198</a>        <span class="kw">let </span>parts = [<span class="kw-2">&amp;</span>ended, <span class="kw-2">&amp;</span>stale, <span class="kw-2">&amp;</span>evidence, <span class="kw-2">&amp;</span>unscanned, <span class="kw-2">&amp;</span>expired];
 <a href=#199 id=199 data-nosnippet>199</a>        failed += parts.iter().map(|part| part.failed).sum::&lt;u64&gt;();
@@ -212,7 +212,7 @@
 <a href=#212 id=212 data-nosnippet>212</a>        <span class="prelude-val">Ok</span>(removed)
 <a href=#213 id=213 data-nosnippet>213</a>    }
 <a href=#214 id=214 data-nosnippet>214</a>
-<a href=#215 id=215 data-nosnippet>215</a>    <span class="doccomment">/// Xoá dòng của lượt đã kết thúc quá [`KEEP_ENDED`], mỗi khách một transaction: khách đang dời thì để lần sau ([`open_to_sweep`]), khách lỗi
+<a href=#215 id=215 data-nosnippet>215</a>    <span class="doccomment">/// Xoá dòng của lượt đã kết thúc quá [`KEEP_ENDED`], mỗi khách một transaction: khách đang nâng cấp thì để lần sau ([`open_to_sweep`]), khách lỗi
 <a href=#216 id=216 data-nosnippet>216</a>    /// không chặn khách khác.
 <a href=#217 id=217 data-nosnippet>217</a>    </span><span class="kw">async fn </span>sweep_ended(
 <a href=#218 id=218 data-nosnippet>218</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
@@ -300,8 +300,8 @@
 <a href=#300 id=300 data-nosnippet>300</a>    }
 <a href=#301 id=301 data-nosnippet>301</a>}
 <a href=#302 id=302 data-nosnippet>302</a>
-<a href=#303 id=303 data-nosnippet>303</a><span class="doccomment">/// Khách `tenant` để một lượt dọn của cả máy chủ ghi vào. `None`: để lần sau, khách đang tách, gộp, dời — dòng (kể cả job) thêm hay xoá lúc
-<a href=#304 id=304 data-nosnippet>304</a>/// đó làm số dòng hai bên lệch nhau và lượt dời phải chép lại. Khách tạm khoá thì vẫn dọn. Lỗi: khách không còn trong sổ, hay chưa mở được
+<a href=#303 id=303 data-nosnippet>303</a><span class="doccomment">/// Khách `tenant` để một lượt dọn của cả máy chủ ghi vào. `None`: để lần sau, khách đang tạo dở hay database của nó đang
+<a href=#304 id=304 data-nosnippet>304</a>/// nâng cấp. Khách tạm khoá thì vẫn dọn. Lỗi: khách không còn trong sổ, hay chưa mở được
 <a href=#305 id=305 data-nosnippet>305</a>/// database của nó.
 <a href=#306 id=306 data-nosnippet>306</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>open_to_sweep(
 <a href=#307 id=307 data-nosnippet>307</a>    tenants: <span class="kw-2">&amp;</span>TenantDirectory,

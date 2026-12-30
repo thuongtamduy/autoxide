@@ -317,7 +317,7 @@
 <a href=#317 id=317 data-nosnippet>317</a>        rendered: <span class="kw-2">&amp;</span>Rendered,
 <a href=#318 id=318 data-nosnippet>318</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
 <a href=#319 id=319 data-nosnippet>319</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Sent, Error&gt; {
-<a href=#320 id=320 data-nosnippet>320</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(sender) = <span class="self">self</span>.sms.for_tenant(tenant).<span class="kw">await</span><span class="question-mark">? </span><span class="kw">else </span>{
+<a href=#320 id=320 data-nosnippet>320</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(sender) = <span class="self">self</span>.sms.get()<span class="question-mark">? </span><span class="kw">else </span>{
 <a href=#321 id=321 data-nosnippet>321</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(Sent::Skipped(SkipReason::ChannelDisabled));
 <a href=#322 id=322 data-nosnippet>322</a>        };
 <a href=#323 id=323 data-nosnippet>323</a>        <span class="comment">// Địa chỉ đã lưu ở dạng E.164 (chuẩn hoá lúc nhận tin).
@@ -358,7 +358,7 @@
 <a href=#358 id=358 data-nosnippet>358</a>        row: <span class="kw-2">&amp;</span>Message,
 <a href=#359 id=359 data-nosnippet>359</a>        rendered: <span class="kw-2">&amp;</span>Rendered,
 <a href=#360 id=360 data-nosnippet>360</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Sent, Error&gt; {
-<a href=#361 id=361 data-nosnippet>361</a>        <span class="kw">let </span>sender = <span class="self">self</span>.web_push.for_tenant(tenant).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#361 id=361 data-nosnippet>361</a>        <span class="kw">let </span>sender = <span class="self">self</span>.web_push.get()<span class="question-mark">?</span>;
 <a href=#362 id=362 data-nosnippet>362</a>        <span class="kw">let </span>(<span class="prelude-val">Some</span>(sender), <span class="prelude-val">Some</span>(secret)) = (sender, <span class="kw-2">&amp;</span><span class="self">self</span>.secret) <span class="kw">else </span>{
 <a href=#363 id=363 data-nosnippet>363</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(Sent::Skipped(SkipReason::ChannelDisabled));
 <a href=#364 id=364 data-nosnippet>364</a>        };
@@ -491,7 +491,7 @@
 <a href=#491 id=491 data-nosnippet>491</a>        row: <span class="kw-2">&amp;</span>Message,
 <a href=#492 id=492 data-nosnippet>492</a>        rendered: <span class="kw-2">&amp;</span>Rendered,
 <a href=#493 id=493 data-nosnippet>493</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Sent, Error&gt; {
-<a href=#494 id=494 data-nosnippet>494</a>        <span class="kw">let </span>sender = <span class="self">self</span>.mobile_push.for_tenant(tenant).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#494 id=494 data-nosnippet>494</a>        <span class="kw">let </span>sender = <span class="self">self</span>.mobile_push.get()<span class="question-mark">?</span>;
 <a href=#495 id=495 data-nosnippet>495</a>        <span class="kw">let </span>(<span class="prelude-val">Some</span>(sender), <span class="prelude-val">Some</span>(secret)) = (sender, <span class="kw-2">&amp;</span><span class="self">self</span>.secret) <span class="kw">else </span>{
 <a href=#496 id=496 data-nosnippet>496</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(Sent::Skipped(SkipReason::ChannelDisabled));
 <a href=#497 id=497 data-nosnippet>497</a>        };

@@ -224,7 +224,7 @@
 <a href=#224 id=224 data-nosnippet>224</a>    // khai một tên): tài liệu chỉ giữ được một bản, nên kernel báo lỗi lúc khởi động (`webhook_collisions`). Builder
 <a href=#225 id=225 data-nosnippet>225</a>    // không trả `Result`, nên ghi lại ở đây thay vì báo ngay.
 <a href=#226 id=226 data-nosnippet>226</a>    </span>repeated_webhooks: Vec&lt;String&gt;,
-<a href=#227 id=227 data-nosnippet>227</a>    <span class="comment">// Endpoint đã `no_store` / `no_index` / `body_limit` / `allowed_while_read_only`, theo (path, method) của tài liệu. Lớp của `Routes` chỉ bọc route: response
+<a href=#227 id=227 data-nosnippet>227</a>    <span class="comment">// Endpoint đã `no_store` / `no_index` / `body_limit` / `allowed_while_read_only` / `reads_only`, theo (path, method) của tài liệu. Lớp của `Routes` chỉ bọc route: response
 <a href=#228 id=228 data-nosnippet>228</a>    // bị từ chối trước route (gate, giới hạn request) hay idempotency phát lại không đi qua, nên kernel đọc bảng này để
 <a href=#229 id=229 data-nosnippet>229</a>    // gắn cùng header ở lớp ngoài cùng (`route_marks`).
 <a href=#230 id=230 data-nosnippet>230</a>    </span>marks: RouteMarkTable,
@@ -316,273 +316,302 @@
 <a href=#316 id=316 data-nosnippet>316</a>        <span class="self">self
 <a href=#317 id=317 data-nosnippet>317</a>    </span>}
 <a href=#318 id=318 data-nosnippet>318</a>
-<a href=#319 id=319 data-nosnippet>319</a>    <span class="doccomment">/// Lets every route added so far write while the tenant is read-only, whether an operator set it or its plan did
-<a href=#320 id=320 data-nosnippet>320</a>    /// (a suspended subscription): the kernel then does not answer `403 tenant_read_only` for them. Everything else
-<a href=#321 id=321 data-nosnippet>321</a>    /// still applies: sign-in, permissions, limits, a suspended tenant, a module the plan does not include. Routes
-<a href=#322 id=322 data-nosnippet>322</a>    /// added after this call are not marked.
-<a href=#323 id=323 data-nosnippet>323</a>    ///
-<a href=#324 id=324 data-nosnippet>324</a>    /// Only for what the law or a person's access to their own account requires at any time: withdrawing consent,
-<a href=#325 id=325 data-nosnippet>325</a>    /// unsubscribing, erasing or taking down on request, a link in a mail that confirms an address, a record or notice
-<a href=#326 id=326 data-nosnippet>326</a>    /// the law sets a deadline for (a data breach). Never for the ordinary work of the module: read-only is how a tenant is kept from changing data. The route may do only that
-<a href=#327 id=327 data-nosnippet>327</a>    /// work; for one that also does more (give or withdraw), check the rest with
-<a href=#328 id=328 data-nosnippet>328</a>    /// [`TenantDirectory::ensure_writable`](crate::tenancy::TenantDirectory::ensure_writable). Jobs and event handlers
-<a href=#329 id=329 data-nosnippet>329</a>    /// that finish the work, and the MCP tool that calls the same service, are marked too:
-<a href=#330 id=330 data-nosnippet>330</a>    /// [`JobRegistration::allowed_while_read_only`](crate::job::JobRegistration::allowed_while_read_only),
-<a href=#331 id=331 data-nosnippet>331</a>    /// [`Subscription::allowed_while_read_only`](crate::event::Subscription::allowed_while_read_only),
-<a href=#332 id=332 data-nosnippet>332</a>    /// [`Tool::allowed_while_read_only`](crate::mcp::Tool::allowed_while_read_only).
-<a href=#333 id=333 data-nosnippet>333</a>    </span><span class="attr">#[must_use]
-<a href=#334 id=334 data-nosnippet>334</a>    </span><span class="kw">pub fn </span>allowed_while_read_only(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; <span class="self">Self </span>{
-<a href=#335 id=335 data-nosnippet>335</a>        <span class="self">self</span>.record(RouteMarks { while_read_only: <span class="bool-val">true</span>, ..RouteMarks::default() });
-<a href=#336 id=336 data-nosnippet>336</a>        <span class="self">self
-<a href=#337 id=337 data-nosnippet>337</a>    </span>}
-<a href=#338 id=338 data-nosnippet>338</a>
-<a href=#339 id=339 data-nosnippet>339</a>    <span class="doccomment">/// Every response of the routes added so far — errors included, also those raised before the handler (sign-in,
-<a href=#340 id=340 data-nosnippet>340</a>    /// permission, unknown query parameter, rate and size limits) and idempotent replays — carries
-<a href=#341 id=341 data-nosnippet>341</a>    /// `Cache-Control: no-store`: no proxy or browser keeps it, and the idempotency layer keeps no success or redirect
-<a href=#342 id=342 data-nosnippet>342</a>    /// (a refusal, which holds no secret, is kept and replayed as usual). For routes whose answers may hold a secret
-<a href=#343 id=343 data-nosnippet>343</a>    /// shown once (tokens, new keys, recovery codes). `http::NoStore` does the same for one success response. Routes
-<a href=#344 id=344 data-nosnippet>344</a>    /// added after this call are not marked.
-<a href=#345 id=345 data-nosnippet>345</a>    </span><span class="attr">#[must_use]
-<a href=#346 id=346 data-nosnippet>346</a>    </span><span class="kw">pub fn </span>no_store(<span class="self">self</span>) -&gt; <span class="self">Self </span>{
-<a href=#347 id=347 data-nosnippet>347</a>        <span class="self">self</span>.mark(RouteMarks { no_store: <span class="bool-val">true</span>, ..RouteMarks::default() })
-<a href=#348 id=348 data-nosnippet>348</a>    }
-<a href=#349 id=349 data-nosnippet>349</a>
-<a href=#350 id=350 data-nosnippet>350</a>    <span class="doccomment">/// Every response of the routes added so far — errors, including ones raised before the handler runs (missing
-<a href=#351 id=351 data-nosnippet>351</a>    /// token, unknown tenant, rate limits) and idempotent replays — carries `X-Robots-Tag: noindex`: search engines do not list the page. For public pages
-<a href=#352 id=352 data-nosnippet>352</a>    /// that are not meant to be found (draft previews, signed links). Combines with [`Routes::no_store`]. Routes
-<a href=#353 id=353 data-nosnippet>353</a>    /// added after this call are not marked.
-<a href=#354 id=354 data-nosnippet>354</a>    </span><span class="attr">#[must_use]
-<a href=#355 id=355 data-nosnippet>355</a>    </span><span class="kw">pub fn </span>no_index(<span class="self">self</span>) -&gt; <span class="self">Self </span>{
-<a href=#356 id=356 data-nosnippet>356</a>        <span class="self">self</span>.mark(RouteMarks { no_index: <span class="bool-val">true</span>, ..RouteMarks::default() })
-<a href=#357 id=357 data-nosnippet>357</a>    }
-<a href=#358 id=358 data-nosnippet>358</a>
-<a href=#359 id=359 data-nosnippet>359</a>    <span class="doccomment">/// Sets the largest request body, in bytes, the routes added so far accept, instead of the shared limit
-<a href=#360 id=360 data-nosnippet>360</a>    /// (`AUTOXIDE_HTTP_BODY_LIMIT_BYTES`, 1 MiB by default): smaller for a public form, larger for a file upload. A
-<a href=#361 id=361 data-nosnippet>361</a>    /// longer body gets 413 `payload_too_large`: before the handler runs when `Content-Length` says so, otherwise as
-<a href=#362 id=362 data-nosnippet>362</a>    /// soon as reading passes the limit. The limit also applies to the GraphQL field of the same endpoint. The number
-<a href=#363 id=363 data-nosnippet>363</a>    /// may come from the module's configuration. Calling it again replaces the limit; routes added after this call keep
-<a href=#364 id=364 data-nosnippet>364</a>    /// the shared one, so give a route its own limit before merging it with the others:
-<a href=#365 id=365 data-nosnippet>365</a>    ///
-<a href=#366 id=366 data-nosnippet>366</a>    /// ```
-<a href=#367 id=367 data-nosnippet>367</a>    /// # use autoxide_kernel::http::{Routes, endpoint};
-<a href=#368 id=368 data-nosnippet>368</a>    /// # use autoxide_kernel::routes;
-<a href=#369 id=369 data-nosnippet>369</a>    /// /// Send the contact form.
-<a href=#370 id=370 data-nosnippet>370</a>    /// #[endpoint(post, path = "/contact", public, responses((status = 202, description = "Received.")))]
-<a href=#371 id=371 data-nosnippet>371</a>    /// async fn contact() {}
-<a href=#372 id=372 data-nosnippet>372</a>    ///
-<a href=#373 id=373 data-nosnippet>373</a>    /// /// List the messages.
-<a href=#374 id=374 data-nosnippet>374</a>    /// #[endpoint(get, path = "/", signed_in, responses((status = 200, description = "The messages.")))]
-<a href=#375 id=375 data-nosnippet>375</a>    /// async fn list() {}
-<a href=#376 id=376 data-nosnippet>376</a>    ///
-<a href=#377 id=377 data-nosnippet>377</a>    /// let public: Routes = routes![contact];
-<a href=#378 id=378 data-nosnippet>378</a>    /// let staff: Routes = routes![list];
-<a href=#379 id=379 data-nosnippet>379</a>    /// let all = public.body_limit(64 * 1024).no_store().merge(staff);
-<a href=#380 id=380 data-nosnippet>380</a>    /// # let _ = all;
-<a href=#381 id=381 data-nosnippet>381</a>    /// ```
-<a href=#382 id=382 data-nosnippet>382</a>    </span><span class="attr">#[must_use]
-<a href=#383 id=383 data-nosnippet>383</a>    </span><span class="kw">pub fn </span>body_limit(<span class="kw-2">mut </span><span class="self">self</span>, max_bytes: usize) -&gt; <span class="self">Self </span>{
-<a href=#384 id=384 data-nosnippet>384</a>        <span class="self">self</span>.record(RouteMarks { body_limit: <span class="prelude-val">Some</span>(max_bytes), ..RouteMarks::default() });
-<a href=#385 id=385 data-nosnippet>385</a>        <span class="self">self
-<a href=#386 id=386 data-nosnippet>386</a>    </span>}
+<a href=#319 id=319 data-nosnippet>319</a>    <span class="doccomment">/// Lets every route added so far write while an operator keeps the tenant read-only: the kernel then does
+<a href=#320 id=320 data-nosnippet>320</a>    /// not answer `403 tenant_read_only` for them. Everything else still applies: sign-in, permissions, limits, a
+<a href=#321 id=321 data-nosnippet>321</a>    /// suspended tenant. Routes added after this call are not marked.
+<a href=#322 id=322 data-nosnippet>322</a>    ///
+<a href=#323 id=323 data-nosnippet>323</a>    /// Only for what the law or a person's access to their own account requires at any time: withdrawing consent,
+<a href=#324 id=324 data-nosnippet>324</a>    /// unsubscribing, erasing or taking down on request, a link in a mail that confirms an address, a record or notice
+<a href=#325 id=325 data-nosnippet>325</a>    /// the law sets a deadline for (a data breach). Never for the ordinary work of the module: read-only is how a tenant is kept from changing data. The route may do only that
+<a href=#326 id=326 data-nosnippet>326</a>    /// work; for one that also does more (give or withdraw), check the rest with
+<a href=#327 id=327 data-nosnippet>327</a>    /// [`TenantDirectory::ensure_writable`](crate::tenancy::TenantDirectory::ensure_writable). The MCP
+<a href=#328 id=328 data-nosnippet>328</a>    /// tool that calls the same service is marked too:
+<a href=#329 id=329 data-nosnippet>329</a>    /// [`Tool::allowed_while_read_only`](crate::mcp::Tool::allowed_while_read_only).
+<a href=#330 id=330 data-nosnippet>330</a>    </span><span class="attr">#[must_use]
+<a href=#331 id=331 data-nosnippet>331</a>    </span><span class="kw">pub fn </span>allowed_while_read_only(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; <span class="self">Self </span>{
+<a href=#332 id=332 data-nosnippet>332</a>        <span class="self">self</span>.record(RouteMarks { while_read_only: <span class="bool-val">true</span>, ..RouteMarks::default() });
+<a href=#333 id=333 data-nosnippet>333</a>        <span class="self">self
+<a href=#334 id=334 data-nosnippet>334</a>    </span>}
+<a href=#335 id=335 data-nosnippet>335</a>
+<a href=#336 id=336 data-nosnippet>336</a>    <span class="doccomment">/// Says that every route added so far changes nothing, whatever its method: a `POST` that only reads because its
+<a href=#337 id=337 data-nosnippet>337</a>    /// input does not fit a URL (check an address, preview a template). The kernel then treats it like a `GET` where it
+<a href=#338 id=338 data-nosnippet>338</a>    /// refuses changes: a caller with read-only access (`403 read_only_access`) may call it, and so may anyone while
+<a href=#339 id=339 data-nosnippet>339</a>    /// the tenant is read-only (`403 tenant_read_only`). Everything else still applies: sign-in, permissions, limits.
+<a href=#340 id=340 data-nosnippet>340</a>    /// Routes added after this call are not marked.
+<a href=#341 id=341 data-nosnippet>341</a>    ///
+<a href=#342 id=342 data-nosnippet>342</a>    /// Only for a handler that stores, sends and queues nothing: the REST pair of a tool that is
+<a href=#343 id=343 data-nosnippet>343</a>    /// [`Tool::read_only`](crate::mcp::Tool::read_only). Never to let a real change through; for what must work while
+<a href=#344 id=344 data-nosnippet>344</a>    /// the tenant is read-only, see [`allowed_while_read_only`](Self::allowed_while_read_only).
+<a href=#345 id=345 data-nosnippet>345</a>    ///
+<a href=#346 id=346 data-nosnippet>346</a>    /// ```
+<a href=#347 id=347 data-nosnippet>347</a>    /// # use autoxide_kernel::http::{Routes, endpoint};
+<a href=#348 id=348 data-nosnippet>348</a>    /// # use autoxide_kernel::routes;
+<a href=#349 id=349 data-nosnippet>349</a>    /// /// Check an address; stores nothing.
+<a href=#350 id=350 data-nosnippet>350</a>    /// #[endpoint(post, path = "/validate", signed_in, responses((status = 200, description = "Valid.")))]
+<a href=#351 id=351 data-nosnippet>351</a>    /// async fn validate() {}
+<a href=#352 id=352 data-nosnippet>352</a>    ///
+<a href=#353 id=353 data-nosnippet>353</a>    /// /// Save an address.
+<a href=#354 id=354 data-nosnippet>354</a>    /// #[endpoint(post, path = "/", signed_in, responses((status = 200, description = "Saved.")))]
+<a href=#355 id=355 data-nosnippet>355</a>    /// async fn save() {}
+<a href=#356 id=356 data-nosnippet>356</a>    ///
+<a href=#357 id=357 data-nosnippet>357</a>    /// let checks: Routes = routes![validate];
+<a href=#358 id=358 data-nosnippet>358</a>    /// let writes: Routes = routes![save];
+<a href=#359 id=359 data-nosnippet>359</a>    /// let all = checks.reads_only().merge(writes);
+<a href=#360 id=360 data-nosnippet>360</a>    /// # let _ = all;
+<a href=#361 id=361 data-nosnippet>361</a>    /// ```
+<a href=#362 id=362 data-nosnippet>362</a>    </span><span class="attr">#[must_use]
+<a href=#363 id=363 data-nosnippet>363</a>    </span><span class="kw">pub fn </span>reads_only(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; <span class="self">Self </span>{
+<a href=#364 id=364 data-nosnippet>364</a>        <span class="self">self</span>.record(RouteMarks { reads_only: <span class="bool-val">true</span>, ..RouteMarks::default() });
+<a href=#365 id=365 data-nosnippet>365</a>        <span class="self">self
+<a href=#366 id=366 data-nosnippet>366</a>    </span>}
+<a href=#367 id=367 data-nosnippet>367</a>
+<a href=#368 id=368 data-nosnippet>368</a>    <span class="doccomment">/// Every response of the routes added so far — errors included, also those raised before the handler (sign-in,
+<a href=#369 id=369 data-nosnippet>369</a>    /// permission, unknown query parameter, rate and size limits) and idempotent replays — carries
+<a href=#370 id=370 data-nosnippet>370</a>    /// `Cache-Control: no-store`: no proxy or browser keeps it, and the idempotency layer keeps no success or redirect
+<a href=#371 id=371 data-nosnippet>371</a>    /// (a refusal, which holds no secret, is kept and replayed as usual). For routes whose answers may hold a secret
+<a href=#372 id=372 data-nosnippet>372</a>    /// shown once (tokens, new keys, recovery codes). `http::NoStore` does the same for one success response. Routes
+<a href=#373 id=373 data-nosnippet>373</a>    /// added after this call are not marked.
+<a href=#374 id=374 data-nosnippet>374</a>    </span><span class="attr">#[must_use]
+<a href=#375 id=375 data-nosnippet>375</a>    </span><span class="kw">pub fn </span>no_store(<span class="self">self</span>) -&gt; <span class="self">Self </span>{
+<a href=#376 id=376 data-nosnippet>376</a>        <span class="self">self</span>.mark(RouteMarks { no_store: <span class="bool-val">true</span>, ..RouteMarks::default() })
+<a href=#377 id=377 data-nosnippet>377</a>    }
+<a href=#378 id=378 data-nosnippet>378</a>
+<a href=#379 id=379 data-nosnippet>379</a>    <span class="doccomment">/// Every response of the routes added so far — errors, including ones raised before the handler runs (missing
+<a href=#380 id=380 data-nosnippet>380</a>    /// token, unknown tenant, rate limits) and idempotent replays — carries `X-Robots-Tag: noindex`: search engines do not list the page. For public pages
+<a href=#381 id=381 data-nosnippet>381</a>    /// that are not meant to be found (draft previews, signed links). Combines with [`Routes::no_store`]. Routes
+<a href=#382 id=382 data-nosnippet>382</a>    /// added after this call are not marked.
+<a href=#383 id=383 data-nosnippet>383</a>    </span><span class="attr">#[must_use]
+<a href=#384 id=384 data-nosnippet>384</a>    </span><span class="kw">pub fn </span>no_index(<span class="self">self</span>) -&gt; <span class="self">Self </span>{
+<a href=#385 id=385 data-nosnippet>385</a>        <span class="self">self</span>.mark(RouteMarks { no_index: <span class="bool-val">true</span>, ..RouteMarks::default() })
+<a href=#386 id=386 data-nosnippet>386</a>    }
 <a href=#387 id=387 data-nosnippet>387</a>
-<a href=#388 id=388 data-nosnippet>388</a>    <span class="comment">// Gắn header ở ngay route (lệnh chạy trong tiến trình của GraphQL / đồng bộ không qua lớp ngoài, và lớp
-<a href=#389 id=389 data-nosnippet>389</a>    // idempotency đọc `no-store` từ đây để không lưu secret) và ghi lại cho lớp ngoài cùng.
-<a href=#390 id=390 data-nosnippet>390</a>    </span><span class="kw">fn </span>mark(<span class="kw-2">mut </span><span class="self">self</span>, mark: RouteMarks) -&gt; <span class="self">Self </span>{
-<a href=#391 id=391 data-nosnippet>391</a>        <span class="self">self</span>.record(mark);
-<a href=#392 id=392 data-nosnippet>392</a>        <span class="kw">let </span>router = <span class="self">self</span>.router.layer(axum::middleware::map_response(
-<a href=#393 id=393 data-nosnippet>393</a>            <span class="kw">move </span>|<span class="kw-2">mut </span>response: axum::response::Response| <span class="kw">async move </span>{
-<a href=#394 id=394 data-nosnippet>394</a>                mark.apply(response.headers_mut());
-<a href=#395 id=395 data-nosnippet>395</a>                response
-<a href=#396 id=396 data-nosnippet>396</a>            },
-<a href=#397 id=397 data-nosnippet>397</a>        ));
-<a href=#398 id=398 data-nosnippet>398</a>        Routes { router, ..<span class="self">self </span>}
-<a href=#399 id=399 data-nosnippet>399</a>    }
-<a href=#400 id=400 data-nosnippet>400</a>
-<a href=#401 id=401 data-nosnippet>401</a>    <span class="comment">// Ghi `mark` cho mọi endpoint đã thêm tới lúc này.
-<a href=#402 id=402 data-nosnippet>402</a>    </span><span class="kw">fn </span>record(<span class="kw-2">&amp;mut </span><span class="self">self</span>, mark: RouteMarks) {
-<a href=#403 id=403 data-nosnippet>403</a>        <span class="kw">for </span>(path, item) <span class="kw">in </span><span class="kw-2">&amp;</span><span class="self">self</span>.router.get_openapi().paths.paths {
-<a href=#404 id=404 data-nosnippet>404</a>            <span class="kw">for </span>method <span class="kw">in </span>documented_methods(item) {
-<a href=#405 id=405 data-nosnippet>405</a>                <span class="self">self</span>.marks.entry((path.clone(), method)).or_default().add(mark);
-<a href=#406 id=406 data-nosnippet>406</a>            }
-<a href=#407 id=407 data-nosnippet>407</a>        }
-<a href=#408 id=408 data-nosnippet>408</a>    }
-<a href=#409 id=409 data-nosnippet>409</a>
-<a href=#410 id=410 data-nosnippet>410</a>    <span class="doccomment">/// The OpenAPI description of these routes (a copy): their paths, the schemas they use, their webhooks.
-<a href=#411 id=411 data-nosnippet>411</a>    </span><span class="kw">pub fn </span>openapi(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw">super</span>::OpenApiDocument {
-<a href=#412 id=412 data-nosnippet>412</a>        <span class="kw">super</span>::OpenApiDocument(<span class="self">self</span>.router.get_openapi().clone())
-<a href=#413 id=413 data-nosnippet>413</a>    }
-<a href=#414 id=414 data-nosnippet>414</a>
-<a href=#415 id=415 data-nosnippet>415</a>    <span class="doccomment">/// Gives the handlers their state (`State&lt;T&gt;`, where `T` is `state`'s type).
-<a href=#416 id=416 data-nosnippet>416</a>    </span><span class="kw">pub fn </span>with_state&lt;S2: Clone + Send + Sync + <span class="lifetime">'static</span>&gt;(<span class="self">self</span>, state: S) -&gt; Routes&lt;S2&gt; {
-<a href=#417 id=417 data-nosnippet>417</a>        Routes {
-<a href=#418 id=418 data-nosnippet>418</a>            router: <span class="self">self</span>.router.with_state(state),
-<a href=#419 id=419 data-nosnippet>419</a>            repeated_webhooks: <span class="self">self</span>.repeated_webhooks,
-<a href=#420 id=420 data-nosnippet>420</a>            marks: <span class="self">self</span>.marks,
-<a href=#421 id=421 data-nosnippet>421</a>        }
-<a href=#422 id=422 data-nosnippet>422</a>    }
-<a href=#423 id=423 data-nosnippet>423</a>}
-<a href=#424 id=424 data-nosnippet>424</a>
-<a href=#425 id=425 data-nosnippet>425</a><span class="doccomment">/// What would collide when `added` is merged into `earlier`: a path + method both declare (`"GET /"`), a path the
-<a href=#426 id=426 data-nosnippet>426</a>/// route matcher of axum cannot hold next to the earlier ones (`/{id}` and `/{key}`, or `/{id}` and `/{*rest}`, even
-<a href=#427 id=427 data-nosnippet>427</a>/// with different methods), and a webhook name both declare. axum stops the process on such a merge; the kernel
-<a href=#428 id=428 data-nosnippet>428</a>/// reports these instead. Collisions inside `earlier` itself are not looked for.
-<a href=#429 id=429 data-nosnippet>429</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>route_collisions&lt;S: Clone + Send + Sync + <span class="lifetime">'static</span>&gt;(
-<a href=#430 id=430 data-nosnippet>430</a>    earlier: <span class="kw-2">&amp;</span>OpenApiRouter&lt;S&gt;,
-<a href=#431 id=431 data-nosnippet>431</a>    added: <span class="kw-2">&amp;</span>OpenApiRouter&lt;S&gt;,
-<a href=#432 id=432 data-nosnippet>432</a>) -&gt; Vec&lt;String&gt; {
-<a href=#433 id=433 data-nosnippet>433</a>    <span class="kw">const </span>METHODS: [<span class="kw-2">&amp;</span>str; <span class="number">8</span>] =
-<a href=#434 id=434 data-nosnippet>434</a>        [<span class="string">"get"</span>, <span class="string">"put"</span>, <span class="string">"post"</span>, <span class="string">"delete"</span>, <span class="string">"options"</span>, <span class="string">"head"</span>, <span class="string">"patch"</span>, <span class="string">"trace"</span>];
-<a href=#435 id=435 data-nosnippet>435</a>    <span class="comment">// Cặp (path, method) mà một router khai trong tài liệu OpenAPI của nó (route nào cũng có tài liệu, luật 6).
-<a href=#436 id=436 data-nosnippet>436</a>    </span><span class="kw">let </span>pairs = |router: <span class="kw-2">&amp;</span>OpenApiRouter&lt;S&gt;| {
-<a href=#437 id=437 data-nosnippet>437</a>        <span class="kw">let </span>document = serde_json::to_value(<span class="kw-2">&amp;</span>router.get_openapi().paths).unwrap_or_default();
-<a href=#438 id=438 data-nosnippet>438</a>        <span class="kw">let </span><span class="kw-2">mut </span>found = std::collections::BTreeSet::new();
-<a href=#439 id=439 data-nosnippet>439</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(paths) = document.as_object() {
-<a href=#440 id=440 data-nosnippet>440</a>            <span class="kw">for </span>(path, item) <span class="kw">in </span>paths {
-<a href=#441 id=441 data-nosnippet>441</a>                <span class="kw">for </span>method <span class="kw">in </span>METHODS.iter().filter(|method| item.get(<span class="kw-2">**</span>method).is_some()) {
-<a href=#442 id=442 data-nosnippet>442</a>                    <span class="comment">// Path rỗng là `/` với axum: chuẩn hoá trước khi so, để báo lỗi rõ thay vì để axum dừng tiến trình.
-<a href=#443 id=443 data-nosnippet>443</a>                    </span><span class="kw">let </span>path = <span class="kw">if </span>path.is_empty() { <span class="string">"/"</span>.to_owned() } <span class="kw">else </span>{ path.clone() };
-<a href=#444 id=444 data-nosnippet>444</a>                    found.insert((path, method.to_uppercase()));
-<a href=#445 id=445 data-nosnippet>445</a>                }
-<a href=#446 id=446 data-nosnippet>446</a>            }
-<a href=#447 id=447 data-nosnippet>447</a>        }
-<a href=#448 id=448 data-nosnippet>448</a>        found
-<a href=#449 id=449 data-nosnippet>449</a>    };
-<a href=#450 id=450 data-nosnippet>450</a>    <span class="kw">let </span><span class="kw-2">mut </span>collisions = Vec::new();
-<a href=#451 id=451 data-nosnippet>451</a>    <span class="comment">// Webhook cùng tên: khi gộp tài liệu một bản đè bản kia, mất mô tả không báo.
-<a href=#452 id=452 data-nosnippet>452</a>    </span><span class="kw">if let </span>(<span class="prelude-val">Some</span>(old), <span class="prelude-val">Some</span>(new)) = (<span class="kw-2">&amp;</span>earlier.get_openapi().webhooks, <span class="kw-2">&amp;</span>added.get_openapi().webhooks)
-<a href=#453 id=453 data-nosnippet>453</a>    {
-<a href=#454 id=454 data-nosnippet>454</a>        <span class="kw">for </span>name <span class="kw">in </span>old.paths.keys().filter(|name| new.paths.contains_key(<span class="kw-2">*</span>name)) {
-<a href=#455 id=455 data-nosnippet>455</a>            collisions.push(<span class="macro">format!</span>(<span class="string">"webhook `{name}` is declared twice"</span>));
-<a href=#456 id=456 data-nosnippet>456</a>        }
-<a href=#457 id=457 data-nosnippet>457</a>    }
-<a href=#458 id=458 data-nosnippet>458</a>    <span class="kw">let </span>added = pairs(added);
-<a href=#459 id=459 data-nosnippet>459</a>    <span class="kw">if </span>added.is_empty() {
-<a href=#460 id=460 data-nosnippet>460</a>        <span class="kw">return </span>collisions;
-<a href=#461 id=461 data-nosnippet>461</a>    }
-<a href=#462 id=462 data-nosnippet>462</a>    <span class="kw">let </span><span class="kw-2">mut </span>known: std::collections::BTreeMap&lt;String, std::collections::BTreeSet&lt;String&gt;&gt; =
-<a href=#463 id=463 data-nosnippet>463</a>        std::collections::BTreeMap::new();
-<a href=#464 id=464 data-nosnippet>464</a>    <span class="kw">for </span>(path, method) <span class="kw">in </span>pairs(earlier) {
-<a href=#465 id=465 data-nosnippet>465</a>        known.entry(path).or_default().insert(method);
-<a href=#466 id=466 data-nosnippet>466</a>    }
-<a href=#467 id=467 data-nosnippet>467</a>    <span class="comment">// Hỏi chính bộ khớp route của axum (matchit, cùng bản axum ghim). Cùng path và khác method thì axum gộp, không
-<a href=#468 id=468 data-nosnippet>468</a>    // xung đột.
-<a href=#469 id=469 data-nosnippet>469</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>matcher = matchit::Router::new();
-<a href=#470 id=470 data-nosnippet>470</a>    <span class="kw">for </span>path <span class="kw">in </span>known.keys() {
-<a href=#471 id=471 data-nosnippet>471</a>        <span class="kw">let _ </span>= matcher.insert(path.as_str(), ());
-<a href=#472 id=472 data-nosnippet>472</a>    }
-<a href=#473 id=473 data-nosnippet>473</a>    <span class="kw">for </span>(path, method) <span class="kw">in </span><span class="kw-2">&amp;</span>added {
-<a href=#474 id=474 data-nosnippet>474</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(methods) = known.get(path) {
-<a href=#475 id=475 data-nosnippet>475</a>            <span class="kw">if </span>methods.contains(method) {
-<a href=#476 id=476 data-nosnippet>476</a>                collisions.push(<span class="macro">format!</span>(<span class="string">"{method} {path} is declared twice"</span>));
-<a href=#477 id=477 data-nosnippet>477</a>            }
-<a href=#478 id=478 data-nosnippet>478</a>            <span class="kw">continue</span>;
-<a href=#479 id=479 data-nosnippet>479</a>        }
-<a href=#480 id=480 data-nosnippet>480</a>        <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = matcher.insert(path.as_str(), ()) {
-<a href=#481 id=481 data-nosnippet>481</a>            collisions.push(<span class="macro">format!</span>(<span class="string">"{method} {path} conflicts with an earlier route: {error}"</span>));
-<a href=#482 id=482 data-nosnippet>482</a>            <span class="kw">continue</span>;
-<a href=#483 id=483 data-nosnippet>483</a>        }
-<a href=#484 id=484 data-nosnippet>484</a>        known.entry(path.clone()).or_default().insert(method.clone());
-<a href=#485 id=485 data-nosnippet>485</a>    }
-<a href=#486 id=486 data-nosnippet>486</a>    collisions
-<a href=#487 id=487 data-nosnippet>487</a>}
-<a href=#488 id=488 data-nosnippet>488</a>
-<a href=#489 id=489 data-nosnippet>489</a><span class="doccomment">/// Puts `webhooks` into the document of `router`; a name the document already has is added to `repeated` (the later
-<a href=#490 id=490 data-nosnippet>490</a>/// one replaces it, which the kernel then refuses at startup).
-<a href=#491 id=491 data-nosnippet>491</a></span><span class="kw">fn </span>add_webhooks&lt;S: Clone + Send + Sync + <span class="lifetime">'static</span>&gt;(
-<a href=#492 id=492 data-nosnippet>492</a>    router: <span class="kw-2">&amp;mut </span>OpenApiRouter&lt;S&gt;,
-<a href=#493 id=493 data-nosnippet>493</a>    webhooks: <span class="prelude-ty">Option</span>&lt;Paths&gt;,
-<a href=#494 id=494 data-nosnippet>494</a>    repeated: <span class="kw-2">&amp;mut </span>Vec&lt;String&gt;,
-<a href=#495 id=495 data-nosnippet>495</a>) {
-<a href=#496 id=496 data-nosnippet>496</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(webhooks) = webhooks <span class="kw">else </span>{ <span class="kw">return </span>};
-<a href=#497 id=497 data-nosnippet>497</a>    <span class="kw">let </span>known = router.get_openapi_mut().webhooks.get_or_insert_default();
-<a href=#498 id=498 data-nosnippet>498</a>    <span class="kw">for </span>(name, item) <span class="kw">in </span>webhooks.paths {
-<a href=#499 id=499 data-nosnippet>499</a>        <span class="kw">if </span>known.paths.contains_key(<span class="kw-2">&amp;</span>name) {
-<a href=#500 id=500 data-nosnippet>500</a>            repeated.push(name.clone());
-<a href=#501 id=501 data-nosnippet>501</a>        }
-<a href=#502 id=502 data-nosnippet>502</a>        known.paths.insert(name, item);
-<a href=#503 id=503 data-nosnippet>503</a>    }
-<a href=#504 id=504 data-nosnippet>504</a>}
-<a href=#505 id=505 data-nosnippet>505</a>
-<a href=#506 id=506 data-nosnippet>506</a><span class="kw">impl </span>Routes {
-<a href=#507 id=507 data-nosnippet>507</a>    <span class="doccomment">/// Webhook names declared more than once across `modules` (module name, its routes): inside one module's routes, or
-<a href=#508 id=508 data-nosnippet>508</a>    /// by two modules. The document has one `webhooks` section for the whole program, so one declaration would silently
-<a href=#509 id=509 data-nosnippet>509</a>    /// replace the other; the kernel refuses to start instead.
-<a href=#510 id=510 data-nosnippet>510</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>webhook_collisions&lt;<span class="lifetime">'a</span>&gt;(
-<a href=#511 id=511 data-nosnippet>511</a>        modules: <span class="kw">impl </span>IntoIterator&lt;Item = (<span class="kw-2">&amp;</span><span class="lifetime">'a </span>str, <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Routes)&gt;,
-<a href=#512 id=512 data-nosnippet>512</a>    ) -&gt; Vec&lt;String&gt; {
-<a href=#513 id=513 data-nosnippet>513</a>        <span class="kw">let </span><span class="kw-2">mut </span>problems = Vec::new();
-<a href=#514 id=514 data-nosnippet>514</a>        <span class="kw">let </span><span class="kw-2">mut </span>owners: std::collections::BTreeMap&lt;<span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span>str&gt; = std::collections::BTreeMap::new();
-<a href=#515 id=515 data-nosnippet>515</a>        <span class="kw">for </span>(module, routes) <span class="kw">in </span>modules {
-<a href=#516 id=516 data-nosnippet>516</a>            <span class="kw">let </span>repeated: std::collections::BTreeSet&lt;<span class="kw-2">&amp;</span>String&gt; =
-<a href=#517 id=517 data-nosnippet>517</a>                routes.repeated_webhooks.iter().collect();
-<a href=#518 id=518 data-nosnippet>518</a>            <span class="kw">for </span>name <span class="kw">in </span>repeated {
-<a href=#519 id=519 data-nosnippet>519</a>                problems.push(<span class="macro">format!</span>(<span class="string">"webhook `{name}` is declared twice by module `{module}`"</span>));
-<a href=#520 id=520 data-nosnippet>520</a>            }
-<a href=#521 id=521 data-nosnippet>521</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(webhooks) = <span class="kw-2">&amp;</span>routes.router.get_openapi().webhooks <span class="kw">else </span>{ <span class="kw">continue </span>};
-<a href=#522 id=522 data-nosnippet>522</a>            <span class="kw">for </span>name <span class="kw">in </span>webhooks.paths.keys() {
-<a href=#523 id=523 data-nosnippet>523</a>                <span class="kw">match </span>owners.get(name.as_str()) {
-<a href=#524 id=524 data-nosnippet>524</a>                    <span class="prelude-val">Some</span>(first) =&gt; problems.push(<span class="macro">format!</span>(
-<a href=#525 id=525 data-nosnippet>525</a>                        <span class="string">"webhook `{name}` is declared by modules `{first}` and `{module}`"
-<a href=#526 id=526 data-nosnippet>526</a>                    </span>)),
-<a href=#527 id=527 data-nosnippet>527</a>                    <span class="prelude-val">None </span>=&gt; {
-<a href=#528 id=528 data-nosnippet>528</a>                        owners.insert(name, module);
-<a href=#529 id=529 data-nosnippet>529</a>                    }
-<a href=#530 id=530 data-nosnippet>530</a>                }
-<a href=#531 id=531 data-nosnippet>531</a>            }
-<a href=#532 id=532 data-nosnippet>532</a>        }
-<a href=#533 id=533 data-nosnippet>533</a>        problems
-<a href=#534 id=534 data-nosnippet>534</a>    }
-<a href=#535 id=535 data-nosnippet>535</a>
-<a href=#536 id=536 data-nosnippet>536</a>    <span class="doccomment">/// The marked (path, method) pairs ([`Routes::no_store`], [`Routes::no_index`],
-<a href=#537 id=537 data-nosnippet>537</a>    /// [`Routes::body_limit`]).
-<a href=#538 id=538 data-nosnippet>538</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>marks(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>RouteMarkTable {
-<a href=#539 id=539 data-nosnippet>539</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.marks
-<a href=#540 id=540 data-nosnippet>540</a>    }
-<a href=#541 id=541 data-nosnippet>541</a>
-<a href=#542 id=542 data-nosnippet>542</a>    <span class="comment">// Cho kernel ghép vào router của module (chỗ duy nhất kiểu của utoipa-axum lộ ra, trong crate).
-<a href=#543 id=543 data-nosnippet>543</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>into_router(<span class="self">self</span>) -&gt; OpenApiRouter {
-<a href=#544 id=544 data-nosnippet>544</a>        <span class="self">self</span>.router
-<a href=#545 id=545 data-nosnippet>545</a>    }
-<a href=#546 id=546 data-nosnippet>546</a>
-<a href=#547 id=547 data-nosnippet>547</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>as_router(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>OpenApiRouter {
-<a href=#548 id=548 data-nosnippet>548</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.router
-<a href=#549 id=549 data-nosnippet>549</a>    }
-<a href=#550 id=550 data-nosnippet>550</a>}
-<a href=#551 id=551 data-nosnippet>551</a>
-<a href=#552 id=552 data-nosnippet>552</a><span class="comment">// Hạng thử nghiệm (feature `unstable`), như `AppRouter::from_axum`: test của kernel dựng route bằng `#[utoipa::path]`
-<a href=#553 id=553 data-nosnippet>553</a>// viết tay — kể cả tài liệu cố ý sai mà `#[endpoint]` không cho viết, để kiểm `lint`. Bản dựng mặc định không có,
-<a href=#554 id=554 data-nosnippet>554</a>// nên chữ ký ổn định không nhắc thư viện sinh tài liệu.
-<a href=#555 id=555 data-nosnippet>555</a></span><span class="attr">#[cfg(feature = <span class="string">"unstable"</span>)]
-<a href=#556 id=556 data-nosnippet>556</a></span><span class="kw">impl</span>&lt;S&gt; From&lt;OpenApiRouter&lt;S&gt;&gt; <span class="kw">for </span>Routes&lt;S&gt; {
-<a href=#557 id=557 data-nosnippet>557</a>    <span class="doccomment">/// Routes written with the documentation library directly (experimental tier: feature `unstable`), for tests.
-<a href=#558 id=558 data-nosnippet>558</a>    </span><span class="kw">fn </span>from(router: OpenApiRouter&lt;S&gt;) -&gt; <span class="self">Self </span>{
-<a href=#559 id=559 data-nosnippet>559</a>        Routes { router, repeated_webhooks: Vec::new(), marks: RouteMarkTable::new() }
-<a href=#560 id=560 data-nosnippet>560</a>    }
-<a href=#561 id=561 data-nosnippet>561</a>}
-<a href=#562 id=562 data-nosnippet>562</a>
-<a href=#563 id=563 data-nosnippet>563</a><span class="kw">impl</span>&lt;S&gt; std::fmt::Debug <span class="kw">for </span>Routes&lt;S&gt; {
-<a href=#564 id=564 data-nosnippet>564</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, formatter: <span class="kw-2">&amp;mut </span>std::fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; std::fmt::Result {
-<a href=#565 id=565 data-nosnippet>565</a>        formatter.debug_struct(<span class="string">"Routes"</span>).finish_non_exhaustive()
-<a href=#566 id=566 data-nosnippet>566</a>    }
-<a href=#567 id=567 data-nosnippet>567</a>}
-<a href=#568 id=568 data-nosnippet>568</a>
-<a href=#569 id=569 data-nosnippet>569</a><span class="doccomment">/// The [`Routes`] of the endpoints named (functions with `#[endpoint]`), in order:
-<a href=#570 id=570 data-nosnippet>570</a>/// `routes![list_notes, create_note].with_state(service)`.
-<a href=#571 id=571 data-nosnippet>571</a></span><span class="attr">#[macro_export]
-<a href=#572 id=572 data-nosnippet>572</a></span><span class="macro">macro_rules!</span> routes {
-<a href=#573 id=573 data-nosnippet>573</a>    ($(<span class="macro-nonterminal">$handler</span>:path),+ $(,)<span class="question-mark">?</span>) =&gt; {{
-<a href=#574 id=574 data-nosnippet>574</a>        <span class="kw">let </span>routes = <span class="macro-nonterminal">$crate::http::Routes::new</span>();
-<a href=#575 id=575 data-nosnippet>575</a>        $(
-<a href=#576 id=576 data-nosnippet>576</a>            <span class="kw">let </span>routes = {
-<a href=#577 id=577 data-nosnippet>577</a>                <span class="kw">let </span>doc = &lt;<span class="macro-nonterminal">$handler </span><span class="kw">as </span><span class="macro-nonterminal">$crate::http::Endpoint</span>&gt;::__describe();
-<a href=#578 id=578 data-nosnippet>578</a>                <span class="kw">let </span>router = doc.__filters().into_iter().fold(
-<a href=#579 id=579 data-nosnippet>579</a>                    <span class="macro-nonterminal">$crate::__private::axum::routing::MethodRouter::new</span>(),
-<a href=#580 id=580 data-nosnippet>580</a>                    |router, filter| router.on(filter, <span class="macro-nonterminal">$handler</span>),
-<a href=#581 id=581 data-nosnippet>581</a>                );
-<a href=#582 id=582 data-nosnippet>582</a>                routes.__add(doc, router)
-<a href=#583 id=583 data-nosnippet>583</a>            };
-<a href=#584 id=584 data-nosnippet>584</a>        )+
-<a href=#585 id=585 data-nosnippet>585</a>        routes
-<a href=#586 id=586 data-nosnippet>586</a>    }};
-<a href=#587 id=587 data-nosnippet>587</a>}
+<a href=#388 id=388 data-nosnippet>388</a>    <span class="doccomment">/// Sets the largest request body, in bytes, the routes added so far accept, instead of the shared limit
+<a href=#389 id=389 data-nosnippet>389</a>    /// (`AUTOXIDE_HTTP_BODY_LIMIT_BYTES`, 1 MiB by default): smaller for a public form, larger for a file upload. A
+<a href=#390 id=390 data-nosnippet>390</a>    /// longer body gets 413 `payload_too_large`: before the handler runs when `Content-Length` says so, otherwise as
+<a href=#391 id=391 data-nosnippet>391</a>    /// soon as reading passes the limit. The number
+<a href=#392 id=392 data-nosnippet>392</a>    /// may come from the module's configuration. Calling it again replaces the limit; routes added after this call keep
+<a href=#393 id=393 data-nosnippet>393</a>    /// the shared one, so give a route its own limit before merging it with the others:
+<a href=#394 id=394 data-nosnippet>394</a>    ///
+<a href=#395 id=395 data-nosnippet>395</a>    /// ```
+<a href=#396 id=396 data-nosnippet>396</a>    /// # use autoxide_kernel::http::{Routes, endpoint};
+<a href=#397 id=397 data-nosnippet>397</a>    /// # use autoxide_kernel::routes;
+<a href=#398 id=398 data-nosnippet>398</a>    /// /// Send the contact form.
+<a href=#399 id=399 data-nosnippet>399</a>    /// #[endpoint(post, path = "/contact", public, responses((status = 202, description = "Received.")))]
+<a href=#400 id=400 data-nosnippet>400</a>    /// async fn contact() {}
+<a href=#401 id=401 data-nosnippet>401</a>    ///
+<a href=#402 id=402 data-nosnippet>402</a>    /// /// List the messages.
+<a href=#403 id=403 data-nosnippet>403</a>    /// #[endpoint(get, path = "/", signed_in, responses((status = 200, description = "The messages.")))]
+<a href=#404 id=404 data-nosnippet>404</a>    /// async fn list() {}
+<a href=#405 id=405 data-nosnippet>405</a>    ///
+<a href=#406 id=406 data-nosnippet>406</a>    /// let public: Routes = routes![contact];
+<a href=#407 id=407 data-nosnippet>407</a>    /// let staff: Routes = routes![list];
+<a href=#408 id=408 data-nosnippet>408</a>    /// let all = public.body_limit(64 * 1024).no_store().merge(staff);
+<a href=#409 id=409 data-nosnippet>409</a>    /// # let _ = all;
+<a href=#410 id=410 data-nosnippet>410</a>    /// ```
+<a href=#411 id=411 data-nosnippet>411</a>    </span><span class="attr">#[must_use]
+<a href=#412 id=412 data-nosnippet>412</a>    </span><span class="kw">pub fn </span>body_limit(<span class="kw-2">mut </span><span class="self">self</span>, max_bytes: usize) -&gt; <span class="self">Self </span>{
+<a href=#413 id=413 data-nosnippet>413</a>        <span class="self">self</span>.record(RouteMarks { body_limit: <span class="prelude-val">Some</span>(max_bytes), ..RouteMarks::default() });
+<a href=#414 id=414 data-nosnippet>414</a>        <span class="self">self
+<a href=#415 id=415 data-nosnippet>415</a>    </span>}
+<a href=#416 id=416 data-nosnippet>416</a>
+<a href=#417 id=417 data-nosnippet>417</a>    <span class="comment">// Gắn header ở ngay route (lệnh chạy trong tiến trình của lô đồng bộ không qua lớp ngoài, và lớp
+<a href=#418 id=418 data-nosnippet>418</a>    // idempotency đọc `no-store` từ đây để không lưu secret) và ghi lại cho lớp ngoài cùng.
+<a href=#419 id=419 data-nosnippet>419</a>    </span><span class="kw">fn </span>mark(<span class="kw-2">mut </span><span class="self">self</span>, mark: RouteMarks) -&gt; <span class="self">Self </span>{
+<a href=#420 id=420 data-nosnippet>420</a>        <span class="self">self</span>.record(mark);
+<a href=#421 id=421 data-nosnippet>421</a>        <span class="kw">let </span>router = <span class="self">self</span>.router.layer(axum::middleware::map_response(
+<a href=#422 id=422 data-nosnippet>422</a>            <span class="kw">move </span>|<span class="kw-2">mut </span>response: axum::response::Response| <span class="kw">async move </span>{
+<a href=#423 id=423 data-nosnippet>423</a>                mark.apply(response.headers_mut());
+<a href=#424 id=424 data-nosnippet>424</a>                response
+<a href=#425 id=425 data-nosnippet>425</a>            },
+<a href=#426 id=426 data-nosnippet>426</a>        ));
+<a href=#427 id=427 data-nosnippet>427</a>        Routes { router, ..<span class="self">self </span>}
+<a href=#428 id=428 data-nosnippet>428</a>    }
+<a href=#429 id=429 data-nosnippet>429</a>
+<a href=#430 id=430 data-nosnippet>430</a>    <span class="comment">// Ghi `mark` cho mọi endpoint đã thêm tới lúc này.
+<a href=#431 id=431 data-nosnippet>431</a>    </span><span class="kw">fn </span>record(<span class="kw-2">&amp;mut </span><span class="self">self</span>, mark: RouteMarks) {
+<a href=#432 id=432 data-nosnippet>432</a>        <span class="kw">for </span>(path, item) <span class="kw">in </span><span class="kw-2">&amp;</span><span class="self">self</span>.router.get_openapi().paths.paths {
+<a href=#433 id=433 data-nosnippet>433</a>            <span class="kw">for </span>method <span class="kw">in </span>documented_methods(item) {
+<a href=#434 id=434 data-nosnippet>434</a>                <span class="self">self</span>.marks.entry((path.clone(), method)).or_default().add(mark);
+<a href=#435 id=435 data-nosnippet>435</a>            }
+<a href=#436 id=436 data-nosnippet>436</a>        }
+<a href=#437 id=437 data-nosnippet>437</a>    }
+<a href=#438 id=438 data-nosnippet>438</a>
+<a href=#439 id=439 data-nosnippet>439</a>    <span class="doccomment">/// The OpenAPI description of these routes (a copy): their paths, the schemas they use, their webhooks.
+<a href=#440 id=440 data-nosnippet>440</a>    </span><span class="kw">pub fn </span>openapi(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw">super</span>::OpenApiDocument {
+<a href=#441 id=441 data-nosnippet>441</a>        <span class="kw">super</span>::OpenApiDocument(<span class="self">self</span>.router.get_openapi().clone())
+<a href=#442 id=442 data-nosnippet>442</a>    }
+<a href=#443 id=443 data-nosnippet>443</a>
+<a href=#444 id=444 data-nosnippet>444</a>    <span class="doccomment">/// Gives the handlers their state (`State&lt;T&gt;`, where `T` is `state`'s type).
+<a href=#445 id=445 data-nosnippet>445</a>    </span><span class="kw">pub fn </span>with_state&lt;S2: Clone + Send + Sync + <span class="lifetime">'static</span>&gt;(<span class="self">self</span>, state: S) -&gt; Routes&lt;S2&gt; {
+<a href=#446 id=446 data-nosnippet>446</a>        Routes {
+<a href=#447 id=447 data-nosnippet>447</a>            router: <span class="self">self</span>.router.with_state(state),
+<a href=#448 id=448 data-nosnippet>448</a>            repeated_webhooks: <span class="self">self</span>.repeated_webhooks,
+<a href=#449 id=449 data-nosnippet>449</a>            marks: <span class="self">self</span>.marks,
+<a href=#450 id=450 data-nosnippet>450</a>        }
+<a href=#451 id=451 data-nosnippet>451</a>    }
+<a href=#452 id=452 data-nosnippet>452</a>}
+<a href=#453 id=453 data-nosnippet>453</a>
+<a href=#454 id=454 data-nosnippet>454</a><span class="doccomment">/// What would collide when `added` is merged into `earlier`: a path + method both declare (`"GET /"`), a path the
+<a href=#455 id=455 data-nosnippet>455</a>/// route matcher of axum cannot hold next to the earlier ones (`/{id}` and `/{key}`, or `/{id}` and `/{*rest}`, even
+<a href=#456 id=456 data-nosnippet>456</a>/// with different methods), and a webhook name both declare. axum stops the process on such a merge; the kernel
+<a href=#457 id=457 data-nosnippet>457</a>/// reports these instead. Collisions inside `earlier` itself are not looked for.
+<a href=#458 id=458 data-nosnippet>458</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>route_collisions&lt;S: Clone + Send + Sync + <span class="lifetime">'static</span>&gt;(
+<a href=#459 id=459 data-nosnippet>459</a>    earlier: <span class="kw-2">&amp;</span>OpenApiRouter&lt;S&gt;,
+<a href=#460 id=460 data-nosnippet>460</a>    added: <span class="kw-2">&amp;</span>OpenApiRouter&lt;S&gt;,
+<a href=#461 id=461 data-nosnippet>461</a>) -&gt; Vec&lt;String&gt; {
+<a href=#462 id=462 data-nosnippet>462</a>    <span class="kw">const </span>METHODS: [<span class="kw-2">&amp;</span>str; <span class="number">8</span>] =
+<a href=#463 id=463 data-nosnippet>463</a>        [<span class="string">"get"</span>, <span class="string">"put"</span>, <span class="string">"post"</span>, <span class="string">"delete"</span>, <span class="string">"options"</span>, <span class="string">"head"</span>, <span class="string">"patch"</span>, <span class="string">"trace"</span>];
+<a href=#464 id=464 data-nosnippet>464</a>    <span class="comment">// Cặp (path, method) mà một router khai trong tài liệu OpenAPI của nó (route nào cũng có tài liệu, luật 6).
+<a href=#465 id=465 data-nosnippet>465</a>    </span><span class="kw">let </span>pairs = |router: <span class="kw-2">&amp;</span>OpenApiRouter&lt;S&gt;| {
+<a href=#466 id=466 data-nosnippet>466</a>        <span class="kw">let </span>document = serde_json::to_value(<span class="kw-2">&amp;</span>router.get_openapi().paths).unwrap_or_default();
+<a href=#467 id=467 data-nosnippet>467</a>        <span class="kw">let </span><span class="kw-2">mut </span>found = std::collections::BTreeSet::new();
+<a href=#468 id=468 data-nosnippet>468</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(paths) = document.as_object() {
+<a href=#469 id=469 data-nosnippet>469</a>            <span class="kw">for </span>(path, item) <span class="kw">in </span>paths {
+<a href=#470 id=470 data-nosnippet>470</a>                <span class="kw">for </span>method <span class="kw">in </span>METHODS.iter().filter(|method| item.get(<span class="kw-2">**</span>method).is_some()) {
+<a href=#471 id=471 data-nosnippet>471</a>                    <span class="comment">// Path rỗng là `/` với axum: chuẩn hoá trước khi so, để báo lỗi rõ thay vì để axum dừng tiến trình.
+<a href=#472 id=472 data-nosnippet>472</a>                    </span><span class="kw">let </span>path = <span class="kw">if </span>path.is_empty() { <span class="string">"/"</span>.to_owned() } <span class="kw">else </span>{ path.clone() };
+<a href=#473 id=473 data-nosnippet>473</a>                    found.insert((path, method.to_uppercase()));
+<a href=#474 id=474 data-nosnippet>474</a>                }
+<a href=#475 id=475 data-nosnippet>475</a>            }
+<a href=#476 id=476 data-nosnippet>476</a>        }
+<a href=#477 id=477 data-nosnippet>477</a>        found
+<a href=#478 id=478 data-nosnippet>478</a>    };
+<a href=#479 id=479 data-nosnippet>479</a>    <span class="kw">let </span><span class="kw-2">mut </span>collisions = Vec::new();
+<a href=#480 id=480 data-nosnippet>480</a>    <span class="comment">// Webhook cùng tên: khi gộp tài liệu một bản đè bản kia, mất mô tả không báo.
+<a href=#481 id=481 data-nosnippet>481</a>    </span><span class="kw">if let </span>(<span class="prelude-val">Some</span>(old), <span class="prelude-val">Some</span>(new)) = (<span class="kw-2">&amp;</span>earlier.get_openapi().webhooks, <span class="kw-2">&amp;</span>added.get_openapi().webhooks)
+<a href=#482 id=482 data-nosnippet>482</a>    {
+<a href=#483 id=483 data-nosnippet>483</a>        <span class="kw">for </span>name <span class="kw">in </span>old.paths.keys().filter(|name| new.paths.contains_key(<span class="kw-2">*</span>name)) {
+<a href=#484 id=484 data-nosnippet>484</a>            collisions.push(<span class="macro">format!</span>(<span class="string">"webhook `{name}` is declared twice"</span>));
+<a href=#485 id=485 data-nosnippet>485</a>        }
+<a href=#486 id=486 data-nosnippet>486</a>    }
+<a href=#487 id=487 data-nosnippet>487</a>    <span class="kw">let </span>added = pairs(added);
+<a href=#488 id=488 data-nosnippet>488</a>    <span class="kw">if </span>added.is_empty() {
+<a href=#489 id=489 data-nosnippet>489</a>        <span class="kw">return </span>collisions;
+<a href=#490 id=490 data-nosnippet>490</a>    }
+<a href=#491 id=491 data-nosnippet>491</a>    <span class="kw">let </span><span class="kw-2">mut </span>known: std::collections::BTreeMap&lt;String, std::collections::BTreeSet&lt;String&gt;&gt; =
+<a href=#492 id=492 data-nosnippet>492</a>        std::collections::BTreeMap::new();
+<a href=#493 id=493 data-nosnippet>493</a>    <span class="kw">for </span>(path, method) <span class="kw">in </span>pairs(earlier) {
+<a href=#494 id=494 data-nosnippet>494</a>        known.entry(path).or_default().insert(method);
+<a href=#495 id=495 data-nosnippet>495</a>    }
+<a href=#496 id=496 data-nosnippet>496</a>    <span class="comment">// Hỏi chính bộ khớp route của axum (matchit, cùng bản axum ghim). Cùng path và khác method thì axum gộp, không
+<a href=#497 id=497 data-nosnippet>497</a>    // xung đột.
+<a href=#498 id=498 data-nosnippet>498</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>matcher = matchit::Router::new();
+<a href=#499 id=499 data-nosnippet>499</a>    <span class="kw">for </span>path <span class="kw">in </span>known.keys() {
+<a href=#500 id=500 data-nosnippet>500</a>        <span class="kw">let _ </span>= matcher.insert(path.as_str(), ());
+<a href=#501 id=501 data-nosnippet>501</a>    }
+<a href=#502 id=502 data-nosnippet>502</a>    <span class="kw">for </span>(path, method) <span class="kw">in </span><span class="kw-2">&amp;</span>added {
+<a href=#503 id=503 data-nosnippet>503</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(methods) = known.get(path) {
+<a href=#504 id=504 data-nosnippet>504</a>            <span class="kw">if </span>methods.contains(method) {
+<a href=#505 id=505 data-nosnippet>505</a>                collisions.push(<span class="macro">format!</span>(<span class="string">"{method} {path} is declared twice"</span>));
+<a href=#506 id=506 data-nosnippet>506</a>            }
+<a href=#507 id=507 data-nosnippet>507</a>            <span class="kw">continue</span>;
+<a href=#508 id=508 data-nosnippet>508</a>        }
+<a href=#509 id=509 data-nosnippet>509</a>        <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = matcher.insert(path.as_str(), ()) {
+<a href=#510 id=510 data-nosnippet>510</a>            collisions.push(<span class="macro">format!</span>(<span class="string">"{method} {path} conflicts with an earlier route: {error}"</span>));
+<a href=#511 id=511 data-nosnippet>511</a>            <span class="kw">continue</span>;
+<a href=#512 id=512 data-nosnippet>512</a>        }
+<a href=#513 id=513 data-nosnippet>513</a>        known.entry(path.clone()).or_default().insert(method.clone());
+<a href=#514 id=514 data-nosnippet>514</a>    }
+<a href=#515 id=515 data-nosnippet>515</a>    collisions
+<a href=#516 id=516 data-nosnippet>516</a>}
+<a href=#517 id=517 data-nosnippet>517</a>
+<a href=#518 id=518 data-nosnippet>518</a><span class="doccomment">/// Puts `webhooks` into the document of `router`; a name the document already has is added to `repeated` (the later
+<a href=#519 id=519 data-nosnippet>519</a>/// one replaces it, which the kernel then refuses at startup).
+<a href=#520 id=520 data-nosnippet>520</a></span><span class="kw">fn </span>add_webhooks&lt;S: Clone + Send + Sync + <span class="lifetime">'static</span>&gt;(
+<a href=#521 id=521 data-nosnippet>521</a>    router: <span class="kw-2">&amp;mut </span>OpenApiRouter&lt;S&gt;,
+<a href=#522 id=522 data-nosnippet>522</a>    webhooks: <span class="prelude-ty">Option</span>&lt;Paths&gt;,
+<a href=#523 id=523 data-nosnippet>523</a>    repeated: <span class="kw-2">&amp;mut </span>Vec&lt;String&gt;,
+<a href=#524 id=524 data-nosnippet>524</a>) {
+<a href=#525 id=525 data-nosnippet>525</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(webhooks) = webhooks <span class="kw">else </span>{ <span class="kw">return </span>};
+<a href=#526 id=526 data-nosnippet>526</a>    <span class="kw">let </span>known = router.get_openapi_mut().webhooks.get_or_insert_default();
+<a href=#527 id=527 data-nosnippet>527</a>    <span class="kw">for </span>(name, item) <span class="kw">in </span>webhooks.paths {
+<a href=#528 id=528 data-nosnippet>528</a>        <span class="kw">if </span>known.paths.contains_key(<span class="kw-2">&amp;</span>name) {
+<a href=#529 id=529 data-nosnippet>529</a>            repeated.push(name.clone());
+<a href=#530 id=530 data-nosnippet>530</a>        }
+<a href=#531 id=531 data-nosnippet>531</a>        known.paths.insert(name, item);
+<a href=#532 id=532 data-nosnippet>532</a>    }
+<a href=#533 id=533 data-nosnippet>533</a>}
+<a href=#534 id=534 data-nosnippet>534</a>
+<a href=#535 id=535 data-nosnippet>535</a><span class="kw">impl </span>Routes {
+<a href=#536 id=536 data-nosnippet>536</a>    <span class="doccomment">/// Webhook names declared more than once across `modules` (module name, its routes): inside one module's routes, or
+<a href=#537 id=537 data-nosnippet>537</a>    /// by two modules. The document has one `webhooks` section for the whole program, so one declaration would silently
+<a href=#538 id=538 data-nosnippet>538</a>    /// replace the other; the kernel refuses to start instead.
+<a href=#539 id=539 data-nosnippet>539</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>webhook_collisions&lt;<span class="lifetime">'a</span>&gt;(
+<a href=#540 id=540 data-nosnippet>540</a>        modules: <span class="kw">impl </span>IntoIterator&lt;Item = (<span class="kw-2">&amp;</span><span class="lifetime">'a </span>str, <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Routes)&gt;,
+<a href=#541 id=541 data-nosnippet>541</a>    ) -&gt; Vec&lt;String&gt; {
+<a href=#542 id=542 data-nosnippet>542</a>        <span class="kw">let </span><span class="kw-2">mut </span>problems = Vec::new();
+<a href=#543 id=543 data-nosnippet>543</a>        <span class="kw">let </span><span class="kw-2">mut </span>owners: std::collections::BTreeMap&lt;<span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span>str&gt; = std::collections::BTreeMap::new();
+<a href=#544 id=544 data-nosnippet>544</a>        <span class="kw">for </span>(module, routes) <span class="kw">in </span>modules {
+<a href=#545 id=545 data-nosnippet>545</a>            <span class="kw">let </span>repeated: std::collections::BTreeSet&lt;<span class="kw-2">&amp;</span>String&gt; =
+<a href=#546 id=546 data-nosnippet>546</a>                routes.repeated_webhooks.iter().collect();
+<a href=#547 id=547 data-nosnippet>547</a>            <span class="kw">for </span>name <span class="kw">in </span>repeated {
+<a href=#548 id=548 data-nosnippet>548</a>                problems.push(<span class="macro">format!</span>(<span class="string">"webhook `{name}` is declared twice by module `{module}`"</span>));
+<a href=#549 id=549 data-nosnippet>549</a>            }
+<a href=#550 id=550 data-nosnippet>550</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(webhooks) = <span class="kw-2">&amp;</span>routes.router.get_openapi().webhooks <span class="kw">else </span>{ <span class="kw">continue </span>};
+<a href=#551 id=551 data-nosnippet>551</a>            <span class="kw">for </span>name <span class="kw">in </span>webhooks.paths.keys() {
+<a href=#552 id=552 data-nosnippet>552</a>                <span class="kw">match </span>owners.get(name.as_str()) {
+<a href=#553 id=553 data-nosnippet>553</a>                    <span class="prelude-val">Some</span>(first) =&gt; problems.push(<span class="macro">format!</span>(
+<a href=#554 id=554 data-nosnippet>554</a>                        <span class="string">"webhook `{name}` is declared by modules `{first}` and `{module}`"
+<a href=#555 id=555 data-nosnippet>555</a>                    </span>)),
+<a href=#556 id=556 data-nosnippet>556</a>                    <span class="prelude-val">None </span>=&gt; {
+<a href=#557 id=557 data-nosnippet>557</a>                        owners.insert(name, module);
+<a href=#558 id=558 data-nosnippet>558</a>                    }
+<a href=#559 id=559 data-nosnippet>559</a>                }
+<a href=#560 id=560 data-nosnippet>560</a>            }
+<a href=#561 id=561 data-nosnippet>561</a>        }
+<a href=#562 id=562 data-nosnippet>562</a>        problems
+<a href=#563 id=563 data-nosnippet>563</a>    }
+<a href=#564 id=564 data-nosnippet>564</a>
+<a href=#565 id=565 data-nosnippet>565</a>    <span class="doccomment">/// The marked (path, method) pairs ([`Routes::no_store`], [`Routes::no_index`],
+<a href=#566 id=566 data-nosnippet>566</a>    /// [`Routes::body_limit`]).
+<a href=#567 id=567 data-nosnippet>567</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>marks(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>RouteMarkTable {
+<a href=#568 id=568 data-nosnippet>568</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.marks
+<a href=#569 id=569 data-nosnippet>569</a>    }
+<a href=#570 id=570 data-nosnippet>570</a>
+<a href=#571 id=571 data-nosnippet>571</a>    <span class="comment">// Cho kernel ghép vào router của module (chỗ duy nhất kiểu của utoipa-axum lộ ra, trong crate).
+<a href=#572 id=572 data-nosnippet>572</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>into_router(<span class="self">self</span>) -&gt; OpenApiRouter {
+<a href=#573 id=573 data-nosnippet>573</a>        <span class="self">self</span>.router
+<a href=#574 id=574 data-nosnippet>574</a>    }
+<a href=#575 id=575 data-nosnippet>575</a>
+<a href=#576 id=576 data-nosnippet>576</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>as_router(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>OpenApiRouter {
+<a href=#577 id=577 data-nosnippet>577</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.router
+<a href=#578 id=578 data-nosnippet>578</a>    }
+<a href=#579 id=579 data-nosnippet>579</a>}
+<a href=#580 id=580 data-nosnippet>580</a>
+<a href=#581 id=581 data-nosnippet>581</a><span class="comment">// Hạng thử nghiệm (feature `unstable`), như `AppRouter::from_axum`: test của kernel dựng route bằng `#[utoipa::path]`
+<a href=#582 id=582 data-nosnippet>582</a>// viết tay — kể cả tài liệu cố ý sai mà `#[endpoint]` không cho viết, để kiểm `lint`. Bản dựng mặc định không có,
+<a href=#583 id=583 data-nosnippet>583</a>// nên chữ ký ổn định không nhắc thư viện sinh tài liệu.
+<a href=#584 id=584 data-nosnippet>584</a></span><span class="attr">#[cfg(feature = <span class="string">"unstable"</span>)]
+<a href=#585 id=585 data-nosnippet>585</a></span><span class="kw">impl</span>&lt;S&gt; From&lt;OpenApiRouter&lt;S&gt;&gt; <span class="kw">for </span>Routes&lt;S&gt; {
+<a href=#586 id=586 data-nosnippet>586</a>    <span class="doccomment">/// Routes written with the documentation library directly (experimental tier: feature `unstable`), for tests.
+<a href=#587 id=587 data-nosnippet>587</a>    </span><span class="kw">fn </span>from(router: OpenApiRouter&lt;S&gt;) -&gt; <span class="self">Self </span>{
+<a href=#588 id=588 data-nosnippet>588</a>        Routes { router, repeated_webhooks: Vec::new(), marks: RouteMarkTable::new() }
+<a href=#589 id=589 data-nosnippet>589</a>    }
+<a href=#590 id=590 data-nosnippet>590</a>}
+<a href=#591 id=591 data-nosnippet>591</a>
+<a href=#592 id=592 data-nosnippet>592</a><span class="kw">impl</span>&lt;S&gt; std::fmt::Debug <span class="kw">for </span>Routes&lt;S&gt; {
+<a href=#593 id=593 data-nosnippet>593</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, formatter: <span class="kw-2">&amp;mut </span>std::fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; std::fmt::Result {
+<a href=#594 id=594 data-nosnippet>594</a>        formatter.debug_struct(<span class="string">"Routes"</span>).finish_non_exhaustive()
+<a href=#595 id=595 data-nosnippet>595</a>    }
+<a href=#596 id=596 data-nosnippet>596</a>}
+<a href=#597 id=597 data-nosnippet>597</a>
+<a href=#598 id=598 data-nosnippet>598</a><span class="doccomment">/// The [`Routes`] of the endpoints named (functions with `#[endpoint]`), in order:
+<a href=#599 id=599 data-nosnippet>599</a>/// `routes![list_notes, create_note].with_state(service)`.
+<a href=#600 id=600 data-nosnippet>600</a></span><span class="attr">#[macro_export]
+<a href=#601 id=601 data-nosnippet>601</a></span><span class="macro">macro_rules!</span> routes {
+<a href=#602 id=602 data-nosnippet>602</a>    ($(<span class="macro-nonterminal">$handler</span>:path),+ $(,)<span class="question-mark">?</span>) =&gt; {{
+<a href=#603 id=603 data-nosnippet>603</a>        <span class="kw">let </span>routes = <span class="macro-nonterminal">$crate::http::Routes::new</span>();
+<a href=#604 id=604 data-nosnippet>604</a>        $(
+<a href=#605 id=605 data-nosnippet>605</a>            <span class="kw">let </span>routes = {
+<a href=#606 id=606 data-nosnippet>606</a>                <span class="kw">let </span>doc = &lt;<span class="macro-nonterminal">$handler </span><span class="kw">as </span><span class="macro-nonterminal">$crate::http::Endpoint</span>&gt;::__describe();
+<a href=#607 id=607 data-nosnippet>607</a>                <span class="kw">let </span>router = doc.__filters().into_iter().fold(
+<a href=#608 id=608 data-nosnippet>608</a>                    <span class="macro-nonterminal">$crate::__private::axum::routing::MethodRouter::new</span>(),
+<a href=#609 id=609 data-nosnippet>609</a>                    |router, filter| router.on(filter, <span class="macro-nonterminal">$handler</span>),
+<a href=#610 id=610 data-nosnippet>610</a>                );
+<a href=#611 id=611 data-nosnippet>611</a>                routes.__add(doc, router)
+<a href=#612 id=612 data-nosnippet>612</a>            };
+<a href=#613 id=613 data-nosnippet>613</a>        )+
+<a href=#614 id=614 data-nosnippet>614</a>        routes
+<a href=#615 id=615 data-nosnippet>615</a>    }};
+<a href=#616 id=616 data-nosnippet>616</a>}
 </code></pre></div></section></main></body></html>

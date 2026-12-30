@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Notifications - Autoxide documentation v0.9.1</title>
+        <title>Notifications - Autoxide documentation v0.10.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-8f7a0475.js";
+            window.path_to_searchindex_js = "../searchindex-b917b1fe.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-9d883031.js"></script>
+        <script src="../toc-12c3a150.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -218,7 +218,7 @@ recipient (user, email, phone number, every tenant admin, or everyone holding a 
 unit</a> or at <a href="#one-message-about-several-units">any of several</a>), text values, optional link and a <strong>required</strong>
 <code>dedupe_key</code>.</li>
 <li>Channels = the kind’s, minus those the person turned off (security ignores preferences), minus those without an
-address (account email, phone, push subscriptions), minus those with no provider on the server or in the tenant’s plan. Each recipient gets
+address (account email, phone, push subscriptions), minus those with no provider on the server. Each recipient gets
 at most <code>AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR</code> (20) transactional notifications per hour.</li>
 <li>One message per channel goes to the send log with a delivery job, in one transaction. The same kind, recipient and <code>dedupe_key</code>
 returns the same messages and sends nothing new: retry safely. The same key to another recipient is a new
@@ -230,10 +230,8 @@ with backoff, up to 10 runs; permanent errors (and a temporary one on the last r
 mark it <code>failed</code> with an <code>error_code</code>; <code>POST /messages/{id}/retry</code> sends it again.</li>
 <li><a href="#quiet-hours-and-email-digest">Quiet hours and digest</a> may hold a transactional message; security never.</li>
 </ol>
-<p>A tenant whose plan is read-only still gets its notifications on every channel, digests and retries included: this module
-and <code>mail</code> are foundation modules, whose jobs no plan holds back. The jobs and event handlers of <strong>your</strong> module do wait
-or are skipped then, unless marked
-<a href="MODULE_GUIDE.html#work-that-must-run-while-a-tenant-is-read-only"><code>allowed_while_read_only()</code></a>.</p>
+<p>A <a href="OPERATIONS.html#settings-and-state-of-each-tenant">read-only tenant</a> still gets its notifications on every channel, digests
+and retries included.</p>
 <p>Skipped channels appear in the result (<code>skipped</code>) and the send log with a reason: <code>preference_off</code>, <code>no_address</code>,
 <code>channel_disabled</code>, <code>throttled</code>, <code>no_consent</code>.</p>
 <h2 id="channels-and-providers"><a class="header" href="#channels-and-providers">Channels and providers</a></h2>
@@ -253,7 +251,7 @@ or are skipped then, unless marked
 </div>
 <ul>
 <li>SMS and push providers are your own modules implementing the trait with the provider’s keys (FCM / APNs connectors
-are not in the core; tests use fakes). <strong>No provider, or not in the tenant’s plan → channel off</strong>: its message is <code>skipped</code> with
+are not in the core; tests use fakes). <strong>No provider → channel off</strong>: its message is <code>skipped</code> with
 <code>channel_disabled</code>, not an error, never retried; other channels go as usual.</li>
 <li>Push secrets (browser <code>auth</code> key, device tokens) are stored encrypted; tokens are never returned. A subscription or
 token the push service reports gone is removed at once; a device token the provider rejects, or failing 10 times in a
@@ -398,7 +396,7 @@ permission before their page gets nothing, one who lost a unit no longer gets it
 <li>Tests: <code>FakeNotifier::content_for(&amp;notification, &amp;[unit])</code> gives the values and link of a person who reaches those units.</li>
 </ul>
 <p>Every endpoint has an MCP tool with the same permission, input and paging (full list with permissions:
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.9.1/docs/mcp-tools.json"><code>mcp-tools.json</code></a>), except publishing, unpublishing and rolling back a template, which stay REST only
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>), except publishing, unpublishing and rolling back a template, which stay REST only
 so a person publishes what customers receive. <code>delete_notification_template_draft</code> and <code>send_notification_email</code>
 refuse an AI agent’s call; ask for a person’s approval over REST. A tool declares at most two permissions, so
 <code>get_notification_branding</code> needs <code>notifications.templates.read</code> or <code>notifications.branding.manage</code> (REST also
@@ -417,7 +415,6 @@ accepts <code>notifications.templates.manage</code>).</p>
 <tr><td><code>auth.role_activation_requested</code></td><td><code>notifications.role_activation_requested</code></td><td>holders of <code>auth.roles.manage</code> through a membership at the unit of the request or above it, except the person asking (once per person asking, role, unit and UTC hour)</td><td>in-app, email</td></tr>
 <tr><td><code>auth.api_key_created</code> (waiting for approval)</td><td><code>notifications.api_key_pending</code></td><td>holders of <code>auth.api_keys.approve</code>, except the person who created it (once per owner and UTC hour)</td><td>in-app, email</td></tr>
 <tr><td><code>auth.api_key_expiring</code> (a service account’s key)</td><td><code>notifications.api_key_expiring</code></td><td>holders of <code>auth.service_accounts.manage</code> through a membership at the key’s unit or above it (once per key)</td><td>in-app, email</td></tr>
-<tr><td><code>auth.scim_token_expiring</code></td><td><code>notifications.scim_token_expiring</code></td><td>holders of <code>auth.scim.manage</code> (once per token)</td><td>in-app, email</td></tr>
 <tr><td><code>organizations.unit_created</code> (waiting for approval)</td><td><code>notifications.unit_pending</code></td><td>holders of <code>organizations.units.manage</code> at that unit, except the person who created it (once per recipient and UTC hour)</td><td>in-app, email</td></tr>
 <tr><td><code>auth.emergency_sign_in</code></td><td><code>notifications.emergency_sign_in</code></td><td>every admin of the tenant</td><td>in-app, email</td></tr>
 <tr><td><code>auth.password_changed</code></td><td><code>notifications.password_changed</code></td><td>the account owner (skipped when the account is deleted)</td><td>email</td></tr>
@@ -441,10 +438,9 @@ accepts <code>notifications.templates.manage</code>).</p>
 </table>
 </div>
 <ul>
-<li><code>security</code> (never turned off, limited per hour or held): everything from <code>auth.*</code> except <code>api_key_pending</code>,
-<code>api_key_expiring</code> and <code>scim_token_expiring</code>, every
-<code>privacy.*</code> kind except <code>privacy_request_assigned</code>, <code>file_infected</code> and <code>audit_chain_broken</code>. The others are
-<code>transactional</code>.</li>
+<li><code>security</code> (never turned off, limited per hour or held): everything from <code>auth.*</code> except <code>api_key_pending</code> and
+<code>api_key_expiring</code>, every <code>privacy.*</code> kind except <code>privacy_request_assigned</code>, <code>file_infected</code> and
+<code>audit_chain_broken</code>. The others are <code>transactional</code>.</li>
 <li>“Holders of X at a unit” = everyone the permission check at that unit lets through (a grant at a parent unit counts).
 The person who caused the event is left out (nobody approves their own request). When no module lists holders, nobody
 holds the permission or every holder was skipped, every admin gets the notice instead, the person who caused it

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["pending_error","rollback","rollback_plan"],"struct":["DryRunLimits","LostData","MigrationLock","RollbackPlan","RollbackStep"]};

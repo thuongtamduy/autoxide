@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>API keys for programs and AI agents - Autoxide documentation v0.9.1</title>
+        <title>API keys for programs and AI agents - Autoxide documentation v0.10.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-8f7a0475.js";
+            window.path_to_searchindex_js = "../../searchindex-b917b1fe.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-9d883031.js"></script>
+        <script src="../../toc-12c3a150.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -206,8 +206,7 @@ person.</p>
 through the life of a key that lives less than 28 days. Replace the key before <code>expires_at</code>. Keys of people get no such event.</p>
 <ul>
 <li>A service account is not a person: no email, password or sign-in; it acts only through its keys, recorded in the
-audit log as <code>actor_kind</code> <code>service</code>. At most 50 per tenant (a tenant merged from two may hold more, but cannot create
-another until it is under the limit); not counted as a plan seat.</li>
+audit log as <code>actor_kind</code> <code>service</code>. At most 50 per tenant; not counted in the limit <code>auth.members</code>.</li>
 <li><code>POST /api/v1/auth/service-accounts</code> (<code>auth.service_accounts.manage</code>) creates one with no role. Give it roles with
 <code>PUT /api/v1/auth/users/{id}/memberships</code> — never <code>admin</code> or a role that requires two-step sign-in (<code>422</code>).</li>
 <li><code>POST /api/v1/auth/service-accounts/{id}/api-keys</code> creates its key: from a recent sign-in (step-up), confirmed with

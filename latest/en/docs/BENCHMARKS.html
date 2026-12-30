@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Benchmarks - Autoxide documentation v0.9.1</title>
+        <title>Benchmarks - Autoxide documentation v0.10.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-8f7a0475.js";
+            window.path_to_searchindex_js = "../searchindex-b917b1fe.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../toc-9d883031.js"></script>
+        <script src="../toc-12c3a150.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -214,7 +214,7 @@ of this file.</p>
 <tr><td><code>LOADTEST_ONLY=api_key</code> + <code>LOADTEST_RATE_LIMIT_STORE</code></td><td>Rate limit store cost</td></tr>
 <tr><td><code>LOADTEST_ONLY=queries</code></td><td>Needs <code>shared_preload_libraries = 'pg_stat_statements'</code>; restarts the server with <code>AUTOXIDE_PROCESS_ROLE=api</code></td></tr>
 <tr><td><code>LOADTEST_SOAK=15m</code></td><td>Mixed load; memory / open files / connections every 30 s, leak verdict</td></tr>
-<tr><td><code>LOADTEST_TENANCY=multi</code></td><td>100 shared + 10 dedicated tenants</td></tr>
+<tr><td><code>LOADTEST_TENANCY=multi</code></td><td>100 tenants</td></tr>
 <tr><td><code>LOADTEST_DATASET=small|full|large</code></td><td>Realistic data from <code>scripts/bench-seed.sh</code> (<code>large</code> runs multi-tenant, with neighbour tenants)</td></tr>
 <tr><td><code>LOADTEST_ONLY=modules</code></td><td>Hot paths of every module (needs <code>LOADTEST_DATASET</code>)</td></tr>
 <tr><td><code>LOADTEST_SEEDED=&lt;dir&gt;</code></td><td>Measure again on a database seeded before (its work directory; same <code>LOADTEST_DATABASE_URL</code> and <code>AUTOXIDE_SECRET_KEY</code>)</td></tr>
@@ -287,7 +287,6 @@ paths both have.</p>
 <tr><td>start upload (4 KiB)</td><td style="text-align: right">1 167</td><td style="text-align: right">53.3 / 71.4</td><td style="text-align: right">1.96</td><td style="text-align: right">1 944</td><td style="text-align: right">31.0 / 56.9</td><td style="text-align: right">1.03</td></tr>
 <tr><td>mcp tools/call</td><td style="text-align: right">195</td><td style="text-align: right">320 / 416</td><td style="text-align: right">19.79</td><td style="text-align: right">2 411</td><td style="text-align: right">26.3 / 32.6</td><td style="text-align: right">0.96</td></tr>
 <tr><td>mcp: auth.list_users (50)</td><td style="text-align: right">780</td><td style="text-align: right">82.2 / 91.3</td><td style="text-align: right">4.63</td><td style="text-align: right">1 473</td><td style="text-align: right">43.0 / 52.7</td><td style="text-align: right">1.63</td></tr>
-<tr><td>graphql: auth_list_users (50)</td><td style="text-align: right">659</td><td style="text-align: right">97.3 / 112</td><td style="text-align: right">5.52</td><td style="text-align: right">1 141</td><td style="text-align: right">55.8 / 66.2</td><td style="text-align: right">2.15</td></tr>
 <tr><td>auth: PATCH user (write + event)</td><td style="text-align: right">631</td><td style="text-align: right">98.0 / 139</td><td style="text-align: right">4.17</td><td style="text-align: right">394</td><td style="text-align: right">157 / 247</td><td style="text-align: right">3.99</td></tr>
 <tr><td>organizations: units</td><td style="text-align: right">1 453</td><td style="text-align: right">43.9 / 51.5</td><td style="text-align: right">2.45</td><td style="text-align: right">2 343</td><td style="text-align: right">26.9 / 35.1</td><td style="text-align: right">1.02</td></tr>
 <tr><td>organizations: units next page</td><td style="text-align: right">1 393</td><td style="text-align: right">45.6 / 54.5</td><td style="text-align: right">2.52</td><td style="text-align: right">2 337</td><td style="text-align: right">27.1 / 34.3</td><td style="text-align: right">1.04</td></tr>
@@ -370,7 +369,6 @@ audit log. CPU = server user + system time per request. SQLite is one file on th
 <tr><td><code>GET /organizations/units?limit=50</code></td><td style="text-align: right">2 767</td><td style="text-align: right">22.9 / 27.1</td><td style="text-align: right">1.28</td><td style="text-align: right">4 156</td><td style="text-align: right">15.2 / 20.0</td><td style="text-align: right">0.55</td></tr>
 <tr><td><code>GET /webhooks?limit=50</code></td><td style="text-align: right">847</td><td style="text-align: right">75.2 / 84.2</td><td style="text-align: right">4.19</td><td style="text-align: right">1 524</td><td style="text-align: right">41.2 / 52.7</td><td style="text-align: right">1.33</td></tr>
 <tr><td><code>GET /notifications/me/inbox?limit=50</code></td><td style="text-align: right">2 766</td><td style="text-align: right">22.8 / 27.3</td><td style="text-align: right">1.28</td><td style="text-align: right">4 277</td><td style="text-align: right">14.7 / 19.8</td><td style="text-align: right">0.53</td></tr>
-<tr><td>GraphQL <code>auth_list_users(first: 50)</code></td><td style="text-align: right">1 565</td><td style="text-align: right">40.4 / 46.7</td><td style="text-align: right">2.31</td><td style="text-align: right">1 769</td><td style="text-align: right">35.7 / 44.2</td><td style="text-align: right">1.30</td></tr>
 <tr><td><code>GET /files/{id}/content</code> (16 KiB)</td><td style="text-align: right">6 524</td><td style="text-align: right">9.7 / 13.7</td><td style="text-align: right">0.53</td><td style="text-align: right">3 730</td><td style="text-align: right">17.1 / 22.3</td><td style="text-align: right">0.54</td></tr>
 <tr><td>MCP <code>tools/call auth.whoami</code></td><td style="text-align: right">5 328</td><td style="text-align: right">11.8 / 15.7</td><td style="text-align: right">0.67</td><td style="text-align: right">3 910</td><td style="text-align: right">16.1 / 21.2</td><td style="text-align: right">0.54</td></tr>
 <tr><td><code>PATCH /auth/users/{id}</code> (write + event)</td><td style="text-align: right">1 308</td><td style="text-align: right">48.4 / 55.4</td><td style="text-align: right">1.39</td><td style="text-align: right">1 120</td><td style="text-align: right">53.6 / 81.5</td><td style="text-align: right">1.15</td></tr>
@@ -436,7 +434,6 @@ Lists run the same count at 5 and 50 rows: <strong>no N+1</strong>.</p>
 <tr><td>same key replayed</td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
 <tr><td><code>PATCH /auth/users/{id}</code> (write + event)</td><td style="text-align: right">8</td><td style="text-align: right">1</td></tr>
 <tr><td>MCP <code>tools/call</code> (<code>auth.whoami</code>, <code>auth.list_users</code> 50 rows)</td><td style="text-align: right">3</td><td style="text-align: right">1</td></tr>
-<tr><td>GraphQL <code>auth_list_users</code></td><td style="text-align: right">4</td><td style="text-align: right">1</td></tr>
 </tbody>
 </table>
 </div>
@@ -525,8 +522,7 @@ statements (claim, save) on the single writer.</li>
 9.4 s of ~12 s database time during the drain is the dispatcher’s one-event-at-a-time claim
 <code>UPDATE &lt;module&gt;_events SET claimed_until …</code> (1.2 ms).</li>
 <li><strong><code>GET /webhooks</code> reads index entries of every delivery of the page’s endpoints</strong> (30 days kept).</li>
-<li>Minor: GraphQL +0.9 ms CPU vs REST on PostgreSQL (inner call authenticates again, by design); login runs 15
-statements, 6 for throttle counters (negligible next to Argon2id).</li>
+<li>Minor: login runs 15 statements, 6 for throttle counters (negligible next to Argon2id).</li>
 </ol>
 <p>Checked and fine: no N+1; list queries indexed (small test tables may get sequential scans on PostgreSQL); idle polling
 2 statements/s; dispatcher and job queue are not the bottleneck.</p>

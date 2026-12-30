@@ -82,9 +82,9 @@
 <a href=#82 id=82 data-nosnippet>82</a>    <span class="macro">format!</span>(<span class="string">"{table}_dead_letter_idx"</span>)
 <a href=#83 id=83 data-nosnippet>83</a>}
 <a href=#84 id=84 data-nosnippet>84</a>
-<a href=#85 id=85 data-nosnippet>85</a><span class="comment">// Sổ (database, bảng job) có cột `hidden`, theo từng database đang mở (`Database::instance`): hai placement cùng bộ
+<a href=#85 id=85 data-nosnippet>85</a><span class="comment">// Sổ (database, bảng job) có cột `hidden`, theo từng database đang mở (`Database::instance`): hai database cùng bộ
 <a href=#86 id=86 data-nosnippet>86</a>// migration vẫn có thể khác schema (module bỏ rồi tạo lại bảng job: database cũ nâng lên thì bảng tạo lại có cột,
-<a href=#87 id=87 data-nosnippet>87</a>// placement mới thì không). Đọc database chính lúc khởi động (`Modules::check_records`), thêm dần khi nơi lọc hỏi lại
+<a href=#87 id=87 data-nosnippet>87</a>// database mới thì không). Đọc lúc khởi động (`Modules::check_records`), thêm dần khi nơi lọc hỏi lại
 <a href=#88 id=88 data-nosnippet>88</a>// database; chỉ ghi kết quả dương — "không có trong sổ" luôn hỏi lại, không bao giờ nghĩa là "không có job ẩn".
 <a href=#89 id=89 data-nosnippet>89</a></span><span class="kw">static </span>HIDDEN_TABLES: std::sync::OnceLock&lt;
 <a href=#90 id=90 data-nosnippet>90</a>    std::sync::RwLock&lt;std::collections::BTreeSet&lt;(u64, String)&gt;&gt;,
@@ -94,8 +94,8 @@
 <a href=#94 id=94 data-nosnippet>94</a>    HIDDEN_TABLES.get_or_init(Default::default)
 <a href=#95 id=95 data-nosnippet>95</a>}
 <a href=#96 id=96 data-nosnippet>96</a>
-<a href=#97 id=97 data-nosnippet>97</a><span class="doccomment">/// Most entries the register holds: a placement closed and opened again (`AUTOXIDE_TENANCY_MAX_OPEN_DATABASES`) comes
-<a href=#98 id=98 data-nosnippet>98</a>/// back under a new instance; past this the register starts over (it only spares a question to the database).
+<a href=#97 id=97 data-nosnippet>97</a><span class="doccomment">/// Most entries the register holds: a database closed and opened again in one process
+<a href=#98 id=98 data-nosnippet>98</a>/// (tests, tools) comes back under a new instance; past this the register starts over (it only spares a question to the database).
 <a href=#99 id=99 data-nosnippet>99</a></span><span class="kw">const </span>REGISTER_MAX: usize = <span class="number">4096</span>;
 <a href=#100 id=100 data-nosnippet>100</a>
 <a href=#101 id=101 data-nosnippet>101</a><span class="kw">fn </span>remember(database: <span class="kw-2">&amp;</span><span class="kw">crate</span>::database::Database, table: <span class="kw-2">&amp;</span>str) {

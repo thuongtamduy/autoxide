@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a provider adapter - Autoxide documentation v0.9.1</title>
+        <title>Writing a provider adapter - Autoxide documentation v0.10.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,10 +35,10 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-8f7a0475.js";
+            window.path_to_searchindex_js = "../../searchindex-b917b1fe.js";
         </script>
         <!-- Start loading toc.js asap -->
-        <script src="../../toc-9d883031.js"></script>
+        <script src="../../toc-12c3a150.js"></script>
     </head>
     <body>
     <div id="mdbook-help-container">
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.9.1</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -284,8 +284,7 @@ the tenant can test the account from the settings page. Report each use with
 <code>context.kernel::&lt;ConnectionStatus&gt;()?.record(…)</code>; the message must not contain a secret.</p>
 <h2 id="4-receive-webhooks"><a class="header" href="#4-receive-webhooks">4. Receive webhooks</a></h2>
 <p>Every tenant has its own address at your module, and it cannot be guessed. Declare the webhook; do not write a route. The
-kernel limits the size and the rate, finds the tenant, stores each notification once, follows the tenant through a split or a
-merge, and never logs the body. You write how to check a request and what to store.</p>
+kernel limits the size and the rate, finds the tenant, stores each notification once, and never logs the body. You write how to check a request and what to store.</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span>use autoxide_kernel::inbound::{
@@ -306,7 +305,7 @@ context.inbound_webhook(EVENTS, Arc::new(Events { accounts }))?;
 #[autoxide_kernel::async_trait]
 impl InboundReceiver for Events {
     async fn check(&amp;self, tenant: &amp;TenantContext, request: &amp;InboundRequest) -&gt; Result&lt;InboundCheck, Error&gt; {
-        // Unset: `provider.not_configured`, which the kernel takes as "not this tenant".
+        // Unset: `provider.not_configured`, which the kernel takes as refused.
         let secret = self.accounts.require(tenant, &amp;WEBHOOK_SECRET).await?;
         let wanted = hex(&amp;hmac_sha256(secret.as_str().as_bytes(), request.body())); // the RAW body
         let given = request.headers().get("x-acme-signature").unwrap_or_default();
@@ -328,26 +327,10 @@ impl InboundReceiver for Events {
 key at all cannot be connected safely.</li>
 <li><strong>The id is the provider’s</strong> (<code>event_id</code>, <code>transaction_id</code>), the same each time it sends the notification. One already
 received gets the first answer again, for 30 days (<code>REMEMBERED_DAYS</code>). It is remembered per address: when a tenant may paste a
-second address for the same account (after a merge), also keep the provider’s id unique in your own table. When the provider
+second address for the same account, also keep the provider’s id unique in your own table. When the provider
 signs the time of sending, refuse an old one in <code>check</code>.</li>
-<li><strong>After a split</strong> both tenants may hold the same secret, and the tenant that issued the address is asked first. When the
-request is about a record you have, look for it and answer <code>Refused</code> where it is not: the kernel then asks the other tenant.</li>
-<li><strong>Settings do not travel</strong> in a split or a merge (the plan names the partner accounts). Until the receiving tenant sets the
-provider’s secret, the provider gets <code>503 inbound.not_accepted</code> and sends again. One tenant holds one account per connection:
-after merging two tenants with an account each, move the second one’s webhook to the first at the provider.</li>
-<li><strong>Which address was called</strong>: <code>request.issued_by()</code>, the tenant the address was made for. After a merge the addresses of both
-tenants lead to the receiving one.
-<ul>
-<li>One account per tenant, as above, and ids no other account of that provider uses: you do not need it. Keep the provider’s
-id unique on its own.</li>
-<li>Accounts that may number their records alike, or a module that keeps the secrets of several accounts itself: store it with
-each record, unique together with the provider’s id. On its own the id would refuse the merge of two tenants that hold the
-same one. Then do not move an account’s webhook to another address: its notifications would look like another account’s.</li>
-<li>For a record you make yourself before the provider answers, store the tenant of the address the provider has, which after a
-split may be the tenant the branch left.</li>
-<li><code>issued_by()</code> may be another tenant: never show it to people.</li>
-</ul>
-</li>
+<li><strong>Several accounts of one provider</strong>: keep the provider’s id unique in your own table together with the account when accounts may number
+their records alike.</li>
 <li><strong>Errors make the provider send again</strong>; a success is always <code>2xx</code>. <code>refusal()</code> replaces the <code>401</code> of a refused request for a
 provider that expects its own wording.</li>
 <li>A handshake or a test ping: <code>InboundCheck::Answer</code>. Notifications in the query string: <code>also_get()</code>.</li>
@@ -361,8 +344,7 @@ that is not set. Never build it from the <code>Host</code> header of a request.<
 has one, declare a tenant setting <code>&lt;module&gt;.connection.&lt;kind&gt;.environment</code> checked with
 <code>Environment::check</code> (<code>production</code>, the default, or <code>sandbox</code>), and two operator settings,
 <code>AUTOXIDE_&lt;NAME&gt;_API_URL</code> and <code>AUTOXIDE_&lt;NAME&gt;_SANDBOX_API_URL</code>. The tenant chooses between the two
-fixed addresses with <code>Environment::pick</code>; it never types an address. A kernel sandbox tenant never
-reaches a real adapter at all: the kernel gives it the simulated partners.</p>
+fixed addresses with <code>Environment::pick</code>; it never types an address.</p>
 <h2 id="5-test-without-the-network"><a class="header" href="#5-test-without-the-network">5. Test without the network</a></h2>
 <p><code>FakeProviderServer</code> is in the test kit’s experimental tier: declare
 <code>autoxide-testkit = { …, features = ["unstable"] }</code> in <code>[dev-dependencies]</code>.</p>
@@ -402,7 +384,7 @@ compliance feature, record the legal basis (document, article, date in force).</
 
                     <nav class="nav-wrapper" aria-label="Page navigation">
                         <!-- Mobile navigation buttons -->
-                            <a rel="prev" href="../../docs/guides/plans.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                            <a rel="prev" href="../../docs/guides/oidc.html" class="mobile-nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                                 <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                             </a>
 
@@ -416,7 +398,7 @@ compliance feature, record the legal basis (document, article, date in force).</
             </div>
 
             <nav class="nav-wide-wrapper" aria-label="Page navigation">
-                    <a rel="prev" href="../../docs/guides/plans.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
+                    <a rel="prev" href="../../docs/guides/oidc.html" class="nav-chapters previous" title="Previous chapter" aria-label="Previous chapter" aria-keyshortcuts="Left">
                         <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M41.4 233.4c-12.5 12.5-12.5 32.8 0 45.3l160 160c12.5 12.5 32.8 12.5 45.3 0s12.5-32.8 0-45.3L109.3 256 246.6 118.6c12.5-12.5 12.5-32.8 0-45.3s-32.8-12.5-45.3 0l-160 160z"/></svg></span>
                     </a>
 

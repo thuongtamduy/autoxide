@@ -487,69 +487,68 @@
 <a href=#487 id=487 data-nosnippet>487</a>    <span class="doccomment">/// No address on this channel (no verified email, phone number, push subscription…).
 <a href=#488 id=488 data-nosnippet>488</a>    </span>NoAddress,
 <a href=#489 id=489 data-nosnippet>489</a>    <span class="doccomment">/// The channel is turned off: no module on this server provides a sender for it (SMS, web push and
-<a href=#490 id=490 data-nosnippet>490</a>    /// mobile push need a connector module), the tenant's plan does not include that
-<a href=#491 id=491 data-nosnippet>491</a>    /// module, or the tenant has not set up its account at the provider (`provider.not_configured`). Not an error, and not retried.
-<a href=#492 id=492 data-nosnippet>492</a>    </span>ChannelDisabled,
-<a href=#493 id=493 data-nosnippet>493</a>    <span class="doccomment">/// Too many notifications to this recipient in the last hour.
-<a href=#494 id=494 data-nosnippet>494</a>    </span>Throttled,
-<a href=#495 id=495 data-nosnippet>495</a>    <span class="doccomment">/// The kind needs the recipient's consent to a purpose ([`NotificationKind::requires_consent`]) and it does
-<a href=#496 id=496 data-nosnippet>496</a>    /// not count: never given, withdrawn (also after the message was queued), or cannot be checked.
-<a href=#497 id=497 data-nosnippet>497</a>    </span>NoConsent,
-<a href=#498 id=498 data-nosnippet>498</a>}
-<a href=#499 id=499 data-nosnippet>499</a>
-<a href=#500 id=500 data-nosnippet>500</a><span class="kw">impl </span>SkipReason {
-<a href=#501 id=501 data-nosnippet>501</a>    <span class="kw">pub fn </span>as_str(<span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str {
-<a href=#502 id=502 data-nosnippet>502</a>        <span class="kw">match </span><span class="self">self </span>{
-<a href=#503 id=503 data-nosnippet>503</a>            SkipReason::PreferenceOff =&gt; <span class="string">"preference_off"</span>,
-<a href=#504 id=504 data-nosnippet>504</a>            SkipReason::NoAddress =&gt; <span class="string">"no_address"</span>,
-<a href=#505 id=505 data-nosnippet>505</a>            SkipReason::ChannelDisabled =&gt; <span class="string">"channel_disabled"</span>,
-<a href=#506 id=506 data-nosnippet>506</a>            SkipReason::Throttled =&gt; <span class="string">"throttled"</span>,
-<a href=#507 id=507 data-nosnippet>507</a>            SkipReason::NoConsent =&gt; <span class="string">"no_consent"</span>,
-<a href=#508 id=508 data-nosnippet>508</a>        }
-<a href=#509 id=509 data-nosnippet>509</a>    }
-<a href=#510 id=510 data-nosnippet>510</a>}
-<a href=#511 id=511 data-nosnippet>511</a>
-<a href=#512 id=512 data-nosnippet>512</a><span class="doccomment">/// A channel that was not used, and why.
-<a href=#513 id=513 data-nosnippet>513</a></span><span class="attr">#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
-<a href=#514 id=514 data-nosnippet>514</a>#[schema(<span class="kw">as </span>= NotificationSkipped)]
-<a href=#515 id=515 data-nosnippet>515</a>#[non_exhaustive]
-<a href=#516 id=516 data-nosnippet>516</a></span><span class="kw">pub struct </span>Skipped {
-<a href=#517 id=517 data-nosnippet>517</a>    <span class="kw">pub </span>channel: Channel,
-<a href=#518 id=518 data-nosnippet>518</a>    <span class="kw">pub </span>reason: SkipReason,
-<a href=#519 id=519 data-nosnippet>519</a>}
-<a href=#520 id=520 data-nosnippet>520</a>
-<a href=#521 id=521 data-nosnippet>521</a><span class="kw">impl </span>Skipped {
-<a href=#522 id=522 data-nosnippet>522</a>    <span class="doccomment">/// `channel` not used because of `reason` (for a `Notifier` of your own in a test).
-<a href=#523 id=523 data-nosnippet>523</a>    </span><span class="kw">pub fn </span>new(channel: Channel, reason: SkipReason) -&gt; <span class="self">Self </span>{
-<a href=#524 id=524 data-nosnippet>524</a>        Skipped { channel, reason }
-<a href=#525 id=525 data-nosnippet>525</a>    }
-<a href=#526 id=526 data-nosnippet>526</a>}
-<a href=#527 id=527 data-nosnippet>527</a>
-<a href=#528 id=528 data-nosnippet>528</a><span class="doccomment">/// What `notify` did.
-<a href=#529 id=529 data-nosnippet>529</a></span><span class="attr">#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Schema)]
-<a href=#530 id=530 data-nosnippet>530</a>#[schema(<span class="kw">as </span>= NotificationOutcome)]
-<a href=#531 id=531 data-nosnippet>531</a>#[non_exhaustive]
-<a href=#532 id=532 data-nosnippet>532</a></span><span class="kw">pub struct </span>Outcome {
-<a href=#533 id=533 data-nosnippet>533</a>    <span class="doccomment">/// Messages queued for delivery (or already queued with the same kind, recipient and `dedupe_key`).
-<a href=#534 id=534 data-nosnippet>534</a>    </span><span class="kw">pub </span>message_ids: Vec&lt;Uuid&gt;,
-<a href=#535 id=535 data-nosnippet>535</a>    <span class="doccomment">/// Channels not used.
-<a href=#536 id=536 data-nosnippet>536</a>    </span><span class="kw">pub </span>skipped: Vec&lt;Skipped&gt;,
-<a href=#537 id=537 data-nosnippet>537</a>}
-<a href=#538 id=538 data-nosnippet>538</a>
-<a href=#539 id=539 data-nosnippet>539</a><span class="doccomment">/// Sends a notification. The `notifications` module publishes `dyn Notifier`; tests use `testing::FakeNotifier`. A function
-<a href=#540 id=540 data-nosnippet>540</a>/// added later has a default body, so an implementation of your own keeps compiling.
-<a href=#541 id=541 data-nosnippet>541</a></span><span class="comment">//
-<a href=#542 id=542 data-nosnippet>542</a>// `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
-<a href=#543 id=543 data-nosnippet>543</a></span><span class="attr">#[autoxide_kernel::async_trait]
-<a href=#544 id=544 data-nosnippet>544</a></span><span class="kw">pub trait </span>Notifier: Send + Sync {
-<a href=#545 id=545 data-nosnippet>545</a>    <span class="doccomment">/// Declares a notification kind; call in `Module::start`. Error on a duplicate key, a key without the
-<a href=#546 id=546 data-nosnippet>546</a>    /// module prefix, or no channels.
-<a href=#547 id=547 data-nosnippet>547</a>    </span><span class="kw">fn </span>declare(<span class="kw-2">&amp;</span><span class="self">self</span>, kind: NotificationKind) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt;;
-<a href=#548 id=548 data-nosnippet>548</a>
-<a href=#549 id=549 data-nosnippet>549</a>    <span class="doccomment">/// Records the messages (one row per channel) + the send job in `notifications`' own transaction. Do NOT
-<a href=#550 id=550 data-nosnippet>550</a>    /// call inside another module's write transaction. The same kind, recipient and `dedupe_key` → returns
-<a href=#551 id=551 data-nosnippet>551</a>    /// the existing messages and creates no more (the key is unique within a kind and a recipient only). A
-<a href=#552 id=552 data-nosnippet>552</a>    /// [`Recipient::Holders`] or [`Recipient::HoldersAcross`] group is expanded in the background: the outcome is always empty. A kind not declared → `notifications.kind_unknown`.
-<a href=#553 id=553 data-nosnippet>553</a>    </span><span class="kw">async fn </span>notify(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: TenantId, notification: Notification) -&gt; <span class="prelude-ty">Result</span>&lt;Outcome, Error&gt;;
-<a href=#554 id=554 data-nosnippet>554</a>}
+<a href=#490 id=490 data-nosnippet>490</a>    /// mobile push need a connector module), or the tenant has not set up its account at the provider (`provider.not_configured`). Not an error, and not retried.
+<a href=#491 id=491 data-nosnippet>491</a>    </span>ChannelDisabled,
+<a href=#492 id=492 data-nosnippet>492</a>    <span class="doccomment">/// Too many notifications to this recipient in the last hour.
+<a href=#493 id=493 data-nosnippet>493</a>    </span>Throttled,
+<a href=#494 id=494 data-nosnippet>494</a>    <span class="doccomment">/// The kind needs the recipient's consent to a purpose ([`NotificationKind::requires_consent`]) and it does
+<a href=#495 id=495 data-nosnippet>495</a>    /// not count: never given, withdrawn (also after the message was queued), or cannot be checked.
+<a href=#496 id=496 data-nosnippet>496</a>    </span>NoConsent,
+<a href=#497 id=497 data-nosnippet>497</a>}
+<a href=#498 id=498 data-nosnippet>498</a>
+<a href=#499 id=499 data-nosnippet>499</a><span class="kw">impl </span>SkipReason {
+<a href=#500 id=500 data-nosnippet>500</a>    <span class="kw">pub fn </span>as_str(<span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str {
+<a href=#501 id=501 data-nosnippet>501</a>        <span class="kw">match </span><span class="self">self </span>{
+<a href=#502 id=502 data-nosnippet>502</a>            SkipReason::PreferenceOff =&gt; <span class="string">"preference_off"</span>,
+<a href=#503 id=503 data-nosnippet>503</a>            SkipReason::NoAddress =&gt; <span class="string">"no_address"</span>,
+<a href=#504 id=504 data-nosnippet>504</a>            SkipReason::ChannelDisabled =&gt; <span class="string">"channel_disabled"</span>,
+<a href=#505 id=505 data-nosnippet>505</a>            SkipReason::Throttled =&gt; <span class="string">"throttled"</span>,
+<a href=#506 id=506 data-nosnippet>506</a>            SkipReason::NoConsent =&gt; <span class="string">"no_consent"</span>,
+<a href=#507 id=507 data-nosnippet>507</a>        }
+<a href=#508 id=508 data-nosnippet>508</a>    }
+<a href=#509 id=509 data-nosnippet>509</a>}
+<a href=#510 id=510 data-nosnippet>510</a>
+<a href=#511 id=511 data-nosnippet>511</a><span class="doccomment">/// A channel that was not used, and why.
+<a href=#512 id=512 data-nosnippet>512</a></span><span class="attr">#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
+<a href=#513 id=513 data-nosnippet>513</a>#[schema(<span class="kw">as </span>= NotificationSkipped)]
+<a href=#514 id=514 data-nosnippet>514</a>#[non_exhaustive]
+<a href=#515 id=515 data-nosnippet>515</a></span><span class="kw">pub struct </span>Skipped {
+<a href=#516 id=516 data-nosnippet>516</a>    <span class="kw">pub </span>channel: Channel,
+<a href=#517 id=517 data-nosnippet>517</a>    <span class="kw">pub </span>reason: SkipReason,
+<a href=#518 id=518 data-nosnippet>518</a>}
+<a href=#519 id=519 data-nosnippet>519</a>
+<a href=#520 id=520 data-nosnippet>520</a><span class="kw">impl </span>Skipped {
+<a href=#521 id=521 data-nosnippet>521</a>    <span class="doccomment">/// `channel` not used because of `reason` (for a `Notifier` of your own in a test).
+<a href=#522 id=522 data-nosnippet>522</a>    </span><span class="kw">pub fn </span>new(channel: Channel, reason: SkipReason) -&gt; <span class="self">Self </span>{
+<a href=#523 id=523 data-nosnippet>523</a>        Skipped { channel, reason }
+<a href=#524 id=524 data-nosnippet>524</a>    }
+<a href=#525 id=525 data-nosnippet>525</a>}
+<a href=#526 id=526 data-nosnippet>526</a>
+<a href=#527 id=527 data-nosnippet>527</a><span class="doccomment">/// What `notify` did.
+<a href=#528 id=528 data-nosnippet>528</a></span><span class="attr">#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Schema)]
+<a href=#529 id=529 data-nosnippet>529</a>#[schema(<span class="kw">as </span>= NotificationOutcome)]
+<a href=#530 id=530 data-nosnippet>530</a>#[non_exhaustive]
+<a href=#531 id=531 data-nosnippet>531</a></span><span class="kw">pub struct </span>Outcome {
+<a href=#532 id=532 data-nosnippet>532</a>    <span class="doccomment">/// Messages queued for delivery (or already queued with the same kind, recipient and `dedupe_key`).
+<a href=#533 id=533 data-nosnippet>533</a>    </span><span class="kw">pub </span>message_ids: Vec&lt;Uuid&gt;,
+<a href=#534 id=534 data-nosnippet>534</a>    <span class="doccomment">/// Channels not used.
+<a href=#535 id=535 data-nosnippet>535</a>    </span><span class="kw">pub </span>skipped: Vec&lt;Skipped&gt;,
+<a href=#536 id=536 data-nosnippet>536</a>}
+<a href=#537 id=537 data-nosnippet>537</a>
+<a href=#538 id=538 data-nosnippet>538</a><span class="doccomment">/// Sends a notification. The `notifications` module publishes `dyn Notifier`; tests use `testing::FakeNotifier`. A function
+<a href=#539 id=539 data-nosnippet>539</a>/// added later has a default body, so an implementation of your own keeps compiling.
+<a href=#540 id=540 data-nosnippet>540</a></span><span class="comment">//
+<a href=#541 id=541 data-nosnippet>541</a>// `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
+<a href=#542 id=542 data-nosnippet>542</a></span><span class="attr">#[autoxide_kernel::async_trait]
+<a href=#543 id=543 data-nosnippet>543</a></span><span class="kw">pub trait </span>Notifier: Send + Sync {
+<a href=#544 id=544 data-nosnippet>544</a>    <span class="doccomment">/// Declares a notification kind; call in `Module::start`. Error on a duplicate key, a key without the
+<a href=#545 id=545 data-nosnippet>545</a>    /// module prefix, or no channels.
+<a href=#546 id=546 data-nosnippet>546</a>    </span><span class="kw">fn </span>declare(<span class="kw-2">&amp;</span><span class="self">self</span>, kind: NotificationKind) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt;;
+<a href=#547 id=547 data-nosnippet>547</a>
+<a href=#548 id=548 data-nosnippet>548</a>    <span class="doccomment">/// Records the messages (one row per channel) + the send job in `notifications`' own transaction. Do NOT
+<a href=#549 id=549 data-nosnippet>549</a>    /// call inside another module's write transaction. The same kind, recipient and `dedupe_key` → returns
+<a href=#550 id=550 data-nosnippet>550</a>    /// the existing messages and creates no more (the key is unique within a kind and a recipient only). A
+<a href=#551 id=551 data-nosnippet>551</a>    /// [`Recipient::Holders`] or [`Recipient::HoldersAcross`] group is expanded in the background: the outcome is always empty. A kind not declared → `notifications.kind_unknown`.
+<a href=#552 id=552 data-nosnippet>552</a>    </span><span class="kw">async fn </span>notify(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: TenantId, notification: Notification) -&gt; <span class="prelude-ty">Result</span>&lt;Outcome, Error&gt;;
+<a href=#553 id=553 data-nosnippet>553</a>}
 </code></pre></div></section></main></body></html>
