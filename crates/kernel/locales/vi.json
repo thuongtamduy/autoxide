@@ -425,6 +425,7 @@
   "org_required": "Bạn làm việc ở nhiều đơn vị tổ chức: hãy nêu `org_id` cho bản ghi mới.",
   "field:is required: you work in several organization units": "là bắt buộc: bạn làm việc ở nhiều đơn vị tổ chức",
   "currency_unknown": "`{code}` không phải mã tiền tệ ISO 4217 đang lưu hành; hãy dùng mã ba chữ cái như `USD`, `EUR` hay `VND`.",
+  "database_busy": "Database đang bận, chưa cấp được kết nối kịp thời. Hãy đợi một lát rồi thử lại; với lệnh có thay đổi dữ liệu, hãy kiểm trước xem nó đã có tác dụng chưa.",
   "feature_flag_off": "Tính năng này chưa mở cho bạn (feature flag `{flag}` đang tắt).",
   "feature_flag_not_found": "Không module nào đang cài khai feature flag `{key}`.",
   "field:must be from 0 to 100": "phải từ 0 đến 100",

@@ -73,7 +73,12 @@ fn robot(branch: OrgId) -> Principal {
 }
 
 async fn app(test: &TestDatabase, ran: Arc<AtomicUsize>) -> TestApp {
-    TestApp::builder(test)
+    built(test, ran, &[]).await
+}
+
+async fn built(test: &TestDatabase, ran: Arc<AtomicUsize>, more: &[(&str, &str)]) -> TestApp {
+    more.iter()
+        .fold(TestApp::builder(test), |app, (name, value)| app.setting(name, value))
         // Như SQLite: một kết nối ghi, ai lấy sau thì xếp hàng sau.
         .setting("AUTOXIDE_DATABASE_WRITE_CONNECTIONS", "1")
         .user("boss", 1, &[ACT])
@@ -212,6 +217,30 @@ async fn yeu_cau_nao_cung_co_job_don_noi_dung() {
         let tx = all_tenants(app.database()).begin_write().await.unwrap();
         let read = tx.sql("SELECT kind FROM kernel_jobs WHERE kind = 'kernel.clean_approvals'");
         assert_eq!(read.all::<(String,)>().await.unwrap().len(), 1);
+    })
+    .await
+    .unwrap();
+}
+
+// Hết hạn chờ kết nối khi chưa ghi gì: 503 nói rõ là tạm, không phải 500; yêu cầu còn chờ và duyệt lại được.
+#[tokio::test]
+async fn het_ket_noi_thi_bao_ban_va_duyet_lai_duoc() {
+    TestDatabase::run(async |test| {
+        let app = app(test, Arc::default()).await;
+        let id = ask(&app).await;
+        let short = [("AUTOXIDE_DATABASE_WAIT_SECONDS", "3")];
+        let hurried = built(test, Arc::default(), &short).await;
+        // Giữ kết nối ghi duy nhất cho tới khi có câu trả lời.
+        let held = all_tenants(hurried.database()).begin_write().await.unwrap();
+        let path = format!("/api/v1/kernel/approvals/{id}/approve");
+        let busy = hurried.post(&path).token("boss").send().await.unwrap();
+        assert_eq!(busy.status_code(), StatusCode::SERVICE_UNAVAILABLE, "{}", busy.text());
+        assert_eq!(busy.json()["code"], "database_busy", "{}", busy.text());
+        assert_eq!(busy.header("retry-after"), "5");
+        drop(held);
+        assert_eq!(status(&app, &id).await, "pending");
+        approve(&app, &id).await;
+        assert_eq!(status(&app, &id).await, "approved");
     })
     .await
     .unwrap();
