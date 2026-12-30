@@ -8,14 +8,16 @@ use std::sync::{Arc, Mutex};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::mail::Mailer;
-use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantId};
 use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;
+use uuid::Uuid;
 
 use crate::http::test_support::{PASSWORD, call_with};
 use crate::read_only_tests::TENANT;
+use crate::testing::Services;
 use crate::user::NewUser;
 
 /// Gói giả không giới hạn, ghi lại mọi lần giữ / xác nhận / trả chỗ (`<việc> <mã chỗ>`).
@@ -60,6 +62,24 @@ impl Entitlements for Ledger {
     }
 }
 
+/// App của khách `alpha` với gói [`Ledger`].
+async fn with_ledger(test: &TestDatabase) -> (TestApp, Services, Arc<Ledger>) {
+    let ledger = Arc::new(Ledger::default());
+    let provided: Arc<dyn Entitlements> = ledger.clone();
+    let services = crate::testing::services(test).await;
+    let mailer: Arc<dyn Mailer> = services.mails.clone();
+    let app = TestApp::builder(test)
+        .setting("AUTOXIDE_AUTH_TOKEN_SECRET", crate::testing::TOKEN_SECRET)
+        .tenant(TENANT)
+        .provide::<dyn Mailer>(mailer)
+        .provide::<dyn Entitlements>(provided)
+        .module(crate::module())
+        .build()
+        .await
+        .unwrap();
+    (app, services, ledger)
+}
+
 /// Gọi `method /api/v1/auth{path}` ở khách `alpha` (khách mặc định không chịu hạn mức), với `authorization`.
 async fn at_alpha(
     app: &TestApp,
@@ -91,19 +111,7 @@ async fn sign_in(app: &TestApp, email: &str) -> String {
 #[tokio::test]
 async fn nhan_loi_moi_doi_chieu_cho_theo_role_that() {
     TestDatabase::run(async |test| {
-        let ledger = Arc::new(Ledger::default());
-        let provided: Arc<dyn Entitlements> = ledger.clone();
-        let services = crate::testing::services(test).await;
-        let mailer: Arc<dyn Mailer> = services.mails.clone();
-        let app = TestApp::builder(test)
-            .setting("AUTOXIDE_AUTH_TOKEN_SECRET", crate::testing::TOKEN_SECRET)
-            .tenant(TENANT)
-            .provide::<dyn Mailer>(mailer)
-            .provide::<dyn Entitlements>(provided)
-            .module(crate::module())
-            .build()
-            .await
-            .unwrap();
+        let (app, services, ledger) = with_ledger(test).await;
         let tenant = app.tenant(TENANT).await.unwrap();
         let root = NewUser {
             email: "root@example.com".to_owned(),
@@ -206,6 +214,57 @@ async fn nhan_loi_moi_hai_lan_cung_luc_giu_dung_cho() {
             let calls = ledger.calls.lock().unwrap().clone();
             assert!(ledger.held.lock().unwrap().contains(&seat), "round {round}: {calls:?}");
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Key gắn đơn vị gán role cho tài khoản ngoài nhánh: bị từ chối trước khi xét hạn mức nhân sự. Không thì khi hết chỗ, câu trả lời
+/// (`limit_exceeded` hay không) nói ID nào là gì, và mỗi lần thử giữ một chỗ.
+#[tokio::test]
+async fn key_gan_don_vi_khong_dung_toi_cho_cua_nguoi_ngoai_nhanh() {
+    TestDatabase::run(async |test| {
+        let (app, services, ledger) = with_ledger(test).await;
+        let tenant = app.tenant(TENANT).await.unwrap();
+        let person = |name: &str| NewUser {
+            email: format!("{name}@example.com"),
+            name: name.to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let system = Actor::system();
+        services.users.create_with_roles(&tenant, system, person("root"), true).await.unwrap();
+        crate::testing::admin_without_mfa(&tenant).await;
+        let nowhere = services.users.create(&tenant, system, person("ada")).await.unwrap().id;
+        let buyer =
+            services.users.create_end_user(&tenant, system, person("eve")).await.unwrap().id;
+        let unit = OrgId::from_uuid(Uuid::now_v7());
+        let write = tenant.db().begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, tenant.id()).await.unwrap();
+        OrgTree::insert(&write, tenant.id(), unit, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let admin = sign_in(&app, "root@example.com").await;
+        let body = json!({"name": "label", "permissions": []});
+        let (status, role) = at_alpha(&app, "POST", "/roles", &admin, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{role}");
+        let role = &role["data"]["id"];
+        let body = json!({"name": "ops", "current_password": PASSWORD, "org_id": unit.as_uuid(),
+            "permissions": ["auth.roles.manage", "auth.users.read"]});
+        let (status, key) = at_alpha(&app, "POST", "/api-keys", &admin, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{key}");
+        let bound = format!("Bearer {}", key["data"]["key"].as_str().unwrap());
+
+        ledger.calls.lock().unwrap().clear();
+        for id in [nowhere, buyer, Uuid::now_v7()] {
+            let members = json!({"memberships": [{"org_id": unit.as_uuid(), "role_ids": [role]}]});
+            for (what, body) in [("roles", json!({"role_ids": [role]})), ("memberships", members)] {
+                let path = format!("/users/{id}/{what}");
+                let (status, refused) = at_alpha(&app, "PUT", &path, &bound, Some(body)).await;
+                assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+                assert_eq!(refused["code"], "auth.target_has_more_permissions", "{refused}");
+            }
+        }
+        let calls = ledger.calls.lock().unwrap().clone();
+        assert!(calls.is_empty(), "{calls:?}");
     })
     .await
     .unwrap();

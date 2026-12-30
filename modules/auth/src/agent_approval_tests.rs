@@ -2,7 +2,7 @@
 //! quyền, đụng tài khoản người khác), và các luật "không tự làm cho mình" tính cả người duyệt. Cả SQLite và Postgres.
 
 mod home_account;
-mod lost_rights;
+mod lost_rights_tests;
 mod own_account;
 mod who_lacks;
 use autoxide_kernel::event::Actor;

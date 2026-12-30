@@ -239,7 +239,7 @@ pub(crate) async fn user_memberships(
     page: &PageRequest,
 ) -> Result<Page<MembershipResponse>, Error> {
     principal.require(&USERS_READ)?;
-    state.roles.require_visible(tenant, principal, id).await?;
+    state.roles.require_visible(tenant, principal, &USERS_READ, id).await?;
     let list = state.roles.memberships_page(tenant, id, page).await?;
     membership_page(state, tenant, list).await
 }

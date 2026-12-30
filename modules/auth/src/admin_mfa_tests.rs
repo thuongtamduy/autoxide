@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::http::test_support::{PASSWORD, app_built, call_with};
 use crate::mfa::service::tests::code_at;
 use crate::role::RoleInput;
+use crate::role::entity::UserRoleRow;
 use crate::user::NewUser;
 
 /// Khách mới của test: role `admin` của nó do `AdminRoleSeed` gieo.
@@ -297,6 +298,19 @@ async fn bat_doi_mfa_can_trao_duoc_role_va_khong_khoa_moi_quan_tri_vien() {
         crate::testing::grant_admin(&acme, gone).await;
         turn_on_totp(&app, &bearer(&login(&app, "gone@example.com").await)).await;
         crate::user::entity_for_tests::disable(&acme, gone).await;
+        // Quản trị viên có MFA nhưng chỉ có quyền trong một dải địa chỉ cũng không tính.
+        let away = person(&services, &acme, "away@example.com").await;
+        crate::testing::grant_admin(&acme, away).await;
+        turn_on_totp(&app, &bearer(&login(&app, "away@example.com").await)).await;
+        let write = acme.db().begin_write().await.unwrap();
+        write
+            .update::<UserRoleRow>()
+            .set(UserRoleRow::CONDITIONS, Some(r#"{"allowed_ips":["203.0.113.0/24"]}"#.to_owned()))
+            .filter(UserRoleRow::USER_ID.eq(away))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
         assert_eq!(set_role_mfa(&app, &boss_bearer, &admin, true).await, locked);
         let (status, me) = call(&app, "GET", "/users", Some(&boss_bearer), None).await;
         assert_eq!(status, StatusCode::OK, "bị từ chối thì không đổi gì: {me}");

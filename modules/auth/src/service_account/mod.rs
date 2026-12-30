@@ -70,7 +70,7 @@ impl ServiceAccounts<'_> {
         id: Uuid,
     ) -> Result<User, Error> {
         principal.require(&SERVICE_ACCOUNTS_READ)?;
-        self.roles.require_visible(tenant, principal, id).await?;
+        self.roles.require_visible(tenant, principal, &SERVICE_ACCOUNTS_READ, id).await?;
         find(tenant, id).await
     }
 

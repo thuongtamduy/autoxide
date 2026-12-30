@@ -516,7 +516,7 @@ pub(crate) async fn user_roles(
     page: &PageRequest,
 ) -> Result<Page<RoleResponse>, Error> {
     principal.require(&USERS_READ)?;
-    state.roles.require_visible(tenant, principal, id).await?;
+    state.roles.require_visible(tenant, principal, &USERS_READ, id).await?;
     Ok(state.roles.user_roles_page(tenant, id, page).await?.map(RoleResponse::from))
 }
 

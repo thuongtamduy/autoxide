@@ -1822,8 +1822,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   quyết, key là thứ được chủ động thu hẹp. Danh mục role, permission và nhà cung cấp OIDC vẫn đọc được: không nói về ai.
 - **Đổi `requires_mfa` của role, cả hai chiều, cần trao được role đó ở gốc.** Vì: bật là lấy quyền của người giữ role
   chưa có MFA, nên người chỉ có `auth.roles.manage` làm mọi quản trị viên chưa có MFA mất quyền. Role `admin` còn đòi ít
-  nhất một quản trị viên đang hoạt động đã có MFA (409 `auth.admin_needs_second_factor`): không thì mọi quản trị viên
-  mất quyền cùng lúc, kể cả quyền tắt lại, tới khi có người bật được MFA.
+  nhất một quản trị viên đang hoạt động đã có MFA (409 `auth.admin_needs_second_factor`; membership kèm điều kiện không
+  tính, vì ngoài điều kiện đó họ không có quyền): không thì mọi quản trị viên mất quyền cùng lúc, kể cả quyền tắt lại,
+  tới khi có người bật được MFA.
 - **Role có permission độ sâu `tenant` gán ở nhánh: cảnh báo, không chặn** — `MembershipResponse.tenant_wide_permissions`
   liệt kê permission có hiệu lực cho cả khách. Vì: role trộn permission theo nút và không theo nút là cách dùng hợp lệ;
   chặn (422) phá luồng gán đang có.

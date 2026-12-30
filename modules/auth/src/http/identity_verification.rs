@@ -269,7 +269,7 @@ pub(crate) async fn of_user(
 ) -> Result<IdentityVerificationResponse, Error> {
     principal.require(&IDENTITY_VERIFICATIONS_READ)?;
     // Người dùng cuối không có membership nào, nên với key gắn đơn vị họ cũng ngoài phạm vi.
-    state.roles.require_visible(tenant, principal, id).await?;
+    state.roles.require_visible(tenant, principal, &IDENTITY_VERIFICATIONS_READ, id).await?;
     state.users.get(tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
     Ok(IdentityVerificationResponse::of(latest_rows(tenant, id).await?, true))
 }

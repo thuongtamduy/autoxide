@@ -288,7 +288,9 @@ pub(crate) async fn check_reader(
     id: Uuid,
 ) -> Result<(), Error> {
     principal.require_any(&[&PASSKEYS_READ, &PASSKEYS_MANAGE])?;
-    state.roles.require_visible(tenant, principal, id).await?;
+    let held =
+        if principal.require(&PASSKEYS_READ).is_ok() { &PASSKEYS_READ } else { &PASSKEYS_MANAGE };
+    state.roles.require_visible(tenant, principal, held, id).await?;
     check_target(state, tenant, principal, id).await
 }
 

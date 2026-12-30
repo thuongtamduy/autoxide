@@ -122,6 +122,10 @@ impl RoleService {
         role_ids: Vec<Uuid>,
         expected: Option<Timestamp>,
     ) -> Result<(Vec<Role>, Timestamp), Error> {
+        if let Some(authority) = authority {
+            // Trước hạn mức: hết chỗ thì câu trả lời cũng không nói ID nào có thật (dưới khoá xét lại, `lock_target`).
+            self.require_own_branch(tenant, authority, user_id).await?;
+        }
         let will_hold = !role_ids.is_empty();
         // Lần gán này luôn ghi (kể cả khi trùng role cũ): coi là "có đổi" cho hạn mức.
         let change = async {
@@ -304,6 +308,8 @@ impl RoleService {
         memberships: Vec<MembershipWrite>,
         expected: Option<Timestamp>,
     ) -> Result<(Vec<Membership>, Timestamp), Error> {
+        // Trước hạn mức, như `set_user_roles_checked`.
+        self.require_own_branch(tenant, actor, user_id).await?;
         let will_hold = memberships.iter().any(|entry| !entry.role_ids.is_empty());
         let change = async {
             let written =

@@ -119,7 +119,8 @@ pub(crate) fn last_admin() -> Error {
     )
 }
 
-/// Còn ít nhất một quản trị viên hoạt động đã bật MFA (TOTP hay passkey, như [`has_second_factor`]).
+/// Còn ít nhất một quản trị viên hoạt động đã bật MFA (TOTP hay passkey, như [`has_second_factor`]). Người giữ role `admin`
+/// kèm điều kiện (dải IP, khung giờ) không tính: ngoài điều kiện đó họ không có quyền nào.
 pub(super) async fn admin_with_second_factor(transaction: &TenantTx) -> Result<bool, Error> {
     use crate::mfa::entity::TotpRow;
     use crate::passkey::entity::PasskeyRow;
@@ -128,15 +129,19 @@ pub(super) async fn admin_with_second_factor(transaction: &TenantTx) -> Result<b
     let enrolled = Cond::any()
         .with(UserRoleRow::USER_ID.in_sub(totp))
         .with(UserRoleRow::USER_ID.in_sub(passkey));
-    active_admins(transaction).filter(enrolled).exists().await
+    active_admins(transaction)
+        .filter(UserRoleRow::CONDITIONS.is_null())
+        .filter(enrolled)
+        .exists()
+        .await
 }
 
 /// Lỗi khi bật `requires_mfa` của role `admin` lúc chưa quản trị viên nào có yếu tố thứ hai.
 pub(super) fn admins_need_second_factor() -> Error {
     Error::conflict(
         "auth.admin_needs_second_factor",
-        "No active administrator has two-step sign-in, so every administrator would lose their \
-         permissions. Turn it on for your own account first with `POST /api/v1/auth/me/mfa/totp`, \
+        "No active administrator has two-step sign-in (one whose membership has conditions does not \
+         count), so every administrator could lose their permissions. Turn it on for your own account first with `POST /api/v1/auth/me/mfa/totp`, \
          then make the `admin` role require it.",
     )
 }

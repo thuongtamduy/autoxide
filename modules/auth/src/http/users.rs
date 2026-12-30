@@ -428,7 +428,7 @@ pub(crate) async fn staff(
     id: Uuid,
 ) -> Result<User, Error> {
     principal.require(&USERS_READ)?;
-    state.roles.require_visible(tenant, principal, id).await?;
+    state.roles.require_visible(tenant, principal, &USERS_READ, id).await?;
     state
         .users
         .get(tenant, id)

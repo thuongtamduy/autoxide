@@ -328,7 +328,7 @@ pub(crate) async fn user_phone(
     id: Uuid,
 ) -> Result<PhoneStatus, Error> {
     principal.require(&USERS_READ)?;
-    state.roles.require_visible(tenant, principal, id).await?;
+    state.roles.require_visible(tenant, principal, &USERS_READ, id).await?;
     let personal = principal.user_id() == id || crate::http::users::sees_personal(principal)?;
     // Như `GET /users/{id}`: chỉ nhân sự; tài khoản người dùng cuối thuộc quyền `auth.end_users.*`.
     state

@@ -7,7 +7,6 @@ use autoxide_kernel::access::Permission;
 use autoxide_kernel::db::{Col, Record};
 
 use super::*;
-use crate::permissions::USERS_READ;
 
 /// `permission`, cho việc trên thứ của cả khách: key gắn đơn vị thì `org_out_of_scope`. Người khác như
 /// [`Principal::require`] — KHÔNG đòi giữ ở nút gốc như [`Principal::require_at_root`].
@@ -41,19 +40,20 @@ pub(crate) fn visible_accounts<R: Record, H: Handle<Access = InTenant>>(
 impl RoleService {
     /// `Ok` khi `caller` được ĐỌC tài khoản `target` (của khách này): luôn được, trừ key gắn đơn vị khi tài khoản không
     /// chỉ thuộc nhánh của key (`org_out_of_scope`, như mọi dữ liệu ngoài phạm vi). Đọc bản vừa commit: người vừa rời nhánh
-    /// không còn thấy được.
+    /// không còn thấy được. `permission`: permission của lần đọc, `caller` đã có; lời từ chối nêu đúng nó.
     pub(crate) async fn require_visible(
         &self,
         tenant: &TenantContext,
         caller: &Principal,
+        permission: &Permission,
         target: Uuid,
     ) -> Result<(), Error> {
         let Some(branch) = caller.fence() else { return Ok(()) };
         if belongs_to_branch(&tenant.db().read_latest(), tenant, target, branch).await? {
             return Ok(());
         }
-        // Có rào thì luôn là lỗi, nêu permission đọc tài khoản: `require_at_root` dựng đúng lời từ chối (kể cả khi là lệnh đã duyệt của agent).
-        caller.require_at_root(&USERS_READ)
+        // Có rào thì luôn là lỗi: `require_at_root` dựng đúng lời từ chối.
+        caller.require_at_root(permission)
     }
 
     /// [`require_own_branch`] trên bản vừa commit, cho bước kiểm trước transaction ghi.
@@ -82,11 +82,9 @@ pub(super) async fn require_own_branch<
     if belongs_to_branch(connection, tenant, target, branch).await? {
         return Ok(());
     }
-    let refused = target_has_more_permissions();
-    // Lệnh agent đã được duyệt: rào là của key agent, người duyệt không có rào đó.
-    let Some(alone) = actor.alone() else { return Err(refused) };
-    let own = if alone.fence().is_none() { Ok(()) } else { Err(target_has_more_permissions()) };
-    Err(who_lacks(refused, own))
+    // Lệnh agent đã được duyệt cũng vậy: rào là của key agent (người duyệt ở trong phiên, không có rào), nên không nói là vì
+    // người duyệt.
+    Err(target_has_more_permissions())
 }
 
 /// Tài khoản `user` chỉ thuộc nhánh `branch`: có membership, và MỌI membership (kể cả role không có permission, chỉ cấm, đủ

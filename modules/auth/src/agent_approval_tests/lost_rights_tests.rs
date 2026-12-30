@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::*;
 use crate::role::RoleInput;
 
-const RUN: Permission = Permission::new("probe.run", "Run the probe.");
+const RUN: Permission = Permission::new("probe.run", "Write notes.");
 const STRONG: &str = "auth.users.manage";
 
 type Seen = Arc<Mutex<Option<Principal>>>;

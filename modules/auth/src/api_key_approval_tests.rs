@@ -169,3 +169,57 @@ async fn phien_nguoi_duyet_vua_ket_thuc_thi_khong_duyet() {
     .await
     .unwrap();
 }
+
+/// Kiểm dưới khoá lúc ghi, gọi thẳng service bằng `Principal` xác thực TRƯỚC khi phiên hết hay tài khoản bị khoá (qua HTTP thì
+/// bước xác thực chặn trước). Nhân sự nền tảng vào khách khác mang phiên ở khách nhà: không xét phiên ở đây, vẫn duyệt được.
+#[tokio::test]
+async fn duyet_xet_lai_nguoi_duyet_duoi_khoa() {
+    use autoxide_kernel::access::Principal;
+    use autoxide_kernel::db::Queries as _;
+    use autoxide_kernel::tenancy::TenantId;
+
+    use crate::api_key::entity::KeyRow;
+    use crate::session::LoginOutcome;
+    use crate::user::entity::UserRow;
+    TestDatabase::run(async |test| {
+        let Setup { services, tenant, boss, key, .. } = setup(test).await;
+        let id: uuid::Uuid = key["id"].as_str().unwrap().parse().unwrap();
+        let read = tenant.db().read_latest();
+        let user =
+            read.find::<UserRow>().filter(UserRow::ID.eq(boss)).one().await.unwrap().unwrap();
+        let session = async || {
+            let hash = user.password_hash.clone();
+            let outcome = services.sessions.login_with_link(&tenant, boss, hash, None).await;
+            let LoginOutcome::Tokens(tokens) = outcome.unwrap() else { panic!("no second factor") };
+            tokens.session_id
+        };
+        let signed_in = |session| {
+            Principal::with_all_permissions(boss).in_tenant(tenant.id()).with_session(session)
+        };
+        let approve = async |who: &Principal| services.api_keys.approve(&tenant, who, id).await;
+
+        let ended = session().await;
+        services.sessions.revoke_session(&tenant, boss, ended).await.unwrap();
+        let refused = approve(&signed_in(ended)).await.unwrap_err();
+        assert_eq!(refused.code(), "auth.session_ended", "phiên đã đăng xuất");
+        let live = signed_in(session().await);
+        crate::user::entity_for_tests::disable(&tenant, boss).await;
+        let refused = approve(&live).await.unwrap_err();
+        assert_eq!(refused.code(), "auth.session_ended", "tài khoản bị khoá, phiên chưa thu hồi");
+
+        let staff = uuid::Uuid::now_v7();
+        let home = TenantId::from_uuid(uuid::Uuid::now_v7());
+        let operator = Principal::with_all_permissions(staff)
+            .in_tenant(home)
+            .with_session(uuid::Uuid::now_v7())
+            .operating(tenant.id());
+        approve(&operator).await.unwrap();
+        let row = read.find::<KeyRow>().filter(KeyRow::ID.eq(id)).one().await.unwrap().unwrap();
+        assert_eq!((row.status.as_str(), row.approved_by), ("active", Some(staff)));
+        assert!(row.approved_at.is_some());
+        let again = approve(&operator).await.unwrap_err();
+        assert_eq!(again.code(), "auth.api_key_not_pending");
+    })
+    .await
+    .unwrap();
+}
