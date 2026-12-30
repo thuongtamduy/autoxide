@@ -202,7 +202,8 @@ pub(crate) struct SendEmailRequest {
 /// files you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are
 /// built from the template when the request is accepted: later template changes do not change this email,
 /// even when it is retried. Files are read again when sent, with your rights at that time: a file you can
-/// no longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the
+/// no longer view, or one not yet cleared by the virus scan, fails the message. An attached image is sent without its
+/// metadata, which may tell where it was taken; any other file as uploaded. Copies go only with the
 /// recipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is
 /// unique within the kind, shared with `POST /messages`: the same kind and key used there or here returns the
 /// earlier result and sends nothing new; the same key with another kind is a new notification. A kind that
@@ -218,7 +219,7 @@ pub(crate) struct SendEmailRequest {
         (status = 200, description = "What was queued and what was skipped.", body = Data<Outcome>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.send`, or `notifications.send_external` for a raw `email` recipient, `cc` or `bcc`; code `permission_denied`.", body = Problem),
-        (status = 422, description = "Invalid values, every problem at once in `errors`: an unknown kind, one without `email` or sent by the server itself (`kind`), a recipient other than one `user_id` / `email` or an unknown user (`recipient…`), `dedupe_key` (`reserved` when it starts with `~`), `link`, `params`, a malformed address (`cc[i]`, `bcc[i]`), copies for a kind that needs the recipient's consent (`cc`, `bcc`, code `consent_required`), a file that does not exist or you may not view (`attachments[i]`, code `not_found`), too many recipients or files, or files too large together (`too_many`, `too_large`).", body = Problem),
+        (status = 422, description = "Invalid values, every problem at once in `errors`: an unknown kind, one without `email` or sent by the server itself (`kind`), a recipient other than one `user_id` / `email` or an unknown user (`recipient…`), `dedupe_key` (`reserved` when it starts with `~`), `link`, `params`, a malformed address (`cc[i]`, `bcc[i]`), copies for a kind that needs the recipient's consent (`cc`, `bcc`, code `consent_required`), a file that does not exist or you may not view (`attachments[i]`, code `not_found`), an image its metadata cannot be removed from, such as camera raw or Photoshop (`attachments[i]`, code `mail.attachment_location_not_removable`), too many recipients or files, or files too large together (`too_many`, `too_large`).", body = Problem),
         (status = 503, description = "Attachments given but the `files` module is not running; code `notifications.attachments_unavailable`.", body = Problem),
     )
 )]

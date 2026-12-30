@@ -21,6 +21,7 @@ mod import_recheck;
 pub(crate) mod invitation_limit;
 pub(crate) mod limits;
 pub(crate) mod mail_attachments;
+mod mail_photos;
 mod mcp_mark;
 pub(crate) mod mcp_trial;
 pub(crate) mod migration_schema;

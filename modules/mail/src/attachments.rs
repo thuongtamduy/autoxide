@@ -9,6 +9,9 @@
 //!   quyền được nới sau đó không tới thư. Tài khoản xoá / khoá: thư thất bại `actor_revoked`; key / OAuth đã thu hồi: `credential_revoked`.
 //! - Đóng khi không chắc: không có bộ xác thực (module tài khoản), bản chụp của khách khác hay người đi vào từ khách khác
 //!   → lúc xếp hàng coi như không xem được; lúc gửi thì `actor_revoked`.
+//! - Thư đi ra ngoài nên ảnh đi kèm là bản đã bỏ metadata, trong đó có nơi chụp (`Files::open_cleaned`). Ảnh không bỏ được
+//!   thì không bao giờ gửi bản gốc thay: từ chối lúc người gửi yêu cầu, thư đã nhận rồi thì thất bại, cùng mã
+//!   [`LOCATION_NOT_REMOVABLE`].
 //! - Đọc nội dung file NGOÀI transaction ghi (luật: transaction ghi không làm IO dài).
 //! - Tên file đặt trong header đã làm sạch (không ký tự điều khiển, không xuống dòng, không dấu nháy); Content-Type
 //!   không đọc được thì `application/octet-stream`.
@@ -28,6 +31,11 @@ use crate::config::Limits;
 
 /// Mã lỗi khi đính kèm không đọc được lúc gửi (ghi vào `failure` của nhật ký thư).
 pub(crate) const UNAVAILABLE: &str = "mail.attachment_unavailable";
+
+/// Ảnh không bỏ được metadata nên không gửi: mã của lỗi, của ô `attachments[i]` trong lỗi đó, và `failure` của thư đã nhận.
+pub(crate) const LOCATION_NOT_REMOVABLE: &str = "mail.attachment_location_not_removable";
+/// Mã cùng việc của module `files`.
+const FILES_NOT_REMOVABLE: &str = "files.location_not_removable";
 
 /// Một file đã đọc, sẵn để đặt vào thư.
 pub(crate) struct Loaded {
@@ -56,6 +64,34 @@ pub(crate) fn not_found(id: Uuid) -> Error {
     .with_param("id", id.to_string())
 }
 
+/// Lỗi của thư có ảnh không bỏ được metadata; `fields`: mỗi ảnh một mục ([`not_removable`]).
+fn refused(fields: Vec<FieldError>) -> Error {
+    let error = Error::new(
+        ErrorKind::Validation,
+        // Viết thẳng, không qua hằng [`LOCATION_NOT_REMOVABLE`]: danh mục mã lỗi được đọc từ chỗ tạo lỗi.
+        "mail.attachment_location_not_removable",
+        "An attached image may record where it was taken, and that cannot be removed from it, so the mail is not \
+         sent. `errors` names each such file.",
+    );
+    fields.into_iter().fold(error, Error::with_field)
+}
+
+/// Ô `attachments[index]` nêu ảnh `id`; `error`: lỗi [`FILES_NOT_REMOVABLE`] của `files`, có loại và lý do.
+fn not_removable(index: usize, id: Uuid, error: &Error) -> FieldError {
+    let param = |name: &str| {
+        error.params().find(|(known, _)| *known == name).map(|(_, value)| value.to_owned())
+    };
+    FieldError::new(
+        format!("attachments[{index}]"),
+        LOCATION_NOT_REMOVABLE,
+        "image `{id}` ({type}) may record where it was taken, and that cannot be removed from this file ({reason}): save \
+         it as JPEG, PNG, WebP or AVIF, upload that and attach it instead",
+    )
+    .with_param("id", id)
+    .with_param("type", param("type").unwrap_or_default())
+    .with_param("reason", param("reason").unwrap_or_default())
+}
+
 fn unavailable() -> Error {
     Error::unavailable(
         "mail.attachments_unavailable",
@@ -79,13 +115,16 @@ impl Attachments {
         snapshot.recheck(tenant, &self.recheck, Rights::Acting, &[]).await
     }
 
-    /// Lúc xếp hàng: mọi file tồn tại và người gửi xem được, tổng dung lượng trong giới hạn. Trả lỗi đầu tiên gặp
-    /// (không xem được → `mail.attachment_not_found`), hay mọi lỗi giới hạn một lần.
+    /// Lúc xếp hàng: mọi file tồn tại và người gửi xem được, tổng dung lượng gửi đi trong giới hạn. Trả lỗi đầu tiên gặp
+    /// (không xem được → `mail.attachment_not_found`), hay một lỗi nêu mọi ảnh không bỏ được metadata
+    /// ([`LOCATION_NOT_REMOVABLE`]) và giới hạn bị vượt. `named`: danh sách như bên gọi viết (`ids` là bản đã bỏ trùng), để
+    /// lỗi trỏ đúng ô của họ.
     pub(crate) async fn check(
         &self,
         tenant: &TenantContext,
         snapshot: &PrincipalSnapshot,
         ids: &[Uuid],
+        named: &[Uuid],
     ) -> Result<(), Error> {
         let files = self.files.get()?.ok_or_else(unavailable)?;
         // Lúc xếp hàng: người gửi không kiểm lại được thì như không xem được file (không lộ file có tồn tại không).
@@ -96,22 +135,49 @@ impl Attachments {
             }
             Err(error) => return Err(error),
         };
+        let mut problems = Vec::new();
         let mut total: u64 = 0;
         for id in ids {
-            let info = files.find(tenant, &caller, *id).await.map_err(|error| hide(error, *id))?;
+            match files.cleaned_size(tenant, &caller, *id).await {
+                Ok(size) => total = total.saturating_add(size),
+                Err(error) if error.code() == FILES_NOT_REMOVABLE => {
+                    let index = named.iter().position(|one| one == id).unwrap_or_default();
+                    problems.push(not_removable(index, *id, &error));
+                }
+                Err(error) => return Err(hide(error, *id)),
+            }
+        }
+        if total > self.limits.attachment_bytes
+            && !self.fits_as_uploaded(files.as_ref(), tenant, &caller, ids).await?
+        {
+            if problems.is_empty() {
+                return Err(too_large(self.limits.attachment_bytes));
+            }
+            problems.push(too_large_field(self.limits.attachment_bytes));
+        }
+        if problems.is_empty() { Ok(()) } else { Err(refused(problems)) }
+    }
+
+    /// Các file đúng như lúc tải lên có vừa giới hạn không. Bỏ metadata đôi khi làm ảnh dài thêm vài byte (viết lại phần đầu,
+    /// thêm dấu kết thúc bị thiếu): thư vừa giới hạn theo cỡ người gửi thấy thì vẫn đi.
+    async fn fits_as_uploaded(
+        &self,
+        files: &dyn Files,
+        tenant: &TenantContext,
+        caller: &Principal,
+        ids: &[Uuid],
+    ) -> Result<bool, Error> {
+        let mut total: u64 = 0;
+        for id in ids {
+            let info = files.find(tenant, caller, *id).await.map_err(|error| hide(error, *id))?;
             total = total.saturating_add(info.size);
         }
-        if total > self.limits.attachment_bytes {
-            return Err(Error::validation(vec![
-                FieldError::new("attachments", "too_large", "must be at most {max} bytes together")
-                    .with_param("max", self.limits.attachment_bytes),
-            ]));
-        }
-        Ok(())
+        Ok(total <= self.limits.attachment_bytes)
     }
 
     /// Lúc gửi: đọc mọi file bằng quyền hiện tại của người gửi. File đã xoá, không còn xem được, người gửi không còn,
-    /// file nhiễm virus hay vượt giới hạn: lỗi vĩnh viễn. File chưa quét xong hay kho lưu lỗi: lỗi tạm thời.
+    /// file nhiễm virus, ảnh không bỏ được metadata hay vượt giới hạn: lỗi vĩnh viễn. File chưa quét xong hay kho lưu lỗi:
+    /// lỗi tạm thời.
     pub(crate) async fn load(
         &self,
         tenant: &TenantContext,
@@ -139,16 +205,31 @@ impl Attachments {
         }
         let mut loaded = Vec::with_capacity(ids.len());
         let mut total: u64 = 0;
-        for id in ids {
-            let opened =
-                files.open(tenant, &caller, *id).await.map_err(|error| classify(error, *id))?;
-            let info = opened.info.clone();
-            let bytes =
-                read_capped(opened.content, self.limits.attachment_bytes.saturating_sub(total))
+        let mut oversized = false;
+        for (index, id) in ids.iter().enumerate() {
+            let opened = files
+                .open_cleaned(tenant, &caller, *id)
+                .await
+                .map_err(|error| classify(error, index, *id))?;
+            let info = opened.info;
+            total = total.saturating_add(info.size);
+            if total > self.limits.attachment_bytes && !oversized {
+                // Lỗi ở đây (kể cả bản sao đọc trễ chưa thấy file vừa tải lên) là lỗi tạm: quyền đã kiểm ở trên.
+                oversized = self
+                    .fits_as_uploaded(files.as_ref(), tenant, &caller, ids)
                     .await
-                    .map_err(LoadError::Temporary)?
-                    .ok_or_else(|| LoadError::Permanent(too_large(self.limits.attachment_bytes)))?;
-            total = total.saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
+                    .map_err(LoadError::Temporary)?;
+                if !oversized {
+                    return Err(LoadError::Permanent(too_large(self.limits.attachment_bytes)));
+                }
+            }
+            let bytes = read_capped(opened.content, info.size)
+                .await
+                .map_err(LoadError::Temporary)?
+                .ok_or_else(|| {
+                    let changed = "the content of an attached file is longer than recorded";
+                    LoadError::Permanent(Error::internal(changed))
+                })?;
             loaded.push(Loaded { name: file_name(&info), content_type: info.content_type, bytes });
         }
         Ok(loaded)
@@ -161,10 +242,12 @@ pub(crate) fn revoked(error: &Error) -> bool {
 }
 
 fn too_large(max: u64) -> Error {
-    Error::validation(vec![
-        FieldError::new("attachments", "too_large", "must be at most {max} bytes together")
-            .with_param("max", max),
-    ])
+    Error::validation(vec![too_large_field(max)])
+}
+
+fn too_large_field(max: u64) -> FieldError {
+    FieldError::new("attachments", "too_large", "must be at most {max} bytes together")
+        .with_param("max", max)
 }
 
 /// Lỗi "không có / không xem được / không có quyền" của `files` thành MỘT lỗi của mail: không lộ file có tồn tại không,
@@ -180,13 +263,16 @@ fn denied(error: &Error) -> bool {
     )
 }
 
-/// File không còn, không xem được, nhiễm virus hay quét hỏng: gửi lại vô ích. Còn lại (chưa quét xong, kho lưu lỗi):
-/// thử lại sau.
-fn classify(error: Error, id: Uuid) -> LoadError {
+/// File thứ `index` không còn, không xem được, nhiễm virus, quét hỏng hay không bỏ được metadata: gửi lại vô ích. Còn lại
+/// (chưa quét xong, kho lưu lỗi): thử lại sau.
+fn classify(error: Error, index: usize, id: Uuid) -> LoadError {
     if denied(&error) {
         return LoadError::Permanent(not_found(id));
     }
     match error.code() {
+        FILES_NOT_REMOVABLE => {
+            LoadError::Permanent(refused(vec![not_removable(index, id, &error)]))
+        }
         "files.infected" | "files.scan_failed" => LoadError::Permanent(error),
         _ => LoadError::Temporary(error),
     }
@@ -241,9 +327,13 @@ mod unit_tests {
     fn phan_loai_loi_khi_gui() {
         let gone = Error::not_found("files.file_not_found", "x");
         assert!(
-            matches!(classify(gone, Uuid::nil()), LoadError::Permanent(error) if error.code() == "mail.attachment_not_found")
+            matches!(classify(gone, 0, Uuid::nil()), LoadError::Permanent(error) if error.code() == "mail.attachment_not_found")
+        );
+        let stuck = Error::conflict("files.location_not_removable", "x");
+        assert!(
+            matches!(classify(stuck, 0, Uuid::nil()), LoadError::Permanent(error) if error.code() == LOCATION_NOT_REMOVABLE)
         );
         let pending = Error::conflict("files.scan_pending", "x");
-        assert!(matches!(classify(pending, Uuid::nil()), LoadError::Temporary(_)));
+        assert!(matches!(classify(pending, 0, Uuid::nil()), LoadError::Temporary(_)));
     }
 }

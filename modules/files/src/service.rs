@@ -34,6 +34,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::config::{Limits, normalize_type};
+use crate::downloads::Copy;
 use crate::entity::{AttachmentRow, FileRow, NO_OWNER};
 use crate::events;
 use crate::filter::{FileFilter, NAME_SEARCH};
@@ -464,11 +465,31 @@ impl crate::api::Files for FileService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<crate::api::OpenedFile, Error> {
-        let whole = crate::range::RangeRequest::default();
-        let download = self.download(tenant, principal, id, None, &whole, |_| false).await?;
-        let download = download.ok_or_else(|| file_not_found(id))?;
-        let content = download.content.ok_or_else(|| file_not_found(id))?;
-        Ok(crate::api::OpenedFile::new(info(&download.file), content))
+        let file = self.latest(tenant, principal, id).await?;
+        self.open_copy(tenant, file, Copy::Original).await
+    }
+
+    async fn open_cleaned(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<crate::api::OpenedFile, Error> {
+        let file = self.latest(tenant, principal, id).await?;
+        self.open_copy(tenant, file, Copy::Cleaned).await
+    }
+
+    async fn cleaned_size(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<u64, Error> {
+        let file = self.latest(tenant, principal, id).await?;
+        match self.cleaned(tenant, &file).await? {
+            Some(plan) => Ok(plan.size()),
+            None => u64::try_from(file.size).map_err(Error::internal),
+        }
     }
 
     async fn public_files(

@@ -15,7 +15,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::tests::{SECRET, holds, jpeg, png, svg, tells, webp};
-use crate::api::{Attachments, EvidenceStore, RecordKey, Which};
+use crate::api::{Attachments, EvidenceStore, Files, RecordKey, Which};
 use crate::entity::FileRow;
 use crate::range::RangeRequest;
 use crate::testing::{no_limits, service_on, upload, upload_http};
@@ -280,6 +280,58 @@ async fn ban_ghi_muon_anh_khong_doc_duoc_ban_goc() {
         let manager = Principal::with_all_permissions(Uuid::now_v7());
         files.attach(&tenant, &manager, &record("inherits"), lent.id).await.unwrap();
         assert_eq!(read().await, source);
+    })
+    .await
+    .unwrap();
+}
+
+/// Module khác lấy bản đi ra ngoài (`Files::open_cleaned`): ảnh sạch, file khác nguyên từng byte, cỡ và SHA-256 của đúng bản
+/// đó; người không xem được file thì như không có; file chưa quét xong có cỡ mà không có nội dung.
+#[tokio::test]
+async fn module_khac_lay_ban_di_ra_ngoai() {
+    TestDatabase::run(async |test| {
+        let (service, database) = crate::testing::service(test, no_limits()).await;
+        let files: &dyn Files = &*service;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
+        let eve = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
+        let pdf = [b"%PDF-1.7 ", SECRET].concat();
+        let photo = upload(&service, &tenant, &ada, "a.jpg", "image/jpeg", &jpeg(6)).await;
+        let paper = upload(&service, &tenant, &ada, "a.pdf", "application/pdf", &pdf).await;
+        for (id, clean) in [(photo.id, true), (paper.id, false)] {
+            let opened = files.open_cleaned(&tenant, &ada, id).await.unwrap();
+            let content: Vec<Bytes> = opened.content.try_collect().await.unwrap();
+            let content = content.concat();
+            assert_eq!(!tells(&content), clean);
+            assert!(clean || content == pdf);
+            use sha2::Digest as _;
+            assert_eq!(opened.info.sha256, crate::uploads::hex(&sha2::Sha256::digest(&content)));
+            assert_eq!(opened.info.size, content.len() as u64);
+            assert_eq!(files.cleaned_size(&tenant, &ada, id).await.unwrap(), opened.info.size);
+            let hidden = files.open_cleaned(&tenant, &eve, id).await.err().unwrap();
+            assert_eq!(hidden.code(), "files.file_not_found");
+            let hidden = files.cleaned_size(&tenant, &eve, id).await.unwrap_err();
+            assert_eq!(hidden.code(), "files.file_not_found");
+        }
+        // Bản gốc vẫn là bản gốc.
+        let original = files.open(&tenant, &ada, photo.id).await.unwrap();
+        let original: Vec<Bytes> = original.content.try_collect().await.unwrap();
+        assert_eq!(original.concat(), jpeg(6));
+
+        let raw = upload(&service, &tenant, &ada, "a", "image/vnd.adobe.photoshop", PSD).await;
+        let opened = files.open_cleaned(&tenant, &ada, raw.id).await.err().unwrap();
+        assert_eq!(opened.code(), "files.location_not_removable");
+        let sized = files.cleaned_size(&tenant, &ada, raw.id).await.unwrap_err();
+        assert_eq!(sized.code(), "files.location_not_removable");
+
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let pending = crate::entity::SCAN_PENDING.to_owned();
+        let update = transaction.update::<FileRow>().set(FileRow::SCAN_STATUS, pending);
+        update.filter(FileRow::ID.eq(photo.id)).exec().await.unwrap();
+        transaction.commit().await.unwrap();
+        assert!(files.cleaned_size(&tenant, &ada, photo.id).await.is_ok());
+        let waiting = files.open_cleaned(&tenant, &ada, photo.id).await.err().unwrap();
+        assert_eq!(waiting.code(), "files.scan_pending");
     })
     .await
     .unwrap();

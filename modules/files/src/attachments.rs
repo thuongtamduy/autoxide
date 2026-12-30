@@ -33,7 +33,6 @@ use crate::api::{FileInfo, OpenedFile, RecordKey, Which};
 use crate::downloads::Copy;
 use crate::entity::{AttachmentRow, FileRow, NO_OWNER};
 use crate::events;
-use crate::range::RangeRequest;
 use crate::service::{FileService, details, file_not_found, info};
 use crate::takedown::{
     Cause, Writing, after_loss, hidden_snapshot, hold_from, links_of, set_withheld, settle,
@@ -181,17 +180,7 @@ impl FileService {
         let file = file
             .filter(|file| link.is_some_and(|link| link.reads(file)))
             .ok_or_else(|| file_not_found(file_id))?;
-        let whole = RangeRequest::default();
-        let download = self.serve(tenant, file, None, copy, &whole, |_| false).await?;
-        let download = download.ok_or_else(|| file_not_found(file_id))?;
-        let content = download.content.ok_or_else(|| file_not_found(file_id))?;
-        let mut opened = info(&download.file);
-        // Cỡ và SHA-256 nói về đúng nội dung trả ra.
-        if let Some(plan) = &download.served.cleaned {
-            opened.size = plan.size();
-            opened.sha256 = self.cleaned_sha256(tenant, &download.file, plan).await?;
-        }
-        Ok(OpenedFile::new(opened, content))
+        self.open_copy(tenant, file, copy).await
     }
 }
 

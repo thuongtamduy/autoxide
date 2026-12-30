@@ -4010,7 +4010,8 @@ class MailMessageResponse(TypedDict):
     created_at: str
 
     #: Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-    #: the sender may no longer view it); `null` otherwise.
+    #: the sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where
+    #: it was taken, and that cannot be removed from it); `null` otherwise.
     failure: NotRequired[str | None]
 
     #: Id of the mail (also the id of the job that sends it).

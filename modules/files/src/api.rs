@@ -105,6 +105,31 @@ pub trait Files: Send + Sync {
         id: Uuid,
     ) -> Result<OpenedFile, Error>;
 
+    /// Like [`open`](Self::open), for content that leaves the system (an e-mail attachment, a file handed to a partner): an
+    /// image comes **without its metadata**, which may tell where it was taken, as from a public address; its pixels,
+    /// rotation and colour profile stay. Any other file comes as uploaded. `size` and `sha256` of the answer are those of
+    /// the content given.
+    ///
+    /// `files.location_not_removable`: an image its metadata cannot be removed from (camera raw, Photoshop, damaged); it
+    /// stays so, trying again is no use. Never give the original of [`open`](Self::open) instead.
+    async fn open_cleaned(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<OpenedFile, Error>;
+
+    /// Size in bytes of what [`open_cleaned`](Self::open_cleaned) gives, to tell before it is needed whether a file can go
+    /// out: the same rule of who may view it and the same `files.location_not_removable`. It does not look at the virus
+    /// scan, so a file still being scanned has an answer. The first call for an image reads through it: do not call it
+    /// while holding a write transaction.
+    async fn cleaned_size(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<u64, Error>;
+
     /// Those of the files `ids` that tenant `tenant` serves publicly now, with their public addresses: made public with
     /// `PUT /api/v1/files/{id}/public`, not in the trash, not hidden with a record, cleared by the virus scan. Any other
     /// id (missing, of another tenant, not public, …) is simply absent from the answer, with no reason given.

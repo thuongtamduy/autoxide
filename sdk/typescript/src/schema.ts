@@ -2525,7 +2525,8 @@ export type Data_MailMessageResponse = {
     created_at: string;
     /**
      * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-     * the sender may no longer view it); `null` otherwise.
+     * the sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where
+     * it was taken, and that cannot be removed from it); `null` otherwise.
      */
     failure?: string | null;
     /** Id of the mail (also the id of the job that sends it). */
@@ -5544,7 +5545,8 @@ export type MailMessageResponse = {
   created_at: string;
   /**
    * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-   * the sender may no longer view it); `null` otherwise.
+   * the sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where
+   * it was taken, and that cannot be removed from it); `null` otherwise.
    */
   failure?: string | null;
   /** Id of the mail (also the id of the job that sends it). */
@@ -7960,7 +7962,8 @@ export type Page_MailMessageResponse = {
     created_at: string;
     /**
      * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-     * the sender may no longer view it); `null` otherwise.
+     * the sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where
+     * it was taken, and that cannot be removed from it); `null` otherwise.
      */
     failure?: string | null;
     /** Id of the mail (also the id of the job that sends it). */
