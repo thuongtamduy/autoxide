@@ -353,8 +353,9 @@ impl Migrator {
             {
                 return Err(MigrationError::new(format!(
                     "module `{module}`: migration `{checked}` first checks what the release just before it left, and this \
-                     database is older than that release (`{next}` is not applied either). Nothing was changed: upgrade to \
-                     that release first, then to this one",
+                     database is older than that release, or was taken back further than it with `migrate down` (`{next}` is \
+                     not applied either). Nothing was changed: upgrade to that release first (its own program applies \
+                     `{next}`), then to this one, or restore a backup",
                     module = set.module,
                     checked = checked.name(),
                     next = next.name(),

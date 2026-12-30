@@ -221,6 +221,9 @@ async fn chay_lai_sau_khi_hong() {
         };
         let first = trap_upgrade(test, &dir, &with_backup(backup.clone()), "single").await;
         assert_eq!(first.outcome, Outcome::Failed, "{first:?}");
+        let message = first.message.clone().unwrap_or_default();
+        assert!(message.contains("deliberate failure"), "{message}");
+        assert!(message.contains("`--no-backup` skips that"), "{message}");
         let expected = std::path::absolute(&backup).unwrap().display().to_string();
         assert_eq!(first.backup.as_deref(), Some(expected.as_str()));
         assert!(

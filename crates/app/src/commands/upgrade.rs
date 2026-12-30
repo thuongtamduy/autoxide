@@ -161,6 +161,12 @@ pub(crate) async fn execute_with(
     let reload = || reload().map(super::command_pools);
     let releases = MigrationReleases::embedded()?;
     let migrator = settings.modules.migrator().map_err(|error| error.to_string())?;
+    // Chưa có file SQLite: lập kế hoạch mà không mở — mở là tạo file database, file khoá và thư mục.
+    if arguments.dry_run
+        && let Some(file) = settings.config.database.url.sqlite_path().filter(|file| !file.exists())
+    {
+        return Ok(plan_new_file(&migrator, &file));
+    }
     let mut lock = MigrationLock::acquire(&settings.config.database, LOCK_WAIT)
         .await
         .map_err(|error| error.to_string())?;
@@ -193,6 +199,25 @@ pub(crate) async fn execute_with(
         };
     }
     Ok(report)
+}
+
+/// `--dry-run` khi file SQLite `file` chưa có: cài mới, mọi migration của module đang bật (module tắt chỉ migrate ở nơi đã cài).
+fn plan_new_file(migrator: &Migrator, file: &std::path::Path) -> Report {
+    let dormant = migrator.where_installed_modules();
+    let turned_on =
+        |name: &String| name.split_once('/').is_none_or(|(module, _)| !dormant.contains(&module));
+    let mut report = Report::new(Outcome::Planned, None);
+    report.pending = migrator.names().iter().filter(|name| turned_on(name)).count();
+    report.message = Some(format!(
+        "there is no database file `{}` yet, so this is a new install; if you expected a database there, \
+         DATABASE_URL names the wrong file or a volume is not mounted",
+        file.file_name().unwrap_or(file.as_os_str()).display()
+    ));
+    if let Some(warning) = backups::fresh_install_warning(std::path::Path::new(backups::DIRECTORY))
+    {
+        add_message(&mut report, warning);
+    }
+    report
 }
 
 struct Context<'a> {
@@ -346,6 +371,16 @@ async fn locked(
             // Mỗi migration chạy trong transaction riêng: các migration trước cái hỏng đã áp dụng, nên vẫn cần đường lui.
             report.outcome = Outcome::Failed;
             add_message(&mut report, clean(&error.to_string()));
+            // Lần chạy lại không tự dùng lại bản này: không biết từ đó có ai ghi vào database không (hỏng ở migration đầu
+            // tiên thì máy chủ bản cũ vẫn chạy được). Người vận hành biết, nên chỉ cách bỏ bản thừa.
+            if report.backup.is_some() {
+                add_message(
+                    &mut report,
+                    "Running again takes another backup, of the database as it is now; when nothing wrote to it since \
+                     this backup, `--no-backup` skips that. Keep this one until the upgrade is done"
+                        .to_owned(),
+                );
+            }
             report.rollback = rollback_plan(&report);
             return Ok(report);
         }

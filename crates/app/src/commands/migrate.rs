@@ -113,11 +113,20 @@ async fn execute(
         Action::Down { module, steps } => {
             let reverted =
                 migrator.down(database, module, *steps).await.map_err(|error| error.to_string())?;
-            Ok(render_changes(
+            let mut output = render_changes(
                 &reverted,
                 "Reverted",
                 &format!("Nothing to revert: module `{module}` has no applied migrations."),
-            ))
+            );
+            // Gỡ quá bản phát hành ngay trước thì `up` của chương trình này không áp lại được: nói ngay, không đợi lần `up`.
+            if !reverted.is_empty()
+                && let Err(error) = migrator.check(database).await
+            {
+                output.push_str(&format!(
+                    "Warning: `migrate up` of this program would refuse this database: {error}\n"
+                ));
+            }
+            Ok(output)
         }
         Action::Manifest => Ok(migrator.names().join("\n") + "\n"),
     }
@@ -185,6 +194,8 @@ mod tests {
     use super::*;
     use autoxide_kernel::unstable::config::ConfigSource;
 
+    use autoxide_kernel::db::MigrationDb;
+    use autoxide_kernel::error::Error;
     use autoxide_kernel::migration::ModuleMigrations;
     use autoxide_kernel::migration::prelude::*;
     use autoxide_testkit::TestDatabase;
@@ -322,6 +333,63 @@ mod tests {
             let error = execute(&action, &migrator(), &db).await.unwrap_err();
 
             assert_eq!(error, "migration: unknown module `nope`; modules with migrations (turned-off modules included): notes, tags");
+        })
+        .await
+        .unwrap();
+    }
+
+    struct Checked;
+
+    impl Migration for Checked {
+        fn name(&self) -> &'static str {
+            "m0003_checked"
+        }
+
+        fn refuse(&self) -> Option<Box<dyn DataStep>> {
+            Some(Box::new(Passes))
+        }
+
+        fn up(&self, _: &mut Plan) {}
+
+        fn down(&self, _: &mut Plan) {}
+    }
+
+    struct Passes;
+
+    #[autoxide_kernel::async_trait]
+    impl DataStep for Passes {
+        async fn run(&self, _: &MigrationDb<'_>) -> Result<(), Error> {
+            Ok(())
+        }
+    }
+
+    /// Gỡ quá bản phát hành ngay trước (migration có phần kiểm chưa áp, migration trước nó cũng chưa): `down` báo ngay rằng `up`
+    /// sẽ từ chối, và lời từ chối của `up` nêu cả trường hợp vừa gỡ bằng `migrate down`, không chỉ "database cũ".
+    #[tokio::test]
+    async fn go_qua_ban_truoc_thi_bao_truoc_va_noi_ro_cach_di_tiep() {
+        TestDatabase::run(async |database| {
+            let db = connect(database).await;
+            let mut checked = notes();
+            checked.push(Box::new(Checked));
+            let migrator = Migrator::new(vec![
+                ModuleMigrations::new("notes", checked),
+                ModuleMigrations::new("tags", tags()),
+            ])
+            .unwrap();
+            let down = |steps| Action::Down { module: "notes".to_owned(), steps };
+            execute(&Action::Up, &migrator, &db).await.unwrap();
+
+            let within = execute(&down(1), &migrator, &db).await.unwrap();
+            assert!(!within.contains("Warning"), "{within}");
+            execute(&Action::Up, &migrator, &db).await.unwrap();
+
+            let beyond = execute(&down(2), &migrator, &db).await.unwrap();
+            assert!(beyond.starts_with("Reverted 2 migrations:"), "{beyond}");
+            assert!(beyond.contains("Warning: `migrate up` of this program"), "{beyond}");
+            let refused = execute(&Action::Up, &migrator, &db).await.unwrap_err();
+            for part in ["`migrate down`", "`m0002_create_draft`", "Nothing was changed"] {
+                assert!(refused.contains(part), "{refused}");
+            }
         })
         .await
         .unwrap();
