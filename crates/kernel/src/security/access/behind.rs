@@ -44,15 +44,15 @@ impl Principal {
         self
     }
 
-    /// Marks an agent's command a person approved (the approval layer, after the approver re-confirmed): nothing asks the
-    /// agent's credential to re-confirm, neither [`require_fresh`](Self::require_fresh) nor a sensitive permission. Which
-    /// permissions the tenant marked as sensitive stays known.
+    /// Marks a command a person approved (the approval layer, after the approver re-confirmed): nothing asks the API key or
+    /// OAuth client that sent it to re-confirm, neither [`require_fresh`](Self::require_fresh) nor a sensitive permission. A
+    /// person's own session still answers for itself. Which permissions the tenant marked as sensitive stays known.
     //
     // Client OAuth mang chính sách xác nhận lại của khách mà không bao giờ xác nhận được: còn hỏi thì lệnh đã duyệt vẫn bị từ
     // chối, xin lại bao nhiêu lần cũng vậy.
     #[must_use]
     pub(crate) fn approved_by_person(self, approval: CommandApproval) -> Self {
-        let mut approved = self.never_asked_to_confirm();
+        let mut approved = self.asking_approval();
         approved.approved = Some(Arc::new(Approved { approval, people: None }));
         approved
     }
@@ -67,6 +67,8 @@ impl Principal {
         agent: Principal,
         approver: Principal,
     ) -> Self {
+        // Người duyệt đã xác nhận lúc duyệt; phiên đó có thể đã cũ hay đã hết, không hỏi họ lần nữa.
+        let approver = approver.never_asked_to_confirm();
         let [now, agent, approver] =
             [now, agent, approver].map(|who| who.approved_by_person(approval.clone()));
         let mut both = self.approved_by_person(approval.clone());

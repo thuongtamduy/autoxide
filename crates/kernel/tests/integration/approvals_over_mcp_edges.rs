@@ -112,6 +112,18 @@ impl Module for Probe {
             self.records("either").requires(PROBE_A).or_requires(PROBE_B),
             self.records("scoped").requires(PROBE_ACT),
             self.records("drop").requires(PROBE_DROP).destructive(),
+            // Khai quyền thường, thân tool mới đòi việc nhạy cảm.
+            Tool::new(
+                "inside",
+                "Inside.",
+                |_: TenantContext, who: Principal, _: NoInput| async move {
+                    who.require(&PROBE_DROP)?;
+                    who.require_fresh(&PROBE_A)?;
+                    Ok::<_, Error>(true)
+                },
+            )
+            .requires(PROBE_A)
+            .requires_approval_over_mcp(),
             Tool::new("count", "Count.", move |_: TenantContext, who: Principal, input: Amount| {
                 let ran = ran.clone();
                 async move {
@@ -230,6 +242,17 @@ async fn quyen_nhay_cam_do_nguoi_duyet_xac_nhan_lai() {
         session(0);
         assert_eq!(call(&app, "ada", "probe.drop", json!({})).await.unwrap(), true);
         assert_eq!(ran.lock().unwrap().len(), 2);
+        // Việc nhạy cảm mà chỉ thân tool đòi: phiên cũ cũng bị đòi ở đó, dù người duyệt không bị khách của họ đòi gì.
+        let both = &["probe.a", "probe.drop"];
+        app.users().set("boss", person(1, both));
+        for (minutes, runs) in [(60, false), (0, true)] {
+            app.users().set("ada", person(9, both).with_step_up(confirmed(Some(minutes))));
+            let id = asked(&app, "ada", "probe.inside", json!({})).await;
+            approved(&app, "boss", &id).await;
+            let answer = call(&app, "ada", "probe.inside", json!({})).await;
+            let code = answer.as_ref().err().map(|body| body["code"].clone());
+            assert_eq!(code, (!runs).then(|| json!("step_up_required")), "{answer:?}");
+        }
         // Thiếu hẳn quyền thì vẫn như không có tool.
         app.users().set("ada", person(9, &["probe.a"]).with_step_up(confirmed(Some(60))));
         let client = app.mcp("ada").await.unwrap();
