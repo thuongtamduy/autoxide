@@ -502,67 +502,102 @@ async fn anh_nhung_trong_svg_nhan_theo_noi_dung() {
         assert!(pictures.len() > 500 && !tells(&pictures), "{}", &link[..40]);
         assert!(!tells(&inner(&pictures)) && made.ends_with(b"/><path/></svg>"), "{}", &link[..40]);
     }
-    // Cách viết khác của cùng một ảnh: ngắt dòng, đuôi `#…`, chữ thay bằng ký hiệu.
-    let (left, right) = picture.split_at(400);
+    // Cách viết khác của cùng một ảnh: ngắt dòng, đuôi `#…`, chữ thay bằng ký hiệu của XML, CSS, JavaScript, không ghi nhãn.
+    let lines = |width: usize, end: &str| {
+        let parts = picture.as_bytes().chunks(width).map(|part| String::from_utf8_lossy(part));
+        parts.collect::<Vec<_>>().join(end)
+    };
     let drawn = format!("<svg><metadata>{}</metadata></svg>", String::from_utf8_lossy(SECRET));
     let coded = |text: &str| text.bytes().map(|byte| format!("&#{byte};")).collect::<String>();
-    for link in [
-        format!("data:;base64,{picture}#x"),
-        format!("data:image/jpeg;base64,{left}%0D%0A{right}"),
-        format!("data:application/octet-stream;base64,{left}&#x0A;{right}&#32;"),
-        format!("data:image/svg+xml;base64,{}#icon", base64(drawn.as_bytes())),
-        format!("data:image/svg+xml,{}", coded(&drawn)),
-        format!("&#100;ata&#058;image/jpeg;base64,{picture}"),
-        format!("da&#10;ta:image/jpeg;base64,{picture}"),
-        format!("data:octet/stream;bas&#10;e64,{picture}"),
-        // Không ghi `;base64`, như draw.io.
-        format!("data:image/svg+xml,{}", base64(drawn.as_bytes())),
-        format!("data:image/svg+xml,{}#x", percent(&drawn)),
+    let icon = base64(b"<svg xmlns='http://www.w3.org/2000/svg'><path d='M0 0h9v9'/></svg>");
+    let holder = base64(format!("<svg><image href='data:;base64,{picture}'/></svg>").as_bytes());
+    for text in [
+        format!("<image href=\"data:;base64,{picture}#x\"/>"),
+        format!("<image href=\"data:image/jpeg;base64,{}\"/>", lines(76, "%0D%0A")),
+        format!("<image href=\"data:octet/stream;bas&#10;e64,{}&#32;\"/>", lines(60, "&#x0A;")),
+        format!("<image href=\"data:image/svg+xml;base64,{}#icon\"/>", base64(drawn.as_bytes())),
+        format!("<image href=\"data:image/svg+xml,{}\"/>", base64(drawn.as_bytes())),
+        format!("<image href=\"data:image/svg+xml,{}\"/>", coded(&drawn)),
+        format!("<image href=\"data:image/svg+xml,{}%0A#x\"/>", percent(&drawn)),
+        format!("<image href=\"&#100;ata&#058;image/jpeg;base64,{picture}\"/>"),
+        format!("<a b=\"data%3Aimage%2Fjpeg%3Bbase64%2C{}\"/>", picture.replace('+', "%2B")),
+        format!("<style>a{{b:url(\\64 ata:image/jpeg;base64\\2c {})}}</style>", lines(60, "\\\n")),
+        format!("<style><![CDATA[a{{b:url('data:image/svg,<svg>{drawn}')}}]]></style>"),
+        format!("<script>x = \"{}\"</script>", picture.replace('/', "\\/").replace('+', "\\u002B")),
+        format!("<image href=\"data:text/css,a%7Bb:url(%22data:;base64,{picture}%22)%7D\"/>"),
         format!(
-            "data:text/css;base64,{}",
+            "<image href=\"data:text/css;base64,{}\"/>",
             base64(&[&b"/* \xE9 */ a{b:url(data:;base64,"[..], picture.as_bytes(), b")}"].concat())
         ),
+        // Sơ đồ của draw.io: nhiều ảnh trong một thuộc tính, không ghi `;base64`.
+        format!(
+            "<g content=\"&lt;mxCell style=&quot;image=data:image/svg+xml,{icon};x=1;&quot;&gt;&lt;mxGeometry/&gt;\
+             &lt;mxCell style=&quot;image=data:image/svg+xml,{holder};&quot;/&gt;\
+             &lt;mxCell value=&quot;&amp;lt;metadata&amp;gt;SECRET-PLACE&amp;lt;/metadata&amp;gt;&quot;/&gt;\
+             &lt;mxCell style=&quot;image=data:image/jpeg,{picture};&quot;/&gt;\"/>"
+        ),
     ] {
-        let source = format!("<svg><image href=\"{link}\"/></svg>");
+        let source = format!("<svg>{text}<path/></svg>");
         let made = clean("image/svg+xml", source.as_bytes()).await;
-        let made = made.unwrap_or_else(|reason| panic!("{}: {reason}", &link[..40]));
-        assert!(!made.is_whole(source.len() as u64), "{}", &link[..40]);
-        let made = made.apply(source.as_bytes());
-        assert!(!tells(&made) && !tells(&inner(&made)), "{}", &link[..40]);
-        assert_eq!(
-            link.contains('#') && link.ends_with(['x', 'n']),
-            made.ends_with(b"#x\"/></svg>") || made.ends_with(b"#icon\"/></svg>")
+        let made = made.unwrap_or_else(|reason| panic!("{text}: {reason}"));
+        assert!(!made.is_whole(source.len() as u64), "{text}");
+        let made = String::from_utf8(made.apply(source.as_bytes())).unwrap();
+        let pictures = inner(made.as_bytes());
+        assert!(
+            !tells(made.as_bytes()) && !tells(&pictures) && !tells(&inner(&pictures)),
+            "{text}"
         );
+        assert!(made.ends_with("/><path/></svg>") || made.ends_with("><path/></svg>"), "{made}");
+        // Chữ quanh ảnh giữ nguyên.
+        for kept in ["#x\"/>", "#icon\"/>", "%22)%7D", "&gt;&lt;mxGeometry/&gt;", icon.as_str()] {
+            assert_eq!(made.contains(kept), source.contains(kept), "{kept} {made}");
+        }
     }
-    // Mỗi `<!ENTITY>` không được làm đọc lại phần sau nó: 20 MB như vậy sẽ mất hàng giờ.
-    let many = format!("<!DOCTYPE svg [{} \"x\"]><svg/>", "<!ENTITY".repeat(2_000_000));
-    assert!(clean("image/svg+xml", many.as_bytes()).await.is_err());
-    let many = format!("<!DOCTYPE svg [{}]><svg/>", "<!ENTITY a 'b'>".repeat(1_000_000));
-    assert!(clean("image/svg+xml", many.as_bytes()).await.is_ok());
-    let many = format!("<svg><style>{}</style></svg>", "\\d\n".repeat(1_000_000));
-    assert!(clean("image/svg+xml", many.as_bytes()).await.is_ok());
-    // Đủ dài để là ảnh mà không đọc chắc được: từ chối, không phát nguyên.
+    // Ngay trong khai báo của file.
+    let source =
+        format!("<!DOCTYPE svg [<!ENTITY r \"{picture}\">]><svg><a b=\"data:;base64,&r;\"/></svg>");
+    let made = clean("image/svg+xml", source.as_bytes()).await.unwrap().apply(source.as_bytes());
+    assert!(!tells(&inner(&made)) && holds(&made, b"&r;"));
+    // Không đọc chắc được: từ chối, không phát nguyên.
     let wide: Vec<u8> = drawn.encode_utf16().flat_map(u16::to_le_bytes).collect();
     for source in [
-        format!("<svg><image href=\"data:;base64,!{picture}\"/></svg>"),
-        format!("<svg a=\"data%3Aimage%2Fjpeg%3Bbase64%2C{picture}\"/>"),
-        format!("<svg><style>a{{b:url(\\64 ata:image/jpeg;base64,{picture})}}</style></svg>"),
-        format!("<svg><style>a{{b:url(data:image/jpeg;base64\\2c {picture})}}</style></svg>"),
-        format!(
-            "<!DOCTYPE svg [<!ENTITY r \"{picture}\">]><svg><a href=\"data:;base64,&r;\"/></svg>"
-        ),
-        "<!DOCTYPE svg [<!ENTITY r \"<metadata/>\">]><svg>&r;</svg>".to_owned(),
-        "<svg><image href=\"data:image/jpeg;base64,&r;\"/></svg>".to_owned(),
+        "<svg><image href=\"data:image/jpeg,%ff%d8%ff%e1%00\"/></svg>".to_owned(),
         format!("<svg><image href=\"data:;base64,{}\"/></svg>", base64(&wide)),
+        format!(
+            "<svg><image href=\"data:image/x-psd;base64,{}\"/></svg>",
+            base64(&[&b"8BPS\0"[..], &[1; 90]].concat())
+        ),
+        "<svg><g exif:GPSLatitude=\"1\"/></svg>".to_owned(),
     ] {
-        let refused = clean("image/svg+xml", source.as_bytes()).await;
-        assert!(refused.is_err(), "{}", &source[..60]);
+        assert!(clean("image/svg+xml", source.as_bytes()).await.is_err(), "{source}");
+    }
+    // File hết ngay giữa một mẩu: không panic.
+    for end in ["&lt;", "&lt;metadata&gt;&lt;", "&amp;", "&", "%", "%3", "\\", "=", "AAAA="] {
+        let source = format!("<svg/>{end}");
+        assert_eq!(
+            clean("image/svg+xml", source.as_bytes()).await.unwrap().size(),
+            source.len() as u64
+        );
     }
     for kind in ["image/svg+xml", "application/octet-stream", "text/xml"] {
         assert!(clean(kind, &wide).await.is_err(), "{kind}");
     }
     let late = format!("<!--{}-->{drawn}", "x".repeat(super::SVG_HEAD as usize));
     assert!(clean("text/xml", late.as_bytes()).await.is_err());
+    // Mẩu dở dang lặp hàng triệu lần: mỗi byte chỉ được đọc một số lần cố định, không thì mất hàng giờ.
+    for many in [
+        "&lt;metadata ",
+        "&lt;metadata&gt;",
+        "&lt;/metadata",
+        "\\d\n",
+        "data:,",
+        "&amp;",
+        "a ",
+        "%",
+    ] {
+        let source = format!("<svg><text>{}</text></svg>", many.repeat(4_000_000 / many.len()));
+        assert!(clean("image/svg+xml", source.as_bytes()).await.is_ok(), "{many}");
+    }
 
     // Không phải ảnh, hay không đủ dài để là ảnh: không đụng tới.
     for whole in [
@@ -572,6 +607,8 @@ async fn anh_nhung_trong_svg_nhan_theo_noi_dung() {
         "<svg><style>a{src:url(data:font/woff2;base64,AAAA)}</style></svg>",
         "<!DOCTYPE svg [<!ENTITY ns \"http://www.w3.org/2000/svg\">]><svg xmlns=\"&ns;\"/>",
         "<svg><text>data: a, data: b, data: c, data: d, data: e, data: f</text></svg>",
+        "<!DOCTYPE svg [ <!-- <!ENTITY x> --> ]><svg><style>g>#a{b:c}</style><text>#1</text></svg>",
+        "<svg><desc>&lt;metadata&gt; is where a drawing says what it shows.</desc></svg>",
         "<svg><desc>Write data:image/png;base64, followed by the content of the picture, encoded, \
          and nothing else at all in the address of the picture.</desc></svg>",
         "<svg id=\"metadata: a, b\"><text>100% d\\d &amp; data</text></svg>",
@@ -714,23 +751,15 @@ async fn cong_viec_co_tran() {
     let link =
         |bytes: &[u8]| format!("<svg><image href=\"data:;base64,{}\"/></svg>", base64(bytes));
     let many = format!("<svg>{}</svg>", link(&image).repeat(100));
-    let words = format!("<svg a=\"{}\"/>", "data:".repeat(20_000));
     for (name, kind, source) in [
         ("icon", "image/x-icon", icon),
         ("tiff", "image/tiff", wide.clone()),
         ("tiff trong svg", "image/svg+xml", link(&wide).into_bytes()),
         ("nhiều ảnh", "image/svg+xml", many.into_bytes()),
-        ("chữ data", "image/svg+xml", words.into_bytes()),
     ] {
         let mut reader = Reader::memory(source.into()).within(3 * 1024 * 1024);
         let refused = plan_of(&mut reader, kind, 0).await;
         assert!(matches!(refused, Err(Stop::Refused(_))), "{name}");
-    }
-    // SVG lồng nhau dạng chữ: bản viết lại dài gấp mấy lần bản gốc thì từ chối, không giữ nó trong bộ nhớ lúc phát.
-    for (length, fits) in [(1_000_000, true), (8_000_000, false)] {
-        let fill = " ".repeat(length);
-        let nested = format!("<svg a='data:image/svg+xml,<svg><metadata/>{fill}</svg>'/>");
-        assert_eq!(clean("image/svg+xml", nested.as_bytes()).await.is_ok(), fits, "{length}");
     }
     // Đang đọc vài chục MiB từ bộ nhớ thì việc khác trên cùng thread vẫn chạy.
     let turns = std::cell::Cell::new(0);

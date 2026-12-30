@@ -190,8 +190,11 @@ async fn codestream(reader: &mut Reader, range: Range<u64>, plan: &mut Plan) -> 
                 continue;
             }
             [0xFF, 0xD9] => {
+                let Some(rest) = range.end.checked_sub(at + 2) else {
+                    return refuse("its structure is damaged");
+                };
                 plan.keep(from..at + 2)?;
-                return plan.zeros(range.end - at - 2);
+                return plan.zeros(rest);
             }
             _ => {}
         }

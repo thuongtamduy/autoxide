@@ -13,6 +13,7 @@
 
 mod boxes;
 mod bytes;
+mod embedded;
 mod exif;
 mod gif;
 mod icon;
@@ -111,11 +112,7 @@ enum Format {
     Raw,
 }
 
-/// `content` mở đầu như một ảnh điểm.
-fn is_image(content: &[u8]) -> bool {
-    format(content, true).is_some()
-}
-
+/// `image`: đã khai là ảnh, nên chữ ký chỉ có vài byte cũng đủ tin.
 fn format(head: &[u8], image: bool) -> Option<Format> {
     /// Nhãn của HEIC, HEIF, AVIF trong hộp `ftyp`.
     const BRANDS: [&[u8; 4]; 14] = [
