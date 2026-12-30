@@ -453,7 +453,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   nhiều dòng cũ, hay dòng xoá không được, chiếm hết lượt của khách khác); khách hỏng ba lần thì chờ các khách khác xong, rồi được đi lại từ
   dòng mới nhất hay một dòng ngẫu nhiên, chia đôi phần hỏng, tối đa 20 lần hỏng mỗi phía. Vì: dòng xoá không được không được
   giữ mãi dòng khác của cùng khách; ngẫu nhiên vì không lưu chỗ dừng, khỏi thêm cột. Module panic hay không trả lời sau 2 phút
-  (mỗi lần gọi tối đa 100 dòng) cũng là lần hỏng của khách đó; hỏng mà chậm thì gác khách ngay, và tiến trình nhớ khách bị gác
+  (mỗi lần gọi tối đa 100 dòng) cũng là lần hỏng của khách đó; hỏng mà chậm thì gác khách ngay, và tiến trình nhớ khách có lần hỏng
   để lượt sau cho đi cuối (không nhớ thì đủ nhiều khách treo đứng đầu ăn hết giờ của mọi lượt). Thùng rác (xem, khôi phục, xoá vĩnh viễn) chỉ theo phạm vi, không theo
   chia sẻ: chủ không thu hồi được chia sẻ của bản ghi đã xoá, nên người được chia mất nó tới khi nó được khôi phục. Dòng trong thùng rác vẫn tính hạn mức tới khi xoá vĩnh viễn, để
   khôi phục không cần giữ chỗ và không lệch sổ khi khôi phục đồng thời. Xoá vĩnh viễn do agent AI gọi cần người duyệt.

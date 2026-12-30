@@ -174,7 +174,8 @@ struct PurgeJob<R> {
     tenants: Option<TenantDirectory>,
     reason: CrossTenant,
     purge: Arc<dyn Purge>,
-    /// The tenants this process put aside in an earlier run: their turn comes after the others from the start.
+    /// The tenants whose purge failed in this process and has not succeeded since: in the next run their turn comes after
+    /// the others from the start.
     // Chỉ nhớ trong bộ nhớ (mất khi khởi động lại thì học lại). Dòng đọc theo id cố định, nên không nhớ thì đủ nhiều khách
     // treo đứng đầu sẽ ăn hết giờ của mọi lượt, và khách đứng sau không bao giờ tới lượt.
     aside: Mutex<HashSet<TenantId>>,
@@ -234,7 +235,7 @@ impl<R> PurgeJob<R>
 where
     R: SoftDelete + Record<Scope = Tenant>,
 {
-    /// The tenants put aside; only a memory of earlier runs, so a panic of another thread does not spoil it.
+    /// The tenants to serve last; only a memory of earlier runs, so a panic of another thread does not spoil it.
     fn aside(&self) -> std::sync::MutexGuard<'_, HashSet<TenantId>> {
         self.aside.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -425,15 +426,16 @@ where
                     // Hỏng mà chậm thì gác khách đó ngay: thử thêm hai lần nữa là các khách sau chờ thêm chừng ấy.
                     behind.failures += if slow { FAILURES } else { 1 };
                     behind.leave(ids);
-                    if behind.failures >= FAILURES {
-                        self.aside().insert(tenant_id);
-                    }
+                    // Nhớ ngay từ lần hỏng đầu, không chờ đủ ba: khách ít dòng không bao giờ đủ ba lần trong một lượt.
+                    self.aside().insert(tenant_id);
                 }
             }
             if !full {
                 break;
             }
         }
+        // Khách được nhớ mà không còn dòng quá hạn nào: quên đi.
+        self.aside().retain(|tenant_id| behind.contains_key(tenant_id));
         // Khách nào cũng đã tới lượt: quay lại các khách có lần dọn hỏng. Bắt đầu từ một khách ngẫu nhiên: lượt bị cắt vì
         // hết giờ (`TIME_LIMIT`) thì lần sau không bỏ đúng những khách đó nữa.
         let mut behind: Vec<(TenantId, Behind)> = behind.into_iter().collect();
@@ -442,6 +444,11 @@ where
         for (tenant_id, behind) in behind {
             let walked = match tenants.open_other_tenant(tenant_id, &self.reason).await {
                 Ok(context) => self.walk(&context, behind.start(), before).await,
+                // Khách được nhớ từ lượt trước nay không còn trong sổ: như ở vòng trên, để nguyên dòng, không phải lỗi.
+                Err(error) if error.kind() == ErrorKind::NotFound => {
+                    tracing::warn!(tenant = %tenant_id, "trashed rows of a tenant missing from the registry left in place");
+                    Ok(())
+                }
                 Err(error) => Err(error),
             };
             if let Err(error) = walked {

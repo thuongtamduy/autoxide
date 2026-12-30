@@ -340,6 +340,28 @@ async fn module_treo_o_mot_khach_khong_dung_ca_luot() {
     .unwrap();
 }
 
+/// Khách hỏng nhanh, ít dòng (chưa tới ba lần hỏng trong lượt) cũng đi cuối ở lượt sau, tới khi dọn được: không thì đủ nhiều
+/// khách như vậy đứng đầu cũng ăn hết giờ của mọi lượt.
+#[tokio::test]
+async fn khach_hong_it_dong_cung_di_cuoi_o_luot_sau() {
+    TestDatabase::run(async |test| {
+        let bins = Bins::default();
+        let app = app_with(test, &bins, &["stuck", "small"]).await;
+        let small = app.tenant("small").await.unwrap();
+        throw_away(&app.tenant("stuck").await.unwrap(), 1, 150).await;
+        for first in ["stuck", "small", "small"] {
+            throw_away(&small, 50_000, 2).await;
+            bins.called.lock().unwrap().clear();
+            app.run_jobs().await.unwrap();
+            assert_eq!(bins.called.lock().unwrap().first().unwrap(), first);
+            assert_eq!(left(&app, "small").await, Vec::<u128>::new());
+            app.clock().advance(Duration::from_days(1));
+        }
+    })
+    .await
+    .unwrap();
+}
+
 /// Nhiều khách treo đứng trước không làm khách chậm mà lành bị cắt theo: hạn của mỗi lần gọi không đổi trong lượt.
 #[tokio::test]
 async fn khach_treo_khong_rut_ngan_han_cua_khach_cham() {
