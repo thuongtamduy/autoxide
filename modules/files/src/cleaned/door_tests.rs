@@ -231,3 +231,62 @@ async fn ban_ghi_muon_anh_khong_doc_duoc_ban_goc() {
     .await
     .unwrap();
 }
+
+/// Trên ổ đĩa và S3 thật (`TEST_S3_ENDPOINT`): ảnh lớn được đọc dần từ nơi lưu và phát sạch, cả file và từng đoạn; ảnh sạch
+/// sẵn thì vẫn lấy link thẳng của bucket nếu có.
+#[tokio::test]
+async fn anh_doc_dan_tu_noi_luu_that() {
+    // Phần thừa ở giữa ảnh dài hơn quãng được đọc bỏ: phải mở lại từ chỗ khác.
+    let long = vec![7; 60_000];
+    let extra: Vec<u8> = (0..12).flat_map(|_| super::tests::segment(0xEB, &long)).collect();
+    let base = jpeg(6);
+    let source = [&base[..2], &extra, &base[2..]].concat();
+    let mut plain = Vec::new();
+    image::ImageBuffer::from_pixel(30, 20, image::Rgb([1u8, 2, 3]))
+        .write_to(&mut std::io::Cursor::new(&mut plain), image::ImageFormat::Png)
+        .unwrap();
+    for (name, storage) in crate::tests::backends() {
+        let storage = Arc::new(storage);
+        TestDatabase::run(async |test| {
+            let limits = no_limits();
+            let (files, database) = service_on(test, limits, storage.clone()).await;
+            let tenant = TenantContext::default_on(database.clone());
+            let ada = Principal::with_all_permissions(Uuid::now_v7());
+            let put = async |kind: &str, content: &[u8]| {
+                let start = crate::uploads::StartUpload {
+                    name: "photo".to_owned(),
+                    content_type: kind.to_owned(),
+                    size: content.len() as u64,
+                    sha256: None,
+                };
+                let content = Bytes::copy_from_slice(content);
+                let state = files.upload_inline(&tenant, &ada, start, content).await.unwrap();
+                state.file.unwrap()
+            };
+            let (photo, clean) = (put("image/jpeg", &source).await, put("image/png", &plain).await);
+            files.publish(&tenant, &ada, photo.id).await.unwrap();
+            let read = async |range: &str| {
+                let headers = autoxide_kernel::http::Headers::from_pairs([("Range", range)]);
+                let range = RangeRequest::from_headers(&headers, false);
+                let file = files.addressed(&tenant, photo.id).await.unwrap().unwrap();
+                let copy = crate::downloads::Copy::Cleaned;
+                let got = files.serve(&tenant, file, None, copy, &range, |_| false).await.unwrap();
+                let parts: Vec<Bytes> = got.unwrap().content.unwrap().try_collect().await.unwrap();
+                parts.concat()
+            };
+            let whole = read("").await;
+            assert!(!tells(&whole) && whole.len() < base.len(), "{name}");
+            assert_eq!(
+                image::load_from_memory(&whole).unwrap().to_rgb8(),
+                image::load_from_memory(&source).unwrap().to_rgb8()
+            );
+            assert_eq!(read("bytes=10-200").await, whole[10..=200], "{name}");
+            assert_eq!(read("bytes=-5").await, whole[whole.len() - 5..], "{name}");
+            let ask = async |id| files.download_url(&tenant, &ada, id, None).await.unwrap().url;
+            assert!(ask(photo.id).await.starts_with("/api/v1/files/"), "{name}");
+            assert_eq!(ask(clean.id).await.starts_with("http"), name == "s3");
+        })
+        .await
+        .unwrap();
+    }
+}
