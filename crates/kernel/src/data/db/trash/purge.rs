@@ -1,7 +1,7 @@
 //! Emptying the trash after the retention period: one schedule per module that has a trash, one job per database,
 //! each row purged in its own tenant by the module.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use uuid::Uuid;
@@ -35,10 +35,14 @@ pub(crate) fn read_retention(reader: &mut ConfigReader<'_>) -> Result<Duration, 
 /// Rows read per pass of the purge job.
 const BATCH: u64 = 500;
 /// How long one run may take: it goes on until every row past its retention was offered to the module, except
-/// those of a tenant it left alone ([`FAILURES`]).
+/// some of a tenant whose purge fails ([`FAILURES`], [`WALK_FAILURES`]).
 const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(3600);
-/// Failed batches after which a run leaves a tenant alone: its file storage may be down, and the others wait.
+/// Failed batches after which a run puts a tenant aside until every other one had its turn: its file storage may be
+/// down, and the others wait.
 const FAILURES: usize = 3;
+/// Failed calls after which [`PurgeJob::walk`] stops, on each side of the row it starts at. Finding the one bad row of a
+/// batch takes 10 (500 rows halved down to 1).
+const WALK_FAILURES: usize = 20;
 
 /// What a module does to delete trashed rows for good, in their tenant: the same as its "delete for good" endpoint
 /// (events, files in storage, quota, links). Registered through [`Trash::purge_job`].
@@ -48,7 +52,8 @@ const FAILURES: usize = 3;
 pub trait Purge: Send + Sync {
     /// Deletes for good the rows `ids` of `tenant` that are still in the trash and were trashed before
     /// `trashed_before` (check both inside the write transaction: a row may have been restored, or trashed again,
-    /// since the job read it). Called again with the same rows after an error: purging must tolerate it.
+    /// since the job read it). Called again after an error, with the same rows or some of them (the job looks for the
+    /// rows that fail, so that they do not hold back the others): purging must tolerate it.
     async fn purge(
         &self,
         tenant: &TenantContext,
@@ -108,9 +113,10 @@ impl Trash {
     /// The purge job `kind` of record `R`, for `StartContext::job`: on each database, finds the rows of every tenant
     /// trashed longer than the retention period, then calls `purge` in the tenant of the rows. `reason` is the
     /// cross-tenant reason the module declares for it (`Manifest::cross_tenant`). A run reaches the rows of every tenant,
-    /// however many rows the others have; a tenant whose purge keeps failing is left alone until the next run. Rows of a
-    /// tenant missing from the registry are left in place with a warning: only the module, in the row's tenant, knows
-    /// what goes with a row (content in storage…).
+    /// however many rows the others have. When a purge fails, the rows of that tenant are offered again after the other
+    /// tenants, in smaller and smaller parts and from a random row on, up to a number of failures: a row that cannot be
+    /// purged holds back the others for some runs at most. Rows of a tenant missing from the registry are left in place
+    /// with a warning: only the module, in the row's tenant, knows what goes with a row (content in storage…).
     pub fn purge_job<R>(
         &self,
         kind: &'static str,
@@ -139,6 +145,105 @@ struct PurgeJob<R> {
     _marker: std::marker::PhantomData<fn() -> R>,
 }
 
+/// A tenant whose purge failed in this run: some of its rows are still in the trash.
+#[derive(Default)]
+struct Behind {
+    failures: usize,
+    /// Groups of rows left in place so far.
+    groups: usize,
+    /// The row [`PurgeJob::walk`] starts at.
+    start: Uuid,
+}
+
+impl Behind {
+    /// Notes `ids`, left in place. Any of the rows left may become the start, whatever their number: group `n` takes the
+    /// place of the earlier ones once in `n` times.
+    fn leave(&mut self, ids: &[Uuid]) {
+        self.groups += 1;
+        if random_below(self.groups) == 0
+            && let Some(id) = ids.get(random_below(ids.len()))
+        {
+            self.start = *id;
+        }
+    }
+}
+
+/// A random number below `bound`; 0 if the system has no randomness to give.
+fn random_below(bound: usize) -> usize {
+    let mut bytes = [0u8; 4];
+    match getrandom::fill(&mut bytes) {
+        Ok(()) => usize::try_from(u32::from_le_bytes(bytes)).unwrap_or(0) % bound.max(1),
+        Err(_) => 0,
+    }
+}
+
+impl<R> PurgeJob<R>
+where
+    R: SoftDelete + Record<Scope = Tenant>,
+{
+    /// Offers the rows of a tenant whose purge failed again, from row `start` up, then from `start` down, halving each part
+    /// that fails: the rows that can be purged go, those that cannot stay. Each side ends after [`WALK_FAILURES`] failures.
+    // Vì sao bắt đầu ở một dòng ngẫu nhiên: không có chỗ nhớ "lượt trước dừng ở đâu" (thêm cột là một migration), mà bắt
+    // đầu ở chỗ cố định thì đủ nhiều dòng hỏng đứng đầu là dòng sau không bao giờ tới lượt. Dòng nào cũng có thể là dòng
+    // bắt đầu, và khi đó nó được thử một mình (10 lần hỏng là tới), nên sớm muộn cũng đi.
+    async fn walk(
+        &self,
+        tenant: &TenantContext,
+        start: Uuid,
+        before: Timestamp,
+    ) -> Result<(), Error> {
+        let id = Col::<R, Uuid>::new("id");
+        let deleted_at = Col::<R, Option<Timestamp>>::new(DELETED_AT);
+        // `read_latest()`: dòng đọc ở đây dẫn tới việc xoá; module vẫn kiểm lại từng dòng trong transaction ghi.
+        let read = tenant.db().read_latest();
+        let due = || read.find::<R>().only_deleted().filter(deleted_at.lt(Some(before)));
+        let mut failure = None;
+        for up in [true, false] {
+            let mut failures = 0;
+            let mut last: Option<Uuid> = None;
+            'side: loop {
+                let rows = match (up, last) {
+                    (true, None) => due().filter(id.gte(start)).order_asc(id),
+                    (true, Some(last)) => due().filter(id.gt(last)).order_asc(id),
+                    (false, last) => due().filter(id.lt(last.unwrap_or(start))).order_desc(id),
+                };
+                let rows = rows.limit(BATCH).select((id,)).all().await?;
+                let ids: Vec<Uuid> = rows.into_iter().map(|(id,)| id).collect();
+                let full = ids.len() as u64 == BATCH;
+                last = ids.last().copied();
+                let mut parts = vec![ids];
+                while let Some(ids) = parts.pop() {
+                    if ids.is_empty() {
+                        continue;
+                    }
+                    let Err(error) = self.purge.purge(tenant, &ids, before).await else { continue };
+                    if let [row] = ids[..] {
+                        tracing::warn!(tenant = %tenant.id(), %row, code = error.code(), "a trashed row cannot be purged");
+                    }
+                    failure.get_or_insert(error);
+                    failures += 1;
+                    // Dòng đã đi mà vẫn báo lỗi (nơi lưu file hỏng, module xoá dòng trước nội dung sau): không dòng nào
+                    // chặn đường, thử tiếp chỉ thêm lần gọi vào nơi đang hỏng.
+                    if !due().filter(id.is_in(ids.iter().copied())).exists().await? {
+                        return failure.map_or(Ok(()), Err);
+                    }
+                    if failures >= WALK_FAILURES {
+                        break 'side;
+                    }
+                    if ids.len() > 1 {
+                        let (near, far) = ids.split_at(ids.len() / 2);
+                        parts.extend([far.to_vec(), near.to_vec()]);
+                    }
+                }
+                if !full {
+                    break;
+                }
+            }
+        }
+        failure.map_or(Ok(()), Err)
+    }
+}
+
 #[async_trait::async_trait]
 impl<R> JobHandler for PurgeJob<R>
 where
@@ -156,7 +261,8 @@ where
         let deleted_at = Col::<R, Option<Timestamp>>::new(DELETED_AT);
         let mut after: Option<Uuid> = None;
         let mut failure = None;
-        let mut failures: HashMap<TenantId, usize> = HashMap::new();
+        let mut behind: HashMap<TenantId, Behind> = HashMap::new();
+        let mut missing: HashSet<TenantId> = HashSet::new();
         let read = sweep.read();
         // Đi hết mọi dòng quá hạn, không đặt trần số dòng mỗi lượt: dòng đọc theo id, nên có trần thì khách có nhiều dòng cũ
         // (nhất là dòng xoá không được, còn nguyên ở lượt sau) chiếm hết lượt và khách đứng sau không bao giờ được dọn.
@@ -175,7 +281,13 @@ where
             }
             for (tenant, ids) in by_tenant {
                 let tenant_id = TenantId::from_uuid(tenant);
-                if failures.get(&tenant_id).is_some_and(|times| *times >= FAILURES) {
+                if missing.contains(&tenant_id) {
+                    continue;
+                }
+                if let Some(behind) = behind.get_mut(&tenant_id)
+                    && behind.failures >= FAILURES
+                {
+                    behind.leave(&ids);
                     continue;
                 }
                 let result = match tenants.open_other_tenant(tenant_id, &self.reason).await {
@@ -183,7 +295,7 @@ where
                     // Khách không còn trong sổ (dòng sót trên database): bỏ qua, không xoá thẳng — chỉ module (ở khách của
                     // dòng) biết phải dọn gì kèm theo (nội dung file ở nơi lưu…). Lượt sau đi tiếp sau ID cuối.
                     Err(error) if error.kind() == ErrorKind::NotFound => {
-                        failures.insert(tenant_id, FAILURES);
+                        missing.insert(tenant_id);
                         tracing::warn!(tenant = %tenant_id, rows = ids.len(), "trashed rows of a tenant missing from the registry left in place");
                         Ok(())
                     }
@@ -192,12 +304,29 @@ where
                 // Lỗi của một khách (nơi lưu hỏng…) không chặn khách khác; job báo lỗi ở cuối để chạy lại.
                 if let Err(error) = result {
                     tracing::warn!(tenant = %tenant_id, code = error.code(), "purging the trash of a tenant failed");
-                    *failures.entry(tenant_id).or_default() += 1;
+                    let behind = behind.entry(tenant_id).or_default();
+                    behind.failures += 1;
+                    behind.leave(&ids);
                     failure.get_or_insert(error);
                 }
             }
             if !full {
                 break;
+            }
+        }
+        // Khách nào cũng đã tới lượt: quay lại các khách có lần dọn hỏng. Bắt đầu từ một khách ngẫu nhiên: lượt bị cắt vì
+        // hết giờ (`TIME_LIMIT`) thì lần sau không bỏ đúng những khách đó nữa.
+        let mut behind: Vec<(TenantId, Behind)> = behind.into_iter().collect();
+        let first = random_below(behind.len());
+        behind.rotate_left(first);
+        for (tenant_id, Behind { start, .. }) in behind {
+            let walked = match tenants.open_other_tenant(tenant_id, &self.reason).await {
+                Ok(context) => self.walk(&context, start, before).await,
+                Err(error) => Err(error),
+            };
+            if let Err(error) = walked {
+                tracing::warn!(tenant = %tenant_id, code = error.code(), "some trashed rows of a tenant are left for the next run");
+                failure.get_or_insert(error);
             }
         }
         failure.map_or(Ok(()), Err)

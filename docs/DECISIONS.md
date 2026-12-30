@@ -450,7 +450,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Xoá mềm / thùng rác dùng chung** (record khai `soft_delete`; áp cho `notes`, `files`): đọc mặc định bỏ dòng đã xoá;
   `delete` xoá cả thùng rác (xoá dữ liệu cá nhân dọn cả thùng rác); unique chỉ trên dòng sống (`Index::live_only`);
   kernel dọn sau `AUTOXIDE_TRASH_RETENTION_DAYS` (30), mỗi lượt đi hết mọi dòng quá hạn chứ không đặt trần số dòng (có trần thì khách có
-  nhiều dòng cũ, hay dòng xoá không được, chiếm hết lượt của khách khác); khách hỏng ba lần thì để lượt sau. Thùng rác (xem, khôi phục, xoá vĩnh viễn) chỉ theo phạm vi, không theo
+  nhiều dòng cũ, hay dòng xoá không được, chiếm hết lượt của khách khác); khách hỏng ba lần thì chờ các khách khác xong, rồi được đi lại từ một
+  dòng ngẫu nhiên, chia đôi lô hỏng, tối đa 20 lần hỏng mỗi phía (dòng xoá không được không giữ mãi dòng khác của cùng
+  khách; ngẫu nhiên vì không lưu chỗ dừng, khỏi thêm cột). Thùng rác (xem, khôi phục, xoá vĩnh viễn) chỉ theo phạm vi, không theo
   chia sẻ: chủ không thu hồi được chia sẻ của bản ghi đã xoá, nên người được chia mất nó tới khi nó được khôi phục. Dòng trong thùng rác vẫn tính hạn mức tới khi xoá vĩnh viễn, để
   khôi phục không cần giữ chỗ và không lệch sổ khi khôi phục đồng thời. Xoá vĩnh viễn do agent AI gọi cần người duyệt.
 
