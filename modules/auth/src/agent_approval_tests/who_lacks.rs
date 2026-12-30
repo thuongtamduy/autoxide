@@ -11,10 +11,25 @@ impl Shop {
     async fn refusal(
         &self,
         about: &str,
+        who: (&str, &str),
+        command: (&str, &str),
+        body: Option<Value>,
+    ) -> String {
+        let (status, ran) = self.answer(about, who, command, body).await;
+        if status.is_success() {
+            return String::new();
+        }
+        ran["code"].as_str().unwrap().to_owned()
+    }
+
+    /// Câu trả lời đầy đủ của lần chạy ở [`Self::refusal`].
+    async fn answer(
+        &self,
+        about: &str,
         (agent, approver): (&str, &str),
         (method, path): (&str, &str),
         body: Option<Value>,
-    ) -> String {
+    ) -> (StatusCode, Value) {
         let (_, headers, _) = call(&self.app, "GET", about, Some(&self.admin), None).await;
         let tag = headers["etag"].to_owned();
         // Chưa có bản ghi (lần đặt đầu): lệnh nêu đúng điều đó.
@@ -29,10 +44,7 @@ impl Shop {
         assert_eq!(decided.status_code(), StatusCode::OK, "{}", decided.text());
         headers.push(("autoxide-approval", id.as_str()));
         let (status, _, ran) = call_with(&self.app, method, path, &headers, body).await;
-        if status.is_success() {
-            return String::new();
-        }
-        ran["code"].as_str().unwrap().to_owned()
+        (status, ran)
     }
 }
 
@@ -89,6 +101,36 @@ async fn noi_dung_ai_thieu_khi_trao_quyen() {
             let code = shop.refusal(about, (&able, &shop.admin), command, body).await;
             assert_eq!(code, "", "{method} {path}: cả hai cùng đủ");
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Agent và người duyệt thiếu quyền ở hai role khác nhau: lỗi chỉ nêu role mà chính agent thiếu.
+#[tokio::test]
+async fn chi_neu_role_agent_thieu() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let manage = ["auth.roles.manage", "auth.users.read"];
+        let hr = shop.role("hr", &manage, json!([])).await;
+        shop.person("hr", shop.root, &hr).await;
+        let approver = shop.sign_in("hr").await;
+        let plain = shop.role("plain", &["auth.users.read"], json!([])).await;
+        let mate = shop.person("mate", shop.root, &plain).await;
+        let theirs = shop.role("theirs", &["auth.support_access.manage"], json!([])).await;
+        let ours = shop.role("ours", &["auth.oidc.manage"], json!([])).await;
+        let agent =
+            shop.agent(&shop.admin, &[&manage[..], &["auth.support_access.manage"]].concat()).await;
+        let path = format!("/users/{mate}/memberships");
+        let root = shop.root.as_uuid();
+        let body = json!({"memberships": [{"org_id": root, "role_ids": [theirs, ours]}]});
+        let about = format!("/users/{mate}");
+        let who = (&*agent, &*approver);
+        let (_, refused) = shop.answer(&about, who, ("PUT", &path), Some(body)).await;
+        assert_eq!(refused["code"], "auth.role_beyond_you", "{refused}");
+        let named = refused["errors"].as_array().unwrap();
+        assert_eq!(named.len(), 1, "{refused}");
+        assert!(named[0]["detail"].as_str().unwrap().contains("`ours`"), "{refused}");
     })
     .await
     .unwrap();

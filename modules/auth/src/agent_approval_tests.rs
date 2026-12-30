@@ -2,16 +2,17 @@
 //! quyền, đụng tài khoản người khác), và các luật "không tự làm cho mình" tính cả người duyệt. Cả SQLite và Postgres.
 
 mod home_account;
+mod lost_rights;
 mod own_account;
 mod who_lacks;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::{OrgId, OrgTree};
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
-use autoxide_testkit::{TestApp, TestDatabase};
+use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
 use serde_json::{Value, json};
 
-use crate::http::test_support::{PASSWORD, app, bearer, call, call_with};
+use crate::http::test_support::{PASSWORD, app_built, bearer, call, call_with};
 use crate::testing::Services;
 use crate::user::NewUser;
 
@@ -25,7 +26,15 @@ struct Shop {
 }
 
 async fn shop(test: &TestDatabase) -> Shop {
-    let (app, services) = app(test).await;
+    shop_built(test, |builder| builder).await
+}
+
+/// Như [`shop`], app thêm phần của `extra`.
+async fn shop_built(
+    test: &TestDatabase,
+    extra: impl FnOnce(TestAppBuilder<'_>) -> TestAppBuilder<'_>,
+) -> Shop {
+    let (app, services) = app_built(test, false, extra).await;
     let input = NewUser {
         email: "boss@example.com".to_owned(),
         name: "Boss".to_owned(),
