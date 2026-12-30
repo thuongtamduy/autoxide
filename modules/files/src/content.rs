@@ -1,12 +1,10 @@
 //! Tên file cho bộ quét nội dung (module ở repo riêng). Nội dung file không khai ở đây: ảnh được đọc cùng bản ghi mà nó gắn
 //! vào (`ContentRecord::picture`), theo phần khai của module giữ bản ghi đó; file chưa gắn vào đâu là đồ riêng của người tải.
 
+use autoxide_kernel::content::{ContentField, ContentKind, ContentRecord, ContentSource, Want};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{TenantContext, root_of};
-use autoxide_kernel::unstable::content::{
-    ContentField, ContentKind, ContentRecord, ContentSource, Want,
-};
 use uuid::Uuid;
 
 use crate::entity::{FileRow, NO_OWNER};

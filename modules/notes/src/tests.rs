@@ -386,7 +386,7 @@ async fn thieu_tieu_de_thi_hoi_lai_nguoi_dung() {
         let plain = mcp(&app, "ada").await;
         let invalid =
             plain.call_tool(tool("notes.create_note", json!({"body": "x"}))).await.unwrap();
-        assert_eq!(invalid.structured_content.unwrap()["code"], "validation_failed");
+        assert_eq!(invalid.structured_content.unwrap()["code"], "invalid_body");
     })
     .await
     .unwrap();
@@ -476,7 +476,7 @@ async fn tai_lieu_openapi_du_mo_ta() {
 /// người đó bị xoá theo (nhận lại event cũng không sao) — trên cả hai database.
 #[tokio::test]
 async fn xuat_du_lieu_va_xoa_theo_tai_khoan() {
-    use autoxide_kernel::event::{Delivered, EventHandler, Outbox};
+    use autoxide_kernel::event::Outbox;
 
     TestDatabase::run(async |test| {
         let app = app(test).await;
@@ -499,36 +499,20 @@ async fn xuat_du_lieu_va_xoa_theo_tai_khoan() {
                 assert_eq!(status, StatusCode::CREATED);
             }
         }
-        // Bộ phát event dựng được dù chưa có module tài khoản nào khai event xoá.
-        app.modules().dispatcher().unwrap();
-
-        let exported =
-            app.modules().personal_data().export(&app.default_tenant(), ADA).await.unwrap();
+        // Chưa có module tài khoản nào: xuất và xoá vẫn chạy.
+        let exported = app.export_personal_data(&app.default_tenant(), ADA).await.unwrap();
         let titles: Vec<_> =
             exported["notes"].as_array().unwrap().iter().map(|n| n["title"].clone()).collect();
         assert_eq!(titles, vec![json!("one"), json!("two")]);
 
-        let service = crate::service::NoteService::new(
-            Outbox::standalone("notes", crate::events::all()),
-            Default::default(),
-            autoxide_kernel::unstable::sync::SyncLog::standalone("notes"),
-            autoxide_kernel::db::trash::Trash::standalone(),
-        );
-        let deleted = Delivered::new(
-            app.default_tenant(),
-            "auth",
-            autoxide_kernel::privacy::USER_DELETED.to_owned(),
-            json!({"before": {"id": ADA}}),
-        );
         assert_eq!(app.people_with_data(&tenant).await.unwrap(), [ADA, BOB]);
-        service.handle(&deleted).await.unwrap();
-        service.handle(&deleted).await.unwrap();
+        for _ in 0..2 {
+            app.erase_personal_data(&tenant, ADA).await.unwrap();
+        }
         assert_eq!(app.people_with_data(&tenant).await.unwrap(), [BOB]);
-        let exported =
-            app.modules().personal_data().export(&app.default_tenant(), ADA).await.unwrap();
+        let exported = app.export_personal_data(&app.default_tenant(), ADA).await.unwrap();
         assert_eq!(exported["notes"], json!([]));
-        let exported =
-            app.modules().personal_data().export(&app.default_tenant(), BOB).await.unwrap();
+        let exported = app.export_personal_data(&app.default_tenant(), BOB).await.unwrap();
         assert_eq!(exported["notes"].as_array().unwrap().len(), 1);
     })
     .await

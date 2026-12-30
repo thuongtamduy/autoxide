@@ -124,7 +124,7 @@ impl std::fmt::Debug for Place {
 pub enum OutsideUse {
     /// The tenant did not turn it on.
     Off,
-    /// Nothing of the record may be sent ([`Contents::outside`](super::Contents::outside) gave nothing), for example
+    /// Nothing of the record may be sent ([`Contents::outside_part`](super::Contents::outside_part) gave nothing), for example
     /// because it is not public (any more).
     NotSent,
     /// It answered.

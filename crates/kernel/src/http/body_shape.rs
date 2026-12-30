@@ -17,6 +17,7 @@ use utoipa::ToSchema;
 use utoipa::openapi::RefOr;
 use utoipa::openapi::schema::Schema;
 
+use super::extract::shown_name;
 use crate::error::FieldError;
 
 /// Where OpenAPI puts the schema of a named child type.
@@ -267,7 +268,9 @@ impl Checker<'_> {
                     if properties.is_some_and(|known| known.contains_key(name)) {
                         continue;
                     }
-                    self.check(extra, item, &join(path, name), false, depth + 1, found);
+                    // Khoá của map do client đặt: chỉ nêu khi trông như tên trường.
+                    let path = join(path, shown_name(name));
+                    self.check(extra, item, &path, false, depth + 1, found);
                 }
             }
             _ => {}
@@ -287,8 +290,12 @@ impl Checker<'_> {
         if unknown.is_empty() {
             return;
         }
-        let mut names: Vec<String> =
-            unknown.iter().take(MAX_UNKNOWN_NAMES).map(|name| format!("`{name}`")).collect();
+        // Trường lạ: nêu tên để sửa lỗi gõ; tên không giống tên trường có thể là dữ liệu nên thành `*`.
+        let mut names: Vec<String> = unknown
+            .iter()
+            .take(MAX_UNKNOWN_NAMES)
+            .map(|name| format!("`{}`", shown_name(name)))
+            .collect();
         if unknown.len() > MAX_UNKNOWN_NAMES {
             names.push(format!("and {} more", unknown.len() - MAX_UNKNOWN_NAMES));
         }

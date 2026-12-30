@@ -66,13 +66,13 @@ mod tests;
 
 use std::sync::Arc;
 
+use autoxide_kernel::content::ContentField;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{
     DataCategory, Keep, PersonalData, RetentionPolicy, SubjectConsents,
 };
-use autoxide_kernel::unstable::content::ContentField;
 
 use crate::service::PrivacyService;
 
@@ -119,15 +119,13 @@ impl Module for PrivacyModule {
         .exporters([export::REQUESTS_EXPORT, export::BREACHES_EXPORT])
         .translation("vi", include_str!("../locales/vi.json"))
         // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "MCP bắt buộc, năm thứ làm khi cần").
-        .unstable(|unstable| {
-            unstable.content(
+        .content(
                 [],
                 [ContentField::never_the_rest(
                     "Consents, requests of data subjects, incidents and legal files: personal \
                      data kept as evidence.",
                 )],
             )
-        })
         .schedules([reminders::schedule(), gone::schedule()])
         .tenant_settings([request_links::REQUEST_LINK_PAGE, request_contact::CONTACT_CONFIRM_PAGE])
         .cross_tenant([reminders::REMIND_REASON, BENCH_SEED])

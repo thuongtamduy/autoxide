@@ -287,6 +287,9 @@ autoxide_kernel::figures::FigureSource
 autoxide_kernel::figures::Figure
 autoxide_kernel::figures::FigureValue
 
+# ---- nội dung cho bộ quét: module khai trường được đọc và nạp bản ghi, bộ quét (module ở repo riêng) đọc ----
+autoxide_kernel::content
+
 # ---- gửi thư, địa chỉ công khai của API ----
 autoxide_kernel::mail::Mailer
 autoxide_kernel::mail::Mail
@@ -387,6 +390,7 @@ autoxide_testkit::TestRequest
 autoxide_testkit::TestResponse
 autoxide_testkit::TestStream
 autoxide_testkit::FakeUsers
+autoxide_testkit::signed_in_long_ago
 autoxide_testkit::tool
 autoxide_testkit::all_tenants
 autoxide_testkit::control_plane

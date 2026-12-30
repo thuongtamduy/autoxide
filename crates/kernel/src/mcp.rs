@@ -65,7 +65,7 @@ use serde_json::{Map, Value};
 use utoipa::{PartialSchema, ToSchema};
 
 use crate::access::{Permission, Principal};
-use crate::error::{Error, FieldError};
+use crate::error::Error;
 use crate::pagination::{PageQuery, PageRequest};
 use crate::tenancy::TenantContext;
 
@@ -689,7 +689,7 @@ struct Typed<I, F> {
 #[async_trait::async_trait]
 impl<I, O, F, Fut> ToolHandler for Typed<I, F>
 where
-    I: DeserializeOwned + crate::http::Validate + Send + 'static,
+    I: DeserializeOwned + crate::http::Validate + crate::http::Schema + Send + 'static,
     O: Serialize + Send + 'static,
     F: Fn(TenantContext, Principal, I) -> Fut + Send + Sync + 'static,
     Fut: Future<Output = Result<O, Error>> + Send + 'static,
@@ -709,12 +709,9 @@ where
         }
         // Cùng trần số phần tử mảng / khoá object như thân REST của cùng kiểu (`Validate::MAX_ITEMS`).
         crate::http::check_items(&arguments, I::MAX_ITEMS)?;
-        let input: I = serde_json::from_value(arguments).map_err(|error| {
-            Error::validation(vec![
-                FieldError::new("arguments", "invalid", "is not valid: {reason}")
-                    .with_param("reason", error),
-            ])
-        })?;
+        // `&Value` là `Deserializer` nên đọc không phải chép cây giá trị; bị từ chối thì dựng lỗi như REST.
+        let input = I::deserialize(&arguments)
+            .map_err(|_| crate::http::arguments_error::<I>(&arguments))?;
         crate::http::Validate::check(&input)?;
         let output = (self.handler)(tenant, principal, input).await?;
         serde_json::to_value(output).map_err(Error::internal)

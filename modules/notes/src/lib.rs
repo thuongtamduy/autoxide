@@ -67,6 +67,7 @@ mod trash_tests;
 use std::sync::Arc;
 
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::content::ContentSource;
 use autoxide_kernel::db::trash::Trash;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
@@ -75,7 +76,6 @@ use autoxide_kernel::find::FinderSource;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, RetentionPolicy};
 use autoxide_kernel::tenancy::CrossTenant;
-use autoxide_kernel::unstable::content::ContentSource;
 
 use crate::service::NoteService;
 
@@ -137,12 +137,9 @@ impl Module for NotesModule {
         .cross_tenant([PURGE_TRASH_REASON])
         // Ghi chú đồng bộ được với app ngoại tuyến: luồng thay đổi ở `GET /api/v1/notes/changes`, ghi
         // qua lô `POST /api/v1/kernel/sync/batch`. Đồng bộ còn ở hạng thử nghiệm nên khai trong `unstable`.
-        .unstable(|unstable| {
-            unstable
-                .sync_resources([service::NOTES_SYNC])
-                // Trường nào bộ quét nội dung (module ở repo riêng) được đọc; phần nạp đăng ký ở `start`.
-                .content(content::KINDS.iter().copied(), content::FIELDS.iter().copied())
-        })
+        .unstable(|unstable| unstable.sync_resources([service::NOTES_SYNC]))
+        // Trường nào bộ quét nội dung (module ở repo riêng) được đọc; phần nạp đăng ký ở `start`.
+        .content(content::KINDS.iter().copied(), content::FIELDS.iter().copied())
     }
 
     // `configure` chạy trước `start`: đọc biến cấu hình của module ở đây, lỗi thì khởi động báo nêu tên biến.

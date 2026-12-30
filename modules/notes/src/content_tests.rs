@@ -5,11 +5,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
+use autoxide_kernel::content::{ContentRecord, Contents, Want};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::{TenantContext, root_of};
-use autoxide_kernel::unstable::content::{ContentRecord, Contents, Want};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -39,7 +39,7 @@ impl EventHandler for Listener {
         let kind = change.kind.key();
         let records = self.1.load(&event.tenant, kind, &[change.id], Want::Texts).await?;
         // Dữ liệu cá nhân: không bao giờ có phần gửi ra ngoài.
-        assert!(records.iter().all(|record| self.1.outside(kind, record).is_none()));
+        assert!(records.iter().all(|record| self.1.outside_part(kind, record).is_none()));
         let words = records.first().map(|record| {
             record.texts.iter().map(|text| text.text.as_str()).collect::<Vec<_>>().join("|")
         });

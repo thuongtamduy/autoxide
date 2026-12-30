@@ -5,7 +5,7 @@ use autoxide_kernel::privacy::PeoplePage;
 use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
 
-use super::TestApp;
+use super::{TestApp, TestAppError, fail};
 
 impl TestApp {
     /// Runs one delivery round, as the server's dispatcher does: each subscriber gets the events that are due (recorded
@@ -16,6 +16,33 @@ impl TestApp {
         let dispatcher =
             self.modules.dispatcher().map_err(|error| Error::internal(error.to_string()))?;
         dispatcher.run_once().await
+    }
+
+    /// Reverts the newest `steps` migrations (and data upgrades) of `module` on the app's database, rows and all, as
+    /// `autoxide migrate down <module> --steps <steps>` does; `"kernel"` is a module too. Returns their names,
+    /// `<module>/<migration>`, newest first. A `down` that refuses (data it would lose) is an error and reverts
+    /// nothing further. The app keeps running: apply them again with [`migrate_up`](Self::migrate_up) before using
+    /// what needs them.
+    pub async fn migrate_down(
+        &self,
+        module: &str,
+        steps: u32,
+    ) -> Result<Vec<String>, TestAppError> {
+        let migrator = self.modules.migrator().map_err(|error| fail("migrations", error))?;
+        let reverted = migrator
+            .down(&self.database, module, steps)
+            .await
+            .map_err(|error| fail("migrate_down", error))?;
+        Ok(reverted.into_iter().map(|state| format!("{}/{}", state.module, state.name)).collect())
+    }
+
+    /// Applies every pending migration and data upgrade, as `autoxide migrate up` does. Returns their names,
+    /// `<module>/<migration>`, in the order applied.
+    pub async fn migrate_up(&self) -> Result<Vec<String>, TestAppError> {
+        let migrator = self.modules.migrator().map_err(|error| fail("migrations", error))?;
+        let applied =
+            migrator.up(&self.database).await.map_err(|error| fail("migrate_up", error))?;
+        Ok(applied.into_iter().map(|state| format!("{}/{}", state.module, state.name)).collect())
     }
 
     /// Names of the modules that registered their part of a person's data export and erasure (`PersonalData`), turned-off

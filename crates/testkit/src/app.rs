@@ -56,11 +56,12 @@ use crate::TestDatabase;
 use crate::dns::FakeDns;
 
 mod builder;
+mod personal;
 mod probes;
 mod request;
 mod users;
 
-pub use users::FakeUsers;
+pub use users::{FakeUsers, signed_in_long_ago};
 
 pub use request::{TestRequest, TestResponse, TestStream};
 
@@ -99,7 +100,9 @@ pub struct TestApp {
     /// `openapi` as JSON, for the contract-based response checker.
     contract: Value,
     // Giữ module sống cùng app: chúng sở hữu service của mình.
-    modules: Modules,
+    pub(crate) modules: Modules,
+    /// Names of the modules added with [`TestAppBuilder::module_turned_off`].
+    turned_off: Vec<&'static str>,
     database: Database,
     registry: DatabaseRegistry,
     dns: FakeDns,

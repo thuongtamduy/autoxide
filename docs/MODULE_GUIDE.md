@@ -1109,6 +1109,13 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
   `PersonalData` / `SubjectData`. Assert yours is there, also with `.module_turned_off(…)`.
   `app.people_with_data(&tenant)` lists whom the modules say they hold data about (`PersonalData::people`): assert the
   person is listed once they leave data, and no longer after `auth.user_deleted` was delivered.
+  `app.export_personal_data(&tenant, user)` and `app.erase_personal_data(&tenant, user)` export and delete an account's
+  data through the same registry and event as the server, without an account module;
+  `app.export_subject_data(…)` / `app.erase_subject_data(…)` do it for a person without an account.
+- Re-confirmation: `signed_in_long_ago(principal, &["shop.read"])` gives a caller whose next destructive, money or
+  tenant-marked action answers `step_up_required`; hand it to `.principal(token, …)` on the builder.
+- Migrations on real data: `app.migrate_down("shop", 2)` then `app.migrate_up()`, as `autoxide migrate down` / `up` do.
+  Example of this and the two bullets above: `crates/testkit/tests/integration/person.rs`.
 - Time: each test has its own clock, `test.clock()` / `app.clock()` (`TestClock`). `set(at)` stops it, `advance(d)`
   moves it; `Timestamp::now()` in services, handlers and jobs reads it, and `app.run_jobs()` runs a job once its
   `run_at` has passed by it. A schedule of the manifest is queued when the clock enters a new period of its `every`.
@@ -1319,7 +1326,7 @@ release. A module without them needs no `unstable` feature in `[dependencies]`.
 | Sharing a record with people and groups | `unstable::access` (`Shares`, `ShareTarget`, `ShareKind`, `ShareRelation`) | `permissions.rs`, `service.rs` |
 | [Limits](#limits-per-tenant) | `unstable::entitlement` (`Limit`, `EntitlementsHandle`, `UsageCounter`) | `service.rs` |
 | Feature flags | `unstable::flags` (`Flag`, `FeatureFlags`) | `service.rs` |
-| [Content a scanner may read](guides/content-scanning.md) | `unstable::content` (`ContentKind`, `ContentField`, `ContentSource`), `Manifest::unstable(…).content` | `content.rs`, `lib.rs` |
+| [Content a scanner may read](guides/content-scanning.md) | `content` (`ContentKind`, `ContentField`, `ContentSource`), `Manifest::content` | `content.rs`, `lib.rs` |
 
 Its tests reach further into the experimental tier than a module's tests need to: `unstable::tenancy::DEFAULT_TENANT`,
 `unstable::db::SqlQueries` (reading tables directly), `unstable::migration::Migrator`, `unstable::http::lint`,

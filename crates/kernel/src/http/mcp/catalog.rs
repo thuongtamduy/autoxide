@@ -98,6 +98,7 @@ impl McpServer {
                     values.insert(name, value.to_string());
                 }
                 _ => {
+                    let name = crate::http::shown_name(&name).to_owned();
                     invalid.push(crate::error::FieldError::new(name, "invalid", "must be a string"))
                 }
             }

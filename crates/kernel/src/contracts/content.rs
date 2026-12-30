@@ -5,7 +5,7 @@
 //! **A module that takes text or pictures from people**
 //!
 //! 1. declares its records ([`ContentKind`]) and every input field ([`ContentField`]) in
-//!    `Manifest::unstable(|unstable| unstable.content(KINDS, FIELDS))`. A field nobody declared is never read. A bad
+//!    `Manifest::content(KINDS, FIELDS)`. A field nobody declared is never read. A bad
 //!    declaration (a password declared to be read, personal data declared to leave the server) stops the server from
 //!    starting; the declaration is shown at `GET /api/v1/kernel/modules`;
 //! 2. contributes a [`ContentSource`] that loads its records:

@@ -6,6 +6,9 @@ Shape (`code`, `errors[]`, `Accept-Language`, `X-Request-Id`, `Retry-After`): th
 [`docs/openapi.json`](../openapi.json) (`info.description`). Beyond them:
 
 - An unknown or misspelt body field is refused (`422 invalid_body`, its `errors[]` entry names the expected fields), never ignored.
+- `invalid_body` and `too_many_items` name fields and what they accept, never a value that was sent (it may be personal
+  data). A key that does not look like a field name (e.g. an email used as a map key) appears as `*`. MCP tool arguments
+  that cannot be read answer the same way.
 - An unknown query parameter is refused (`400 unknown_query_parameter`, one `errors[]` entry per name), so a misspelt
   filter never returns the unfiltered list. Endpoints that follow an outside standard (OAuth, inbound webhooks,
   provider callbacks) ignore extra parameters, as the standard requires.

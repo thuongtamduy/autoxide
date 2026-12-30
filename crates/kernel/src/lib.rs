@@ -42,7 +42,7 @@ mod untrusted;
 mod values;
 
 pub(crate) use contracts::{accounts, provider, resource, storage};
-pub use contracts::{inbound, mail, privacy};
+pub use contracts::{content, inbound, mail, privacy};
 pub(crate) use data::sync;
 pub use data::{database, db, migration, pagination, search, tenancy, version};
 // Hạng thử nghiệm: `unstable::version`.

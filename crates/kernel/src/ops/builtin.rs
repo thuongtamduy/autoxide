@@ -219,10 +219,10 @@ impl Module for KernelModule {
             "name",
             "secret",
         )
-        .no_content(crate::contracts::content::ContentField::never_the_rest(
+        .content([], [crate::contracts::content::ContentField::never_the_rest(
             "Settings of the installation and its tenants, and commands passed on to other modules, which declare \
              what they keep.",
-        ))
+        )])
         // Bảng của kernel đã chuyển sang lớp `db`: kiểm với schema thật lúc khởi động như record của module.
         .records([
             crate::db::RecordInfo::of::<crate::ops::user_flags::FlagRow>(),

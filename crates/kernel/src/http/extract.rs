@@ -4,7 +4,9 @@ use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{FromRequest, OptionalFromRequest, Request};
 use serde::de::DeserializeOwned;
+use serde_path_to_error::Segment;
 
+use super::item_limit::push_key;
 use super::{Schema, Validate};
 use crate::error::{Error, ErrorKind, FieldError};
 use crate::tenancy::request::after_body;
@@ -107,43 +109,128 @@ where
     Ok(Some(value))
 }
 
-/// Turns axum's JSON read error into the common error, keeping its description (e.g. "missing field `name`
-/// at line 1 column 2") so the client knows what to fix. A data error lists every wrong field of `body`.
+/// Turns axum's JSON read error into the common error. A data error lists every wrong field of `body`. No answer
+/// repeats anything that was sent.
 fn from_rejection<T: Schema>(rejection: JsonRejection, body: &[u8]) -> Error {
-    let detail = rejection.body_text();
-    if matches!(rejection, JsonRejection::JsonDataError(_)) {
-        return data_error::<T>(&detail, body);
+    let refusal = refusal(&rejection);
+    // serde_json xếp vài lỗi DỮ LIỆU vào nhóm cú pháp (thừa phần tử của mảng cố định, số âm cho `u128`, khoá chữ của
+    // map khoá số…): thân đọc được thành JSON thì là lỗi dữ liệu, không phải `invalid_json`.
+    let is_data = match rejection {
+        JsonRejection::JsonDataError(_) => true,
+        JsonRejection::JsonSyntaxError(_) => {
+            serde_json::from_slice::<serde_json::Value>(body).is_ok()
+        }
+        _ => false,
+    };
+    if is_data {
+        return data_error::<T>(refusal.as_ref(), body);
     }
-    let (kind, code) = match rejection {
-        JsonRejection::JsonSyntaxError(_) => (ErrorKind::BadRequest, "invalid_json"),
+    let (kind, code, detail) = match rejection {
+        // Câu của axum kèm đường dẫn chưa lọc (khoá do client đặt): dựng lại từ phần đã lọc.
+        JsonRejection::JsonSyntaxError(_) if let Some(refusal) = &refusal => {
+            let path = refusal.path().map(|path| format!("{path}: ")).unwrap_or_default();
+            let detail =
+                format!("Failed to parse the request body as JSON: {path}{}", refusal.message);
+            (ErrorKind::BadRequest, "invalid_json", detail)
+        }
+        JsonRejection::JsonSyntaxError(_) => {
+            (ErrorKind::BadRequest, "invalid_json", rejection.body_text())
+        }
         JsonRejection::MissingJsonContentType(_) => {
-            (ErrorKind::UnsupportedMediaType, "unsupported_media_type")
+            (ErrorKind::UnsupportedMediaType, "unsupported_media_type", rejection.body_text())
         }
         // Còn lại là lỗi đọc thân request: quá lớn (413) hoặc đọc hỏng (400).
         other if other.status().as_u16() == 413 => {
-            (ErrorKind::PayloadTooLarge, "payload_too_large")
+            (ErrorKind::PayloadTooLarge, "payload_too_large", other.body_text())
         }
-        _ => (ErrorKind::BadRequest, "bad_request"),
+        other => (ErrorKind::BadRequest, "bad_request", other.body_text()),
     };
     Error::new(kind, code, "{detail}").with_param("detail", detail)
 }
 
-/// `invalid_body` for a body serde refused (`raw`: its description): every field of the wrong shape in `errors`,
-/// found by comparing the body with the schema of `T`, plus the field serde named if the schema missed it.
-fn data_error<T: Schema>(raw: &str, body: &[u8]) -> Error {
+/// What serde said when it refused a body, with the place kept as data.
+struct Refusal<'a> {
+    /// The way to the value: struct fields, map keys (chosen by the client) and array indexes.
+    path: Vec<&'a Segment>,
+    /// serde_json's sentence, ending with its position when it has one.
+    message: String,
+    /// The sentence without the position.
+    reason: String,
+}
+
+impl Refusal<'_> {
+    /// The path written like the other field errors, `None` at the top of the body.
+    fn path(&self) -> Option<String> {
+        written(&self.path)
+    }
+}
+
+/// `message` without the position serde_json appends to it.
+// Chỉ cắt đúng đuôi mà serde_json tự gắn (dòng, cột của chính lỗi). Có lỗi không mang vị trí (enum có tag đọc qua bộ
+// đệm): cắt ở chữ " at line " bất kỳ thì nhát cắt rơi vào giữa giá trị đã gửi, và phần sau nó bị tưởng là câu của serde.
+fn without_position(message: &str, line: usize, column: usize) -> &str {
+    if line == 0 {
+        return message;
+    }
+    message.strip_suffix(&format!(" at line {line} column {column}")).unwrap_or(message)
+}
+
+/// `a.b[2].c`, every name filtered by [`shown_name`]; `None` for an empty path.
+fn written(path: &[&Segment]) -> Option<String> {
+    let mut text = String::new();
+    for segment in path {
+        match segment {
+            Segment::Seq { index } => text.push_str(&format!("[{index}]")),
+            Segment::Map { key: name } | Segment::Enum { variant: name } => {
+                push_key(&mut text, name)
+            }
+            Segment::Unknown => push_key(&mut text, HIDDEN_NAME),
+        }
+    }
+    (!text.is_empty()).then_some(text)
+}
+
+/// The error of `serde_path_to_error` behind axum's rejection.
+// axum bọc nó vài lớp: đi theo `source()` tới đúng kiểu. Phải cùng bản thư viện axum dùng (test
+// `doi_so_cua_tool_ra_dung_loi_cua_than_rest` đỏ khi lệch).
+fn refusal<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<Refusal<'a>> {
+    let mut cause = Some(error);
+    while let Some(error) = cause {
+        if let Some(found) = error.downcast_ref::<serde_path_to_error::Error<serde_json::Error>>() {
+            let mut path: Vec<&Segment> = found.path().iter().collect();
+            // Chỗ cuối không biết tên (thân bị cụt, khoá không phải chữ): nói về object chứa nó, không thêm `*`.
+            while matches!(path.last(), Some(Segment::Unknown)) {
+                path.pop();
+            }
+            let inner = found.inner();
+            let message = inner.to_string();
+            let reason = without_position(&message, inner.line(), inner.column()).to_owned();
+            return Some(Refusal { path, message, reason });
+        }
+        cause = error.source();
+    }
+    None
+}
+
+/// `invalid_body` for a body serde refused: every field of the wrong shape in `errors`,
+/// found by comparing the body with the schema of `T`, plus the field serde named if the schema missed it. The answer
+/// names fields and what they accept, never a value that was sent.
+// Giá trị client gửi có thể là dữ liệu cá nhân, mà câu lỗi đi vào log của ứng dụng gọi và (MCP) vào hội thoại của
+// agent. Vì thế câu của serde KHÔNG BAO GIỜ được chép nguyên: đường dẫn lấy dạng có cấu trúc (mỗi khoá lọc riêng),
+// từ câu chỉ lấy phần do KIỂU sinh ra ("expected …", tên trường thiếu).
+fn data_error<T: Schema>(refusal: Option<&Refusal>, body: &[u8]) -> Error {
     // Serde dừng ở lỗi đầu tiên; đối chiếu thân với schema (chỉ trên đường lỗi) để báo đủ mọi trường một lần.
     // Lỗi serde nêu mà schema không thấy (luật schema không nói hết, vd số quá lớn cho `u16`): vẫn báo — `problems`
     // gộp, sắp và cắt (tối đa `MAX_ERRORS` mục).
-    let serde_field = data_error_field(raw);
+    let serde_field = refusal.and_then(data_error_field);
     let fields = match serde_json::from_slice::<serde_json::Value>(body) {
         Ok(value) => super::body_shape::problems::<T::__Described>(&value, serde_field),
         Err(_) => serde_field.into_iter().collect(),
     };
-    // `detail` nêu vài mục đầu (câu tiếng Anh, như câu của serde trước đây), phần còn lại ở `errors`; không trường
-    // nào thì giữ câu của serde.
+    // `detail` nêu vài mục đầu, phần còn lại ở `errors`.
     const DETAIL_ENTRIES: usize = 3;
     let detail = if fields.is_empty() {
-        readable_data_error(raw)
+        readable_data_error(refusal.map_or("", |refusal| refusal.reason.as_str()))
     } else {
         let parts: Vec<String> = fields
             .iter()
@@ -166,58 +253,145 @@ fn data_error<T: Schema>(raw: &str, body: &[u8]) -> Error {
     error
 }
 
-/// The sentence axum puts before serde's own description of a data error.
-const DATA_ERROR_PREFIX: &str = "Failed to deserialize the JSON body into the target type: ";
-
-/// Serde's description of a data error, in words an API caller can act on. A missing field is named
-/// ("the required field `password` is missing"); anything else keeps serde's text (it already names an unknown
-/// field and the fields expected, or the wrong type with its position).
-fn readable_data_error(raw: &str) -> String {
-    let text = raw.strip_prefix(DATA_ERROR_PREFIX).unwrap_or(raw);
-    let missing = text
-        .strip_prefix("missing field `")
-        .and_then(|rest| rest.split_once('`'))
-        .map(|(name, _)| name)
-        .filter(|name| !name.is_empty());
-    match missing {
-        Some(name) => format!("the required field `{name}` is missing."),
-        None => text.to_owned(),
+/// The error for arguments of an MCP tool that serde could not read as `T`: exactly what REST answers for the same
+/// JSON as a [`ValidJson<T>`] body.
+// Đọc lại đúng bằng hàm của axum mà `ValidJson` dùng (nó theo dõi đường dẫn trường khi serde từ chối), rồi đi cùng
+// một đường lỗi: MCP và REST không có hai luật. Chỉ chạy trên đường lỗi.
+pub(crate) fn arguments_error<T>(arguments: &serde_json::Value) -> Error
+where
+    T: DeserializeOwned + Schema,
+{
+    let bytes = match serde_json::to_vec(arguments) {
+        Ok(bytes) => bytes,
+        Err(error) => return Error::internal(error),
+    };
+    match Json::<T>::from_bytes(&bytes) {
+        Err(rejection) => from_rejection::<T>(rejection, &bytes),
+        Ok(_) => data_error::<T>(None, &bytes),
     }
 }
 
-/// The field a data error is about, when serde names one: `parent_id: UUID parsing failed…` (wrong type or
-/// format, path from `serde_path_to_error`) or `missing field `name``. Serde stops at the FIRST such error; the
-/// others come from the schema check ([`data_error`]).
-fn data_error_field(raw: &str) -> Option<FieldError> {
-    let text = raw.strip_prefix(DATA_ERROR_PREFIX).unwrap_or(raw);
-    // Bỏ phần vị trí "at line N column M" của serde_json.
-    let text = text.rsplit_once(" at line ").map_or(text, |(head, _)| head);
-    let (path, rest) = match text.split_once(": ") {
-        Some((path, rest))
-            if !path.is_empty()
-                && path
-                    .chars()
-                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '.' | '[' | ']')) =>
-        {
-            (Some(path), rest)
-        }
-        _ => (None, text),
-    };
-    let missing = rest
-        .strip_prefix("missing field `")
-        .and_then(|tail| tail.split_once('`'))
-        .map(|(name, _)| name)
-        .filter(|name| !name.is_empty());
-    match (path, missing) {
-        (path, Some(name)) => {
-            let field = path.map_or_else(|| name.to_owned(), |path| format!("{path}.{name}"));
-            Some(FieldError::new(field, "required", "is required"))
-        }
-        (Some(path), None) => Some(
-            FieldError::new(path, "invalid", "is not valid: {reason}").with_param("reason", rest),
-        ),
-        (None, None) => None,
+/// What the type wanted, when `reason` is one of serde's own sentences that end with it (`invalid type: …, expected
+/// u16`). Anything else (a `Deserialize` written by hand) may quote what was sent, so it gives `None`.
+// Lấy sau chữ ", expected " CUỐI CÙNG: phần trước đó chứa giá trị đã gửi, mà giá trị có thể tự chứa chữ này.
+fn expected_of(reason: &str) -> Option<&str> {
+    const SENTENCES: [&str; 4] =
+        ["invalid type: ", "invalid value: ", "invalid length ", "unknown variant "];
+    if !SENTENCES.iter().any(|start| reason.starts_with(start)) {
+        return None;
     }
+    // Enum không có biến thể nào: câu không có phần "expected" của riêng nó.
+    if reason.ends_with("there are no variants") {
+        return None;
+    }
+    reason.rsplit_once(", expected ").map(|(_, expected)| expected)
+}
+
+/// The field a missing-field error is about.
+fn missing_field(reason: &str) -> Option<&str> {
+    reason
+        .strip_prefix("missing field `")
+        .and_then(|rest| rest.split_once('`'))
+        .map(|(name, _)| name)
+        .filter(|name| !name.is_empty())
+}
+
+/// The sentence for a data error that no field could be named for (`reason`: serde's, without position).
+fn readable_data_error(reason: &str) -> String {
+    if let Some(name) = missing_field(reason) {
+        return format!("the required field `{}` is missing.", shown_name(name));
+    }
+    // Khoá lặp trong byte của thân REST: đọc thành cây JSON thì phép đối chiếu schema không thấy.
+    if let Some(name) = reason.strip_prefix("duplicate field `").and_then(|r| r.strip_suffix('`')) {
+        return format!("the field `{}` is sent twice.", shown_name(name));
+    }
+    match expected_of(reason) {
+        Some(expected) => {
+            format!("a value has the wrong type or is out of range; expected {expected}.")
+        }
+        None => "a field or value does not have the shape this request accepts.".to_owned(),
+    }
+}
+
+/// The field a data error is about, when serde places it or names one. Serde stops at the FIRST such error; the
+/// others come from the schema check ([`data_error`]).
+fn data_error_field(refusal: &Refusal) -> Option<FieldError> {
+    let reason = refusal.reason.as_str();
+    if let Some((name, expected)) = unknown_field(reason) {
+        // Đường dẫn kết thúc bằng chính khoá lạ thì bỏ nó đi: mục nói về object CHỨA nó (trùng tên mục của phép đối
+        // chiếu schema, nên chỉ còn lại khi schema không thấy). Enum có tag đọc qua bộ đệm: đường dẫn đã là object.
+        let mut path = refusal.path.as_slice();
+        if let Some((Segment::Map { key }, parent)) = path.split_last().map(|(l, p)| (*l, p))
+            && key == name
+        {
+            path = parent;
+        }
+        let field = written(path).unwrap_or_else(|| "body".to_owned());
+        let unknown = format!("`{}`", shown_name(name));
+        let error = match expected {
+            Some(expected) => FieldError::new(
+                field,
+                "invalid",
+                "has a field this request does not have: {unknown}; expected {expected}",
+            )
+            .with_param("unknown", unknown)
+            .with_param("expected", expected),
+            None => FieldError::new(
+                field,
+                "invalid",
+                "has a field this request does not have: {unknown}",
+            )
+            .with_param("unknown", unknown),
+        };
+        return Some(error);
+    }
+    let path = refusal.path();
+    if let Some(name) = missing_field(reason) {
+        let name = shown_name(name);
+        let field = path.map_or_else(|| name.to_owned(), |path| format!("{path}.{name}"));
+        return Some(FieldError::new(field, "required", "is required"));
+    }
+    let path = path?;
+    Some(match expected_of(reason) {
+        Some(expected) => FieldError::new(path, "invalid", "is not valid: expected {expected}")
+            .with_param("expected", expected),
+        None => FieldError::new(
+            path,
+            "invalid",
+            "is not valid; the API description gives the accepted format",
+        ),
+    })
+}
+
+/// The name an unknown-field error quotes, and the names the type does have.
+// Tên do client đặt nên có thể chứa dấu `` ` `` hay chữ "expected": cắt ở phần "expected" CUỐI CÙNG.
+fn unknown_field(reason: &str) -> Option<(&str, Option<&str>)> {
+    let rest = reason.strip_prefix("unknown field `")?;
+    // Kiểu không có trường nào (`NoInput`) thì câu không có phần "expected" thật: xét trước, không thì chữ "expected"
+    // nằm trong khoá client gửi bị tưởng là của serde.
+    if let Some(name) = rest.strip_suffix("`, there are no fields") {
+        return Some((name, None));
+    }
+    let end = rest.rfind("`, expected ")?;
+    Some((rest.get(..end)?, rest.get(end + "`, expected ".len()..)))
+}
+
+/// What stands in an error for a name that is not repeated ([`shown_name`]).
+pub(crate) const HIDDEN_NAME: &str = "*";
+
+/// A field name or object key as an error may repeat it: as it is when it looks like a name a schema would declare
+/// (a letter or `_`, then letters, digits, `_` or `-`, at most 64 characters) or is a UUID, otherwise `*`.
+// Khoá của object do client đặt, nên có thể chính là dữ liệu (email, số điện thoại, câu chữ làm khoá của một map).
+// Tên trường gõ sai (`pasword`) vẫn được nêu để sửa. UUID chỉ nhận dạng có gạch nối (36 ký tự): dạng liền 32 chữ số
+// không phân biệt được với một số định danh.
+pub(crate) fn shown_name(name: &str) -> &str {
+    const LONGEST: usize = 64;
+    let mut characters = name.chars();
+    let plain = name.len() <= LONGEST
+        && characters.next().is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && characters.all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'));
+    let uuid = name.len() == 36 && uuid::Uuid::try_parse(name).is_ok();
+    if plain || uuid { name } else { HIDDEN_NAME }
 }
 
 /// The NUL character (U+0000): Postgres cannot store it in a text column (a 500 error), SQLite can - the
@@ -264,32 +438,216 @@ pub(crate) fn value_contains_nul(value: &serde_json::Value) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeMap, HashMap};
+
     use super::*;
 
     #[test]
     fn loi_du_lieu_nen_ten_truong_thieu_khong_lo_cau_cua_serde() {
-        let raw = "Failed to deserialize the JSON body into the target type: missing field `password` at line 1 column 13";
-        assert_eq!(readable_data_error(raw), "the required field `password` is missing.");
-        let unknown = "Failed to deserialize the JSON body into the target type: unknown field `pasword`, expected `email` or `password` at line 1 column 9";
-        let text = readable_data_error(unknown);
-        assert!(text.starts_with("unknown field `pasword`"), "{text}");
-        assert!(!text.contains("Failed to deserialize"), "{text}");
+        assert_eq!(
+            readable_data_error("missing field `password`"),
+            "the required field `password` is missing."
+        );
+        assert_eq!(
+            readable_data_error("invalid type: string \"x, expected SECRET\", expected u16"),
+            "a value has the wrong type or is out of range; expected u16."
+        );
+        // Câu của một `Deserialize` viết tay có thể trích giá trị: không chép.
+        for custom in [
+            "`SECRET` is not a date",
+            "a: b: SECRET",
+            "unknown variant `SECRET`, there are no variants",
+        ] {
+            assert!(!readable_data_error(custom).contains("SECRET"), "{custom}");
+        }
     }
 
     #[test]
-    fn loi_du_lieu_ra_mang_errors_co_ten_truong() {
-        let wrong = "Failed to deserialize the JSON body into the target type: parent_id: UUID parsing failed: invalid character at line 1 column 61";
-        let field = data_error_field(wrong).expect("trường sai kiểu");
-        assert_eq!((field.field.as_str(), field.code.as_str()), ("parent_id", "invalid"));
-        assert!(
-            field.message.starts_with("is not valid: UUID parsing failed"),
+    fn khoa_trong_duong_dan_chi_neu_khi_la_ten_truong() {
+        for name in
+            ["vi", "notes_total", "Content-Type", "_x", "0199f0a2-7c3b-7d2e-9d4a-1f2b3c4d5e6f"]
+        {
+            assert_eq!(shown_name(name), name);
+        }
+        let long = "a".repeat(65);
+        for name in [
+            "an@example.com",
+            "0912345678",
+            "01990000000070008000000000000000",
+            "Nguyễn Văn A",
+            "a.b",
+            "x[1]",
+            "",
+            long.as_str(),
+        ] {
+            assert_eq!(shown_name(name), "*", "{name}");
+        }
+    }
+
+    // `Deserialize` viết tay mà câu lỗi mở đầu bằng chính giá trị, theo dạng giống "đường dẫn: lý do".
+    #[derive(Debug, utoipa::ToSchema)]
+    #[schema(value_type = String)]
+    struct Handle(#[allow(dead_code)] String);
+
+    impl<'de> serde::Deserialize<'de> for Handle {
+        fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            let value = String::deserialize(deserializer)?;
+            Err(serde::de::Error::custom(format!("{value}: not a known handle")))
+        }
+    }
+
+    #[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+    #[allow(dead_code)]
+    struct Flattened {
+        #[serde(flatten)]
+        rest: Named,
+    }
+
+    #[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+    #[allow(dead_code)]
+    struct Named {
+        handle: Handle,
+    }
+
+    #[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+    #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+    #[allow(dead_code)]
+    enum Payment {
+        Card { number: u32 },
+    }
+
+    #[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+    #[allow(dead_code)]
+    struct Shapes {
+        pairs: Option<HashMap<String, [u16; 2]>>,
+        big: Option<HashMap<String, u128>>,
+        numbered: Option<HashMap<String, BTreeMap<u32, String>>>,
+        sizes: Option<HashMap<String, u16>>,
+        pay: Option<Payment>,
+        #[schema(value_type = Option<Object>)]
+        open: Option<Publish>,
+    }
+
+    fn told(error: &Error) -> String {
+        let fields: Vec<String> =
+            error.fields().iter().map(|f| format!("{}|{}", f.field, f.message)).collect();
+        format!("{}|{}|{}", error.code(), error.message(), fields.join("|"))
+    }
+
+    // Những đường từng làm giá trị hay khoá đã gửi lọt ra.
+    #[test]
+    fn khong_duong_nao_chep_gia_tri_hay_khoa_la() {
+        let flattened = arguments_error::<Flattened>(&serde_json::json!({"handle": "ZZsecret"}));
+        assert_eq!(flattened.code(), "invalid_body");
+        assert!(!told(&flattened).contains("ZZsecret"), "{}", told(&flattened));
+
+        for (body, field) in [
+            // serde_json xếp các lỗi này vào nhóm cú pháp.
+            (r#"{"pairs":{"an@example.com":[1,2,3]}}"#, "pairs.*"),
+            (r#"{"big":{"0912345678":-1}}"#, "big.*"),
+            (r#"{"numbered":{"an@example.com":{"ZZkey":"x"}}}"#, "numbered.*"),
+            // Khoá có dấu chấm hay ngoặc: một khoá, không phải đường dẫn.
+            (r#"{"sizes":{"nguyen.van.a":912345678}}"#, "sizes.*"),
+            (r#"{"sizes":{"x[0912345678]":912345678}}"#, "sizes.*"),
+            (r#"{"sizes":{"nguyen: a":912345678}}"#, "sizes.*"),
+        ] {
+            let error = arguments_error::<Shapes>(&serde_json::from_str(body).unwrap());
+            let told = told(&error);
+            assert_eq!(error.code(), "invalid_body", "{told}");
+            for sent in ["an@", "0912345678", "912345678", "ZZkey", "nguyen"] {
+                assert!(!told.contains(sent), "{sent}: {told}");
+            }
+            assert!(error.fields().iter().any(|f| f.field.starts_with(field)), "{body}: {told}");
+        }
+
+        // Trường lạ trong enum có tag: nói đúng trường chứa nó.
+        let body = serde_json::json!({"pay": {"kind": "card", "number": 1, "nmae": 2}});
+        let error = arguments_error::<Shapes>(&body);
+        assert!(error.fields().iter().all(|f| f.field == "pay"), "{}", told(&error));
+        // Trường lạ mà schema không thấy: vẫn nêu tên gõ sai và các tên đúng.
+        let error = arguments_error::<Shapes>(&serde_json::json!({"open": {"nmae": 2}}));
+        assert_eq!(
+            error.fields().first().map(|f| (f.field.as_str(), f.message.as_str())),
+            Some(("open", "has a field this request does not have: `nmae`; expected `at`")),
             "{}",
-            field.message
+            told(&error)
         );
-        let missing = "Failed to deserialize the JSON body into the target type: items[2]: missing field `qty` at line 1 column 9";
-        assert_eq!(data_error_field(missing).expect("thiếu").field, "items[2].qty");
-        let unknown = "Failed to deserialize the JSON body into the target type: unknown field `x`, expected `a` at line 1 column 9";
-        assert!(data_error_field(unknown).is_none());
+    }
+
+    #[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+    #[serde(deny_unknown_fields)]
+    struct Empty {}
+
+    #[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+    #[serde(tag = "kind", rename_all = "snake_case")]
+    #[allow(dead_code)]
+    enum Graded {
+        Card { grade: char },
+    }
+
+    // Câu của serde chứa giá trị đã gửi, và giá trị tự mang những chữ mà kernel dùng để cắt câu.
+    #[test]
+    fn gia_tri_mang_chu_cua_serde_cung_khong_lot() {
+        let key = "x`, expected ZZsecret an@x.vn";
+        let error = arguments_error::<Empty>(&serde_json::json!({ (key): 1 }));
+        assert!(!told(&error).contains("ZZsecret"), "{}", told(&error));
+        assert!(error.fields().iter().all(|f| f.field == "body"), "{}", told(&error));
+
+        let grade = "ab, expected ZZsecret at line 3";
+        let error = arguments_error::<Graded>(&serde_json::json!({"kind": "card", "grade": grade}));
+        assert!(!told(&error).contains("ZZsecret"), "{}", told(&error));
+        assert!(error.message().contains("expected a character"), "{}", told(&error));
+
+        assert_eq!(
+            readable_data_error("duplicate field `name`"),
+            "the field `name` is sent twice."
+        );
+    }
+
+    // Tool MCP đọc đối số trên cây JSON đã phân tích; REST đọc byte. Cùng một JSON phải ra cùng một lỗi.
+    #[tokio::test]
+    async fn doi_so_cua_tool_ra_dung_loi_cua_than_rest() {
+        for body in [
+            r#"{"name": 5, "parent_id": "x", "size": -1, "extra": 1}"#,
+            r#"{"parent_id": 7}"#,
+            r#"{"name": "a", "size": 99999999999}"#,
+            r#"[1]"#,
+        ] {
+            let rest =
+                <ValidJson<Create> as FromRequest<()>>::from_request(request(body, true), &())
+                    .await
+                    .unwrap_err();
+            let tool = arguments_error::<Create>(&serde_json::from_str(body).unwrap());
+            assert_eq!(tool.code(), rest.code(), "{body}");
+            assert_eq!(tool.message(), rest.message(), "{body}");
+            assert_eq!(tool.fields(), rest.fields(), "{body}");
+        }
+        // Lỗi chỉ serde thấy vẫn có đường dẫn: thư viện đọc đường dẫn khớp bản axum dùng.
+        let error =
+            arguments_error::<Create>(&serde_json::json!({"name": "a", "size": 9_999_999_999_u64}));
+        assert_eq!(error.fields().first().map(|f| f.field.as_str()), Some("size"));
+        // Byte không phải JSON: vẫn `invalid_json`, đường dẫn đã lọc.
+        let error = <ValidJson<Shapes2> as FromRequest<()>>::from_request(
+            request(r#"{"sizes":{"an@example.com": }}"#, true),
+            &(),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.code(), "invalid_json");
+        assert!(!error.message().contains("an@"), "{}", error.message());
+        assert!(error.message().contains("sizes.*"), "{}", error.message());
+    }
+
+    #[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+    #[allow(dead_code)]
+    struct Shapes2 {
+        sizes: HashMap<String, u16>,
+    }
+
+    impl Validate for Shapes2 {
+        fn check(&self) -> Result<(), Error> {
+            Ok(())
+        }
     }
 
     #[test]

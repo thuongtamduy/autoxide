@@ -100,6 +100,7 @@ mod kernel_tools_tenancy;
 mod limits;
 mod manifest;
 mod mcp;
+mod mcp_arguments;
 mod mcp_permissions;
 mod mcp_quota;
 mod mcp_resources;

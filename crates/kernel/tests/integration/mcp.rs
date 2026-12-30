@@ -427,7 +427,7 @@ async fn loi_cua_tool_co_code_va_thong_bao() {
         assert_eq!(body["code"], "validation_failed");
         assert_eq!(body["errors"][0]["field"], "a");
         let missing = writer.call_tool(call(json!({"a": 1}))).await.unwrap();
-        assert_eq!(missing.structured_content.unwrap()["code"], "validation_failed");
+        assert_eq!(missing.structured_content.unwrap()["code"], "invalid_body");
         let conflict = writer.call_tool(call(json!({"a": 1, "b": 13}))).await.unwrap();
         let body = conflict.structured_content.unwrap();
         assert_eq!(

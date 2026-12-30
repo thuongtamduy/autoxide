@@ -1,6 +1,6 @@
 //! Module nền nào khai trường cho bộ quét nội dung thì khai đủ và đúng, và không trường nào được gửi ra ngoài máy chủ.
 
-use autoxide_kernel::unstable::content::Reading;
+use autoxide_kernel::content::Reading;
 use autoxide_testkit::{TestApp, TestDatabase};
 
 #[tokio::test]
