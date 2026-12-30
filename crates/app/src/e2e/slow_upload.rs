@@ -5,7 +5,14 @@ use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;
 use uuid::Uuid;
 
-/// Mạng chậm: một phần tới đều nhưng lâu gấp nhiều lần hạn của request vẫn được nhận, qua kết nối TCP thật của máy chủ (mọi
+/// Hạn của request, giây. Rộng để máy CI bận vẫn kịp mở lượt tải lên và trả lời sau khi nhận đủ thân.
+const LIMIT: usize = 10;
+/// Số mảnh 1 KiB của phần chạy đều, mỗi giây một mảnh.
+const PIECES: usize = 13;
+// Chỉ lúc nghỉ giữa các mảnh đã dài hơn hạn, máy nhanh hay chậm: không có hạn riêng cho thân chậm thì chắc chắn bị cắt.
+const _: () = assert!(PIECES > LIMIT);
+
+/// Mạng chậm: một phần tới đều nhưng lâu hơn hạn của request vẫn được nhận, qua kết nối TCP thật của máy chủ (mọi
 /// hạn trên đường đi). Nhỏ giọt thì bị cắt, không để lại phần nào hay file tạm nào.
 #[tokio::test]
 async fn phan_toi_cham_qua_ket_noi_that() {
@@ -15,7 +22,7 @@ async fn phan_toi_cham_qua_ket_noi_that() {
         let dir = std::env::temp_dir().join(format!("autoxide-files-{}", Uuid::now_v7()));
         let app = TestApp::builder(test)
             .setting("AUTOXIDE_FILES_DIR", dir.to_str().unwrap())
-            .setting("AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS", "1")
+            .setting("AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS", &LIMIT.to_string())
             .user("ada", 0xada, &["files.upload"])
             .module(autoxide_files::module())
             .build()
@@ -30,15 +37,17 @@ async fn phan_toi_cham_qua_ket_noi_that() {
             async { drop(stopped.await) },
             std::time::Duration::from_secs(5),
         ));
-        let size = 10 * 1024;
+        let size = PIECES * 1024;
         let start = json!({"name": "slow.bin", "content_type": "application/octet-stream", "size": size});
         let begin = async || {
             let answer = app.post("/api/v1/files/uploads").token("ada").json(start.clone());
-            let answer = answer.send().await.unwrap().json()["data"].clone();
+            let answer = answer.send().await.unwrap();
+            assert!(answer.status_code().is_success(), "{}", answer.text());
+            let answer = answer.json()["data"].clone();
             let url = answer["target"]["url"].as_str().unwrap().to_owned();
             (answer["id"].as_str().unwrap().to_owned(), url)
         };
-        // Gửi `pieces` mảnh `piece` byte, mỗi mảnh cách nhau 250 ms; trả mọi thứ máy chủ gửi về.
+        // Gửi `pieces` mảnh `piece` byte, mỗi mảnh cách nhau một giây; trả mọi thứ máy chủ gửi về.
         let send = async |url: &str, piece: usize, pieces: usize| {
             let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
             let head = format!(
@@ -48,7 +57,7 @@ async fn phan_toi_cham_qua_ket_noi_that() {
             let (mut read, mut write) = stream.split();
             let sending = async {
                 for _ in 0..pieces {
-                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                     // Máy chủ đã cắt thì ghi hỏng: đọc câu trả lời.
                     if write.write_all(&vec![7; piece]).await.is_err() {
                         break;
@@ -64,16 +73,16 @@ async fn phan_toi_cham_qua_ket_noi_that() {
             String::from_utf8_lossy(&answer).into_owned()
         };
         let ((good, good_url), (bad, bad_url)) = (begin().await, begin().await);
-        // 1 KiB mỗi 250 ms: 10 mảnh, 2,5 giây.
         let (flowing, trickle) =
-            tokio::join!(send(&good_url, 1024, 10), send(&bad_url, 1, size));
+            tokio::join!(send(&good_url, 1024, PIECES), send(&bad_url, 1, size));
         assert!(flowing.starts_with("HTTP/1.1 200"), "{flowing}");
         assert!(trickle.contains("503") && trickle.contains("request_body_too_slow"), "{trickle}");
         let complete = async |id: &str| {
             let path = format!("/api/v1/files/uploads/{id}/complete");
             app.post(&path).token("ada").send().await.unwrap()
         };
-        assert_eq!(complete(&good).await.status_code(), StatusCode::OK);
+        let completed = complete(&good).await;
+        assert_eq!(completed.status_code(), StatusCode::OK, "{}", completed.text());
         assert_eq!(complete(&bad).await.json()["code"], "files.upload_incomplete");
         let left = dir.join("files-parts").join(&bad);
         assert_eq!(std::fs::read_dir(left).unwrap().count(), 0);
