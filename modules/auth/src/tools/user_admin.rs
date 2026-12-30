@@ -105,12 +105,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                 let state = get.clone();
                 async move {
                     // Như REST: chỉ tài khoản nhân viên, người dùng cuối xem ở `get_end_user`.
-                    let user = state
-                        .users
-                        .get(&tenant, input.id)
-                        .await?
-                        .filter(|user| user.realm == autoxide_kernel::access::Realm::Staff)
-                        .ok_or_else(|| crate::user::user_not_found(input.id))?;
+                    let user = crate::http::users::staff(&state, &tenant, &principal, input.id).await?;
                     describe(&state.users, &tenant, &principal, user).await
                 }
             },
@@ -158,11 +153,11 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
             "list_emergency_accounts",
             "List the break-glass accounts of the tenant (accounts kept for emergencies), newest first; follow \
              `pagination.next_cursor` for more.",
-            move |tenant: TenantContext, _principal: Principal, input: PageInput| {
+            move |tenant: TenantContext, principal: Principal, input: PageInput| {
                 let state = emergency.clone();
                 async move {
                     // Quyền đã kiểm ở `requires`; tham số trang lỗi báo sau, như REST (quyền trước).
-                    let page = state.roles.emergency_page(&tenant, &input.page()?).await?;
+                    let page = state.roles.emergency_page(&tenant, &principal, &input.page()?).await?;
                     Ok::<Page<EmergencyAccountResponse>, Error>(page.map(Into::into))
                 }
             },

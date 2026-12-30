@@ -44,6 +44,7 @@ async fn tao_hong_thi_khong_de_lai_gi() {
             .users
             .list(
                 &tenant,
+                &Principal::with_all_permissions(Uuid::now_v7()),
                 None,
                 None,
                 &PageRequest::first(10, autoxide_kernel::pagination::Order::Asc),

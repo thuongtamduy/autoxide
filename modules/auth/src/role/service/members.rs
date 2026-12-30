@@ -160,6 +160,13 @@ impl RoleService {
         // Rồi role toàn quyền (thứ tự khoá chung, `lock_admin_roles`), TRƯỚC khi xét role: lần sửa / xoá role chạy song
         // song nối đuôi — role vừa bị xoá thì báo "không có role này", không lỗi ràng buộc hay deadlock.
         lock_admin_roles(&transaction).await?;
+        if let Some(authority) = authority
+            && let Err(error) =
+                branch::require_own_branch(&transaction, tenant, authority, user_id).await
+        {
+            transaction.rollback().await?;
+            return Err(error);
+        }
         let found = transaction
             .find::<RoleRow>()
             .filter(RoleRow::ID.is_in(role_ids.iter().copied()))
@@ -385,6 +392,11 @@ impl RoleService {
         let version = touch_staff(&transaction, user_id, expected).await?;
         // Rồi role toàn quyền, trước khi xét role (như `set_user_roles`).
         lock_admin_roles(&transaction).await?;
+        // Trước mọi lỗi của từng dòng: tài khoản ngoài nhánh thì không trả lời gì thêm về nó.
+        if let Err(error) = branch::require_own_branch(&transaction, tenant, actor, user_id).await {
+            transaction.rollback().await?;
+            return Err(error);
+        }
         for (index, (org_id, roles)) in wanted.iter().enumerate() {
             let field = format!("memberships[{index}].");
             problems

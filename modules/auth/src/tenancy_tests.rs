@@ -66,7 +66,11 @@ async fn trung_ten_o_hai_khach_duoc_phep() {
         // Mỗi khách chỉ thấy người dùng của mình.
         assert_eq!(services.users.get(&b, in_a.id).await.unwrap(), None);
         let page = PageRequest::first(10, Order::Asc);
-        let listed = services.users.list(&b, None, None, &page).await.unwrap();
+        let listed = services
+            .users
+            .list(&b, &Principal::with_all_permissions(Uuid::now_v7()), None, None, &page)
+            .await
+            .unwrap();
         assert_eq!(listed.data.iter().map(|user| user.id).collect::<Vec<_>>(), [in_b.id]);
 
         // Đăng nhập ở khách `b`: tài khoản của `b`; mật khẩu của tài khoản `a` thì sai.

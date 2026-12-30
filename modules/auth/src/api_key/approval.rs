@@ -131,7 +131,8 @@ impl ApiKeyService {
         self.outbox.record(&transaction, tenant, Actor::from(caller), subject, &event).await?;
         transaction.commit().await?;
         tracing::info!(api_key_id = %id, "API key approved");
-        let read = db.read();
+        // Bản vừa commit: trên bản sao trễ key vẫn `pending`, hay chưa có.
+        let read = db.read_latest();
         let row = read
             .find::<KeyRow>()
             .filter(KeyRow::ID.eq(id))

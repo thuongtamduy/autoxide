@@ -110,7 +110,8 @@ impl<'a> UserAdmin<'a> {
         changes: UserChanges,
         expected: Option<Timestamp>,
     ) -> Result<User, Error> {
-        principal.require(&END_USERS_MANAGE)?;
+        // Người dùng cuối là của cả khách: key gắn đơn vị không đổi, khoá hay mở được họ.
+        crate::role::require_whole_tenant(principal, &END_USERS_MANAGE)?;
         self.require_end_user(tenant, id).await?;
         self.require_fresh_to_enable(tenant, principal, &END_USERS_MANAGE, id, changes.disabled)
             .await?;

@@ -171,10 +171,17 @@ async fn membership_theo_nut_cho_quyen_dung_nut() {
         let direct =
             MembershipFilter { org_id: Some(tree.a1.as_uuid()), ..MembershipFilter::default() };
         assert!(
-            services.roles.list_memberships(tenant, &direct, &page).await.unwrap().data.is_empty()
+            services
+                .roles
+                .list_memberships(tenant, &admin, &direct, &page)
+                .await
+                .unwrap()
+                .data
+                .is_empty()
         );
         let inherited = MembershipFilter { inherited: true, ..direct };
-        let rows = services.roles.list_memberships(tenant, &inherited, &page).await.unwrap().data;
+        let rows =
+            services.roles.list_memberships(tenant, &admin, &inherited, &page).await.unwrap().data;
         let mut seen: Vec<(Uuid, bool)> =
             rows.iter().map(|row| (row.org_id, row.inherited)).collect();
         seen.sort();
@@ -401,7 +408,7 @@ async fn dem_so_nguoi_moi_nut() {
                 None,
             );
             let page = PageRequest::try_from(query).unwrap();
-            let found = services.roles.member_counts_page(tenant, &page).await.unwrap();
+            let found = services.roles.member_counts_page(tenant, &admin, &page).await.unwrap();
             assert!(found.data.len() <= 2);
             counts.extend(found.data);
             cursor = found.pagination.next_cursor;
@@ -445,7 +452,7 @@ async fn dem_so_nguoi_khi_chua_co_cay() {
         let page =
             PageRequest::try_from(autoxide_kernel::pagination::NaturalOrderPageQuery::default())
                 .unwrap();
-        let counts = services.roles.member_counts_page(tenant, &page).await.unwrap();
+        let counts = services.roles.member_counts_page(tenant, &admin, &page).await.unwrap();
         let counts: Vec<_> =
             counts.data.iter().map(|count| (count.org_id, count.direct, count.total)).collect();
         assert_eq!(counts, [(root, 1, 1)]);
@@ -574,7 +581,7 @@ async fn membership_role_va_so_nguoi_phan_trang() {
 
         // Số người theo role: cùng thứ tự với danh sách role, đúng bằng bản đếm cả danh sách.
         let paged = walk_pages("asc", 2, async |page| {
-            roles.role_member_counts_page(tenant, &page).await.unwrap()
+            roles.role_member_counts_page(tenant, &admin, &page).await.unwrap()
         })
         .await;
         let mut whole = services.roles.role_member_counts(tenant).await.unwrap();

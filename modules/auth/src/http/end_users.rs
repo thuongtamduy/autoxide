@@ -97,7 +97,7 @@ pub(crate) struct UpdateEndUserRequest {
     responses(
         (status = 200, description = "One page of end-user accounts.", body = Page<EndUserResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.end_users.read`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.end_users.read` (code `permission_denied`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 422, description = "A parameter is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -122,12 +122,13 @@ pub(crate) async fn list(
     status: Option<UserStatusFilter>,
     page: Result<PageRequest, Error>,
 ) -> Result<Page<EndUserResponse>, Error> {
-    principal.require(&END_USERS_READ)?;
+    crate::role::require_whole_tenant(principal, &END_USERS_READ)?;
     // `q` khớp cả email: tìm theo chữ đòi `auth.read_personal`.
     super::users::require_search(principal, q.as_deref())?;
     let page = page?;
     let status = status.map(UserStatus::from);
-    let found = state.users.list_in(tenant, Realm::EndUser, q.as_deref(), status, &page).await?;
+    let found =
+        state.users.list_in(tenant, principal, Realm::EndUser, q.as_deref(), status, &page).await?;
     let personal = super::users::sees_personal(principal)?;
     Ok(found.map(|user| EndUserResponse::shown(principal, personal, user)))
 }
@@ -153,7 +154,7 @@ async fn end_user(state: &HttpState, tenant: &TenantContext, id: Uuid) -> Result
     responses(
         (status = 200, description = "The account.", body = Data<EndUserResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.end_users.read`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.end_users.read` (code `permission_denied`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No end-user account has this id; code `auth.end_user_not_found`.", body = Problem),
     )
 )]
@@ -174,7 +175,8 @@ pub(crate) async fn get(
     principal: &Principal,
     id: Uuid,
 ) -> Result<(EndUserResponse, bool), Error> {
-    principal.require(&END_USERS_READ)?;
+    // Người dùng cuối là của cả khách, không thuộc đơn vị nào.
+    crate::role::require_whole_tenant(principal, &END_USERS_READ)?;
     let user = end_user(state, tenant, id).await?;
     let masked = super::users::masked_for(principal, user.id)?;
     let personal = !masked || user.id == principal.user_id();
@@ -195,7 +197,7 @@ pub(crate) async fn get(
     responses(
         (status = 200, description = "The account after the change.", body = Data<EndUserResponse>, headers(("ETag" = String, description = "New version of the record."))),
         (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or enabling a disabled account with a sign-in that is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
-        (status = 403, description = "Missing permission `auth.end_users.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.end_users.manage` (code `permission_denied`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No end-user account has this id; code `auth.end_user_not_found`.", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it; code `precondition_failed`.", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),

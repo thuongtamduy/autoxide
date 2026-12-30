@@ -304,7 +304,8 @@ impl From<UserStatusFilter> for UserStatus {
 /// Requires `auth.users.read`. Newest first unless `order=asc`. Add `search` to find
 /// users by words of their email or name (full-text, best matches first), `status` to keep active or disabled
 /// ones, `include=roles` to get each user's roles in the same answer. Service accounts are not listed here: see
-/// `GET /api/v1/auth/service-accounts`.
+/// `GET /api/v1/auth/service-accounts`. An API key bound to a unit lists only the users whose roles are all in that
+/// unit or below it.
 #[endpoint(
     get,
     path = "/users",
@@ -345,7 +346,7 @@ pub(crate) async fn list(
     principal.require(&USERS_READ)?;
     require_search(principal, search)?;
     let status = status.map(UserStatus::from);
-    let page = state.users.list(tenant, search, status, page).await?;
+    let page = state.users.list(tenant, principal, search, status, page).await?;
     let with_roles = matches!(include, Some(UserInclude::Roles));
     describe_page(&state.users, &state.roles, tenant, principal, page, with_roles).await
 }
@@ -364,7 +365,7 @@ pub(crate) async fn list(
     responses(
         (status = 201, description = "The account was created.", body = Data<UserResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.users.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 409, description = "An account has this email; code `auth.email_taken`.", body = Problem),
         (status = 422, description = "A value is invalid, e.g. a password that is not 15 to 128 characters (more when the tenant raises `auth.password_min_length`), or is on the list of common or breached passwords or contains the account email, account name, tenant name or service name (field code `common_password`); see `errors`.", body = Problem),
     )
@@ -376,7 +377,8 @@ async fn create_user(
     language: Language,
     ValidJson(input): ValidJson<CreateUserRequest>,
 ) -> Result<Created<UserResponse>, Error> {
-    principal.require(&USERS_MANAGE)?;
+    // Tài khoản mới chưa ở đơn vị nào, là của cả khách: key gắn đơn vị thì mời người vào đơn vị của nó.
+    crate::role::require_whole_tenant(&principal, &USERS_MANAGE)?;
     let input = NewUser { email: input.email, name: input.name, password: input.password };
     let actor = Actor::from(&principal);
     // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
@@ -399,7 +401,7 @@ async fn create_user(
     responses(
         (status = 200, description = "The account.", body = Data<UserResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.users.read`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.users.read` (code `permission_denied`), or your API key is bound to a unit and the account does not have all its roles there (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
     )
 )]
@@ -409,19 +411,30 @@ async fn get_user(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Masked<Tagged<UserResponse>>, Error> {
-    principal.require(&USERS_READ)?;
-    let user = state
-        .users
-        .get(&tenant, id)
-        .await?
-        .filter(|user| user.realm == autoxide_kernel::access::Realm::Staff)
-        .ok_or_else(|| crate::user::user_not_found(id))?;
+    let user = staff(&state, &tenant, &principal, id).await?;
     let masked = masked_for(&principal, user.id)?;
     let tagged = Tagged {
         version: user.updated_at,
         data: describe(&state.users, &tenant, &principal, user).await?,
     };
     Ok(Masked::new(masked, tagged))
+}
+
+/// Tài khoản nhân sự `id` người gọi được xem (người dùng cuối: `get_end_user`); tool MCP cùng gọi hàm này.
+pub(crate) async fn staff(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+) -> Result<User, Error> {
+    principal.require(&USERS_READ)?;
+    state.roles.require_visible(tenant, principal, id).await?;
+    state
+        .users
+        .get(tenant, id)
+        .await?
+        .filter(|user| user.realm == autoxide_kernel::access::Realm::Staff)
+        .ok_or_else(|| crate::user::user_not_found(id))
 }
 
 /// Rename, disable or enable a user account.

@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::{Principal, Realm};
+use autoxide_kernel::access::{Permission, Principal, Realm};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::{
@@ -137,7 +137,7 @@ async fn get_identity_verification(
     responses(
         (status = 200, description = "How the user's identity was verified; `verifications` is empty when it was not.", body = Data<IdentityVerificationResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.identity_verifications.read`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.identity_verifications.read` (code `permission_denied`), or your API key is bound to a unit and the user is an end user or does not have all their roles there (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
     )
 )]
@@ -168,7 +168,7 @@ async fn get_user_identity_verification(
     responses(
         (status = 204, description = "The user has no such verification now."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes. Or you did not sign in or confirm it is you recently (code `step_up_required`).", body = Problem),
-        (status = 403, description = "Missing permission `auth.identity_verifications.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.identity_verifications.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`), or your API key is bound to a unit and the user is an end user (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No user has this id (code `auth.user_not_found`), or the user has no verification by `method` (code `auth.identity_verification_not_found`).", body = Problem),
     )
 )]
@@ -231,16 +231,18 @@ async fn check_target(
     state: &HttpState,
     tenant: &TenantContext,
     principal: &Principal,
+    permission: &Permission,
     id: Uuid,
 ) -> Result<(), Error> {
     // Bản vừa commit: tài khoản vừa tạo ở quầy phải thấy được.
     let user =
         state.users.get_latest(tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
-    // Người dùng cuối không bao giờ có role hay permission, nên không có gì để so; `require_covers` chỉ nhận nhân sự.
-    if user.realm != Realm::EndUser {
-        state.roles.require_covers(tenant, principal, id).await?;
+    // Người dùng cuối không bao giờ có role hay permission, nên không có gì để so (`require_covers` chỉ nhận nhân sự); họ
+    // là của cả khách nên key gắn đơn vị không đụng tới.
+    if user.realm == Realm::EndUser {
+        return crate::role::require_whole_tenant(principal, permission);
     }
-    Ok(())
+    state.roles.require_covers(tenant, principal, id).await
 }
 
 pub(crate) async fn verify_in_person(
@@ -254,7 +256,7 @@ pub(crate) async fn verify_in_person(
     // Trước khi tìm người dùng (service kiểm lại): câu trả lời cho API key không được cho biết ID nào có thật.
     crate::access::require_session(principal)?;
     let document = IdentityDocument::parse(document)?;
-    check_target(state, tenant, principal, id).await?;
+    check_target(state, tenant, principal, &IDENTITY_VERIFICATIONS_VERIFY, id).await?;
     state.identities.verify_in_person(tenant, principal, id, document).await?;
     Ok(IdentityVerificationResponse::of(latest_rows(tenant, id).await?, true))
 }
@@ -266,6 +268,8 @@ pub(crate) async fn of_user(
     id: Uuid,
 ) -> Result<IdentityVerificationResponse, Error> {
     principal.require(&IDENTITY_VERIFICATIONS_READ)?;
+    // Người dùng cuối không có membership nào, nên với key gắn đơn vị họ cũng ngoài phạm vi.
+    state.roles.require_visible(tenant, principal, id).await?;
     state.users.get(tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
     Ok(IdentityVerificationResponse::of(latest_rows(tenant, id).await?, true))
 }
@@ -278,7 +282,7 @@ pub(crate) async fn remove_of_user(
     method: Option<&str>,
 ) -> Result<bool, Error> {
     principal.require(&IDENTITY_VERIFICATIONS_MANAGE)?;
-    check_target(state, tenant, principal, id).await?;
+    check_target(state, tenant, principal, &IDENTITY_VERIFICATIONS_MANAGE, id).await?;
     let removed = state
         .identities
         .remove_by_administrator(tenant, Actor::from(principal), id, method)

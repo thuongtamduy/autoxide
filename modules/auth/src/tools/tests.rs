@@ -1,6 +1,7 @@
 //! Test của tool MCP `auth` gọi thẳng `Tool::call` (dựng `HttpState` bằng tay).
 
 use super::*;
+use autoxide_kernel::event::Actor;
 use autoxide_testkit::TestDatabase;
 use serde_json::{Value, json};
 

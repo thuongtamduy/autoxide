@@ -1196,8 +1196,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ### Duyệt lệnh rủi ro khi agent gọi
 - **Lệnh rủi ro mang `x-approval: "agent"`:** mọi `DELETE`, lệnh có đuôi là động từ chạm tiền / không hoàn tác (`RISKY`
   của gate, gồm `approve`), `RISKY_OPERATIONS`, mọi lệnh cấp quyền. Agent nhận 202 `approval_required`, gửi lại kèm
-  `Autoxide-Approval` + cùng `Idempotency-Key`; duyệt dùng một lần, hạn 24 giờ, gắn đúng credential; như nhau REST và
-  MCP. Gate `api-approval` / `mcp-approval`; ngoại lệ `xtask/approval-allow.txt` chỉ cho thu hồi quyền, dữ liệu nhỏ của
+  `Autoxide-Approval` + cùng `Idempotency-Key`; duyệt dùng một lần, gắn đúng credential; như nhau REST và MCP. Hạn là 24
+  giờ từ lúc agent XIN, cố định (không cấu hình được), gồm cả lúc chờ duyệt: duyệt xong không gia hạn. Gate `api-approval` / `mcp-approval`; ngoại lệ `xtask/approval-allow.txt` chỉ cho thu hồi quyền, dữ liệu nhỏ của
   chính người gọi, trạng thái an toàn, bước duyệt chỉ phiên đăng nhập làm được.
 - **Một yêu cầu chờ cho mỗi lệnh và credential:** gửi lại đúng lệnh (cùng method, địa chỉ, thân) khi yêu cầu cũ còn chờ trả
   lại chính yêu cầu đó, không tạo thêm; chỉ mục duy nhất từng phần (`status = 'pending'`, lệnh của agent) chặn hai request song
@@ -1809,9 +1809,19 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Gỡ / xoá role là bỏ lệnh cấm** nên cần mọi permission role cấm, ở độ sâu `tenant`, không rào nút (`lifts_ban`).
 - **Tạo role mới không kiểm vượt quyền, không đòi step-up:** role chưa trao cho ai; mọi đường trao (gán, lời mời, role mặc
   định của OIDC) qua `grant_problems` và step-up.
-- **Không tác động lên người quyền cao hơn** (`require_covers`, `auth.target_has_more_permissions`). API key gắn đơn vị: mọi
-  membership của người đó phải nằm trong nhánh của key, cùng mã lỗi; người chưa ở đơn vị nào là của cả khách. Vì: permission
-  quản lý tài khoản không theo nút, và role không có permission nào thì không có gì để so.
+- **Không tác động lên người quyền cao hơn** (`require_covers`, `auth.target_has_more_permissions`).
+- **API key gắn đơn vị chỉ tới tài khoản mà MỌI membership nằm trong nhánh của key** (`role/service/branch.rs`), kể cả
+  membership có điều kiện, chỉ đủ điều kiện, role chỉ cấm hay không có permission. Một luật cho cả bốn loại đường: danh
+  sách và số đếm lọc theo nó; đọc một tài khoản → `org_out_of_scope`; tác động, kể cả gán role →
+  `auth.target_has_more_permissions` (gán role xét dưới khoá dòng tài khoản); thứ của cả khách (người dùng cuối, tài khoản mới,
+  tạo / sửa / xoá role và luật kích hoạt của nó, tài khoản khẩn cấp, xoá nhà cung cấp OIDC, thu hồi quyền hỗ trợ) → `org_out_of_scope`. Người chưa ở đơn vị nào là của cả
+  khách: đưa họ vào nhánh bằng lời mời. Vì: permission quản lý tài khoản không theo nút, role không có permission nào thì
+  không có gì để so, và gán được role cho người ngoài nhánh thì kéo được họ vào rồi quản. Người trong phiên không bị luật này:
+  quyền của họ do role quyết, key là thứ được chủ động thu hẹp. Danh mục role, permission và nhà cung cấp OIDC vẫn đọc được: không
+  nói về ai.
+- **Đổi `requires_mfa` của role, cả hai chiều, cần trao được role đó ở gốc.** Vì: bật là lấy quyền của người giữ role chưa có MFA,
+  nên người chỉ có `auth.roles.manage` làm mọi quản trị viên chưa có MFA mất quyền. Role `admin` còn đòi ít nhất một quản trị
+  viên đang hoạt động đã có MFA (409 `auth.admin_needs_second_factor`): không thì không còn ai quản trị được, kể cả để tắt lại.
 - **Role có permission độ sâu `tenant` gán ở nhánh: cảnh báo, không chặn** — `MembershipResponse.tenant_wide_permissions`
   liệt kê permission có hiệu lực cho cả khách. Vì: role trộn permission theo nút và không theo nút là cách dùng hợp lệ;
   chặn (422) phá luồng gán đang có.

@@ -67,7 +67,7 @@ async fn bo_lenh_cam_doi_permission_bi_cam_o_ca_khach() {
             roles.user_roles(&tenant, bob).await.unwrap().iter().map(|role| role.id).collect();
         assert_eq!(held, vec![restricted.id], "không đổi gì");
 
-        // API key gắn nhánh: có tên ở độ sâu `tenant` nhưng bị rào — cũng không bỏ được cấm.
+        // API key gắn nhánh: có tên ở độ sâu `tenant` nhưng bị rào — role là của cả khách, key đó không sửa được gì.
         let fenced = actor(
             &tenant,
             &[
@@ -78,7 +78,7 @@ async fn bo_lenh_cam_doi_permission_bi_cam_o_ca_khach() {
         )
         .with_fence(branch);
         let error = roles.update_as(&tenant, &fenced, restricted.id, lifted.clone(), None).await;
-        assert_eq!(error.unwrap_err().code(), "auth.permission_beyond_you");
+        assert_eq!(error.unwrap_err().code(), "org_out_of_scope");
 
         // Có ở độ sâu `tenant`, không rào: được.
         let wide = actor(

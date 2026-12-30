@@ -282,6 +282,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | Code | HTTP | Message |
 | --- | --- | --- |
 | <a id="auth.account_not_found"></a>`auth.account_not_found` | [404](#status-404) | There is no account with the email {email}. |
+| <a id="auth.admin_needs_second_factor"></a>`auth.admin_needs_second_factor` | [409](#status-409) | No active administrator has two-step sign-in, so every administrator would lose their permissions. Turn it on for your own account first with `POST /api/v1/auth/me/mfa/totp`, then make the `admin` role require it. |
 | <a id="auth.api_key_cannot_approve_keys"></a>`auth.api_key_cannot_approve_keys` | [403](#status-403) | An API key cannot approve API keys. Sign in to approve keys. |
 | <a id="auth.api_key_cannot_create_keys"></a>`auth.api_key_cannot_create_keys` | [403](#status-403) | An API key cannot create API keys: a leaked key must not be able to make more. Sign in with a password to create keys. |
 | <a id="auth.api_key_expired"></a>`auth.api_key_expired` | [401](#status-401) | This API key has expired. Create a new one. |

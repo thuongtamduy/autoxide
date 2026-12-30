@@ -304,7 +304,7 @@ async fn list_my_grants(
     Query(page): Query<PageQuery>,
 ) -> Result<Page<GrantView>, Error> {
     let page = PageRequest::try_from(page)?;
-    service(&state)?.list(&tenant, Some(principal.user_id()), &page).await
+    service(&state)?.list(&tenant, &principal, Some(principal.user_id()), &page).await
 }
 
 /// Revoke a client you approved.
@@ -370,7 +370,7 @@ pub(crate) async fn list_all_grants(
     // Quyền trước tham số trang: thiếu quyền là 403, không phải 422.
     principal.require_any(&[&OAUTH_GRANTS_READ, &OAUTH_GRANTS_MANAGE])?;
     let page = page?;
-    service(state)?.list(tenant, None, &page).await
+    service(state)?.list(tenant, principal, None, &page).await
 }
 
 /// Thân của `revoke_oauth_grant`; tool MCP cùng gọi hàm này.

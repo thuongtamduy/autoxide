@@ -2647,7 +2647,7 @@
             "type": "string"
           },
           "org_id": {
-            "description": "Bind the key to an organization unit you work in: it then acts only on data of that unit\nand the units below it, and manages only accounts whose roles are all there (an account without a role belongs to\nthe whole tenant). Omit for the whole tenant.",
+            "description": "Bind the key to an organization unit you work in: it then acts only on data of that unit\nand the units below it, and sees and manages only accounts whose roles are all there (an account without a role\nbelongs to the whole tenant, like end users and role definitions: such a key cannot create or change them). Omit for the whole tenant.",
             "format": "uuid",
             "type": [
               "string",
@@ -9531,7 +9531,7 @@
         "idempotent": true,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": true,
+        "requires_approval_for_agent": false,
         "returns_secret": false
       },
       "background": null,
@@ -9888,7 +9888,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Replace the name, description and permissions of a role. You cannot add, widen, unban, remove, narrow or ban a permission you do not have as widely (`auth.permission_beyond_you`), nor turn off `requires_mfa` of a role you could not give (`auth.role_beyond_you`). The built-in `admin` role only changes `requires_mfa`.",
+      "description": "Replace the name, description and permissions of a role. You cannot add, widen, unban, remove, narrow or ban a permission you do not have as widely (`auth.permission_beyond_you`), nor turn `requires_mfa` on or off for a role you could not give (`auth.role_beyond_you`). The built-in `admin` role only changes `requires_mfa`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "The full new content of a role.",
@@ -11800,7 +11800,7 @@
         "idempotent": true,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": true,
+        "requires_approval_for_agent": false,
         "returns_secret": false
       },
       "background": null,

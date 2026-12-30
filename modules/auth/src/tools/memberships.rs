@@ -96,13 +96,16 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
             "get_user_memberships",
             "List the organization units one user works in, with the roles there (one entry per \
              unit, by unit id).",
-            move |tenant: TenantContext, _: Principal, input: UserMembershipsInput| {
+            move |tenant: TenantContext, principal: Principal, input: UserMembershipsInput| {
                 let state = of_user.clone();
                 async move {
                     // Cùng kiểu tham số trang và cùng hàm với REST `GET /users/{id}/memberships`.
                     let page = natural_page(input.limit, input.cursor, input.order, input.count)?;
-                    let list = state.roles.memberships_page(&tenant, input.user_id, &page).await?;
-                    crate::http::memberships::membership_page(&state, &tenant, list).await
+                    let user = input.user_id;
+                    crate::http::memberships::user_memberships(
+                        &state, &tenant, &principal, user, &page,
+                    )
+                    .await
                 }
             },
         )
@@ -112,12 +115,13 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
             "count_memberships",
             "Count the people of every organization unit: `direct` (memberships on the unit) and \
              `total` (on the unit or a unit above it).",
-            move |tenant: TenantContext, _: Principal, input: NaturalPageInput| {
+            move |tenant: TenantContext, principal: Principal, input: NaturalPageInput| {
                 let state = count.clone();
                 async move {
                     // Cùng kiểu tham số trang và cùng hàm với REST.
                     let page = natural_page(input.limit, input.cursor, input.order, input.count)?;
-                    crate::http::memberships::member_count_page(&state, &tenant, &page).await
+                    crate::http::memberships::member_count_page(&state, &tenant, &principal, &page)
+                        .await
                 }
             },
         )
@@ -127,7 +131,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
             "list_memberships",
             "List who works in which organization unit with which role; filter by unit, role or \
              user, and with `inherited` also count memberships on the units above.",
-            move |tenant: TenantContext, _: Principal, input: ListMembershipsInput| {
+            move |tenant: TenantContext, principal: Principal, input: ListMembershipsInput| {
                 let state = list.clone();
                 async move {
                     let filter = crate::role::MembershipFilter {
@@ -143,7 +147,8 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                     )
                     .with_count(input.count.unwrap_or(false))
                     .page()?;
-                    let page = state.roles.list_memberships(&tenant, &filter, &page).await?;
+                    let page =
+                        state.roles.list_memberships(&tenant, &principal, &filter, &page).await?;
                     Ok::<_, Error>(page.map(crate::http::memberships::MembershipRowResponse::from))
                 }
             },

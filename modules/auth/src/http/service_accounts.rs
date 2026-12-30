@@ -189,7 +189,7 @@ async fn list_service_accounts(
     responses(
         (status = 201, description = "The service account was created.", body = Data<ServiceAccountResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.service_accounts.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.service_accounts.manage` (code `permission_denied`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 409, description = "The tenant already has 50 service accounts; code `auth.service_account_limit`.", body = Problem),
         (status = 422, description = "`name` is not 1 to 200 characters; see `errors`.", body = Problem),
     )
@@ -217,7 +217,7 @@ async fn create_service_account(
     responses(
         (status = 200, description = "The service account.", body = Data<ServiceAccountResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.service_accounts.read`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.service_accounts.read` (code `permission_denied`), or your API key is bound to a unit and the account does not have all its roles there (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No service account has this id; code `auth.service_account_not_found`.", body = Problem),
     )
 )]
@@ -317,7 +317,7 @@ async fn delete_service_account(
     responses(
         (status = 200, description = "One page of its keys.", body = Page<ApiKeyResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.service_accounts.read`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.service_accounts.read` (code `permission_denied`), or your API key is bound to a unit and the account does not have all its roles there (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No service account has this id; code `auth.service_account_not_found`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )

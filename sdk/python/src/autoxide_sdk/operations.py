@@ -576,7 +576,8 @@ class Operations:
 
         Requires `auth.users.read`. One entry per unit of the tree, by unit id (`order=desc` reverses
         it; paged with `limit` / `cursor`), including units nobody works in — for showing a number next
-        to each unit without reading every membership. A tenant without a tree has one unit, its root.
+        to each unit without reading every membership. A tenant without a tree has one unit, its root. An API key bound to a
+        unit gets that unit and the units below it, counting only the accounts whose roles are all there.
         """
         return cast(
             'Page_MemberCountResponse',
@@ -1823,7 +1824,8 @@ class Operations:
         Requires `auth.users.read`. Newest first unless `order=asc`. Add `search` to find
         users by words of their email or name (full-text, best matches first), `status` to keep active or disabled
         ones, `include=roles` to get each user's roles in the same answer. Service accounts are not listed here: see
-        `GET /api/v1/auth/service-accounts`.
+        `GET /api/v1/auth/service-accounts`. An API key bound to a unit lists only the users whose roles are all in that
+        unit or below it.
         """
         return cast(
             'Page_UserResponse',
@@ -1888,16 +1890,16 @@ class Operations:
         id: str,
         *,
         idempotency_key: str | None = None,
-    ) -> dict[str, Any] | None:
+    ) -> None:
         """`PUT /api/v1/auth/users/{id}/emergency`: Mark an account as an emergency (break-glass) account.
 
         Requires `auth.users.manage`, holding every permission, a session and a recent confirmation of
-        who you are. The account must hold the built-in `admin` role at the root unit. Every sign-in of
+        who you are: only a person does this, an AI agent cannot, not even with an approval. The account must hold the built-in `admin` role at the root unit. Every sign-in of
         it then emits `auth.emergency_sign_in`, for every administrator to check. Emits
         `auth.emergency_account_set`.
         """
         return cast(
-            'dict[str, Any] | None',
+            'None',
             self._call('put', '/api/v1/auth/users/{id}/emergency', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
@@ -2754,13 +2756,13 @@ class Operations:
         id: str,
         *,
         idempotency_key: str | None = None,
-    ) -> dict[str, Any] | None:
+    ) -> None:
         """`DELETE /api/v1/auth/users/{id}/emergency`: Remove the emergency mark of an account.
 
         Same rules as marking it. Emits `auth.emergency_account_set`.
         """
         return cast(
-            'dict[str, Any] | None',
+            'None',
             self._call('delete', '/api/v1/auth/users/{id}/emergency', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 

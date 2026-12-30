@@ -5,10 +5,12 @@ use super::*;
 impl RoleService {
     /// Một trang số người giữ mỗi role (ở bất kỳ nút nào, mỗi người một lần), cùng thứ tự với danh sách role
     /// (mới tạo trước trừ `order=asc`), kể cả role không ai giữ (0). Hai câu: trang role (keyset trên khoá
-    /// chính), rồi `COUNT(DISTINCT user_id)` theo role của trang (index (tenant_id, role_id)).
+    /// chính), rồi `COUNT(DISTINCT user_id)` theo role của trang (index (tenant_id, role_id)). Chỉ đếm tài khoản
+    /// `caller` thấy được ([`visible_accounts`]).
     pub(crate) async fn role_member_counts_page(
         &self,
         tenant: &TenantContext,
+        caller: &Principal,
         page: &PageRequest,
     ) -> Result<Page<(Uuid, usize)>, Error> {
         let connection = tenant.db().read();
@@ -16,6 +18,7 @@ impl RoleService {
         let counts: HashMap<Uuid, i64> = connection
             .find::<UserRoleRow>()
             .filter(UserRoleRow::ROLE_ID.is_in(roles.data.iter().map(|row| row.id)))
+            .filter(visible_accounts(&connection, tenant, caller, UserRoleRow::USER_ID))
             .select((UserRoleRow::ROLE_ID, count_distinct(UserRoleRow::USER_ID)))
             .group_by(UserRoleRow::ROLE_ID)
             .all()
@@ -68,16 +71,24 @@ impl RoleService {
     /// `inherited=true` của danh sách). Mỗi người tính một lần dù có nhiều role; nút không có ai cũng có dòng.
     /// Ba câu, mọi câu chỉ chạm các nút của trang và tổ tiên của chúng: trang nút (khoá chính), tổ tiên
     /// (index (tenant_id, descendant_id, depth) của closure), các cặp (nút, người) khác nhau ở những nút đó
-    /// (index (tenant_id, org_id, …)).
+    /// (index (tenant_id, org_id, …)). Key gắn đơn vị: chỉ các nút trong nhánh của nó, chỉ đếm tài khoản nó thấy.
     pub(crate) async fn member_counts_page(
         &self,
         tenant: &TenantContext,
+        caller: &Principal,
         page: &PageRequest,
     ) -> Result<Page<MemberCount>, Error> {
         use std::collections::{BTreeMap, BTreeSet};
         let connection = &tenant.db().read();
         let root = root_of(tenant.id()).as_uuid();
-        let units = OrgTree::units_page(tenant, page).await?;
+        let units = match caller.fence() {
+            None => OrgTree::units_page(tenant, page).await?,
+            // Trang nút của kernel không lọc theo nhánh; một nhánh là vài nút tới vài nghìn nút, chỉ đọc ID.
+            Some(branch) => {
+                let inside = OrgTree::descendants(connection, tenant.id(), &[branch]).await?;
+                page_of(inside, |unit| unit.as_uuid().to_string(), page)?
+            }
+        };
         // Tổ tiên (gồm chính nó) của từng nút trong trang; nút gốc luôn có, kể cả khi cây chưa được tạo.
         let mut ancestors: BTreeMap<Uuid, BTreeSet<Uuid>> =
             units.data.iter().map(|id| (id.as_uuid(), BTreeSet::from([id.as_uuid()]))).collect();
@@ -97,6 +108,7 @@ impl RoleService {
         let rows: Vec<(Option<Uuid>, Uuid)> = connection
             .find::<UserRoleRow>()
             .filter(at)
+            .filter(visible_accounts(connection, tenant, caller, UserRoleRow::USER_ID))
             .select((UserRoleRow::ORG_ID, UserRoleRow::USER_ID))
             .group_by(UserRoleRow::ORG_ID)
             .group_by(UserRoleRow::USER_ID)

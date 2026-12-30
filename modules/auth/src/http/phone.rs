@@ -229,7 +229,7 @@ async fn remove_phone(
     responses(
         (status = 200, description = "The user's phone number; every field is `null` when they have none.", body = Data<PhoneResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.users.read`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.users.read` (code `permission_denied`), or your API key is bound to a unit and the account does not have all its roles there (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
     )
 )]
@@ -328,6 +328,7 @@ pub(crate) async fn user_phone(
     id: Uuid,
 ) -> Result<PhoneStatus, Error> {
     principal.require(&USERS_READ)?;
+    state.roles.require_visible(tenant, principal, id).await?;
     let personal = principal.user_id() == id || crate::http::users::sees_personal(principal)?;
     // Như `GET /users/{id}`: chỉ nhân sự; tài khoản người dùng cuối thuộc quyền `auth.end_users.*`.
     state

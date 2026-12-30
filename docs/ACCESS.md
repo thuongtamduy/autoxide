@@ -46,10 +46,24 @@ Under `/api/v1/auth`: `GET /permissions`, `GET /roles[/{id}]` (`auth.roles.read`
 - A role has `permissions`, `grants` (permission + scope) and `denies`, each permission in one of them. Name:
   lowercase letters, digits, `_`, `-`, starting with a letter.
 - You give only roles whose permissions you hold at least as widely (403 `auth.role_beyond_you`); acting on an account
-  (lock, reset MFA, revoke keys) needs covering all its permissions, and with a key bound to a unit (`org_id`) an account that has
-  a role and holds all its roles in that unit or below it (403 `auth.target_has_more_permissions`); removing
+  (lock, reset MFA, revoke keys) needs covering all its permissions (403 `auth.target_has_more_permissions`); removing
   a deny needs that permission at `tenant`; moving a unit must not widen the mover's access there or below (403
   `organizations.move_widens_access`).
+- Turning a role's `requires_mfa` on or off needs being able to give that role at the root unit (403
+  `auth.role_beyond_you`): on takes its permissions from holders without MFA, off gives them back. For `admin`, on also
+  needs one active administrator with MFA (409 `auth.admin_needs_second_factor`).
+
+**A key bound to a unit** (`org_id`) reaches only accounts that have a role and hold all their roles in that unit or below it:
+
+| Account or command | Answer to the key |
+|---|---|
+| Lists and counts (users, service accounts, memberships, every API key, OAuth approvals, the members export) | only those accounts |
+| Reading another account | 403 `org_out_of_scope` |
+| Acting on another staff account, giving it roles | 403 `auth.target_has_more_permissions` |
+| What belongs to the whole tenant: end users, creating an account or a role, changing or deleting a role, its activation rule, emergency accounts, deleting an OIDC provider, revoking support access | 403 `org_out_of_scope` |
+
+An account without a role belongs to the whole tenant; to bring someone into the unit, the key sends an invitation.
+A key bound to the root unit has no such limit.
 
 **Conditions** on a membership: `allowed_ips` (IPs / CIDRs, ≤ 50) and `hours` (`days` 1–7, `from`, `to`, IANA
 `time_zone`). All must hold on each request (sessions, the owner's API keys, OAuth); a failure just drops that

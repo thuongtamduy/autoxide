@@ -141,16 +141,23 @@ impl RoleService {
     }
 
     /// Một trang membership (người, nút, role) của khách, lọc theo nút / role. `inherited`: kể
-    /// cả membership ở các nút TRÊN `org_id` (người có quyền ở nút đó nhờ nút cha).
+    /// cả membership ở các nút TRÊN `org_id` (người có quyền ở nút đó nhờ nút cha). Chỉ của tài khoản `caller` thấy
+    /// được ([`visible_accounts`]).
     pub(crate) async fn list_memberships(
         &self,
         tenant: &TenantContext,
+        caller: &Principal,
         filter: &MembershipFilter,
         page: &PageRequest,
     ) -> Result<Page<MembershipRow>, Error> {
         let connection = &tenant.db().read();
         let root = root_of(tenant.id()).as_uuid();
-        let mut select = connection.find::<UserRoleRow>();
+        let mut select = connection.find::<UserRoleRow>().filter(visible_accounts(
+            connection,
+            tenant,
+            caller,
+            UserRoleRow::USER_ID,
+        ));
         if let Some(org_id) = filter.org_id {
             let orgs: Vec<Uuid> = if filter.inherited {
                 let lineage =

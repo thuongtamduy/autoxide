@@ -41,8 +41,9 @@ impl FinderSource for Users {
         let staff = read
             .find::<UserRow>()
             .filter(UserRow::REALM.eq(realm_str(autoxide_kernel::access::Realm::Staff).to_owned()))
-            // Cùng tập với `GET /api/v1/auth/users`.
-            .filter(UserRow::KIND.eq(PERSON.to_owned()));
+            // Cùng tập với `GET /api/v1/auth/users`, kể cả với key gắn đơn vị.
+            .filter(UserRow::KIND.eq(PERSON.to_owned()))
+            .filter(crate::role::visible_accounts(&read, scope.tenant(), principal, UserRow::ID));
         let rows = if personal {
             let page = PageRequest::first(u32::from(query.limit), Order::Desc);
             USER_SEARCH.page(staff, Some(text), &page).await?.data

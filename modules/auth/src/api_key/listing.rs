@@ -61,7 +61,7 @@ impl ApiKeyService {
     }
 
     /// Một trang key của mọi người dùng (chỉ của `owner` khi có), mới tạo trước (mặc định). Cần
-    /// `auth.api_keys.manage`.
+    /// `auth.api_keys.manage`. Chỉ key của tài khoản `caller` thấy được (`role::visible_accounts`).
     pub(crate) async fn list_all(
         &self,
         tenant: &TenantContext,
@@ -81,7 +81,12 @@ impl ApiKeyService {
             status
         };
         let read = tenant.db().read();
-        let mut find = read.find::<KeyRow>();
+        let mut find = read.find::<KeyRow>().filter(crate::role::visible_accounts(
+            &read,
+            tenant,
+            caller,
+            KeyRow::USER_ID,
+        ));
         if let Some(owner) = owner {
             find = find.filter(KeyRow::USER_ID.eq(owner));
         }

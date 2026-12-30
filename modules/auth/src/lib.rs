@@ -66,6 +66,8 @@ mod identity_verification_http_tests;
 #[cfg(test)]
 mod identity_verification_tests;
 mod invitation;
+#[cfg(test)]
+mod key_branch_tests;
 mod links;
 #[cfg(test)]
 mod list_pages_tests;

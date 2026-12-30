@@ -14,6 +14,6 @@ pub(crate) use service::{
     count_active_admins_unlocked, covers_all, covers_at_root, grant_admin, grant_problems,
     has_membership, has_second_factor_condition, holders, holds_mfa_role, last_admin,
     lock_admin_roles, member_reference, passkey_required, passkey_required_error,
-    passkey_required_on, reach, refuse_grants, role_by_name, role_grants, roles_blocked_by_mfa,
-    target_has_more_permissions,
+    passkey_required_on, reach, refuse_grants, require_whole_tenant, role_by_name, role_grants,
+    roles_blocked_by_mfa, target_has_more_permissions, visible_accounts,
 };

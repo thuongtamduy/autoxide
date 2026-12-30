@@ -177,6 +177,8 @@ impl RoleService {
         rule: Option<(i32, bool)>,
         seen: Precondition,
     ) -> Result<Option<ActivationRuleRow>, Error> {
+        // Luật có tác dụng với mọi người đủ điều kiện cho role, ở mọi đơn vị: key gắn đơn vị không đặt được.
+        super::require_whole_tenant(actor, &crate::permissions::ROLES_MANAGE)?;
         if let Some((minutes, _)) = rule
             && !(1..=MAX_MINUTES).contains(&minutes)
         {

@@ -281,12 +281,21 @@ async fn danh_sach_theo_trang() {
             created.push(users.create(&tenant, Actor::system(), input).await.unwrap().id);
         }
 
-        let first =
-            users.list(&tenant, None, None, &PageRequest::first(2, Order::Asc)).await.unwrap();
+        let first = users
+            .list(
+                &tenant,
+                &Principal::with_all_permissions(Uuid::now_v7()),
+                None,
+                None,
+                &PageRequest::first(2, Order::Asc),
+            )
+            .await
+            .unwrap();
         let cursor = first.pagination.next_cursor.clone().unwrap();
         let second = users
             .list(
                 &tenant,
+                &Principal::with_all_permissions(Uuid::now_v7()),
                 None,
                 None,
                 &PageRequest::try_from(autoxide_kernel::pagination::PageQuery::new(

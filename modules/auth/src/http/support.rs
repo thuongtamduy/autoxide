@@ -232,7 +232,7 @@ async fn described_page(
     responses(
         (status = 200, description = "The grant, revoked.", body = Data<SupportGrantResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`), or it was granted for a request of a competent authority (`auth.support_grant_legal_request`).", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`), or it was granted for a request of a competent authority (`auth.support_grant_legal_request`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No grant with this id for this tenant; code `auth.support_grant_not_found`.", body = Problem),
     )
 )]
@@ -242,7 +242,8 @@ async fn revoke_support_access(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<SupportGrantResponse>, Error> {
-    principal.require(&SUPPORT_ACCESS_REVOKE)?;
+    // Quyền hỗ trợ là trên cả khách: key gắn đơn vị không thu hồi được.
+    crate::role::require_whole_tenant(&principal, &SUPPORT_ACCESS_REVOKE)?;
     let row = state.support.revoke(tenant.id(), &principal, id, true).await?;
     Ok(Data { data: described_one(&state, row).await? })
 }

@@ -94,7 +94,7 @@ impl ExportHandler for MembersExport {
             role_id: context.filters().uuid("role_id")?,
             ..MembershipFilter::default()
         };
-        let rows = self.roles.list_memberships(tenant, &filter, page).await?;
+        let rows = self.roles.list_memberships(tenant, context.principal(), &filter, page).await?;
         let people: BTreeSet<Uuid> = rows.data.iter().map(|row| row.user_id).collect();
         let people: HashMap<Uuid, UserRow> = tenant
             .db()

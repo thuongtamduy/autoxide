@@ -10,20 +10,23 @@ use autoxide_kernel::db::{
     Cond, Handle, InTenant, Queries as _, TenantKey, TenantTx, count_distinct, is_unique_violation,
 };
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination};
+use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination, page_of};
 use autoxide_kernel::unstable::access::PermissionCatalog;
 use uuid::Uuid;
 
 use super::entity::{RolePermissionRow, RoleRow, UserRoleRow};
 use crate::api::User;
 use crate::events;
+use crate::permissions::ROLES_MANAGE;
 use crate::user::entity::UserRow;
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 
 pub(crate) mod activation;
 mod admins;
+mod branch;
 mod counts;
+mod delete;
 mod errors;
 use errors::*;
 pub(crate) mod emergency;
@@ -40,6 +43,7 @@ mod reach;
 pub(crate) use reach::reach;
 mod service_accounts;
 pub(crate) use admins::*;
+pub(crate) use branch::{require_whole_tenant, visible_accounts};
 pub(crate) use counts::*;
 pub(crate) use grants::*;
 pub(crate) use members::*;
@@ -233,17 +237,21 @@ impl RoleService {
     }
 
     pub(crate) async fn get(&self, tenant: &TenantContext, id: Uuid) -> Result<Role, Error> {
-        let read = tenant.db().read();
-        let row = read
-            .find::<RoleRow>()
-            .filter(RoleRow::ID.eq(id))
-            .one()
-            .await?
-            .ok_or_else(|| role_not_found(id))?;
-        let mut permissions = permissions_of(&read, [id]).await?;
-        Ok(to_role(row, permissions.remove(&id).unwrap_or_default()))
+        role_on(&tenant.db().read(), id).await
     }
 
+    /// Tạo role do `principal` làm (REST, MCP). Role là của cả khách: key gắn đơn vị không tạo được.
+    pub(crate) async fn create_as(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        input: RoleInput,
+    ) -> Result<Role, Error> {
+        require_whole_tenant(principal, &ROLES_MANAGE)?;
+        self.create(tenant, Actor::from(principal), input).await
+    }
+
+    /// Tạo role (đường hệ thống, không kiểm người tạo); code chạy thật dùng [`create_as`](Self::create_as).
     pub(crate) async fn create(
         &self,
         tenant: &TenantContext,
@@ -275,7 +283,8 @@ impl RoleService {
         self.outbox.record(&transaction, tenant, actor, role_subject(id), &event).await?;
         transaction.commit().await?;
         tracing::info!(role_id = %id, "role created");
-        self.get(tenant, id).await
+        // Bản vừa commit: bản sao trễ chưa có role này, hay còn bản cũ (`ETag` cũ thì lần sửa kế bị 412).
+        role_on(&tenant.db().read_latest(), id).await
     }
 
     /// Thay toàn bộ tên, mô tả và permission của role `id` (đường hệ thống, không kiểm người sửa) — chỉ để test
@@ -302,6 +311,8 @@ impl RoleService {
         input: RoleInput,
         expected: Option<Timestamp>,
     ) -> Result<Role, Error> {
+        // Sửa role (kể cả chỉ tên, mô tả) có tác dụng với mọi người giữ nó ở mọi đơn vị.
+        require_whole_tenant(principal, &ROLES_MANAGE)?;
         self.update_checked(tenant, Actor::from(principal), Some(principal), id, input, expected)
             .await
     }
@@ -339,15 +350,11 @@ impl RoleService {
         if current.all_permissions && !only_mfa {
             return Err(builtin_role());
         }
-        // Siết sang đòi MFA khi tài khoản dịch vụ đang giữ role: nó không bao giờ có MFA, nên mất quyền mà không ai biết.
-        if requires_mfa && !current.requires_mfa {
-            service_accounts::refuse_mfa_role_of_service_accounts(&transaction, id).await?;
-        }
-        // Nới yêu cầu MFA của role (kể cả role `admin`) là mở quyền cho người giữ role chưa bật MFA: người sửa phải
-        // trao được role đó. Siết thì không cần.
+        // Đổi yêu cầu MFA của role (kể cả role `admin`), chiều nào cũng cần người sửa trao được role đó. Tắt là mở quyền
+        // cho người giữ role chưa bật MFA; bật là lấy quyền của họ tới khi họ bật MFA — không thì người chỉ có
+        // `auth.roles.manage` làm mọi quản trị viên chưa có MFA mất quyền.
         if let Some(authority) = authority
-            && current.requires_mfa
-            && !requires_mfa
+            && current.requires_mfa != requires_mfa
         {
             let give = [(root_of(tenant.id()).as_uuid(), id)];
             if let Err(error) = require_grantable(&transaction, tenant, authority, &give, &[]).await
@@ -355,6 +362,18 @@ impl RoleService {
                 transaction.rollback().await?;
                 return Err(error);
             }
+            // Không ai trong số quản trị viên có yếu tố thứ hai thì bật xong là không còn ai quản trị được (kể cả tắt lại).
+            if requires_mfa
+                && current.all_permissions
+                && !admin_with_second_factor(&transaction).await?
+            {
+                transaction.rollback().await?;
+                return Err(admins_need_second_factor());
+            }
+        }
+        // Siết sang đòi MFA khi tài khoản dịch vụ đang giữ role: nó không bao giờ có MFA, nên mất quyền mà không ai biết.
+        if requires_mfa && !current.requires_mfa {
+            service_accounts::refuse_mfa_role_of_service_accounts(&transaction, id).await?;
         }
         if let Some(authority) = authority
             && let Some(holder) =
@@ -442,95 +461,8 @@ impl RoleService {
         self.outbox.record(&transaction, tenant, actor, role_subject(id), &event).await?;
         transaction.commit().await?;
         tracing::info!(role_id = %id, "role changed");
-        self.get(tenant, id).await
-    }
-
-    /// Xoá role `id`; người dùng đang có role này mất nó (đường hệ thống, không kiểm người xoá) — chỉ để test;
-    /// code chạy thật dùng [`delete_as`](Self::delete_as).
-    #[cfg(test)]
-    pub(crate) async fn delete(
-        &self,
-        tenant: &TenantContext,
-        actor: Actor,
-        id: Uuid,
-    ) -> Result<(), Error> {
-        self.delete_checked(tenant, actor, None, id, None).await
-    }
-
-    /// Như `delete` (đường chỉ có trong test), do `principal` làm (REST, MCP): xoá role là gỡ nó khỏi mọi người giữ —
-    /// cùng luật với gỡ role khỏi một người (`grantable`, kể cả permission cấm). `expected`: phiên bản (`updated_at`) người
-    /// gọi đã đọc; khác thì 412.
-    pub(crate) async fn delete_as(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        id: Uuid,
-        expected: Option<Timestamp>,
-    ) -> Result<(), Error> {
-        self.delete_checked(tenant, Actor::from(principal), Some(principal), id, expected).await
-    }
-
-    async fn delete_checked(
-        &self,
-        tenant: &TenantContext,
-        actor: Actor,
-        authority: Option<&Principal>,
-        id: Uuid,
-        expected: Option<Timestamp>,
-    ) -> Result<(), Error> {
-        let transaction = tenant.db().begin_write().await?;
-        // Cùng thứ tự khoá với `update_checked`: role toàn quyền, rồi dòng role này, rồi membership (xoá theo foreign
-        // key) — gán role đang chạy song song không khoá ngược.
-        lock_admin_roles(&transaction).await?;
-        let current = transaction
-            .find::<RoleRow>()
-            .filter(RoleRow::ID.eq(id))
-            .for_update()
-            .one()
-            .await?
-            .ok_or_else(|| role_not_found(id))?;
-        if current.all_permissions {
-            return Err(builtin_role());
-        }
-        if expected.is_some_and(|expected| expected != current.updated_at) {
-            transaction.rollback().await?;
-            return Err(autoxide_kernel::version::changed());
-        }
-        if let Some(authority) = authority {
-            let take = [(root_of(tenant.id()).as_uuid(), id)];
-            if let Err(error) = require_grantable(&transaction, tenant, authority, &[], &take).await
-            {
-                transaction.rollback().await?;
-                return Err(error);
-            }
-            let rules = permissions_of(&transaction, [id]).await?.remove(&id).unwrap_or_default();
-            if let Err(error) = self
-                .require_own_role_lasting(&transaction, tenant, authority, id, &rules, None, false)
-                .await
-            {
-                transaction.rollback().await?;
-                return Err(error);
-            }
-            // Xoá role cấm permission nhạy cảm là bỏ cấm cho mọi người giữ nó: người xoá vừa xác nhận lại (step-up).
-            if let Err(error) = self.require_fresh_grant(&transaction, authority, [], [id]).await {
-                transaction.rollback().await?;
-                return Err(error);
-            }
-        }
-        let before = role_snapshot(&transaction, &current).await?;
-        transaction.delete::<RoleRow>().filter(RoleRow::ID.eq(id)).exec().await?;
-        // Lần kích hoạt role này (đang chờ / đang chạy) kết thúc cùng role. Trước khi đụng dòng chia sẻ: như người tự kết
-        // thúc kích hoạt (khoá lần kích hoạt rồi mới tới khoá ghi chia sẻ của khách), không khoá chéo trên Postgres.
-        self.end_unbacked(&transaction, tenant, actor, Some(id), None, true).await?;
-        // Chia sẻ bản ghi cho role này đi cùng role.
-        let role = autoxide_kernel::unstable::access::ShareSubject::Role(id);
-        autoxide_kernel::unstable::access::Shares::forget_subject(&transaction, tenant, role)
-            .await?;
-        let event = events::RoleDeleted(Change::deleted(before));
-        self.outbox.record(&transaction, tenant, actor, role_subject(id), &event).await?;
-        transaction.commit().await?;
-        tracing::info!(role_id = %id, "role deleted");
-        Ok(())
+        // Bản vừa commit: bản sao trễ chưa có role này, hay còn bản cũ (`ETag` cũ thì lần sửa kế bị 412).
+        role_on(&tenant.db().read_latest(), id).await
     }
 
     /// Role (id, tên) của từng người trong `user_ids`, theo tên — một câu truy vấn cho cả trang
@@ -681,6 +613,21 @@ impl RoleService {
 /// Mô tả của role `admin` dựng sẵn (như migration m0003 gieo cho khách mặc định).
 const ADMIN_DESCRIPTION: &str =
     "Every permission, including permissions added later. Built in: cannot be changed or deleted.";
+
+/// Role `id` đọc qua `connection`; không có thì `auth.role_not_found`.
+async fn role_on<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
+    connection: &H,
+    id: Uuid,
+) -> Result<Role, Error> {
+    let row = connection
+        .find::<RoleRow>()
+        .filter(RoleRow::ID.eq(id))
+        .one()
+        .await?
+        .ok_or_else(|| role_not_found(id))?;
+    let mut permissions = permissions_of(connection, [id]).await?;
+    Ok(to_role(row, permissions.remove(&id).unwrap_or_default()))
+}
 
 /// Chủ thể (subject) của event về role `id`.
 fn role_subject(id: Uuid) -> Option<String> {

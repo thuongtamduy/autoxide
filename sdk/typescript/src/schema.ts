@@ -1078,8 +1078,8 @@ export type CreateApiKeyRequest = {
   name: string;
   /**
    * Bind the key to an organization unit you work in: it then acts only on data of that unit
-   * and the units below it, and manages only accounts whose roles are all there (an account without a role belongs to
-   * the whole tenant). Omit for the whole tenant.
+   * and the units below it, and sees and manages only accounts whose roles are all there (an account without a role
+   * belongs to the whole tenant, like end users and role definitions: such a key cannot create or change them). Omit for the whole tenant.
    */
   org_id?: string | null;
   /**
@@ -13962,15 +13962,12 @@ export interface paths {
     put: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
-        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
         404: Problem;
         409: Problem;
-        422: Problem;
         429: Problem;
-        503: Problem;
         default: Problem;
       };
     };
@@ -13978,15 +13975,11 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
-        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
         404: Problem;
-        409: Problem;
-        422: Problem;
         429: Problem;
-        503: Problem;
         default: Problem;
       };
     };

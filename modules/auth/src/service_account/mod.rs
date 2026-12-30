@@ -56,6 +56,7 @@ impl ServiceAccounts<'_> {
         let page = read
             .find::<UserRow>()
             .filter(UserRow::KIND.eq(SERVICE.to_owned()))
+            .filter(crate::role::visible_accounts(&read, tenant, principal, UserRow::ID))
             .page(UserRow::ID, page)
             .await?;
         Ok(page.map(User::from))
@@ -69,6 +70,7 @@ impl ServiceAccounts<'_> {
         id: Uuid,
     ) -> Result<User, Error> {
         principal.require(&SERVICE_ACCOUNTS_READ)?;
+        self.roles.require_visible(tenant, principal, id).await?;
         find(tenant, id).await
     }
 
@@ -79,7 +81,8 @@ impl ServiceAccounts<'_> {
         principal: &Principal,
         name: String,
     ) -> Result<User, Error> {
-        principal.require(&SERVICE_ACCOUNTS_MANAGE)?;
+        // Tài khoản mới chưa ở đơn vị nào, là của cả khách.
+        crate::role::require_whole_tenant(principal, &SERVICE_ACCOUNTS_MANAGE)?;
         let name = name.trim().to_owned();
         if let Some(problem) = crate::user::check_name(&name) {
             return Err(Error::validation(vec![problem]));

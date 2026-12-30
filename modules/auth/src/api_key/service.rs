@@ -185,7 +185,7 @@ impl ApiKeyService {
         // người quản lý key quyền thấp tắt được key của người quyền cao hơn (UT-2). Không thấy key: 404 như cũ.
         let owner = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<KeyRow>()
             .filter(KeyRow::ID.eq(id))
             .one()
@@ -202,7 +202,8 @@ impl ApiKeyService {
     }
 
     /// `require_covers` với chủ key `owner`. Chủ key không phải nhân sự (người dùng cuối): không có gì để so — quyền
-    /// `auth.api_keys.manage` là đủ (`require_covers` chỉ nhận nhân sự và trả `auth.user_not_found` với người khác).
+    /// `auth.api_keys.manage` là đủ (`require_covers` chỉ nhận nhân sự và trả `auth.user_not_found` với người khác), trừ
+    /// key gắn đơn vị: người dùng cuối là của cả khách. Đọc bản vừa commit, vì dẫn tới một lần ghi.
     async fn require_covers_owner(
         &self,
         tenant: &TenantContext,
@@ -212,16 +213,16 @@ impl ApiKeyService {
         use crate::user::entity::UserRow;
         let staff = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<UserRow>()
             .filter(UserRow::ID.eq(owner))
             .filter(UserRow::REALM.eq("staff".to_owned()))
             .exists()
             .await?;
-        if staff {
-            self.roles.require_covers(tenant, caller, owner).await?;
+        if !staff {
+            return crate::role::require_whole_tenant(caller, &crate::permissions::API_KEYS_MANAGE);
         }
-        Ok(())
+        self.roles.require_covers(tenant, caller, owner).await
     }
 
     /// Thu hồi (xoá) key `id` của bên gọi. Key thôi dùng được ngay.

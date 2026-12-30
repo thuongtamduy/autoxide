@@ -114,3 +114,70 @@ async fn xuat_thanh_vien_role_va_don_vi() {
     .await
     .unwrap();
 }
+
+/// Key gắn đơn vị xuất đúng những người danh sách membership cho nó thấy.
+#[tokio::test]
+async fn key_gan_don_vi_chi_xuat_nguoi_trong_nhanh() {
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    TestDatabase::run(async |test| {
+        let (app, services) = app_built(test, false, |builder| {
+            builder.provide::<dyn Storage>(Arc::new(MemoryStorage::new()))
+        })
+        .await;
+        let tenant = &services.tenant;
+        let input = NewUser {
+            email: "boss@example.com".into(),
+            name: "Boss".into(),
+            password: Some(PASSWORD.into()),
+        };
+        services.users.create_with_roles(tenant, Actor::system(), input, true).await.unwrap();
+        let boss = bearer_home(&app, "boss@example.com", PASSWORD).await;
+        let [a, b] = std::array::from_fn(|_| OrgId::from_uuid(uuid::Uuid::now_v7()));
+        let write = tenant.db().begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, tenant.id()).await.unwrap();
+        for unit in [a, b] {
+            OrgTree::insert(&write, tenant.id(), unit, root, 8).await.unwrap();
+        }
+        write.commit().await.unwrap();
+        let body = json!({"name": "label", "permissions": []});
+        let headers = [("authorization", boss.as_str())];
+        let (_, _, role) = call_with(&app, "POST", "/roles", &headers, Some(body)).await;
+        let role = role["data"]["id"].clone();
+        for (name, units) in [("inside", vec![a]), ("both", vec![a, b]), ("outside", vec![b])] {
+            let input = NewUser {
+                email: format!("{name}@example.com"),
+                name: name.to_owned(),
+                password: None,
+            };
+            let id = services.users.create(tenant, Actor::system(), input).await.unwrap().id;
+            let units: Vec<Value> = units
+                .iter()
+                .map(|unit| json!({"org_id": unit.as_uuid(), "role_ids": [role]}))
+                .collect();
+            let path = format!("/users/{id}/memberships");
+            let body = Some(json!({"memberships": units}));
+            let (status, _, set) = call_with(&app, "PUT", &path, &headers, body).await;
+            assert_eq!(status, StatusCode::OK, "{set}");
+        }
+        let body = json!({
+            "name": "export", "current_password": PASSWORD, "org_id": a.as_uuid(),
+            "permissions": ["auth.users.read", "auth.read_personal"],
+        });
+        let (status, _, key) = call_with(&app, "POST", "/api-keys", &headers, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{key}");
+        let key = format!("Bearer {}", key["data"]["key"].as_str().unwrap());
+        let (run, file) = export(&app, &key).await.unwrap();
+        assert_eq!(run["status"], "succeeded", "{run}");
+        assert!(file.contains("inside@example.com"), "{file}");
+        for name in ["both@", "outside@", "boss@"] {
+            assert!(!file.contains(name), "{name}: {file}");
+        }
+        let (_, file) = export(&app, &boss).await.unwrap();
+        assert!(
+            file.contains("both@example.com") && file.contains("outside@example.com"),
+            "{file}"
+        );
+    })
+    .await
+    .unwrap();
+}

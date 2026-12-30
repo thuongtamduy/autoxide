@@ -119,6 +119,28 @@ pub(crate) fn last_admin() -> Error {
     )
 }
 
+/// Còn ít nhất một quản trị viên hoạt động đã bật MFA (TOTP hay passkey, như [`has_second_factor`]).
+pub(super) async fn admin_with_second_factor(transaction: &TenantTx) -> Result<bool, Error> {
+    use crate::mfa::entity::TotpRow;
+    use crate::passkey::entity::PasskeyRow;
+    let totp = transaction.sub(TotpRow::USER_ID).filter(TotpRow::CONFIRMED_AT.is_not_null());
+    let passkey = transaction.sub(PasskeyRow::USER_ID);
+    let enrolled = Cond::any()
+        .with(UserRoleRow::USER_ID.in_sub(totp))
+        .with(UserRoleRow::USER_ID.in_sub(passkey));
+    active_admins(transaction).filter(enrolled).exists().await
+}
+
+/// Lỗi khi bật `requires_mfa` của role `admin` lúc chưa quản trị viên nào có yếu tố thứ hai.
+pub(super) fn admins_need_second_factor() -> Error {
+    Error::conflict(
+        "auth.admin_needs_second_factor",
+        "No active administrator has two-step sign-in, so every administrator would lose their \
+         permissions. Turn it on for your own account first with `POST /api/v1/auth/me/mfa/totp`, \
+         then make the `admin` role require it.",
+    )
+}
+
 /// Gieo role `admin` (mọi permission) cho khách mới (`contribute::<dyn TenantSeed>`). Chạy lại
 /// được: khách đã có role toàn quyền thì thôi; hai lần gieo cùng lúc thì index unique
 /// `(tenant_id, name)` giữ một dòng. Khách mặc định có sẵn role này từ migration (m0003, m0026).
