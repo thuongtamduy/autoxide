@@ -3,8 +3,11 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use crate::access::{ShareKind, ShareTarget};
+use uuid::Uuid;
+
+use crate::access::{OrgTarget, ShareKind, ShareTarget};
 use crate::error::Error;
+use crate::tenancy::TenantContext;
 
 /// One registered kind: its declaration, how to find a record's unit and owner, and the module.
 type Entry = (ShareKind, Arc<dyn ShareTarget>, &'static str);
@@ -31,10 +34,33 @@ impl std::fmt::Debug for Shareables {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct WeakShareables(std::sync::Weak<RwLock<BTreeMap<&'static str, Entry>>>);
 
+/// Stands in for a module's [`ShareTarget`] once the modules stopped ([`Shareables::release`]): every record is refused.
+struct Stopped;
+
+#[async_trait::async_trait]
+impl ShareTarget for Stopped {
+    async fn target(&self, _: &TenantContext, _: Uuid) -> Result<Option<OrgTarget>, Error> {
+        Err(crate::module::stopped())
+    }
+
+    // Viết riêng: bản mặc định không hỏi gì khi danh sách rỗng, nên trả "không có gì" như thật.
+    async fn targets(
+        &self,
+        _: &TenantContext,
+        _: &[Uuid],
+    ) -> Result<Vec<(Uuid, OrgTarget)>, Error> {
+        Err(crate::module::stopped())
+    }
+}
+
 impl WeakShareables {
     /// How to find a record's unit and owner, for kind `name` (offline sync checks a caller's unit fence with it).
     pub(crate) fn target(&self, name: &str) -> Option<Arc<dyn ShareTarget>> {
-        let entries = self.0.upgrade()?;
+        let Some(entries) = self.0.upgrade() else {
+            // Sổ đã bị bỏ (khác với chưa từng có sổ): từ chối, không phải "loại này không chia sẻ được".
+            let never = self.0.ptr_eq(&std::sync::Weak::new());
+            return (!never).then(|| Arc::new(Stopped) as Arc<dyn ShareTarget>);
+        };
         let entries = entries.read().unwrap_or_else(PoisonError::into_inner);
         entries.get(name).map(|(_, target, _)| Arc::clone(target))
     }
@@ -96,6 +122,22 @@ impl Shareables {
             self.synced.write().unwrap_or_else(PoisonError::into_inner).insert(name, sync);
         }
         Ok(())
+    }
+
+    /// Drops what the modules registered to find their records (the module registry does this when it is dropped): a
+    /// module holding `Shares` holds this registry, which holds the module. The kinds themselves stay, since they are
+    /// plain declarations and decide what an API key for selected records is closed to
+    /// ([`Shares::shared_permissions`](crate::access::Shares::shared_permissions)): with none, it would be closed to
+    /// nothing. Asking where a record is fails from then on.
+    pub(crate) fn release(&self) {
+        let mut dropped = Vec::new();
+        for (_, target, _) in
+            self.entries.write().unwrap_or_else(PoisonError::into_inner).values_mut()
+        {
+            dropped.push(std::mem::replace(target, Arc::new(Stopped)));
+        }
+        // Bỏ service của module SAU khi nhả khoá: huỷ nó có thể đọc lại sổ này.
+        drop(dropped);
     }
 
     /// The change feed of kind `name`, when its records are also synced offline.

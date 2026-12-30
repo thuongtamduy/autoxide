@@ -2,6 +2,7 @@
 //! record yet, is part of what the person approves.
 
 use axum::http::{HeaderMap, HeaderName, header};
+use serde_json::Value;
 
 use crate::error::{Error, ErrorKind};
 use crate::precondition::Precondition;
@@ -98,13 +99,38 @@ pub(super) fn of(headers: &HeaderMap, takes: Takes) -> Result<Version, Error> {
     Ok(Version { hashed, seen: Some(seen) })
 }
 
+/// Checks the `version` an MCP tool is called with, when its input takes one: like an agent over REST, the caller names
+/// the version of the record they read.
+pub(super) fn of_tool(input_schema: &Value, arguments: &Value) -> Result<bool, Error> {
+    // Quy ước của tool: phiên bản bản ghi là `version` tuỳ chọn, dạng chữ (`crate::version::expected`). Trường bắt buộc cùng tên
+    // có thể là dữ liệu của lệnh (phiên bản của một văn bản…): không đòi gì thêm, chỉ nhận ra khi nó đọc được như phiên bản.
+    let kinds = input_schema.pointer("/properties/version/type");
+    let text = kinds.is_some_and(|kinds| {
+        kinds == "string"
+            || kinds.as_array().is_some_and(|kinds| kinds.iter().any(|kind| kind == "string"))
+    });
+    let mandatory = input_schema
+        .get("required")
+        .and_then(Value::as_array)
+        .is_some_and(|names| names.iter().any(|name| name == "version"));
+    let sent = arguments.get("version").and_then(Value::as_str).map(IfMatch::from_value);
+    if !text || mandatory {
+        return Ok(text && matches!(sent, Some(IfMatch::Version(_))));
+    }
+    match sent {
+        Some(IfMatch::Version(_)) => Ok(true),
+        None | Some(IfMatch::Missing | IfMatch::Any) => Err(required()),
+        Some(IfMatch::Never) => Err(crate::version::changed()),
+    }
+}
+
 fn required() -> Error {
     Error::new(
         ErrorKind::PreconditionRequired,
         "kernel.approval_version_required",
         "A person approves this command for the version of the record they looked at: read the record, then send its \
-         `ETag` (its `version`, where the answer gives one) in `If-Match` (not `*`). No record yet, on an endpoint that \
-         takes `If-None-Match`: send `If-None-Match: *`.",
+         `ETag` (its `version`, where the answer gives one) in `If-Match` (not `*`; over MCP: in the argument `version`). No \
+         record yet, on an endpoint that takes `If-None-Match`: send `If-None-Match: *`.",
     )
 }
 
@@ -116,7 +142,7 @@ pub(super) fn outdated(refused: Option<&Error>) -> Error {
         "kernel.approval_outdated",
         "The record changed, or was created, after this command was sent for approval, so nothing was done and the \
          approval is used up. Read the record again, then ask again: send the command with the new `ETag` in `If-Match`, a \
-         new `Idempotency-Key` and no `Autoxide-Approval`.",
+         new `Idempotency-Key` and no `Autoxide-Approval` (over MCP: call the tool with the new `version`).",
     );
     match refused.and_then(Error::current) {
         Some((record, version)) => error.with_current(record.clone(), *version),

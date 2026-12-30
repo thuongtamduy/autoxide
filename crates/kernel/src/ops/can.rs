@@ -147,7 +147,7 @@ async fn check_my_permissions(
             let used = match counted.get(limit) {
                 Some(used) => *used,
                 None => {
-                    let used = match state.entitlements.catalog().counter(limit) {
+                    let used = match state.entitlements.catalog().counter(limit)? {
                         Some(counter) => Some(counter.count(&tenant).await?),
                         None => None,
                     };

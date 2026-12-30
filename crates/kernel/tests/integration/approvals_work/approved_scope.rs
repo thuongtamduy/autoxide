@@ -214,7 +214,7 @@ async fn nguoi_duyet_phai_phu_pham_vi_cua_agent() {
 }
 
 /// Duyệt lệnh của agent là cho lệnh chạy: người duyệt phải vừa xác nhận lại (step-up) — mọi lệnh, rủi ro cao hay
-/// không; REST và tool MCP `decide_approval` như nhau. Luật tự động không bao giờ quyết.
+/// không. Luật tự động không bao giờ quyết, và không ai duyệt qua MCP.
 #[tokio::test]
 async fn duyet_lenh_rui_ro_cao_doi_xac_nhan_lai() {
     use autoxide_kernel::access::AccessPath;
@@ -259,20 +259,16 @@ async fn duyet_lenh_rui_ro_cao_doi_xac_nhan_lai() {
         assert_eq!(refused.json()["code"], "step_up_required");
         let refused = approve("rule").await;
         assert_eq!(refused.json()["code"], "kernel.approval_session_required");
-        let stale = app.mcp("stale").await.unwrap();
-        let refused = stale
+        // Qua MCP thì không ai duyệt được, kể cả người vừa xác nhận lại.
+        let mcp = app.mcp("fresh").await.unwrap();
+        let refused = mcp
             .call_tool(tool("kernel.decide_approval", json!({"id": id, "decision": "approve"})))
             .await
             .unwrap();
-        assert_eq!(refused.structured_content.unwrap()["code"], "step_up_required");
-        stale.cancel().await.unwrap();
-        let fresh = app.mcp("fresh").await.unwrap();
-        let approved = fresh
-            .call_tool(tool("kernel.decide_approval", json!({"id": id, "decision": "approve"})))
-            .await
-            .unwrap();
-        assert_eq!(approved.structured_content.unwrap()["data"]["status"], "approved");
-        fresh.cancel().await.unwrap();
+        assert_eq!(refused.structured_content.unwrap()["code"], "kernel.approval_outside_mcp");
+        mcp.cancel().await.unwrap();
+        let approved = approve("fresh").await;
+        assert_eq!(approved.json()["data"]["status"], "approved", "{}", approved.json());
 
         // Lệnh rủi ro thấp cũng vậy: chương trình không bao giờ bị hỏi, lần duyệt là chỗ duy nhất một người xác nhận —
         // kernel không biết lệnh nào trao quyền (vd `PUT /users/{id}/roles` với role `admin` chỉ mang permission thường).

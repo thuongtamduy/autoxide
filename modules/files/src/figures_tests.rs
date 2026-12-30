@@ -127,6 +127,9 @@ async fn cau_dem_di_theo_index_trang_thai() {
         let rows: Vec<FileRow> = (0..5000)
             .map(|index| FileRow {
                 id: Uuid::now_v7(),
+                // Mỗi file một chủ: chung một chủ thì index theo chủ (`files_file_owner_scan_idx`) rẻ ngang, và Postgres đổi qua lại
+                // giữa hai index tuỳ autovacuum đã chạy hay chưa.
+                owner_id: Uuid::now_v7(),
                 scan_status: if index % 500 == 0 { "infected" } else { "clean" }.to_owned(),
                 ..model.clone()
             })

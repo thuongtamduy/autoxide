@@ -57,7 +57,8 @@ pub trait Queries: Handle + Sized {
     {
         let mut statement = Query::select();
         statement.from(table::<S>()).expr(column.sq());
-        if let Some(tenant) = tenant_of_handle::<Self, S>(self) {
+        let tenant = tenant_of_handle::<Self, S>(self);
+        if let Some(tenant) = tenant {
             statement.and_where(tenant_filter::<S>(tenant));
         }
         // Câu con trên bảng có thùng rác chỉ thấy dòng còn sống, như `find`.
@@ -73,7 +74,8 @@ pub trait Queries: Handle + Sized {
             }
             (None, None) => Vec::new(),
         };
-        Sub { statement, subs, backend: self.connection().backend(), _marker: PhantomData }
+        let backend = self.connection().backend();
+        Sub { statement, subs, backend, tenant, narrowed: false, _marker: PhantomData }
     }
 }
 
@@ -86,6 +88,10 @@ pub struct Sub<S, T> {
     pub(crate) subs: Subs,
     // Database của handle dựng câu con: điều kiện thêm vào được dựng theo đúng database đó.
     backend: sea_orm::DbBackend,
+    // Khách mà `sub` đã lọc bảng theo (như `Find::tenant`).
+    pub(super) tenant: Option<Uuid>,
+    // FROM đã bị thay bởi đường chỉ mục chữ (`start_from`).
+    pub(crate) narrowed: bool,
     _marker: PhantomData<fn() -> (S, T)>,
 }
 
@@ -95,6 +101,12 @@ impl<S: Record, T> Sub<S, T> {
     pub fn filter(mut self, mut condition: Cond<S>) -> Self {
         // Subquery lồng bên trong phải cùng khách với query ngoài cùng: gom lên để query ngoài cùng kiểm.
         self.subs.extend(std::mem::take(&mut condition.subs));
+        // Điều kiện tìm chữ mang sẵn dòng khớp của chỉ mục: câu con đi từ đó, như `Find::filter`.
+        if let Some(matches) = condition.matching_rows.take()
+            && !self.narrowed
+        {
+            self.start_from(*matches);
+        }
         self.statement.cond_where(condition.render(self.backend));
         self
     }

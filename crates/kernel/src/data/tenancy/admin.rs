@@ -12,7 +12,7 @@
 //! - `single` mode: only the default tenant exists; creating a tenant is the error `tenant_single_mode`.
 
 use crate::time::Timestamp;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use crate::http::Validate;
 use axum::extract::{Path, Query, State};
@@ -31,6 +31,7 @@ use crate::db::Queries as _;
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, Event, EventInfo, Outbox};
 use crate::mcp::{NoInput, Tool};
+use crate::module::Slot;
 use crate::pagination::{Page, PageQuery, PageRequest};
 use crate::response::{Created, Data, Problem};
 use crate::version::{IfMatch, Tagged};
@@ -67,12 +68,22 @@ pub(crate) type NamedSeed = (&'static str, Arc<dyn TenantSeed>);
 /// The seeders of every module (initial data), in registration order, with the names of the modules turned on and off in this process; filled in after
 /// every module has started. Cheap to clone.
 #[derive(Clone, Default)]
-pub(crate) struct Seeds(Arc<OnceLock<Filled>>);
+pub(crate) struct Seeds(Arc<Slot<Arc<Filled>>>);
 
-struct Filled {
-    seeds: Vec<NamedSeed>,
-    enabled: Vec<&'static str>,
+#[derive(Default)]
+pub(super) struct Filled {
+    pub(super) seeds: Vec<NamedSeed>,
+    /// The modules turned on in this process.
+    pub(super) enabled: Vec<&'static str>,
+    /// The modules turned off in this process: no seeder runs for them.
     dormant: Vec<&'static str>,
+}
+
+impl Filled {
+    /// The seeder of module `module`, when it is turned on and has one.
+    pub(super) fn seeder(&self, module: &str) -> Option<&NamedSeed> {
+        self.seeds.iter().find(|(name, _)| *name == module)
+    }
 }
 
 impl Seeds {
@@ -82,26 +93,17 @@ impl Seeds {
         enabled: Vec<&'static str>,
         dormant: Vec<&'static str>,
     ) {
-        let _ = self.0.set(Filled { seeds, enabled, dormant });
+        self.0.fill(Arc::new(Filled { seeds, enabled, dormant }));
     }
 
-    pub(super) fn all(&self) -> &[NamedSeed] {
-        self.0.get().map_or(&[], |filled| filled.seeds.as_slice())
+    /// Drops the seeders (with the module registry): seeding a tenant is refused from then on, never done in part.
+    pub(crate) fn release(&self) {
+        self.0.release();
     }
 
-    /// The seeder of module `module`, when it is turned on and has one.
-    pub(super) fn seeder(&self, module: &str) -> Option<&NamedSeed> {
-        self.all().iter().find(|(name, _)| *name == module)
-    }
-
-    /// The modules turned on in this process.
-    pub(super) fn enabled(&self) -> &[&'static str] {
-        self.0.get().map_or(&[], |filled| filled.enabled.as_slice())
-    }
-
-    /// The modules turned off in this process: no seeder runs for them.
-    pub(super) fn dormant(&self) -> &[&'static str] {
-        self.0.get().map_or(&[], |filled| filled.dormant.as_slice())
+    /// What was filled; empty before every module has started.
+    pub(super) fn filled(&self) -> Result<Arc<Filled>, Error> {
+        Ok(self.0.get()?.unwrap_or_default())
     }
 
     /// Seeds every module turned on for `tenant`, after marking the modules turned off so they seed it once
@@ -113,7 +115,7 @@ impl Seeds {
         wrap: impl Fn(&'static str, Error) -> Error,
     ) -> Result<(), Error> {
         self.mark_dormant(registry, tenant).await?;
-        for seed in self.all() {
+        for seed in &self.filled()?.seeds {
             Self::seed_module(seed, tenant, &wrap).await?;
         }
         Ok(())
@@ -125,7 +127,7 @@ impl Seeds {
         registry: &DatabaseRegistry,
         tenant: &TenantContext,
     ) -> Result<(), Error> {
-        super::dormant_seeds::mark(registry, self.dormant(), tenant.id()).await
+        super::dormant_seeds::mark(registry, &self.filled()?.dormant, tenant.id()).await
     }
 
     /// One module's part of [`seed_tenant`](Self::seed_tenant), for a caller with something to ask between two modules.

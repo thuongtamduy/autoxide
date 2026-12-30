@@ -28,17 +28,33 @@ struct People {
 }
 
 impl Principal {
-    /// Marks an agent's command a person approved (the approval layer, after the approver re-confirmed): nothing asks the
-    /// agent's credential to re-confirm, neither [`require_fresh`](Self::require_fresh) nor a sensitive permission. Which
-    /// permissions the tenant marked as sensitive stays known.
+    /// The caller of a command that is about to wait for a person, for the checks before asking: an API key or an OAuth
+    /// client, which can never re-confirm, is not asked to, since the person who approves it does. It does not make the
+    /// command approved.
+    //
+    // Phiên của người thì vẫn bị đòi: họ xác nhận được, và chính sách của họ có thể chặt hơn của người duyệt (vào từ khách
+    // khác thì mang mức chặt hơn của hai khách), nên lần duyệt không thay được.
+    #[must_use]
+    pub(crate) fn asking_approval(self) -> Self {
+        if self.is_session() { self } else { self.never_asked_to_confirm() }
+    }
+
+    fn never_asked_to_confirm(mut self) -> Self {
+        self.step_up = self.step_up.map(super::StepUp::not_enforced);
+        self
+    }
+
+    /// Marks a command a person approved (the approval layer, after the approver re-confirmed): nothing asks the API key or
+    /// OAuth client that sent it to re-confirm, neither [`require_fresh`](Self::require_fresh) nor a sensitive permission. A
+    /// person's own session still answers for itself. Which permissions the tenant marked as sensitive stays known.
     //
     // Client OAuth mang chính sách xác nhận lại của khách mà không bao giờ xác nhận được: còn hỏi thì lệnh đã duyệt vẫn bị từ
     // chối, xin lại bao nhiêu lần cũng vậy.
     #[must_use]
-    pub(crate) fn approved_by_person(mut self, approval: CommandApproval) -> Self {
-        self.step_up = self.step_up.map(super::StepUp::not_enforced);
-        self.approved = Some(Arc::new(Approved { approval, people: None }));
-        self
+    pub(crate) fn approved_by_person(self, approval: CommandApproval) -> Self {
+        let mut approved = self.asking_approval();
+        approved.approved = Some(Arc::new(Approved { approval, people: None }));
+        approved
     }
 
     /// [`approved_by_person`](Self::approved_by_person) for a caller that is the common part of `agent` (what `now`, the
@@ -51,6 +67,8 @@ impl Principal {
         agent: Principal,
         approver: Principal,
     ) -> Self {
+        // Người duyệt đã xác nhận lúc duyệt; phiên đó có thể đã cũ hay đã hết, không hỏi họ lần nữa.
+        let approver = approver.never_asked_to_confirm();
         let [now, agent, approver] =
             [now, agent, approver].map(|who| who.approved_by_person(approval.clone()));
         let mut both = self.approved_by_person(approval.clone());
@@ -153,7 +171,7 @@ fn approval_too_narrow(reason: &str) -> Error {
         "kernel.approval_too_narrow",
         "Nothing was done (`{reason}`): an approved command runs with no more than you could do when you asked and no more \
          than the person who approved it may do themselves, which is less than you may do now. Ask again: send the command \
-         without `Autoxide-Approval`, and someone who may do it themselves decides.",
+         without `Autoxide-Approval` (over MCP: call the tool again), and someone who may do it themselves decides.",
     )
     .with_param("reason", reason)
 }

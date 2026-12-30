@@ -24,7 +24,9 @@ impl Modules {
         let figures = self.catalog.figure_sources();
         let probes = self.catalog.connection_probes();
         let shareables = self.catalog.shareables();
-        let mut apis = Apis::default();
+        // Đặt vào `self` ngay từ đầu: khởi động hỏng giữa chừng thì `Drop` vẫn tìm thấy thứ các module đã góp để dọn.
+        self.apis = Apis::default();
+        self.tenancy = Some(registry.clone());
         let mut counters = std::collections::BTreeMap::new();
         // Gọi sau `configure` của mọi module: thời hạn đọc từ cấu hình.
         self.retention = crate::privacy::RetentionCatalog::new(
@@ -65,7 +67,7 @@ impl Modules {
                 events: &self.events,
                 translations: &self.translations,
                 wake: &self.wake,
-                apis: &mut apis,
+                apis: &mut self.apis,
                 personal_data: &self.personal_data,
                 processors: &self.processors,
                 retention: &self.retention,
@@ -109,7 +111,7 @@ impl Modules {
             drop(context);
             module.started(registered, later);
         }
-        apis.fill_later();
+        self.apis.fill_later();
         // Khai loại nội dung mà không có phần nạp: bên quét chỉ biết lúc chạy, nên báo ngay lúc khởi động.
         if let Some(module) = self.contents.without_source().first() {
             return Err(ModuleError(format!(
@@ -121,7 +123,7 @@ impl Modules {
         // đã khởi động — chúng chỉ thấy thứ module bật công bố.
         let dormant_started = crate::module::dormant::start(
             &self.dormant,
-            &apis,
+            &self.apis,
             registry,
             &self.translations,
             &self.personal_data,
@@ -130,15 +132,15 @@ impl Modules {
         self.dormant_subscriptions = dormant_started.subscriptions;
         self.dormant_jobs = dormant_started.jobs;
         let shared_storage = dormant_started.storage;
-        self.dns.fill(apis.get::<dyn crate::tenancy::DnsTxtLookup>());
-        self.orgs.fill(apis.get::<dyn crate::tenancy::OrgNodes>());
-        self.catalog.history().fill(apis.get::<dyn crate::resource::RecordHistory>());
-        self.entitlements.fill(apis.get::<dyn crate::entitlement::Entitlements>());
-        self.entitlements.catalog().fill(apis.required(), counters);
+        self.dns.fill(self.apis.get::<dyn crate::tenancy::DnsTxtLookup>());
+        self.orgs.fill(self.apis.get::<dyn crate::tenancy::OrgNodes>());
+        self.catalog.history().fill(self.apis.get::<dyn crate::resource::RecordHistory>());
+        self.entitlements.fill(self.apis.get::<dyn crate::entitlement::Entitlements>());
+        self.entitlements.catalog().fill(self.apis.required(), counters);
         // Kho file chung (module `files` công bố).
         // Không module bật nào công bố kho: kho mà module tắt (`files` "nghỉ") tự mở để xoá dữ liệu cá nhân
         // cũng là kho của kernel (xoá khách, bản xuất của khách) — không để file của khách nằm lại.
-        registry.use_storage(apis.get::<dyn crate::storage::Storage>().or(shared_storage));
+        registry.use_storage(self.apis.get::<dyn crate::storage::Storage>().or(shared_storage));
         // Cấu hình cho giao diện của mọi module: đủ ngay sau khi mọi module đã khởi động.
         self.client_configs.fill(&self.modules);
         // Kho file đã biết: phần đăng ký chờ nó (route, tool, job xuất dữ liệu của kernel; tài liệu của
@@ -158,8 +160,6 @@ impl Modules {
                 webhooks.join("; ")
             )));
         }
-        self.apis = apis;
-        self.tenancy = Some(registry.clone());
         // Sổ điều hướng: nhóm trùng phải khai giống hệt, mục không trùng.
         let navigation = crate::module::navigation::collect(
             self.modules
@@ -280,7 +280,7 @@ impl Modules {
             self.dormant.iter().map(|module| module.name()).collect();
         let backup_migrator =
             self.migrator_with(&every_dormant).map_err(|error| ModuleError(error.to_string()))?;
-        self.setup.fill(crate::tenancy::setup::Setup {
+        let setup = crate::tenancy::setup::Setup {
             modules: self.names(),
             control_plane,
             backup_migrator,
@@ -291,8 +291,8 @@ impl Modules {
             sealed,
             access_scoped,
             dormant: every_dormant,
-            erase_hooks,
-        });
+        };
+        self.setup.fill(setup, erase_hooks);
         self.backlog.fill(self.job_modules(), self.events.modules());
         Ok(())
     }

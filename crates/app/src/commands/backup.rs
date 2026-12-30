@@ -278,10 +278,9 @@ fn left_out_note(manifest: &serde_json::Value) -> String {
 /// Nơi lưu file chung: của `files` đang bật, hay của `files` "nghỉ" tự mở từ cấu hình (chế độ "nghỉ") — bảng của
 /// `files` tắt vẫn đi theo bản backup, nên nội dung file cũng phải đi theo.
 fn file_store(runtime: &runtime::Runtime) -> Option<Arc<dyn Storage>> {
-    runtime
-        .modules
-        .api::<dyn Storage>()
-        .or_else(|| runtime.modules.tenancy().and_then(|registry| registry.shared_storage()))
+    runtime.modules.api::<dyn Storage>().or_else(|| {
+        runtime.modules.tenancy().and_then(|registry| registry.shared_storage().ok().flatten())
+    })
 }
 
 /// Migrator và danh sách module để chép `database`: module đang bật (`names`) cùng module tắt mà `database` có bảng

@@ -194,6 +194,6 @@ fn khai_importer_sai_bi_bao() {
     )]);
     assert!(problems.is_empty(), "{problems:?}");
     // Chưa module nào đăng ký phần xử lý: không có trong danh sách sẵn sàng.
-    assert!(registry.ready().is_empty());
+    assert!(registry.ready().unwrap().is_empty());
     assert!(registry.get("lab.items").unwrap().is_none());
 }

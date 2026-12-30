@@ -64,6 +64,11 @@ impl Modules {
             let name = module.name();
             let declared = module.registered().tools.clone();
             let short: Vec<String> = declared.iter().map(|tool| tool.name().to_owned()).collect();
+            let waits: Vec<String> = declared
+                .iter()
+                .filter(|tool| tool.needs_approval_over_mcp())
+                .map(|tool| tool.name().to_owned())
+                .collect();
             let deprecated: Vec<crate::http::Deprecation> = module
                 .manifest()
                 .deprecations
@@ -103,6 +108,15 @@ impl Modules {
                 problems.extend(tool.problems(name));
                 // Tool trạng thái / huỷ của việc nền phải là tool của chính module (task gọi chúng thay người gọi).
                 if let Some(background) = tool.background() {
+                    // Đọc trạng thái mà phải chờ duyệt thì không ai theo dõi được việc.
+                    if waits.iter().any(|known| known == background.status_tool()) {
+                        problems.push(format!(
+                            "tool `{}` runs in the background with status tool `{}`, whose every MCP call waits for \
+                             approval: remove `requires_approval_over_mcp` from it",
+                            tool.name(),
+                            background.status_tool()
+                        ));
+                    }
                     for follow in
                         std::iter::once(background.status_tool()).chain(background.cancel_tool())
                     {

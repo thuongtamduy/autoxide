@@ -258,7 +258,7 @@ impl ImportService {
         page: &PageRequest,
     ) -> Result<Page<ImporterView>, Error> {
         let mut views = Vec::new();
-        for found in self.registry.ready() {
+        for found in self.registry.ready()? {
             if principal.has(&found.declared.permission()) {
                 views.push(ImporterView::from(&found));
             }

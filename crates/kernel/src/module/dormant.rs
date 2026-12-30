@@ -239,7 +239,7 @@ pub(super) fn start(
         // Kho module tắt vừa mở thì module tắt đăng ký sau thấy được ngay (vd `conversations` sau `files`).
         if let Some(shared) = &started.storage
             && apis.get::<dyn crate::storage::Storage>().is_none()
-            && tenancy.shared_storage().is_none()
+            && !tenancy.has_storage()
         {
             tenancy.use_storage(Some(shared.clone()));
         }

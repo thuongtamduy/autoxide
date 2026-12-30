@@ -120,7 +120,9 @@ pub(super) fn render_full(llms: &str, openapi: &Value, tools: &[Tool]) -> String
             if tool.is_destructive() {
                 notes.push("destructive".to_owned());
             }
-            if tool.needs_approval_for_agent() {
+            if tool.needs_approval_over_mcp() {
+                notes.push(format!("{} on every MCP call", approval(Some(tool.approval_unless()))));
+            } else if tool.needs_approval_for_agent() {
                 notes.push(approval(Some(tool.approval_unless())));
             }
             let _ = writeln!(

@@ -169,9 +169,17 @@ impl<R: Record> TextSearch<R> {
     /// ```
     ///
     /// Pass the handle the query runs on: on SQLite this reads a sample of its rows (one short query) to choose
-    /// between the text index and the list's own index. The index serves the condition passed to `Find::filter`, alone
-    /// or in a [`Cond::all`] group. Inside [`Cond::any`], negated, in a subquery, or on an `UPDATE` / `DELETE` the same
-    /// rows match, but SQLite checks every row the other conditions leave.
+    /// between the text index and the list's own index. The index serves the condition passed to `Find::filter`, or to
+    /// `Sub::filter` of a subquery, alone or in a [`Cond::all`] group. Inside [`Cond::any`], negated, or on an `UPDATE` /
+    /// `DELETE` of `R` itself the same rows match, but SQLite checks every row the other conditions leave.
+    ///
+    /// Text kept in a table of its own (the translations of a product) is searched through a subquery on it, which
+    /// may stand anywhere in the condition, [`Cond::any`] and a negation included:
+    ///
+    /// ```ignore
+    /// let texts = read.sub(TextRow::PRODUCT_ID).filter(TEXTS.matches(&read, q).await?);
+    /// let found = read.find::<ProductRow>().filter(ProductRow::ID.exists_in(texts, TextRow::PRODUCT_ID));
+    /// ```
     pub async fn matches<H: Handle>(&self, handle: &H, q: Option<&str>) -> Result<Cond<R>, Error>
     where
         R::Scope: AcceptedBy<H::Access>,

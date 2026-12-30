@@ -371,6 +371,7 @@ pub fn build(
         resources,
         prompts: std::mem::take(&mut extras.prompts),
         tenant_limiter: tenant_limiter.clone(),
+        permissions: extras.permissions.clone(),
     };
     // Một nguồn sự thật cho origin: header CORS, kiểm `Origin` của MCP và kiểm khách
     // đều đọc `OriginGrant` lớp `cors::classify` để lại.

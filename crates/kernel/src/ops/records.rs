@@ -10,7 +10,7 @@
 //! (existence is not disclosed).
 
 use crate::time::Timestamp;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
 use serde::{Deserialize, Serialize};
@@ -22,6 +22,7 @@ use uuid::Uuid;
 use crate::access::{PermissionCatalog, Principal};
 use crate::error::Error;
 use crate::i18n::Language;
+use crate::module::WeakSlot;
 use crate::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
 use crate::resource::{RecordHistory, ResourceDirectory};
 use crate::response::Problem;
@@ -29,15 +30,17 @@ use crate::tenancy::TenantContext;
 
 /// Holder of the per-record history provider: `Modules::start` fills it after all modules have started.
 #[derive(Clone, Default)]
-pub(crate) struct HistorySlot(Arc<OnceLock<Option<Arc<dyn RecordHistory>>>>);
+pub(crate) struct HistorySlot(Arc<WeakSlot<dyn RecordHistory>>);
 
 impl HistorySlot {
     pub(crate) fn fill(&self, history: Option<Arc<dyn RecordHistory>>) {
-        let _ = self.0.set(history);
+        if let Some(history) = history {
+            self.0.fill(&history);
+        }
     }
 
-    fn get(&self) -> Option<Arc<dyn RecordHistory>> {
-        self.0.get().cloned().flatten()
+    fn get(&self) -> Result<Option<Arc<dyn RecordHistory>>, Error> {
+        self.0.get()
     }
 }
 
@@ -118,7 +121,7 @@ impl RecordsState {
         // chương trình có audit hay không, và không biết tham số trang sai.
         self.require_read(tenant, principal, kind, id).await?;
         let page = page?;
-        let history = self.history.get().ok_or_else(|| {
+        let history = self.history.get()?.ok_or_else(|| {
             Error::not_found(
                 "kernel.record_history_unavailable",
                 "This program keeps no audit log, so records have no activity; add the `audit` module.",
@@ -144,7 +147,7 @@ impl RecordsState {
     ) -> Result<Page<RecordType>, Error> {
         let types: Vec<RecordType> = self
             .resources
-            .types()
+            .listed()?
             .into_iter()
             .filter_map(|kind| {
                 let module = kind.split_once('.').map_or(kind, |(module, _)| module);

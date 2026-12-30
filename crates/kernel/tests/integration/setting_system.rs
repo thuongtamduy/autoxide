@@ -115,6 +115,8 @@ struct Setup {
     router: Router,
     store: Arc<Store>,
     system: SettingSystem,
+    /// Giữ sống: bỏ sổ module là các luật và kho đã cắm bị bỏ theo (`modules_released.rs`).
+    _modules: Modules,
 }
 
 async fn start(test: &TestDatabase) -> Setup {
@@ -153,7 +155,7 @@ async fn start(test: &TestDatabase) -> Setup {
     )
     .router;
     let system = system.get().unwrap().clone();
-    Setup { database: db, tenant, router: router.into_axum(), store, system }
+    Setup { database: db, tenant, router: router.into_axum(), store, system, _modules: modules }
 }
 
 async fn put(router: &Router, name: &str, value: Option<&str>) -> (StatusCode, Value) {

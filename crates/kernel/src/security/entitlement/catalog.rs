@@ -1,9 +1,11 @@
 //! Registry of the limits every module declares.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use super::{Limit, UsageCounter};
+use crate::error::Error;
+use crate::module::Slot;
 
 /// A limit in the registry, with the module that declared it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,8 +26,8 @@ struct CatalogData {
 #[derive(Clone, Default)]
 pub struct EntitlementCatalog {
     data: Arc<CatalogData>,
-    // Phần điền sau `start`.
-    late: Arc<OnceLock<Late>>,
+    // Phần điền sau `start`; bỏ cùng sổ module: module giữ `EntitlementsHandle`, handle giữ bộ đếm của module.
+    late: Arc<Slot<Arc<Late>>>,
 }
 
 #[derive(Default)]
@@ -57,7 +59,7 @@ impl EntitlementCatalog {
         requires: BTreeSet<(&'static str, &'static str)>,
         counters: BTreeMap<&'static str, Arc<dyn UsageCounter>>,
     ) {
-        let _ = self.late.set(Late { requires, counters });
+        self.late.fill(Arc::new(Late { requires, counters }));
     }
 
     pub fn limits(&self) -> impl Iterator<Item = &CatalogLimit> {
@@ -79,8 +81,11 @@ impl EntitlementCatalog {
     /// Modules that `module` needs (it did `require` their traits at startup). Empty before every module has
     /// started.
     pub fn requires(&self, module: &str) -> Vec<&'static str> {
+        // Chỉ để mô tả (danh mục module): các module đã dừng thì như chưa có.
         self.late
             .get()
+            .ok()
+            .flatten()
             .map(|late| {
                 late.requires
                     .iter()
@@ -91,9 +96,15 @@ impl EntitlementCatalog {
             .unwrap_or_default()
     }
 
-    /// The real counter of limit `key`, if the module registered one.
-    pub fn counter(&self, key: &str) -> Option<Arc<dyn UsageCounter>> {
-        self.late.get().and_then(|late| late.counters.get(key).cloned())
+    /// The real counter of limit `key`, if the module registered one. The error `shutting_down` (503) once the program
+    /// has been dropped.
+    pub fn counter(&self, key: &str) -> Result<Option<Arc<dyn UsageCounter>>, Error> {
+        Ok(self.late.get()?.and_then(|late| late.counters.get(key).cloned()))
+    }
+
+    /// Drops the counters (with the module registry).
+    pub(crate) fn release(&self) {
+        self.late.release();
     }
 }
 

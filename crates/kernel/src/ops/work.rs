@@ -11,7 +11,7 @@
 
 use crate::time::Timestamp;
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::extract::{Query, State};
@@ -25,6 +25,7 @@ use uuid::Uuid;
 use crate::access::{OrgTarget, Permission, Principal};
 use crate::error::Error;
 use crate::i18n::{Language, Translations};
+use crate::module::Registrations;
 use crate::ops::sources::{Gate, TenantWide};
 use crate::response::{Data, Problem};
 use crate::tenancy::{OrgId, TenantContext, UnitScope, root_of};
@@ -162,7 +163,7 @@ type Entry = (&'static str, Arc<dyn WorkSource>);
 #[derive(Clone, Default)]
 pub struct WorkSources {
     // Ghi chỉ lúc khởi động; đọc mỗi lần gom. Không giữ khoá qua `await`.
-    entries: Arc<RwLock<Vec<Entry>>>,
+    entries: Arc<Registrations<Vec<Entry>>>,
 }
 
 impl WorkSources {
@@ -178,16 +179,22 @@ impl WorkSources {
                 "work source `{id}` of module `{module}` must be named `{module}.<name>`"
             )));
         }
-        let mut entries = self.entries.write().unwrap_or_else(PoisonError::into_inner);
-        if entries.iter().any(|(_, known)| known.id() == id) {
-            return Err(Error::internal(format!("work source `{id}` is registered twice")));
-        }
-        entries.push((module, source));
-        Ok(())
+        self.entries.change(|entries| {
+            if entries.iter().any(|(_, known)| known.id() == id) {
+                return Err(Error::internal(format!("work source `{id}` is registered twice")));
+            }
+            entries.push((module, source));
+            Ok(())
+        })?
     }
 
-    fn all(&self) -> Vec<Entry> {
-        self.entries.read().unwrap_or_else(PoisonError::into_inner).clone()
+    fn all(&self) -> Result<Vec<Entry>, Error> {
+        self.entries.read(Clone::clone)
+    }
+
+    /// Drops the sources (with the module registry).
+    pub(crate) fn release(&self) {
+        self.entries.release();
     }
 }
 
@@ -272,7 +279,7 @@ impl WorkState {
             org_id.map_or(UnitScope::Accessible, |unit| UnitScope::Subtree(OrgId::from_uuid(unit)));
         let mut gate = Gate::new(tenant, principal, units, TenantWide::HeldAnywhere);
         let mut allowed = Vec::new();
-        for (module, source) in self.sources.all() {
+        for (module, source) in self.sources.all()? {
             if source.for_any_signed_in() || gate.admits(source.permission()).await? {
                 allowed.push((module, source));
             }

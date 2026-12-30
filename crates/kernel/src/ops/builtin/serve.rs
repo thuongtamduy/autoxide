@@ -42,7 +42,7 @@ impl KernelModule {
         });
         if let (Some(exports), Some(registry)) = (self.exports.clone(), self.registry.clone()) {
             context.when_storage_known(move |registered| {
-                if registry.shared_storage().is_none() {
+                if !registry.has_storage() {
                     return;
                 }
                 let routes = crate::http::Routes::from_router(crate::tenancy::exports::routes(
@@ -336,7 +336,7 @@ impl KernelModule {
             schedules.push(crate::tenancy::exports::schedule());
         }
         // Không có nơi lưu file (module `files`) thì không có chỗ ghi: `autoxide doctor` báo.
-        if self.registry.as_ref().is_some_and(|registry| registry.shared_storage().is_some())
+        if self.registry.as_ref().is_some_and(|registry| registry.has_storage())
             && let Some(schedule) = self.backup_config.schedule()
         {
             schedules.push(schedule);

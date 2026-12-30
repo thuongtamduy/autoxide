@@ -8,7 +8,7 @@ use super::*;
 pub(crate) struct ApprovalView {
     pub id: Uuid,
     /// The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
-    /// the full path is in `details`), or what a module asks.
+    /// the full path is in `details`) or `MCP <module>.<tool>`, or what a module asks.
     pub summary: String,
     /// What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it
     /// must send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,
@@ -22,7 +22,7 @@ pub(crate) struct ApprovalView {
     pub kind: Option<String>,
     /// The module's record the request is about (e.g. the id of the role activation), with `kind`.
     pub reference: Option<String>,
-    /// The user whose agent key asked.
+    /// The user whose agent key asked, or who was signed in to the MCP client that did.
     pub requested_by: Uuid,
     pub api_key_id: Option<Uuid>,
     /// `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but

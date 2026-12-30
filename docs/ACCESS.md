@@ -97,7 +97,9 @@ Create / use / revoke / rate limits: [`guides/api-keys.md`](guides/api-keys.md).
   where the endpoint takes `If-Match`, for that version of the record, or for "no record yet" with `If-None-Match: *`
   where it takes that (412 `kernel.approval_outdated`). The approver must still be able to approve when the agent
   resends (409 `kernel.approval_approver_revoked`, the approval expires). MCP
-  tools marked so answer 403 `approval_required`: call REST.
+  tools marked so answer 403 `approval_required`: call REST; a tool marked `requires_approval_over_mcp` makes every MCP
+  caller wait and asks by itself ([flow](guides/mcp.md#commands-that-wait-for-a-person)). Nobody approves through MCP (403
+  `kernel.approval_outside_mcp`).
 
 ### AI agents and MCP
 

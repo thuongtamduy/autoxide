@@ -90,7 +90,8 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
 
         // `files` tắt vẫn mở kho từ cấu hình của nó và chia cho kernel: xoá tài khoản xoá cả nội dung file.
         assert!(app.api::<dyn autoxide_kernel::unstable::storage::Storage>().is_none());
-        let storage = app.registry().shared_storage().expect("dormant `files` shares its storage");
+        let storage =
+            app.registry().shared_storage().unwrap().expect("dormant `files` shares its storage");
         let store =
             autoxide_kernel::unstable::storage::TenantStorage::new(storage.clone(), &tenant);
         let key = crate::entity::storage_key(id);

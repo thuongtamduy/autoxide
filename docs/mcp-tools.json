@@ -18186,15 +18186,15 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Approve or reject a command an AI agent asked to run. Only a person signed in with a session, holding the command's permissions at least as widely as the agent, decides: API keys and OAuth clients do not get this tool.",
+      "description": "Reject a command an AI agent asked to run. Only a person signed in with a session, holding the command's permissions at least as widely as the agent, decides: API keys and OAuth clients do not get this tool. `approve` is always refused here (`kernel.approval_outside_mcp`): the person approves in the app, outside MCP.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A decision on an approval request.",
         "maxProperties": 1000,
         "properties": {
           "decision": {
-            "description": "`approve` or `reject`.",
-            "example": "approve",
+            "description": "`reject`; `approve` is refused, the person approves outside MCP.",
+            "example": "reject",
             "type": "string"
           },
           "id": {
@@ -18347,7 +18347,7 @@
                 ]
               },
               "requested_by": {
-                "description": "The user whose agent key asked.",
+                "description": "The user whose agent key asked, or who was signed in to the MCP client that did.",
                 "format": "uuid",
                 "type": "string"
               },
@@ -18357,7 +18357,7 @@
                 "type": "string"
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`), or what a module asks.",
+                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`) or `MCP <module>.<tool>`, or what a module asks.",
                 "type": "string"
               },
               "url": {
@@ -19266,7 +19266,7 @@
                 ]
               },
               "requested_by": {
-                "description": "The user whose agent key asked.",
+                "description": "The user whose agent key asked, or who was signed in to the MCP client that did.",
                 "format": "uuid",
                 "type": "string"
               },
@@ -19276,7 +19276,7 @@
                 "type": "string"
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`), or what a module asks.",
+                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`) or `MCP <module>.<tool>`, or what a module asks.",
                 "type": "string"
               },
               "url": {
@@ -21291,7 +21291,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List approval requests: those of your own AI agents, and those you may decide. An agent sees here whether a person approved its command yet. Items leave `details` out: read one with `get_approval`. A page may hold fewer items than `limit`, even none, and still have `pagination.next_cursor`: keep following it until it is null.",
+      "description": "List approval requests: those of your own AI agents and MCP calls, and those you may decide. An agent sees here whether a person approved its command yet. Items leave `details` out: read one with `get_approval`. A page may hold fewer items than `limit`, even none, and still have `pagination.next_cursor`: keep following it until it is null.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which approval requests to list.",
@@ -21466,7 +21466,7 @@
                 ]
               },
               "requested_by": {
-                "description": "The user whose agent key asked.",
+                "description": "The user whose agent key asked, or who was signed in to the MCP client that did.",
                 "format": "uuid",
                 "type": "string"
               },
@@ -21476,7 +21476,7 @@
                 "type": "string"
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`), or what a module asks.",
+                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`) or `MCP <module>.<tool>`, or what a module asks.",
                 "type": "string"
               },
               "url": {

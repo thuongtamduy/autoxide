@@ -109,6 +109,10 @@ fn describe(tool: &Tool) -> Value {
     if !also.is_empty() {
         described["also_requires"] = json!(also);
     }
+    // Mọi lời gọi MCP phải chờ duyệt (`requires_approval_over_mcp`), không chỉ của agent; chỉ ghi khi có.
+    if tool.needs_approval_over_mcp() {
+        described["annotations"]["requires_approval_over_mcp"] = json!(true);
+    }
     // Đầu vào chạy ngay dù tool cần duyệt (`requires_approval_for_agent_unless`); cũng chỉ ghi khi có.
     if !tool.approval_unless().is_empty() {
         described["annotations"]["approval_unless"] = json!(tool.approval_unless());

@@ -188,7 +188,9 @@ to another. Classify every table:
   It runs inside the write transaction: read only, no network call; the guards of one save get 2 seconds together
   (then 503 `kernel.setting_check_timeout`). It cannot see a change made at the same moment or later: also refuse to
   delete the section a setting names, or ignore a value that no longer fits when you read it. Values changed
-  because a unit moved are not checked.
+  because a unit moved are not checked. The guard may hold your service, also one that holds `TenantSettings`: the core
+  drops everything modules registered when the program stops (in tests, when the `TestApp` is dropped), so there is no
+  cycle to break with `Weak`. A request still running then is refused (503 `shutting_down`), never saved unchecked.
 - **React to a changed setting**: subscribe to `kernel.setting_changed` and read the payload as
   `tenancy::SettingChanged` (`name`, `before`, `after`). A secret setting has `secret: true` and never a value. A
   webhook receives the event only when its creator holds `kernel.settings.manage`.
@@ -366,6 +368,9 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
   when only some bodies are risky, add `approval_unless(granted = false)`: a body holding exactly those values runs at
   once (its tool: `.requires_approval_for_agent_unless("granted", false)`, feature `unstable`), and
   `principal.approval()` (feature `unstable`) tells who approved the command, to keep with the record;
+  `.requires_approval_over_mcp()` on its tool makes every MCP call wait, a person's session and a service account
+  included, and lets the caller ask from the tool itself ([how](guides/mcp.md#commands-that-wait-for-a-person)): for a
+  command only a person may settle;
   mark a secret request field `#[schema(write_only)]` (or `format = Password`) so it is masked. For a command on a
   record people edit, take `if_match: IfMatch` and document the `If-Match` header: the kernel then makes the agent name
   the version it read (428), shows it to the person and, when the record changed before the approved command ran, turns
@@ -514,7 +519,7 @@ match checked.claim(&transaction, Some(&id.to_string())).await? { // INSIDE it: 
 `.for_any_signed_in()`); where REST limits by scope, it passes `principal` to the service.
 
 - Hints: `.read_only()` (callable with a `read` permission), `.destructive()`, `.idempotent()`, `.open_world()`
-  (reaches outside systems), `.titled("…")`, `.requires_approval_for_agent()`.
+  (reaches outside systems), `.titled("…")`, `.requires_approval_for_agent()`, `.requires_approval_over_mcp()`.
 - Lists take `PageInput` and return `Page<T>` (`pagination`). Return typed values (`Schema` structs, `Page<T>`,
   `mcp::Deleted`), never `json!` — the `outputSchema` comes from the type (rule `mcp-tool-contract`).
 - Background work: `.runs_in_background(Background::new(…))` (unstable tier). Missing plain fields:
@@ -1069,6 +1074,15 @@ Full-text steps:
    The rows are those of `page`, without its ranking. Pass the condition to `Find::filter`, alone or in `Cond::all()`,
    so that a rare word goes through the index; in `Cond::any()` or negated it still matches the right rows but SQLite
    checks each row. Keep the index of the sort column (`tenant_id`, column, `id`): a common word walks that one.
+5. Text in a table of its own (the translations of a product): give that table the column, the index and a `TextSearch`,
+   and put the condition into a subquery on it. It may stand anywhere, `Cond::any()` and `!` included:
+
+   ```rust
+   let texts = read.sub(TextRow::PRODUCT_ID).filter(TEXTS.matches(&read, q.as_deref()).await?);
+   let select = read.find::<Row>().filter(Row::ID.exists_in(texts, TextRow::PRODUCT_ID));
+   ```
+
+   Index the child table by (`tenant_id`, `product_id`): a common word looks each product up through it.
 
 Every typed word must start a word of the row (`da lat` finds `Đà Lạt`); results are ranked in tiers then by id, so
 pages stay keyset and `count=true` works. Searches never cross tenants. Describe these rules on `q` in OpenAPI.

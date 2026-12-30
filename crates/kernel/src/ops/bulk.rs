@@ -2,10 +2,10 @@
 //! exporter) and of the handler each registers at start.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock, PoisonError, RwLock};
+use std::sync::{Arc, OnceLock};
 
 use crate::error::Error;
+use crate::module::Registrations;
 
 /// Something a module declares in its manifest under a key `<module>.<kind>`, and serves with a handler.
 pub(crate) trait Declared: Copy + PartialEq + Send + Sync + 'static {
@@ -41,9 +41,7 @@ pub(crate) struct Registry<D: Declared, H: ?Sized> {
 
 struct Slots<D, H: ?Sized> {
     catalog: OnceLock<BTreeMap<&'static str, Found<D>>>,
-    // `RwLock` chuẩn: chỉ giữ trong vài phép tính, không qua `.await`.
-    handlers: RwLock<BTreeMap<&'static str, Arc<H>>>,
-    released: AtomicBool,
+    handlers: Registrations<BTreeMap<&'static str, Arc<H>>>,
 }
 
 // Viết tay `Clone` / `Default`: `derive` sẽ đòi thêm `H: Clone` / `H: Default`, mà `H` là `dyn Trait`.
@@ -56,11 +54,7 @@ impl<D: Declared, H: ?Sized> Clone for Registry<D, H> {
 impl<D: Declared, H: ?Sized> Default for Registry<D, H> {
     fn default() -> Self {
         Registry {
-            inner: Arc::new(Slots {
-                catalog: OnceLock::new(),
-                handlers: RwLock::default(),
-                released: AtomicBool::new(false),
-            }),
+            inner: Arc::new(Slots { catalog: OnceLock::new(), handlers: Registrations::default() }),
         }
     }
 }
@@ -91,29 +85,18 @@ impl<D: Declared, H: ?Sized> Registry<D, H> {
     }
 
     /// Every declaration whose module registered its handler, by key.
-    pub(crate) fn ready(&self) -> Vec<Found<D>> {
-        let handlers = self.inner.handlers.read().unwrap_or_else(PoisonError::into_inner);
-        self.inner
-            .catalog
-            .get()
-            .into_iter()
-            .flat_map(|catalog| catalog.values())
-            .filter(|found| handlers.contains_key(found.declared.key()))
-            .copied()
-            .collect()
+    pub(crate) fn ready(&self) -> Result<Vec<Found<D>>, Error> {
+        let declared = self.inner.catalog.get().into_iter().flat_map(|catalog| catalog.values());
+        self.inner.handlers.read(|handlers| {
+            declared.filter(|found| handlers.contains_key(found.declared.key())).copied().collect()
+        })
     }
 
     /// The declaration `key` and its handler; `None` when no started module serves it.
     pub(crate) fn get(&self, key: &str) -> Result<Option<Ready<D, H>>, Error> {
-        if self.inner.released.load(Ordering::SeqCst) {
-            return Err(crate::module::stopped());
-        }
-        let Some(found) = self.inner.catalog.get().and_then(|catalog| catalog.get(key)).copied()
-        else {
-            return Ok(None);
-        };
-        let handlers = self.inner.handlers.read().unwrap_or_else(PoisonError::into_inner);
-        Ok(handlers.get(key).map(|handler| (found, handler.clone())))
+        let handler = self.inner.handlers.read(|handlers| handlers.get(key).cloned())?;
+        let found = self.inner.catalog.get().and_then(|catalog| catalog.get(key)).copied();
+        Ok(found.zip(handler))
     }
 
     /// Registers the handler of `declared` for module `module` (at its start).
@@ -133,8 +116,7 @@ impl<D: Declared, H: ?Sized> Registry<D, H> {
                 D::MANIFEST
             )));
         }
-        let mut handlers = self.inner.handlers.write().unwrap_or_else(PoisonError::into_inner);
-        if handlers.insert(key, handler).is_some() {
+        if self.inner.handlers.change(|handlers| handlers.insert(key, handler))?.is_some() {
             return Err(Error::internal(format!(
                 "module `{module}` registers a handler for {} `{key}` twice",
                 D::NAME
@@ -145,8 +127,7 @@ impl<D: Declared, H: ?Sized> Registry<D, H> {
 
     /// Drops the handlers (with the registry of modules), so the modules' services they hold are freed.
     pub(crate) fn release(&self) {
-        self.inner.released.store(true, Ordering::SeqCst);
-        self.inner.handlers.write().unwrap_or_else(PoisonError::into_inner).clear();
+        self.inner.handlers.release();
     }
 }
 

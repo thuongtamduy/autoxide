@@ -242,7 +242,7 @@ impl TenantDomains {
         }
         if let Some(org) = org {
             // Hỏi cây tổ chức NGOÀI mọi lệnh ghi: module khác có thể đọc database của nó.
-            let problem = match self.orgs.get() {
+            let problem = match self.orgs.get()? {
                 Some(nodes) if nodes.has_node(tenant, org).await? => None,
                 Some(_) => Some(FieldError::new(
                     "org_id",

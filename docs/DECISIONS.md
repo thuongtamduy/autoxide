@@ -131,8 +131,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   cần nhau (vòng): kernel điền ô sau khi MỌI module đã start, nên chỉ đọc khi phục vụ, không đọc trong `start`. Không tự làm ô
   `OnceLock<Arc<…>>` trong service, vì thành vòng tham chiếu.
 - **Không vòng `Arc` giữa module và kernel:** ô kernel trỏ tới trait module giữ `Weak`; `Drop` của `Modules` dọn các sổ
-  chung. Đọc ô / sổ đã dọn thì lỗi `shutting_down`, không coi như "không giới hạn" / "đã xác minh" / bản xuất thiếu.
-  Test `e2e::runtime_close` giữ luật này trên hai database.
+  chung (bộ kiểm, luật chéo và kho của cài đặt, bộ đếm hạn mức, gieo / xoá khách, chia sẻ, kho file, nguồn việc / tìm kiếm /
+  số liệu…; `module/release.rs`). Đọc ô / sổ đã dọn thì lỗi `shutting_down`, không coi như "không giới hạn" / "đã xác minh" / "không có bộ kiểm" /
+  bản xuất thiếu. Test: `modules_released.rs` (từng chỗ góp), `e2e::runtime_close` (đủ module). Route, tool, job, bước kiểm và
+  cấu hình giao diện do sổ module và app giữ, không handle nào của module tới được, nên bỏ theo app.
 - **Hàm tạo kiểu kernel:** `new(…)` nhận trường bắt buộc, setter mang đúng tên trường (không `with_`), trả `Self`.
 - **Bản giả** trait của module ở `autoxide_<tên>::api::testing`, không sau feature (chỉ là dữ liệu trong bộ nhớ; sau feature thì module ở repo
   riêng phải khai crate hai lần), tên `Fake<Trait>` / `Fake<Trait>Module`. Ngoại lệ duy nhất của "testkit chỉ ở dev-dependencies": module khai testkit `optional` sau
@@ -843,9 +845,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `docs/BENCHMARKS.md`.
 - **Tìm rồi sắp theo cột khác, hay đếm: `TextSearch::matches` trả `Cond`**. Trên SQLite điều kiện mang kèm một gợi ý (câu
   chọn dòng khớp của chỉ mục) và `Find::filter` đổi `FROM` theo nó, vì bộ lập kế hoạch của SQLite không tự chọn đường đó;
-  gợi ý chỉ đi theo trong nhóm AND, rơi mất ở `any`, `!`, câu con, `UPDATE` mà không đổi kết quả. Không viết thành `rowid IN
-  (…)` ngay trong điều kiện: không buộc được SQLite đi từ đó, và phải nới chốt chặn khách. `matches` là `async` vì đi
+  gợi ý chỉ đi theo trong nhóm AND, rơi mất ở `any`, `!`, `UPDATE` mà không đổi kết quả. Không viết thành `rowid IN
+  (…)` ngay trong điều kiện: không buộc được SQLite đi từ đó. `matches` là `async` vì đi
   chỉ mục hay không do mẫu dòng của chính khách quyết. Test kế hoạch: `text_search_condition.rs`.
+- **Chữ ở bảng con** (bản dịch của một sản phẩm): cùng điều kiện đó đặt vào câu con, không thêm API. `Sub::filter` đổi `FROM` của câu
+  con như `Find::filter`; `exists_in` thấy câu con đã thu hẹp thì viết thành `khoá IN (…)` thay vì `EXISTS`. Vì: `EXISTS` hỏi lại chỉ
+  mục cho từng dòng của câu ngoài, danh sách khoá thì dựng một lần; hai vế loại `NULL` nên dòng giống hệt cả khi phủ định.
+  Chốt chặn khách nhận nhiều lần đọc chỉ mục trong một câu, mỗi lần trong cặp ngoặc của nó và vẫn đúng một dạng (nối `rowid` với bảng
+  khách có bộ lọc khách riêng). Vì: một câu có thể tìm chữ ở hai bảng, hay lặp điều kiện ở từng nhánh (`newest_per`).
 - **Không phân biệt hoa thường / dấu, tính trong Rust**: khoá tìm lưu `search::fold` (cột `<cột>_folded` hay
   `search_text`) ghi cùng lúc với cột gốc, khoá chặn trùng `search::normalize`; không `LOWER` của SQL — SQLite chỉ hạ
   ASCII, Postgres theo locale, nên `ưu` tìm ra `Ưu đãi` ở bên này mà không ở bên kia. Kernel không có bộ lọc dựa
@@ -1281,6 +1288,23 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `requires_approval_for_agent_unless`): thân là object JSON có đúng các giá trị đó thì chạy ngay, mọi thân khác, kể cả thân không
   đọc được, chờ duyệt. Lệnh đã duyệt mang `Principal::approval` (yêu cầu, người duyệt, lúc xin) để module ghi vào bản ghi.
   Vì: tách endpoint chỉ để tách bước duyệt thì "đồng ý" và "rút" thành hai đường khác nhau cho giao diện.
+- **Tool khai `requires_approval_over_mcp`: mọi lệnh qua MCP chờ duyệt**, cả phiên của người, tài khoản dịch vụ, app
+  (30/12/2026, do AI chọn; module ở repo riêng cần). Vì: lệnh qua MCP do chương trình gửi, loại danh tính
+  không nói lên điều đó. Khai ở tool, không ở endpoint: REST không bao giờ là MCP. Tool không khai thì như cũ.
+  - Tool tự tạo yêu cầu ở lần gọi đầu (`kernel.approval_pending`), gọi lại đúng lệnh thì chạy; kernel tự tìm lượt duyệt theo
+    băm của lệnh. Vì: mô hình không đặt được header, và bắt vòng qua REST thì ứng dụng chỉ có MCP không làm được.
+    Băm trên JSON đã xếp khoá, khoá dẫn xuất riêng nên lượt duyệt MCP và REST không dùng chéo.
+  - Người bấm duyệt có thể là chính người có phiên gửi lệnh (nếu đủ quyền, vừa step-up), nhưng ở ngoài MCP. Lệnh chạy với phần chung của ba bên như
+    lệnh REST, xét lại lúc chạy; phần chung phải còn mở được tool / endpoint (`authorize` lần nữa), vì thân lệnh có thể không tự hỏi.
+  - Xác nhận lại (step-up): client OAuth và API key không bị đòi lúc xin, người duyệt xác nhận thay, vì chúng không bao giờ xác nhận
+    được. Phiên của người vẫn bị đòi cả lúc xin lẫn lúc chạy: chính sách của họ có thể chặt hơn của người duyệt (vào từ khách khác).
+  - Lượt trước vừa `used` thì lần gọi sau xin lượt mới và nói rõ điều đó (`approval.previous`): câu trả lời có thể bị mất, và
+    hai lần duyệt cho một ý định là chạy hai lần.
+  - Tool có `version` tuỳ chọn thì phải nêu nó. Giới hạn: lệnh "tạo lần đầu hoặc thay" chưa nói được "chưa có gì" qua MCP, nên lần tạo đầu
+    đi qua REST.
+- **Không ai duyệt qua MCP** (`kernel.approval_outside_mcp`), áp cho mọi yêu cầu, cả lệnh key agent xin qua REST lẫn yêu cầu do module tạo; từ
+  chối qua MCP vẫn được vì không mở gì. Vì: duyệt ở đó là AI tự duyệt lệnh của AI. Giới hạn: kernel không phân biệt được người với
+  chương trình cầm token phiên của họ gọi thẳng REST; chỗ chặn là step-up lúc duyệt.
 - **Agent không tự duyệt;** lệnh không cần permission do chính chủ agent duyệt.
 - **Người duyệt phải với tới ít nhất bằng agent lúc xin:** giữ MỌI permission của lệnh mà agent giữ, mỗi cái phủ mọi
   grant của agent (`access::covered`, `ops/approvals/who.rs`); thiếu → 403 `kernel.approval_out_of_scope`.
@@ -2195,7 +2219,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Bất biến lần cấp:** người xin / cấp tự có mọi permission của role, không tự cấp cho mình; lần cấp chốt bộ
   permission lúc cấp (sửa role không mở rộng), lần từ yêu cầu còn giao với quyền hiện tại của người xin. Người duyệt cần
   `auth.support_access.approve` ở độ sâu `tenant` + step-up; yêu cầu do module tạo chỉ người vào trực tiếp khách quyết
-  (`kernel.approval_members_only`); API key, client OAuth không quyết được (MCP `decide_approval` chỉ bằng phiên).
+  (`kernel.approval_members_only`); API key, client OAuth không quyết được (MCP `decide_approval` chỉ bằng phiên, chỉ để từ chối).
 - **Phạm vi `read`:** chỉ permission `risk = read`, mọi lệnh ghi REST / MCP → 403 `read_only_access` trước handler.
 - **Giữ kín (`withhold_notice`)** chỉ cho `legal_request`, buộc `read`: ẩn lần cấp và event với khách tới khi nền tảng
   gỡ; `Principal::concealed` bỏ qua nhật ký request, `kernel.sensitive_data_read`, "online / đang gõ". Chỉ dựng cơ chế,

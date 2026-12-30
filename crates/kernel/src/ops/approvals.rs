@@ -28,7 +28,8 @@
 //! The idempotency layer does not keep this `202` response (see [`Pending`]): resending the same key after
 //! approval runs the command for real. The corresponding MCP tool declares `Tool::requires_approval_for_agent`:
 //! an agent calling that tool is refused and pointed to the REST path to ask for approval (MCP cannot do what
-//! REST forbids).
+//! REST forbids). A tool that declares `Tool::requires_approval_over_mcp` makes every MCP call wait, whoever is signed
+//! in, and records the request itself ([`over_mcp`]). Nobody approves through MCP ([`decide`]).
 
 use crate::time::Timestamp;
 use jiff::SignedDuration;
@@ -61,6 +62,7 @@ mod decide;
 mod details;
 mod labels;
 mod mention;
+mod over_mcp;
 mod people;
 mod personal;
 mod raise;
@@ -75,6 +77,7 @@ mod work;
 
 use decide::{approve, reject};
 use details::ApprovalDetails;
+pub(crate) use over_mcp::{OverMcp, pending_body};
 pub(crate) use people::ApprovalSubjects;
 pub(crate) use personal::{CLEAN_APPROVALS, CleanApprovals, WithApprovals, retention_policy};
 pub use raise::{NewApproval, decider, raise, withdraw};
@@ -141,6 +144,11 @@ struct Refused;
 pub(crate) fn did_not_run(response: &Response) -> bool {
     let extensions = response.extensions();
     extensions.get::<Pending>().is_some() || extensions.get::<Refused>().is_some()
+}
+
+/// Whether `error` says the approval step stopped a command, waiting for a person or refused: it did not run.
+pub(crate) fn stopped_by(error: &Error) -> bool {
+    error.code() == "approval_required" || error.code().starts_with("kernel.approval_")
 }
 
 /// The approval request the header `Autoxide-Approval` names, if it is an id.
@@ -434,28 +442,11 @@ async fn checked(
         .map_or_else(|| parts.uri.path(), |path| path.as_str());
     let version = version::of(&parts.headers, takes)?;
     // Băm byte thô của thân (không qua `from_utf8_lossy`: hai thân khác byte không được ra cùng băm).
-    // HMAC với khoá máy chủ (không phải SHA-256 trần): băm giữ trong database, mà thân có thể là mật khẩu
-    // (`PUT /users/{id}/password`) — ai có bản backup cũng không đoán ngược được khi không có khoá.
-    let hash = {
-        use hmac::{Hmac, KeyInit, Mac};
-        let secret = tenant.secret().ok_or_else(|| {
-            Error::internal("a command that needs approval reached a tenant without the server key")
-        })?;
-        let key = secret.derive("autoxide/approvals/command/v1").await?;
-        let mut mac = <Hmac<sha2::Sha256> as KeyInit>::new_from_slice(&key)
-            .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
-        // Dòng phiên bản đứng TRƯỚC method (method không chứa `:`): không trùng được với thân của lệnh khác, và lệnh không gửi
-        // hai header này băm như bản trước (yêu cầu đang chờ lúc nâng cấp vẫn dùng được).
-        for line in &version.hashed {
-            mac.update(format!("{line}\n").as_bytes());
-        }
-        mac.update(format!("{}\n{target}\n", parts.method).as_bytes());
-        mac.update(&bytes);
-        base64::Engine::encode(
-            &base64::engine::general_purpose::URL_SAFE_NO_PAD,
-            mac.finalize().into_bytes(),
-        )
-    };
+    // Dòng phiên bản đứng TRƯỚC method (method không chứa `:`): không trùng được với thân của lệnh khác, và lệnh không gửi
+    // hai header này băm như bản trước (yêu cầu đang chờ lúc nâng cấp vẫn dùng được).
+    let mut head: String = version.hashed.iter().map(|line| format!("{line}\n")).collect();
+    head.push_str(&format!("{}\n{target}\n", parts.method));
+    let hash = hashed(&tenant, "autoxide/approvals/command/v1", &head, &bytes).await?;
     // Credential uỷ quyền (API key hay grant OAuth): lệnh đã duyệt chỉ dùng lại được bằng đúng credential đó.
     let api_key = principal.credential_id();
     if parts.headers.contains_key(&APPROVAL_HEADER) {
@@ -482,8 +473,14 @@ async fn checked(
         // duyệt thì lần gửi lại không rộng hơn, và thứ người duyệt không tự làm được thì handler từ chối. Handler đọc
         // `Principal` đã xác thực từ extension của request.
         // Người duyệt đã xác nhận lại lúc duyệt (`decide`): việc đòi xác nhận riêng trong service không chặn key của agent.
+        // Vào được cửa quyền của endpoint nhờ một permission thì phần chung cũng phải còn permission mở được nó: handler có thể
+        // không tự hỏi lại. (Người dùng cuối vào bằng `end_users` thì không nhờ permission nào.)
+        let by_permission = permissions.iter().any(|name| principal.allows(name));
         let bounded =
             within_approved(&tenant, principal, &requester, approver, approval, catalog).await?;
+        if by_permission {
+            bounded.require_any_named(&permissions)?;
+        }
         parts.extensions.insert(crate::tenancy::request::Authenticated(bounded));
         let mut response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
         // Bị từ chối vì quyền (404: có bản ghi, nhưng ngoài tầm của một trong hai người): lượt duyệt đã dùng, và người khác
@@ -501,10 +498,8 @@ async fn checked(
     }
     // Cùng credential gửi lại đúng lệnh này khi yêu cầu cũ còn chờ: trả lại chính yêu cầu đó (không tạo thêm).
     let asked = command::Asked {
-        method: &parts.method,
-        target,
+        what: command::What::Rest { method: &parts.method, target, seen: version.seen.as_ref() },
         schema: &schema,
-        seen: version.seen.as_ref(),
         body: &bytes,
         permissions: &permissions,
         requester: requester_snapshot(&principal)?,
@@ -516,6 +511,32 @@ async fn checked(
     let mut response = (StatusCode::ACCEPTED, axum::Json(Data { data: view })).into_response();
     response.extensions_mut().insert(Pending(id));
     Ok(response)
+}
+
+/// The hash an approval is bound to: `head` (which command) and `body` (its exact input), keyed for `purpose`.
+//
+// HMAC với khoá máy chủ (không phải SHA-256 trần): băm giữ trong database, mà thân có thể là mật khẩu
+// (`PUT /users/{id}/password`) — ai có bản backup cũng không đoán ngược được khi không có khoá. Mỗi đường (REST, MCP) một
+// khoá dẫn xuất: lượt duyệt của đường này không bao giờ khớp lệnh của đường kia.
+async fn hashed(
+    tenant: &TenantContext,
+    purpose: &str,
+    head: &str,
+    body: &[u8],
+) -> Result<String, Error> {
+    use hmac::{Hmac, KeyInit, Mac};
+    let secret = tenant.secret().ok_or_else(|| {
+        Error::internal("a command that needs approval reached a tenant without the server key")
+    })?;
+    let key = secret.derive(purpose).await?;
+    let mut mac = <Hmac<sha2::Sha256> as KeyInit>::new_from_slice(&key)
+        .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
+    mac.update(head.as_bytes());
+    mac.update(body);
+    Ok(base64::Engine::encode(
+        &base64::engine::general_purpose::URL_SAFE_NO_PAD,
+        mac.finalize().into_bytes(),
+    ))
 }
 
 /// `now` (the agent resending an approved command) narrowed to what it could do when it asked (`requester`, see

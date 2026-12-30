@@ -46,6 +46,7 @@ mod output;
 mod prompts;
 pub(crate) mod resources;
 
+pub(crate) use approval::Wait;
 pub(crate) use background::Background;
 pub(crate) use background::TaskStatus;
 pub(crate) use deprecation::ToolDeprecation;
@@ -227,6 +228,8 @@ pub struct Tool {
     not_for_api_keys: bool,
     /// Risky command: when an agent calls it, it is rejected and pointed to REST to ask for approval.
     approval_for_agent: bool,
+    /// Every call through MCP waits for a person, whoever is signed in (see `requires_approval_over_mcp`).
+    approval_over_mcp: bool,
     /// Input values that spare the approval (see `requires_approval_for_agent_unless`); empty: none does.
     approval_unless: Map<String, Value>,
     /// The tool starts work in the background, followed as an MCP task.
@@ -282,6 +285,7 @@ impl Tool {
             any_signed_in: false,
             not_for_api_keys: false,
             approval_for_agent: false,
+            approval_over_mcp: false,
             approval_unless: Map::new(),
             background: None,
             elicitation: None,
@@ -608,7 +612,12 @@ impl Tool {
         principal: Principal,
         arguments: Value,
     ) -> Result<Value, Error> {
-        self.check_approval(&principal, &arguments)?;
+        // Lệnh đã qua bước duyệt của endpoint MCP mang lượt duyệt; mọi lời gọi khác phải chờ thì không chạy ở đây.
+        match self.wait_for(&principal, &arguments) {
+            Wait::No => {}
+            Wait::AskHere if principal.approval().is_some() => {}
+            Wait::AskHere | Wait::AskOverRest => return Err(self.approval_required()),
+        }
         self.handler.call(tenant, principal, arguments).await
     }
 
