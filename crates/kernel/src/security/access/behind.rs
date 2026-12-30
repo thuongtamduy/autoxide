@@ -153,7 +153,7 @@ fn approval_too_narrow(reason: &str) -> Error {
         "kernel.approval_too_narrow",
         "Nothing was done (`{reason}`): an approved command runs with no more than you could do when you asked and no more \
          than the person who approved it may do themselves, which is less than you may do now. Ask again: send the command \
-         without `Autoxide-Approval`, and someone who may do it themselves decides.",
+         without `Autoxide-Approval` (over MCP: call the tool again), and someone who may do it themselves decides.",
     )
     .with_param("reason", reason)
 }

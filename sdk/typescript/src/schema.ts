@@ -328,7 +328,7 @@ export type ApprovalRequest = {
   reason?: string | null;
   /** The module's record the request is about (e.g. the id of the role activation), with `kind`. */
   reference?: string | null;
-  /** The user whose agent key asked. */
+  /** The user whose agent key asked, or who was signed in to the MCP client that did. */
   requested_by: string;
   /**
    * `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
@@ -338,7 +338,7 @@ export type ApprovalRequest = {
   status: string;
   /**
    * The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
-   * the full path is in `details`), or what a module asks.
+   * the full path is in `details`) or `MCP <module>.<tool>`, or what a module asks.
    */
   summary: string;
   /** Where to look at it and decide. */
@@ -1519,7 +1519,7 @@ export type Data_ApprovalRequest = {
     reason?: string | null;
     /** The module's record the request is about (e.g. the id of the role activation), with `kind`. */
     reference?: string | null;
-    /** The user whose agent key asked. */
+    /** The user whose agent key asked, or who was signed in to the MCP client that did. */
     requested_by: string;
     /**
      * `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
@@ -1529,7 +1529,7 @@ export type Data_ApprovalRequest = {
     status: string;
     /**
      * The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
-     * the full path is in `details`), or what a module asks.
+     * the full path is in `details`) or `MCP <module>.<tool>`, or what a module asks.
      */
     summary: string;
     /** Where to look at it and decide. */
@@ -7028,7 +7028,7 @@ export type Page_ApprovalRequest = {
     reason?: string | null;
     /** The module's record the request is about (e.g. the id of the role activation), with `kind`. */
     reference?: string | null;
-    /** The user whose agent key asked. */
+    /** The user whose agent key asked, or who was signed in to the MCP client that did. */
     requested_by: string;
     /**
      * `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
@@ -7038,7 +7038,7 @@ export type Page_ApprovalRequest = {
     status: string;
     /**
      * The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
-     * the full path is in `details`), or what a module asks.
+     * the full path is in `details`) or `MCP <module>.<tool>`, or what a module asks.
      */
     summary: string;
     /** Where to look at it and decide. */

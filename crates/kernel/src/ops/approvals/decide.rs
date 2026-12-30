@@ -1,5 +1,6 @@
 //! Deciding an approval request (approve or reject): the service REST (`POST /approvals/{id}/approve` | `/reject`)
-//! and the MCP tool `decide_approval` share.
+//! and the MCP tool `decide_approval` share. Approving through MCP is refused: a program sends every MCP call, so an
+//! approval there would be the AI confirming itself.
 
 use super::*;
 
@@ -46,6 +47,17 @@ async fn decide(
             "kernel.approval_session_required",
             "Only a person signed in with a session decides an approval request, not an API key or an agent.",
         ));
+    }
+    // Lệnh qua MCP do chương trình gửi, kể cả khi mang phiên của người: duyệt ở đó là AI tự duyệt lệnh AI xin, bước duyệt
+    // thành vô nghĩa. Áp cho MỌI yêu cầu (cả lệnh key agent xin qua REST, cả yêu cầu do module tạo). Từ chối không mở gì
+    // nên vẫn được. Cũng xét trước khi tìm bản ghi, như trên.
+    if status == "approved" && principal.via_mcp() {
+        return Err(Error::forbidden(
+            "kernel.approval_outside_mcp",
+            "Nobody approves through MCP, whoever is signed in: the person opens the request in the app and approves it \
+             there (`POST /api/v1/kernel/approvals/{id}/approve`).",
+        )
+        .with_param("id", id));
     }
     // Quyết định dựa trên dòng này (kể cả phạm vi của agent): đọc bản vừa commit, một câu.
     let Stored { approval, requester } = find(tenant, id, true).await?;

@@ -42,7 +42,7 @@ pub(super) struct Caller {
     // `AtomicBool` thay vì `Cell<bool>`: tham chiếu tới nó sống qua `await`, nên phải dùng chung được giữa
     // các thread (`Sync`) — future của handler axum phải `Send`.
     pub(super) secret: AtomicBool,
-    /// A call failed for a reason that will pass (rate limit, server error): the idempotency layer does not keep
+    /// A call failed for a reason that will pass (rate limit, server error, a person's approval still missing): the idempotency layer does not keep
     /// the answer, so sending again with the same `Idempotency-Key` runs the call.
     pub(super) retry_later: AtomicBool,
     /// A tool was refused because the OAuth grant lacks a permission the user has: the answer becomes HTTP 403

@@ -366,6 +366,9 @@ and registered with `context.routes(…)`. A module declares only the tail; it i
   when only some bodies are risky, add `approval_unless(granted = false)`: a body holding exactly those values runs at
   once (its tool: `.requires_approval_for_agent_unless("granted", false)`, feature `unstable`), and
   `principal.approval()` (feature `unstable`) tells who approved the command, to keep with the record;
+  `.requires_approval_over_mcp()` on its tool makes every MCP call wait, a person's session and a service account
+  included, and lets the caller ask from the tool itself ([how](guides/mcp.md#commands-that-wait-for-a-person)): for a
+  command only a person may settle;
   mark a secret request field `#[schema(write_only)]` (or `format = Password`) so it is masked. For a command on a
   record people edit, take `if_match: IfMatch` and document the `If-Match` header: the kernel then makes the agent name
   the version it read (428), shows it to the person and, when the record changed before the approved command ran, turns
@@ -514,7 +517,7 @@ match checked.claim(&transaction, Some(&id.to_string())).await? { // INSIDE it: 
 `.for_any_signed_in()`); where REST limits by scope, it passes `principal` to the service.
 
 - Hints: `.read_only()` (callable with a `read` permission), `.destructive()`, `.idempotent()`, `.open_world()`
-  (reaches outside systems), `.titled("…")`, `.requires_approval_for_agent()`.
+  (reaches outside systems), `.titled("…")`, `.requires_approval_for_agent()`, `.requires_approval_over_mcp()`.
 - Lists take `PageInput` and return `Page<T>` (`pagination`). Return typed values (`Schema` structs, `Page<T>`,
   `mcp::Deleted`), never `json!` — the `outputSchema` comes from the type (rule `mcp-tool-contract`).
 - Background work: `.runs_in_background(Background::new(…))` (unstable tier). Missing plain fields:

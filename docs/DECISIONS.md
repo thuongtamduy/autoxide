@@ -1260,6 +1260,21 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `requires_approval_for_agent_unless`): thân là object JSON có đúng các giá trị đó thì chạy ngay, mọi thân khác, kể cả thân không
   đọc được, chờ duyệt. Lệnh đã duyệt mang `Principal::approval` (yêu cầu, người duyệt, lúc xin) để module ghi vào bản ghi.
   Vì: tách endpoint chỉ để tách bước duyệt thì "đồng ý" và "rút" thành hai đường khác nhau cho giao diện.
+- **Tool khai `requires_approval_over_mcp`: mọi lệnh qua MCP chờ duyệt**, cả phiên của người, tài khoản dịch vụ, app
+  (30/12/2026, do AI chọn; module `inventory`, `content`, `catalog` ở repo riêng cần). Vì: lệnh qua MCP do chương trình gửi, loại danh tính
+  không nói lên điều đó. Khai ở tool, không ở endpoint: REST không bao giờ là MCP. Tool không khai thì như cũ.
+  - Tool tự tạo yêu cầu ở lần gọi đầu (`kernel.approval_pending`), gọi lại đúng lệnh thì chạy; kernel tự tìm lượt duyệt theo
+    băm của lệnh. Vì: mô hình không đặt được header, và bắt vòng qua REST thì ứng dụng chỉ có MCP không làm được.
+    Băm trên JSON đã xếp khoá, khoá dẫn xuất riêng nên lượt duyệt MCP và REST không dùng chéo.
+  - Người bấm duyệt có thể là chính người có phiên gửi lệnh (nếu đủ quyền, vừa step-up), nhưng ở ngoài MCP. Lệnh chạy với phần chung của ba bên như
+    lệnh REST, xét lại lúc chạy.
+  - Lượt trước vừa `used` thì lần gọi sau xin lượt mới và nói rõ điều đó (`approval.previous`): câu trả lời có thể bị mất, và
+    hai lần duyệt cho một ý định là chạy hai lần.
+  - Tool có `version` tuỳ chọn thì phải nêu nó. Giới hạn: lệnh "tạo lần đầu hoặc thay" chưa nói được "chưa có gì" qua MCP, nên lần tạo đầu
+    đi qua REST.
+- **Không ai duyệt qua MCP** (`kernel.approval_outside_mcp`), áp cho mọi yêu cầu, cả lệnh key agent xin qua REST lẫn yêu cầu do module tạo; từ
+  chối qua MCP vẫn được vì không mở gì. Vì: duyệt ở đó là AI tự duyệt lệnh của AI. Giới hạn: kernel không phân biệt được người với
+  chương trình cầm token phiên của họ gọi thẳng REST; chỗ chặn là step-up lúc duyệt.
 - **Agent không tự duyệt;** lệnh không cần permission do chính chủ agent duyệt.
 - **Người duyệt phải với tới ít nhất bằng agent lúc xin:** giữ MỌI permission của lệnh mà agent giữ, mỗi cái phủ mọi
   grant của agent (`access::covered`, `ops/approvals/who.rs`); thiếu → 403 `kernel.approval_out_of_scope`.
@@ -2174,7 +2189,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Bất biến lần cấp:** người xin / cấp tự có mọi permission của role, không tự cấp cho mình; lần cấp chốt bộ
   permission lúc cấp (sửa role không mở rộng), lần từ yêu cầu còn giao với quyền hiện tại của người xin. Người duyệt cần
   `auth.support_access.approve` ở độ sâu `tenant` + step-up; yêu cầu do module tạo chỉ người vào trực tiếp khách quyết
-  (`kernel.approval_members_only`); API key, client OAuth không quyết được (MCP `decide_approval` chỉ bằng phiên).
+  (`kernel.approval_members_only`); API key, client OAuth không quyết được (MCP `decide_approval` chỉ bằng phiên, chỉ để từ chối).
 - **Phạm vi `read`:** chỉ permission `risk = read`, mọi lệnh ghi REST / MCP → 403 `read_only_access` trước handler.
 - **Giữ kín (`withhold_notice`)** chỉ cho `legal_request`, buộc `read`: ẩn lần cấp và event với khách tới khi nền tảng
   gỡ; `Principal::concealed` bỏ qua nhật ký request, `kernel.sensitive_data_read`, "online / đang gõ". Chỉ dựng cơ chế,
