@@ -10,6 +10,11 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [0.11.0] - 2026-12-30
 
+### Breaking (Rust)
+
+- `autoxide-files` — pub trait method added (`trait_method_added`): `Files::open_cleaned`, `Files::cleaned_size`; only another
+  implementation of the trait has to add them.
+
 ### Added
 
 - `autoxide_files::api::Files`: `open_cleaned` gives a file as it may leave the system (an image without its metadata) and
