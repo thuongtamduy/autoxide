@@ -1275,8 +1275,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
     Băm trên JSON đã xếp khoá, khoá dẫn xuất riêng nên lượt duyệt MCP và REST không dùng chéo.
   - Người bấm duyệt có thể là chính người có phiên gửi lệnh (nếu đủ quyền, vừa step-up), nhưng ở ngoài MCP. Lệnh chạy với phần chung của ba bên như
     lệnh REST, xét lại lúc chạy; phần chung phải còn mở được tool / endpoint (`authorize` lần nữa), vì thân lệnh có thể không tự hỏi.
-  - Xác nhận lại (step-up) là việc của người duyệt, không đòi ở lời gọi. Vì: client OAuth không bao giờ xác nhận được nên sẽ
-    không xin nổi, và phiên cũ đi trong lúc chờ thì lượt đã duyệt không dùng được.
+  - Xác nhận lại (step-up): client OAuth và API key không bị đòi lúc xin, người duyệt xác nhận thay, vì chúng không bao giờ xác nhận
+    được. Phiên của người vẫn bị đòi cả lúc xin lẫn lúc chạy: chính sách của họ có thể chặt hơn của người duyệt (vào từ khách khác).
   - Lượt trước vừa `used` thì lần gọi sau xin lượt mới và nói rõ điều đó (`approval.previous`): câu trả lời có thể bị mất, và
     hai lần duyệt cho một ý định là chạy hai lần.
   - Tool có `version` tuỳ chọn thì phải nêu nó. Giới hạn: lệnh "tạo lần đầu hoặc thay" chưa nói được "chưa có gì" qua MCP, nên lần tạo đầu

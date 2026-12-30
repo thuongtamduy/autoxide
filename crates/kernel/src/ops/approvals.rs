@@ -146,6 +146,11 @@ pub(crate) fn did_not_run(response: &Response) -> bool {
     extensions.get::<Pending>().is_some() || extensions.get::<Refused>().is_some()
 }
 
+/// Whether `error` says the approval step stopped a command, waiting for a person or refused: it did not run.
+pub(crate) fn stopped_by(error: &Error) -> bool {
+    error.code() == "approval_required" || error.code().starts_with("kernel.approval_")
+}
+
 /// The approval request the header `Autoxide-Approval` names, if it is an id.
 fn named_in(headers: &axum::http::HeaderMap) -> Option<Uuid> {
     headers.get(&APPROVAL_HEADER)?.to_str().ok()?.trim().parse::<Uuid>().ok()

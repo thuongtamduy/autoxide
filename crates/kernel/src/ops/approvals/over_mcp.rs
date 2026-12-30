@@ -52,9 +52,11 @@ impl OverMcp {
         let body = canonical(arguments).to_string();
         let head = format!("{}\n", tool.name());
         let hash = hashed(tenant, "autoxide/approvals/tool/v1", &head, body.as_bytes()).await?;
+        // Đọc TRƯỚC khi tìm lượt duyệt: `ask` so với nó để biết một lời gọi giống hệt vừa dùng lượt trong lúc này.
+        let ended = command::ended_before(tenant, &principal, &hash).await?.map(|ended| ended.id);
         let id = match command::usable_of(tenant, &principal, &hash).await? {
             Some(id) => id,
-            None => self.ask(tool, tenant, &principal, body.as_bytes(), &hash).await?,
+            None => self.ask(tool, tenant, &principal, body.as_bytes(), &hash, ended).await?,
         };
         let (user, credential) = (principal.user_id(), principal.credential_id());
         let authenticator = Some(self.authenticator.as_ref());
@@ -63,12 +65,7 @@ impl OverMcp {
             command::consume(tenant, id, user, credential, &hash, authenticator, catalog).await?;
         // Lời gọi giống hệt chạy song song vừa dùng nó: lệnh có thể ĐÃ chạy, nên không tự xin thêm một lượt.
         let Some(command::Used { requester, approval, approver }) = used else {
-            return Err(Error::conflict(
-                "kernel.approval_just_used",
-                "Another call just used the approval of `{tool}` with these arguments, or it just ended. Check \
-                 whether the command took effect; calling the tool again asks a person for another approval.",
-            )
-            .with_param("tool", tool.name()));
+            return Err(just_used(tool.name()));
         };
         let principal =
             within_approved(tenant, principal, &requester, approver, approval, catalog).await?;
@@ -79,7 +76,7 @@ impl OverMcp {
     }
 
     /// Records the request for this call and answers `kernel.approval_pending`; `Ok`: the approval of an earlier identical
-    /// request, given at this very moment.
+    /// request, given at this very moment. `ended`: the latest identical request that had ended when this call came in.
     async fn ask(
         &self,
         tool: &crate::mcp::Tool,
@@ -87,6 +84,7 @@ impl OverMcp {
         principal: &Principal,
         body: &[u8],
         hash: &str,
+        ended: Option<Uuid>,
     ) -> Result<Uuid, Error> {
         let permissions: Vec<String> = tool
             .permissions()
@@ -118,10 +116,33 @@ impl OverMcp {
             command::drop_waiting(tenant, id).await?;
             return Ok(approved);
         }
-        let waiting = find_view_latest(tenant, id).await?;
         let previous = command::ended_before(tenant, principal, hash).await?;
-        Err(pending(tool.name(), &waiting, previous.as_ref()))
+        // Lượt đó vừa được duyệt VÀ vừa bị lời gọi song song dùng mất: lệnh đã chạy cho ý định này, không để yêu cầu mới treo.
+        let used_meanwhile = previous
+            .as_ref()
+            .is_some_and(|previous| previous.status == "used" && Some(previous.id) != ended);
+        if used_meanwhile {
+            command::drop_waiting(tenant, id).await?;
+            return Err(just_used(tool.name()));
+        }
+        // `id` có thể là yêu cầu chung với lời gọi song song, mà bên đó vừa bỏ (hay người duyệt vừa bấm).
+        let waiting = find_view_latest(tenant, id).await?;
+        match waiting.status.as_str() {
+            "pending" => Err(pending(tool.name(), &waiting, previous.as_ref())),
+            "approved" => Ok(id),
+            _ => Err(just_used(tool.name())),
+        }
     }
+}
+
+/// The answer to a call that lost its approval to an identical one.
+fn just_used(tool: &str) -> Error {
+    Error::conflict(
+        "kernel.approval_just_used",
+        "Another call just used the approval of `{tool}` with these arguments, or it just ended. Check \
+         whether the command took effect; calling the tool again asks a person for another approval.",
+    )
+    .with_param("tool", tool)
 }
 
 /// The answer to a call that waits for a person: its params are shown as `approval` next to the message

@@ -337,8 +337,8 @@ impl McpServer {
                     _ if error.challenge().is_some() => {
                         Err(self.protocol_error(cancel_tool.name(), &error, caller))
                     }
-                    // Lệnh huỷ còn chờ người duyệt: client phải biết là chưa huỷ, và yêu cầu nào đang chờ.
-                    _ if crate::ops::approvals::pending_body(&error).is_some() => {
+                    // Lệnh huỷ dừng ở bước duyệt: client phải biết là chưa huỷ, và cần ai làm gì.
+                    _ if crate::ops::approvals::stopped_by(&error) => {
                         Err(self.protocol_error(cancel_tool.name(), &error, caller))
                     }
                     ErrorKind::NotFound | ErrorKind::Unauthenticated => Err(unknown_task()),

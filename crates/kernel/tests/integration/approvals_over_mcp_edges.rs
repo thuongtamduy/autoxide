@@ -184,8 +184,8 @@ fn confirmed(minutes: Option<i64>) -> StepUp {
     StepUp::new(at, Duration::from_mins(10))
 }
 
-// Quyền rủi ro cao: người duyệt mới là người xác nhận lại. Client OAuth (không xác nhận được) và phiên đã cũ đều xin được,
-// rồi chạy được lượt đã duyệt; người duyệt phiên cũ thì không duyệt được.
+// Quyền rủi ro cao: client OAuth không bao giờ xác nhận lại được, nên người duyệt xác nhận thay; phiên của người thì vẫn phải
+// tự xác nhận, cả lúc xin lẫn lúc dùng lượt đã duyệt (chính sách của họ có thể chặt hơn của người duyệt).
 #[tokio::test]
 async fn quyen_nhay_cam_do_nguoi_duyet_xac_nhan_lai() {
     TestDatabase::run(async |test| {
@@ -196,24 +196,40 @@ async fn quyen_nhay_cam_do_nguoi_duyet_xac_nhan_lai() {
             .with_oauth(client)
             .with_actor_kind(ActorKind::Agent)
             .with_step_up(confirmed(None));
-        for (times, who) in
-            [(1, oauth), (2, person(9, &["probe.drop"]).with_step_up(confirmed(Some(60))))]
-        {
-            app.users().set("ada", who);
-            let id = asked(&app, "ada", "probe.drop", json!({})).await;
-            let boss = person(1, &["probe.drop"]);
-            app.users().set("boss", boss.clone().with_step_up(confirmed(Some(60))));
-            let path = format!("/api/v1/kernel/approvals/{id}/approve");
-            let stale = app.post(&path).token("boss").send().await.unwrap().json();
-            assert_eq!(stale["code"], "step_up_required", "{stale}");
-            assert_eq!(asked(&app, "ada", "probe.drop", json!({})).await, id);
-            assert_eq!(ran.lock().unwrap().len(), times - 1);
+        app.users().set("ada", oauth);
+        let id = asked(&app, "ada", "probe.drop", json!({})).await;
+        let boss = person(1, &["probe.drop"]);
+        app.users().set("boss", boss.clone().with_step_up(confirmed(Some(60))));
+        let path = format!("/api/v1/kernel/approvals/{id}/approve");
+        let stale = app.post(&path).token("boss").send().await.unwrap().json();
+        assert_eq!(stale["code"], "step_up_required", "{stale}");
+        assert_eq!(asked(&app, "ada", "probe.drop", json!({})).await, id);
+        assert!(ran.lock().unwrap().is_empty());
+        app.users().set("boss", boss.with_step_up(confirmed(Some(0))));
+        approved(&app, "boss", &id).await;
+        assert_eq!(call(&app, "ada", "probe.drop", json!({})).await.unwrap(), true);
+        assert_eq!(ran.lock().unwrap().len(), 1);
 
-            app.users().set("boss", boss.with_step_up(confirmed(Some(0))));
-            approved(&app, "boss", &id).await;
-            assert_eq!(call(&app, "ada", "probe.drop", json!({})).await.unwrap(), true);
-            assert_eq!(ran.lock().unwrap().len(), times);
-        }
+        let session = |minutes| {
+            let who = person(9, &["probe.drop"]).with_step_up(confirmed(Some(minutes)));
+            app.users().set("ada", who);
+        };
+        let refused = async || {
+            let body = call(&app, "ada", "probe.drop", json!({})).await.unwrap_err();
+            assert_eq!(body["code"], "step_up_required", "{body}");
+        };
+        session(60);
+        refused().await;
+        session(0);
+        let id = asked(&app, "ada", "probe.drop", json!({})).await;
+        approved(&app, "boss", &id).await;
+        // Phiên cũ đi trong lúc chờ: xác nhận lại rồi dùng được đúng lượt đó.
+        session(60);
+        refused().await;
+        assert_eq!(ran.lock().unwrap().len(), 1);
+        session(0);
+        assert_eq!(call(&app, "ada", "probe.drop", json!({})).await.unwrap(), true);
+        assert_eq!(ran.lock().unwrap().len(), 2);
         // Thiếu hẳn quyền thì vẫn như không có tool.
         app.users().set("ada", person(9, &["probe.a"]).with_step_up(confirmed(Some(60))));
         let client = app.mcp("ada").await.unwrap();
@@ -303,6 +319,51 @@ async fn goi_dung_luc_duyet_khong_sinh_yeu_cau_thu_hai() {
     .unwrap();
 }
 
+// Nhiều lời gọi giống hệt đúng lúc duyệt: chạy một lần; không ai được trả về một yêu cầu đã chết, và ai được trả về yêu cầu
+// mới thì được báo lệnh trước đã dùng lượt của nó.
+#[tokio::test]
+async fn nhieu_loi_goi_dung_luc_duyet_chi_chay_mot_lan() {
+    TestDatabase::run(async |test| {
+        let (app, ran) = app(test).await;
+        for round in 0..15_u64 {
+            let input = json!({"amount": round});
+            let id = asked(&app, "ada", "probe.count", input.clone()).await;
+            let calls = (0..5).map(|_| call(&app, "ada", "probe.count", input.clone()));
+            let (answer, answers) = tokio::join!(
+                async {
+                    let shift = std::time::Duration::from_micros(round % 5 * 700);
+                    tokio::time::sleep(shift).await;
+                    let path = format!("/api/v1/kernel/approvals/{id}/approve");
+                    app.post(&path).token("boss").send().await.unwrap()
+                },
+                futures_util::future::join_all(calls),
+            );
+            assert_eq!(answer.status_code().as_u16(), 200, "{}", answer.text());
+            let ran_now = answers.iter().filter(|answer| answer.is_ok()).count();
+            assert!(ran_now <= 1, "vòng {round}: {answers:?}");
+            for body in answers.iter().filter_map(|answer| answer.as_ref().err()) {
+                if body["code"] == "kernel.approval_just_used" {
+                    continue;
+                }
+                assert_eq!(body["code"], PENDING, "{body}");
+                let told = &body["approval"];
+                assert!(
+                    told["id"] == id.as_str()
+                        || (told["previous"]["id"] == id.as_str()
+                            && told["previous"]["status"] == "used"),
+                    "vòng {round}: {body}"
+                );
+            }
+            if ran_now == 0 {
+                call(&app, "ada", "probe.count", input).await.unwrap();
+            }
+            assert_eq!(ran.lock().unwrap().len(), usize::try_from(round).unwrap() + 1);
+        }
+    })
+    .await
+    .unwrap();
+}
+
 // `tasks/cancel` mà lệnh huỷ phải chờ duyệt: client biết là chưa huỷ và yêu cầu nào đang chờ.
 #[tokio::test]
 async fn huy_viec_nen_con_cho_duyet_thi_client_biet() {
@@ -317,6 +378,14 @@ async fn huy_viec_nen_con_cho_duyet_thi_client_biet() {
         assert!(refused.to_string().contains("Nothing was done yet"), "{refused}");
         assert!(ran.lock().unwrap().is_empty());
         let waiting = app.get("/api/v1/kernel/approvals").token("ada").send().await.unwrap().json();
+        approved(&app, "boss", waiting["data"][0]["id"].as_str().unwrap()).await;
+        // Mọi lời từ chối của bước duyệt đều tới client, không chỉ câu "còn chờ".
+        app.users().set("boss", person(1, &[]));
+        let refused = client.request("tasks/cancel", cancel.clone()).await.unwrap_err();
+        assert!(refused.to_string().contains("can no longer approve"), "{refused}");
+        client.request("tasks/cancel", cancel.clone()).await.unwrap_err();
+        let waiting = app.get("/api/v1/kernel/approvals?status=pending").token("ada");
+        let waiting = waiting.send().await.unwrap().json();
         approved(&app, "ada", waiting["data"][0]["id"].as_str().unwrap()).await;
         client.request("tasks/cancel", cancel).await.unwrap();
         assert_eq!(ran.lock().unwrap().len(), 1);

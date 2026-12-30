@@ -99,7 +99,7 @@ fn check_quota(
 }
 
 /// The checks a call must pass before anything runs — and before the user is asked for missing input: the
-/// permission and its re-confirmation (step-up; for a call the MCP endpoint asks approval for, the approver's), the tenant's read-only state, its request quota, then the approval MCP
+/// permission and its re-confirmation (step-up; not of an API key or OAuth client whose call the MCP endpoint asks approval for), the tenant's read-only state, its request quota, then the approval MCP
 /// cannot ask for (an agent calling a tool of `requires_approval_for_agent`). Same refusals in the same order as REST: an agent is not sent to ask a person for a command the quota
 /// refuses anyway.
 pub(crate) async fn precheck(
@@ -113,9 +113,9 @@ pub(crate) async fn precheck(
     // Như REST: permission nhạy cảm cần xác nhận lại gần đây (step-up), không chỉ "có permission".
     let wait = tool.wait_for(principal, arguments);
     match wait {
-        // Lệnh chờ người duyệt: chính người duyệt xác nhận lại (`approvals::decide` đòi với mọi lệnh). Đòi ở đây thì client OAuth
-        // (không bao giờ xác nhận được) không xin nổi, và phiên cũ đi trong lúc chờ thì lượt đã duyệt không dùng được.
-        Wait::AskHere => tool.authorize(&principal.clone().confirmed_by_approver())?,
+        // Lệnh chờ người duyệt: người duyệt xác nhận lại thay credential không bao giờ xác nhận được (`approvals::decide` đòi với
+        // mọi lệnh); đòi cả ở đây thì client OAuth không xin nổi.
+        Wait::AskHere => tool.authorize(&principal.clone().asking_approval())?,
         Wait::No | Wait::AskOverRest => tool.authorize(principal)?,
     }
     let module = tool.name().split('.').next().unwrap_or_default();

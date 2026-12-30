@@ -28,10 +28,18 @@ struct People {
 }
 
 impl Principal {
-    /// The caller of a command that waits for a person: nothing asks this credential to re-confirm, since the person who
-    /// approves it does. For the checks before asking; it does not make the command approved.
+    /// The caller of a command that is about to wait for a person, for the checks before asking: an API key or an OAuth
+    /// client, which can never re-confirm, is not asked to, since the person who approves it does. It does not make the
+    /// command approved.
+    //
+    // Phiên của người thì vẫn bị đòi: họ xác nhận được, và chính sách của họ có thể chặt hơn của người duyệt (vào từ khách
+    // khác thì mang mức chặt hơn của hai khách), nên lần duyệt không thay được.
     #[must_use]
-    pub(crate) fn confirmed_by_approver(mut self) -> Self {
+    pub(crate) fn asking_approval(self) -> Self {
+        if self.is_session() { self } else { self.never_asked_to_confirm() }
+    }
+
+    fn never_asked_to_confirm(mut self) -> Self {
         self.step_up = self.step_up.map(super::StepUp::not_enforced);
         self
     }
@@ -44,7 +52,7 @@ impl Principal {
     // chối, xin lại bao nhiêu lần cũng vậy.
     #[must_use]
     pub(crate) fn approved_by_person(self, approval: CommandApproval) -> Self {
-        let mut approved = self.confirmed_by_approver();
+        let mut approved = self.never_asked_to_confirm();
         approved.approved = Some(Arc::new(Approved { approval, people: None }));
         approved
     }
