@@ -498,3 +498,89 @@ async fn rut_quyen_tam_va_xoa_ban_ghi_cung_luc_khong_deadlock() {
     .await
     .unwrap();
 }
+
+/// Kết thúc sớm rồi kích hoạt lại cùng role với hạn gần hơn trong lúc request chia sẻ đang chạy: chia sẻ theo hạn mới.
+#[tokio::test]
+async fn kich_hoat_lai_han_gan_hon_thi_chia_se_khong_vuot_han_moi() {
+    TestDatabase::run(async |test| {
+        let now = Timestamp::from_unix_seconds(Timestamp::now().as_unix_seconds()).unwrap();
+        let (long, short) = (now + Duration::from_hours(8), now + Duration::from_mins(15));
+        let until = |at| manager(TEMP).with_temporary_access(Some(at), false, [], []);
+        let (shares, between) = (Arc::new(OnceLock::new()), Between::default());
+        let app = TestApp::builder(test)
+            .principal("temp", until(long))
+            .principal("lasting", manager(LASTING))
+            .publish_users()
+            .module(InterruptedProbe(shares.clone(), between.clone()))
+            .build()
+            .await
+            .unwrap();
+        let write = all_tenants(app.database()).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, NODE, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let shares = shares.get().unwrap().clone();
+        let (users, tenant) = (app.users().clone(), app.default_tenant());
+        let again = until(short);
+        *between.lock().unwrap() = Some(Box::pin(async move {
+            let write = tenant.db().begin_write().await.unwrap();
+            let gone = [Uuid::from_u128(TEMP)];
+            shares.withdraw_temporary(&write, &tenant, Actor::system(), &gone).await.unwrap();
+            write.commit().await.unwrap();
+            users.set("temp", again);
+        }));
+        let (status, body) = share_with(&app, "temp", Uuid::now_v7(), None).await;
+        eprintln!("{status}: {body}; new activation ends {short}");
+        assert!(between.lock().unwrap().is_none());
+        assert!(status == StatusCode::CONFLICT || at(&body) <= short, "{status}: {body}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Như trên, với bản ghi của API key lúc tạo key.
+#[tokio::test]
+async fn kich_hoat_lai_han_gan_hon_thi_ban_ghi_cua_key_khong_vuot_han_moi() {
+    TestDatabase::run(async |test| {
+        let now = Timestamp::from_unix_seconds(Timestamp::now().as_unix_seconds()).unwrap();
+        let (long, short) = (now + Duration::from_hours(8), now + Duration::from_mins(15));
+        let until = |at| manager(TEMP).with_temporary_access(Some(at), false, [], []);
+        let (shares, between) = (Arc::new(OnceLock::new()), Between::default());
+        let app = TestApp::builder(test)
+            .principal("temp", until(long))
+            .publish_users()
+            .module(InterruptedProbe(shares.clone(), between))
+            .build()
+            .await
+            .unwrap();
+        let tenant = app.default_tenant();
+        let write = all_tenants(app.database()).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, NODE, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let shares = shares.get().unwrap().clone();
+        let chosen = [("probe.item".to_owned(), ITEM, "viewer".to_owned())];
+        let records = shares.prepare_for_key(&tenant, &until(long), &chosen).await.unwrap();
+        app.users().set("temp", until(short));
+        let write = tenant.db().begin_write().await.unwrap();
+        let key = Uuid::now_v7();
+        shares.grant_to_key(&write, &tenant, key, &until(long), &records, None).await.unwrap();
+        write.commit().await.unwrap();
+        use sea_orm::ConnectionTrait as _;
+        let row = app
+            .database()
+            .read()
+            .query_one_raw(sea_orm::Statement::from_string(
+                app.database().read().get_database_backend(),
+                "SELECT expires_at FROM kernel_shares WHERE subject_kind = 'api_key'",
+            ))
+            .await
+            .unwrap()
+            .unwrap();
+        let found: Timestamp = row.try_get("", "expires_at").unwrap();
+        eprintln!("key share: {found}; new activation ends {short}");
+        assert!(found <= short);
+    })
+    .await
+    .unwrap();
+}

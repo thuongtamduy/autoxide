@@ -114,14 +114,11 @@ impl Shares {
         shares: &KeyShares,
         expires_at: Option<Timestamp>,
     ) -> Result<(), Error> {
-        if !shares.is_empty() {
-            self.keep_temporary_access(transaction, tenant, granted_by).await?;
+        if shares.is_empty() {
+            return Ok(());
         }
-        let temporary_until = granted_by.temporary_until();
-        let expires_at = match (expires_at, temporary_until) {
-            (Some(at), Some(until)) => Some(Ord::min(at, until)),
-            (at, until) => at.or(until),
-        };
+        let temporary_until = self.temporary_access_end(transaction, tenant, granted_by).await?;
+        let expires_at = super::sooner(expires_at, temporary_until);
         let granting = super::Granting { expires_at, by: granted_by.user_id(), temporary_until };
         for (kind, id, relation, target) in &shares.0 {
             let super::Upserted { share, changed: wrote, .. } = upsert(

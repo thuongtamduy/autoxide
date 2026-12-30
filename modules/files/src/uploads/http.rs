@@ -342,20 +342,22 @@ async fn put_upload_part(
         http.tenants.resolve_link_token(&LINK_REASON, request.as_ref(), &query.token).await?;
     let (tenant, raw) = resolved.ok_or_else(|| super::links::link_invalid(id))?;
     let max = http.service.max_part_bytes();
-    let content: ByteStream = upload.into_stream(move |failure| match failure {
-        UploadFailure::TooLarge => Error::new(
-            autoxide_kernel::error::ErrorKind::PayloadTooLarge,
-            "files.part_too_large",
-            "The part is larger than {max} bytes, the largest part this server accepts.",
-        )
-        .with_param("max", max),
-        _ => Error::bad_request(
-            "files.upload_interrupted",
-            "The upload was cut off before the whole part arrived. Send it again.",
-        ),
-    });
+    let content: ByteStream =
+        upload.for_tenant(&tenant).into_stream(move |failure| match failure {
+            UploadFailure::TooLarge => Error::new(
+                autoxide_kernel::error::ErrorKind::PayloadTooLarge,
+                "files.part_too_large",
+                "The part is larger than {max} bytes, the largest part this server accepts.",
+            )
+            .with_param("max", max),
+            _ => Error::bad_request(
+                "files.upload_interrupted",
+                "The upload was cut off before the whole part arrived. Send it again.",
+            ),
+        });
     let linked = http.service.linked_upload(&tenant, id, number, raw).await?;
-    // Khách lấy từ token không qua chốt "khách chỉ đọc" của request: kiểm ở đây, sau chữ ký, trước khi ghi.
+    // Khách lấy từ token không qua chốt "khách chỉ đọc" của request: kiểm ở đây, sau chữ ký, trước khi ghi. `for_tenant` ở
+    // trên kiểm lại sau mảnh cuối: khách có thể bị khoá trong lúc nội dung đang tới.
     http.tenants.ensure_writable(&tenant)?;
     let part = http.service.receive_part(&tenant, linked, number, content).await?;
     Ok(Data { data: part.into() })

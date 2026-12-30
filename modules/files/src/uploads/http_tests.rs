@@ -286,3 +286,74 @@ async fn khach_chi_doc_khong_nhan_noi_dung() {
     .await
     .unwrap();
 }
+
+/// Khách bị khoá hay chuyển chỉ đọc trong lúc server chờ nội dung một phần gửi bằng link (khách lấy từ token): không giữ phần đó.
+async fn part_while_blocked(state: &'static str) {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    TestDatabase::run(async |test| {
+        let dir = std::env::temp_dir().join(format!("autoxide-files-{}", Uuid::now_v7()));
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_FILES_DIR", dir.to_str().unwrap())
+            .tenant("a")
+            .user_in("a", "ada", 0xada, &["files.upload", "files.manage"])
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let a = app.tenant("a").await.unwrap();
+        let start = json!({"name": "a.txt", "content_type": "text/plain", "size": 3});
+        let answer =
+            app.post("/api/v1/files/uploads").token("ada").json(start).send().await.unwrap();
+        let url = answer.json()["data"]["target"]["url"].as_str().unwrap().to_owned();
+        let (waiting, changed) =
+            (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let (waits, ready) = (waiting.clone(), changed.clone());
+        let mut rest = Some(b"abc".to_vec());
+        let request = app.put(&url).chunks(std::iter::from_fn(move || {
+            waits.store(true, Ordering::SeqCst);
+            if ready.load(Ordering::SeqCst) { rest.take() } else { Some(Vec::new()) }
+        }));
+        let step = async {
+            while !waiting.load(Ordering::SeqCst) {
+                tokio::task::yield_now().await;
+            }
+            if state == "read-only" {
+                app.set_read_only("a", true).await.unwrap();
+            } else {
+                use autoxide_kernel::unstable::db::SqlQueries as _;
+                let write =
+                    autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+                write
+                    .sql("UPDATE kernel_tenants SET status = 'suspended' WHERE id = :id")
+                    .bind("id", a.id().as_uuid())
+                    .execute()
+                    .await
+                    .unwrap();
+                write.commit().await.unwrap();
+                app.registry().invalidate(a.id());
+            }
+            changed.store(true, Ordering::SeqCst);
+            std::future::pending::<()>().await;
+        };
+        let answer = tokio::select! {
+            answer = request.send() => answer.unwrap(),
+            () = step => unreachable!(),
+        };
+        let parts = autoxide_testkit::all_tenants(app.database()).read_latest();
+        assert_eq!(parts.find::<crate::entity::PartRow>().count().await.unwrap(), 0);
+        assert_eq!(answer.status_code(), StatusCode::FORBIDDEN, "{state}: {}", answer.text());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn khach_tam_khoa_giua_luc_gui_phan() {
+    part_while_blocked("suspended").await;
+}
+
+#[tokio::test]
+async fn khach_chi_doc_giua_luc_gui_phan() {
+    part_while_blocked("read-only").await;
+}

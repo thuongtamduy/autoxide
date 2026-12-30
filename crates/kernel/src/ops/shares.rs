@@ -370,11 +370,7 @@ impl Shares {
         // (`withdraw_temporary`). Không biết permission nào đến từ role tạm, nên mọi chia sẻ lúc đang giữ quyền tạm đều
         // bị cắt (an toàn: chia lại sau khi hết quyền tạm thì không bị cắt). Membership có điều kiện IP / giờ: không chia
         // cho chính mình, role mình giữ hay nút của mình.
-        let mut expires_at = input.expires_at;
-        let temporary_until = principal.temporary_until();
-        if let Some(until) = temporary_until {
-            expires_at = Some(expires_at.map_or(until, |at| Ord::min(at, until)));
-        }
+        // Hạn ấy lấy trong transaction ghi bên dưới (`temporary_access_end`).
         if principal.is_own_subject(&subject)
             && matches!(principal.self_share(), crate::access::SelfShare::Refused)
         {
@@ -397,7 +393,8 @@ impl Shares {
             )]));
         }
         let transaction = tenant.db().begin_write().await?;
-        self.keep_temporary_access(&transaction, tenant, principal).await?;
+        let temporary_until = self.temporary_access_end(&transaction, tenant, principal).await?;
+        let expires_at = sooner(input.expires_at, temporary_until);
         let Upserted { share, created, changed: wrote } = upsert(
             &transaction,
             tenant,
@@ -638,5 +635,13 @@ async fn upsert(
             Err(share_busy().with_source(error))
         }
         Err(error) => Err(error),
+    }
+}
+
+/// The sooner of two ends, where `None` is no end.
+fn sooner(a: Option<Timestamp>, b: Option<Timestamp>) -> Option<Timestamp> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(Ord::min(a, b)),
+        (a, b) => a.or(b),
     }
 }

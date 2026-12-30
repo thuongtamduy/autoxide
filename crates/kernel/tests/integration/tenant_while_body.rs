@@ -131,6 +131,18 @@ async fn upload(
     keep(&tenant).await
 }
 
+/// Keep a large upload.
+#[endpoint(post, path = "/large", permission = "slow.keep", responses(
+    (status = 200, description = "Kept.", body = Data<bool>),
+))]
+async fn large(
+    tenant: TenantContext,
+    principal: Principal,
+    body: Upload,
+) -> Result<Data<bool>, Error> {
+    upload(tenant, principal, body).await
+}
+
 /// Keep a note once a person approves.
 #[endpoint(post, path = "/asked", permission = "slow.keep", approval = "agent", responses(
     (status = 200, description = "Kept.", body = Data<bool>),
@@ -153,6 +165,9 @@ impl Module for Slow {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         context.routes(routes![json_note, maybe, raw, plain, upload, asked])?;
+        // Trần thân lớn: lớp idempotency giữ key TRƯỚC khi đọc thân.
+        let large: autoxide_kernel::http::Routes = routes![large];
+        context.routes(large.body_limit(64 * 1024 * 1024))?;
         context.tools([Tool::new(
             "keep",
             "Keep a note.",
@@ -243,6 +258,10 @@ async fn while_waiting(
     let request = app.post(path).token("robot").header("content-type", "application/json");
     let request = request.header("accept", "application/json, text/event-stream");
     let request = request.header("host", "localhost");
+    // Đường tải lên lớn cần cùng key ở mọi lần gửi; đường khác để testkit tự đặt key mới.
+    let large = path.ends_with("/large");
+    let request =
+        if large { request.header("idempotency-key", &format!("large-{body}")) } else { request };
     // `/mcp` không nằm trong tài liệu OpenAPI.
     let request = if path == "/mcp" { request.unchecked() } else { request };
     let (waiting, changed) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
@@ -342,4 +361,33 @@ async fn khach_bi_chan_trong_luc_cho_than_thi_khong_ghi_gi() {
 #[tokio::test]
 async fn khach_bi_chan_trong_luc_lop_idempotency_cho_than() {
     nothing_is_kept(Some(Arc::default())).await;
+}
+
+/// Khách bị chặn giữa lúc tải lên lớn có `Idempotency-Key`: lệnh chưa chạy nên lời từ chối không được giữ làm kết quả; hết bị
+/// chặn thì gửi lại cùng key phải chạy.
+#[tokio::test]
+async fn het_bi_chan_thi_gui_lai_cung_key_van_chay() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .module(Slow)
+            .tenant("a")
+            .user_in("a", "robot", 9, &["slow.keep"])
+            .provide::<dyn IdempotencyStore>(Arc::new(MemoryIdempotencyStore::default()))
+            .build()
+            .await
+            .unwrap();
+        let a = app.tenant("a").await.unwrap();
+        for state in ["suspended", "read-only"] {
+            let path = "/api/v1/slow/large";
+            let (code, text) = while_waiting(&app, &a, path, state, state).await;
+            assert_eq!(code, 403, "{state}: {text}");
+            status(&app, &a, "active").await;
+            app.set_read_only("a", false).await.unwrap();
+            clear(&app).await;
+            let (code, text) = while_waiting(&app, &a, path, state, "active").await;
+            assert_eq!((code, kept(&app).await.0), (200, 1), "{state}: {text}");
+        }
+    })
+    .await
+    .unwrap();
 }

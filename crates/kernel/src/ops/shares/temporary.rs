@@ -9,6 +9,7 @@ use super::Shares;
 use crate::access::{AccessPath, Principal};
 use crate::error::Error;
 use crate::tenancy::TenantContext;
+use crate::time::Timestamp;
 
 /// The temporary access the shares were being made with ended while they were being made.
 fn access_ended() -> Error {
@@ -20,34 +21,36 @@ fn access_ended() -> Error {
 }
 
 impl Shares {
-    /// Called in the write transaction of a share, before any share row is touched: with temporary access, whether
-    /// `principal` still holds what they were let in with. Standing access costs nothing here.
-    pub(super) async fn keep_temporary_access(
+    /// Called in the write transaction of a share, before any share row is touched: when the share must end at the latest,
+    /// because `principal` shares with temporary access (`None`: standing access, which costs nothing here). Refused when
+    /// they no longer hold what they were let in with.
+    pub(super) async fn temporary_access_end(
         &self,
         transaction: &crate::db::TenantTx,
         tenant: &TenantContext,
         principal: &Principal,
-    ) -> Result<(), Error> {
+    ) -> Result<Option<Timestamp>, Error> {
         // Người vào từ khách khác: quyền của họ thuộc lối vào của request, ở khách này không có ai để hỏi và không lượt
         // rút nào của khách này nhắm tới họ.
-        if principal.temporary_until().is_none()
-            || principal.operator_from().is_some()
+        let Some(until) = principal.temporary_until() else { return Ok(None) };
+        if principal.operator_from().is_some()
             || matches!(principal.access(), AccessPath::Support(_))
         {
-            return Ok(());
+            return Ok(Some(until));
         }
         // Không module nào công bố bộ xác thực thì cũng không module nào kết thúc quyền tạm.
-        let Some(authenticator) = self.recheck.authenticator()? else { return Ok(()) };
+        let Some(authenticator) = self.recheck.authenticator()? else { return Ok(Some(until)) };
         super::forget::lock_shares(transaction, tenant).await?;
         // Hai câu đọc dưới chạy trên pool đọc bản vừa commit, không lấy thêm kết nối ghi trong lúc giữ một cái.
         let latest = tenant.reading_latest();
         let Some(now) = authenticator.principal_of(&latest, principal.user_id()).await? else {
             return Err(access_ended());
         };
-        if self.recheck.keeps_reach(&latest, principal, &now).await? {
-            Ok(())
-        } else {
-            Err(access_ended())
+        if !self.recheck.keeps_reach(&latest, principal, &now).await? {
+            return Err(access_ended());
         }
+        // Kết thúc rồi kích hoạt lại cùng role với hạn gần hơn: vẫn đủ quyền, nhưng chia sẻ không được sống quá hạn mới (hết
+        // hạn tự nhiên thì không lượt rút nào chạy). Hạn mới xa hơn thì giữ hạn lúc xác thực.
+        Ok(Some(now.temporary_until().map_or(until, |renewed| Ord::min(renewed, until))))
     }
 }

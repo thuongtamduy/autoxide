@@ -34,7 +34,8 @@ pub(crate) fn read_retention(reader: &mut ConfigReader<'_>) -> Result<Duration, 
 
 /// Rows read per pass of the purge job.
 const BATCH: u64 = 500;
-/// How long one run may take: it goes on until every row past its retention was offered to the module.
+/// How long one run may take: it goes on until every row past its retention was offered to the module, except
+/// those of a tenant it left alone ([`FAILURES`]).
 const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(3600);
 /// Failed batches after which a run leaves a tenant alone: its file storage may be down, and the others wait.
 const FAILURES: usize = 3;

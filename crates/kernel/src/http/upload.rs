@@ -7,7 +7,8 @@ use futures_util::{StreamExt as _, TryStreamExt as _, stream};
 
 use crate::error::Error;
 use crate::stream::ByteStream;
-use crate::tenancy::request::after_body;
+use crate::tenancy::TenantContext;
+use crate::tenancy::request::{admit_to, after_body};
 
 /// Why reading an [`Upload`] stopped early.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,13 +24,23 @@ pub enum UploadFailure {
 /// `upload: Upload`, then `upload.into_stream(|failure| …)` turns each read failure into the module's own error.
 ///
 /// The stream ends with an error when the tenant of the request was suspended, made read-only or deleted while the body
-/// arrived: store nothing then, as after any other error of the stream.
+/// arrived: store nothing then, as after any other error of the stream. A handler that takes the tenant from a token
+/// ([`TenantDirectory::resolve_link_token`](crate::tenancy::TenantDirectory::resolve_link_token)) names it with
+/// [`for_tenant`](Self::for_tenant).
 pub struct Upload {
     body: axum::body::Body,
     parts: Parts,
 }
 
 impl Upload {
+    /// The upload is stored for `tenant`, which came from a token and not from the request: the stream checks that tenant
+    /// after the last byte.
+    #[must_use]
+    pub fn for_tenant(mut self, tenant: &TenantContext) -> Self {
+        admit_to(&mut self.parts.extensions, tenant);
+        self
+    }
+
     /// The body as a [`ByteStream`]; a read failure becomes `on_error(failure)`.
     pub fn into_stream(
         self,

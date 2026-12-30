@@ -376,6 +376,12 @@ async fn resolve_tenant(parts: &mut Parts) -> Result<TenantContext, Error> {
 #[derive(Clone, Copy)]
 struct Admitted(super::TenantId);
 
+/// Makes [`after_body`] look at `tenant` instead of the tenant of the request: an endpoint whose tenant comes from a token
+/// (a link) works on that one, whatever tenant the request names, if any.
+pub(crate) fn admit_to(extensions: &mut Extensions, tenant: &TenantContext) {
+    extensions.insert(Admitted(tenant.id()));
+}
+
 /// Opens the tenant of the request once more, after its body was read, and checks it like [`tenant`] did: it may have been
 /// suspended, made read-only or erased while the server waited for the body, and nothing may be written for it then.
 /// `None`: the request was not admitted to a tenant before (or `single` mode, whose tenant never changes).
