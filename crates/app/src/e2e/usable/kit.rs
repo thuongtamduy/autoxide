@@ -293,9 +293,15 @@ impl Totp {
 
     /// Chờ tới khi lấy được `codes` mã liền nhau mà mã nào cũng ở bước hiện tại hay bước kế.
     pub(crate) async fn wait_for(&self, codes: u64) {
-        while *self.last_step.lock().unwrap() + codes > step_now() + 1 {
+        while self.must_wait(codes) {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         }
+    }
+
+    /// Còn phải sang bước 30 giây sau (theo `Timestamp::now`) mới lấy được `codes` mã đó. Bài test chạy trên đồng hồ
+    /// của nó (`TestDatabase::clock`) đẩy đồng hồ tới thay vì ngủ.
+    pub(crate) fn must_wait(&self, codes: u64) -> bool {
+        *self.last_step.lock().unwrap() + codes > step_now() + 1
     }
 
     /// Mã cho lần dùng kế tiếp; lỗi nếu bước này đã dùng hết hai mã (gọi [`wait_for`](Self::wait_for) trước).
