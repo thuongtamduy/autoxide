@@ -71,7 +71,7 @@ pub trait ContentSource: Send + Sync {
 #[async_trait::async_trait]
 pub trait ContentChecker: Send + Sync {
     /// What `draft` ([`ContentRecord::draft`]) seems to be. The scanner first refuses undeclared fields with
-    /// [`Contents::only_declared`](super::Contents::only_declared). Nothing is stored. Trouble with a service outside is told in
+    /// [`Contents::check_fields`](super::Contents::check_fields). Nothing is stored. Trouble with a service outside is told in
     /// [`Verdict::outside`], and a draft not looked at to the end in [`Verdict::coverage`], not as an error: accept a draft
     /// without a person on [`Verdict::is_clean`], never on empty findings.
     ///

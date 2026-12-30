@@ -90,7 +90,7 @@ pub struct Modules {
     imports: crate::ops::imports::ImportRegistry,
     /// Exporters of every module (`Manifest::exporters`) and the handlers modules register at start.
     exports: crate::ops::exports::ExportRegistry,
-    /// What every module lets a content scanner read (`UnstableManifest::content`), and the sources modules contribute.
+    /// What every module lets a content scanner read (`Manifest::content`), and the sources modules contribute.
     contents: crate::contracts::content::Contents,
     /// The DNS lookup for a tenant's custom domains: the one a module publishes (`dyn DnsTxtLookup`),
     /// otherwise the operating system's resolver; filled in after every module has started.
@@ -269,8 +269,7 @@ impl Modules {
             modules.iter().map(|module| (module.name(), module.manifest().exporters)).collect();
         let (exports, export_problems) = crate::ops::exports::ExportRegistry::build(declared);
         problems.extend(export_problems);
-        let declared =
-            modules.iter().map(|module| (module.name(), module.manifest().unstable.content));
+        let declared = modules.iter().map(|module| (module.name(), module.manifest().content));
         let (contents, content_problems) =
             crate::contracts::content::Contents::build(declared.collect(), &events, &permissions);
         problems.extend(content_problems);

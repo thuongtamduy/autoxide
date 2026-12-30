@@ -233,6 +233,8 @@ impl ContentField {
         !matches!(self.reading, Reading::Never(_))
     }
 
+    // Chỉ testkit gọi (`undeclared_content`): ẩn khỏi tài liệu nên không thuộc bề mặt ổn định.
+    #[doc(hidden)]
     /// What is wrong with reading an input at `path`, the names of every part of the body around it included
     /// (`ItemRequest.payment.card.holder`). The server checks only the declared names when it starts; an input in a
     /// nested type is named after that type, so the test kit asks this for every path of the OpenAPI document that
@@ -242,8 +244,8 @@ impl ContentField {
     }
 }
 
-/// The declaration of one module (`UnstableManifest::content`).
-#[derive(Debug, Clone)]
+/// The declaration of one module (`Manifest::content`).
+#[derive(Debug, Clone, Default)]
 pub(crate) struct ContentDeclaration {
     pub kinds: Vec<ContentKind>,
     pub fields: Vec<ContentField>,

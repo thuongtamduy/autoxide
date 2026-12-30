@@ -53,6 +53,7 @@ mod verification;
 
 use std::sync::Arc;
 
+use autoxide_kernel::content::ContentField;
 use autoxide_kernel::db::{RecordInfo, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
@@ -60,7 +61,6 @@ use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
 use autoxide_kernel::tenancy::TenantDirectory;
 use autoxide_kernel::tenancy::TenantSeed;
-use autoxide_kernel::unstable::content::ContentField;
 use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
 use autoxide_kernel::unstable::resource::RecordHistory;
 use autoxide_kernel::unstable::security::DataKeys;
@@ -125,15 +125,13 @@ impl Module for AuditModule {
         .cross_tenant(cross_tenant::all().into_iter().chain([BENCH_SEED]))
         .translation("vi", include_str!("../locales/vi.json"))
         // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "MCP bắt buộc, năm thứ làm khi cần").
-        .unstable(|unstable| {
-            unstable.content(
+        .content(
                 [],
                 [ContentField::never_the_rest(
                     "The audit log only records what the server did; it holds the data of every \
                      module, personal data included.",
                 )],
             )
-        })
         .navigation(
             Navigation::default().group(NavGroup::new("settings", "Settings", "gear", 110)).item(
                 NavItem::new("settings.audit", "settings", "Audit log", 40)

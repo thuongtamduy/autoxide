@@ -171,14 +171,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Mỗi module bắt buộc có MCP; năm thứ còn lại làm khi có nhu cầu**, không làm thì không phải ghi lý do. Áp cho module
   nền lẫn module ở repo riêng. (chủ dự án, 29/12/2026)
   1. **MCP:** việc làm được qua REST có tool cùng permission, cùng service (gate `mcp-parity`).
-  2. **AI:** mỗi trường người dùng nhập được khai cách đọc trong `unstable.content(…)`: được gửi ra ngoài, chỉ đọc trên máy
+  2. **AI:** mỗi trường người dùng nhập được khai cách đọc trong `Manifest::content`: được gửi ra ngoài, chỉ đọc trên máy
      chủ (gồm dữ liệu cá nhân), hay không đọc kèm lý do (secret, giấy tờ, không phải chữ hay ảnh). Module không khai thì
      không trường nào được đọc. Cách khai: `docs/guides/content-scanning.md`.
   3. **Thông báo:** việc quan trọng tự xảy ra hay cần người xử lý thì báo đúng người có quyền (module `notifications`).
   4. **Nhập / xuất file:** dữ liệu chính nhập được và lấy ra được bằng file, đúng quyền; nhập qua khung `imports`, xuất qua khung `exports`.
   5. **Tìm kiếm chung:** khai `FinderSource` cho thứ người dùng hay tìm (`GET /kernel/find`).
   6. **Số liệu tổng quan:** khai `FigureSource` cho vài con số chính, đúng quyền và đúng nút tổ chức (`GET /kernel/figures`).
-- **Cả sáu đã có chỗ cắm** (chỗ khai cho AI: hạng thử nghiệm). Phần module nền không làm và lý do ở các mục dưới.
+- **Cả sáu đã có chỗ cắm.** Phần module nền không làm và lý do ở các mục dưới.
 - **Phần không làm của `organizations`, `privacy`, `audit`, `idempotency`** (24/12/2026, do AI chọn; phần không nêu là đã có):
   - `organizations`: **nhập file** — cây phải tạo cha trước con, mỗi nút giữ hạn mức và có thể chờ duyệt, nên tạo qua
     `POST /units` theo thứ tự; khách có vài chục tới vài trăm nút, tạo một lần. **AI** — tên, mã nút và nhóm do nhân
@@ -221,15 +221,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không phải viết thêm code. Có test cho cả hai trạng thái, và cho lúc nhà cung cấp lỗi (việc chính không hỏng theo).
 - **AI không đổi quyết định "Không gọi nhà cung cấp AI":** core chỉ giữ luật và chỗ khai; lời gọi mô hình nằm ở module ở repo
   riêng.
-- **Hợp đồng nội dung cho bộ quét: `unstable::content`** (25/12/2026, do AI chọn, chủ dự án giao). Thử nghiệm tới khi module
-  kiểm duyệt ở repo riêng chạy thật trên nó. Xem lại 27/12/2026: chưa ổn định, còn thiếu: (1) một bộ quét chạy thật qua cả vòng quét, kết luận, quét lại, và
-  một module có ảnh, nhiều ngôn ngữ; ba nguồn trong repo chỉ có chữ; (2) hợp đồng còn đổi trong tuần này (`Coverage` mới thêm);
-  (3) testkit chưa có bản giả của bộ quét để module chủ thử `concluded` và `ContentChecker`; (4) chưa module nào trong repo gọi `ContentChecker`, nên chưa
-  biết đường hỏi trước khi lưu đã đủ chưa; (5) `Contents` là handle rộng: tách phần chỉ bên quét cần khỏi phần module chủ cần, để chỉ ổn định phần sau trước.
+- **Hợp đồng nội dung cho bộ quét: `autoxide_kernel::content`, hạng ổn định** (25/12/2026, do AI chọn; lên hạng ổn định
+  30/12/2026, chủ dự án). Vì cả mười module đang khai trường, và chỉ riêng phần này đã bắt module bật feature `unstable`
+  cho mã chạy thật. Ổn định cả phía khai / nạp lẫn phía quét (`Contents`, `ContentChecker`): tách hai lần thì bộ quét ở
+  repo riêng vẫn phải bật feature. Chưa có bộ quét thật chạy trên nó, testkit chưa có bản giả của bộ quét: còn ở 0.x thì
+  sửa được tự do; trước 1.x cần một bộ quét chạy thật qua cả vòng quét, kết luận, quét lại (có ảnh, nhiều ngôn ngữ).
+  - `Manifest::content` cộng dồn như mọi khai báo khác. Hàm chỉ testkit gọi (`Contents::fields_of`,
+    `ContentField::path_problem`) là `#[doc(hidden)]`, không thuộc cam kết.
   - Phần khai (loại bản ghi, trường) là dữ liệu tĩnh nên ở `Manifest`; phần nạp (`ContentSource`) đóng góp ở `start`. Vì vậy
     bên quét biết đủ loại và event ngay ở `start`, không phải đăng ký cuối cùng.
   - Bên quét chỉ chạm nội dung qua handle `Contents`, nên luật nằm ở kernel, không ở từng bên quét: trường không khai thì
-    lỗi; `outside(…)` là chỗ duy nhất cho biết phần được gửi ra ngoài (trường khai `outside`, của bản ghi và đoạn chữ đang công
+    lỗi; `outside_part(…)` là chỗ duy nhất cho biết phần được gửi ra ngoài (trường khai `outside`, của bản ghi và đoạn chữ đang công
     khai); `may_read(…)` kiểm quyền đọc của module gốc, cả quyền xem không che, vì người thấy bản che ở module gốc không được
     đọc bản đủ qua đoạn trích của bộ quét.
   - Quét chạy sau khi lưu, từ event có sẵn: bộ quét hỏng không chặn ai. Module chủ muốn hỏi trước khi lưu thì tự gọi

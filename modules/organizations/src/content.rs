@@ -1,12 +1,10 @@
 //! Tên đơn vị và nhóm cho bộ quét nội dung (module ở repo riêng). Nhân sự đặt chúng và không công khai: chỉ đọc trên máy
 //! chủ này (`here`), không gửi ra ngoài.
 
+use autoxide_kernel::content::{ContentField, ContentKind, ContentRecord, ContentSource, Want};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{TenantContext, root_of};
-use autoxide_kernel::unstable::content::{
-    ContentField, ContentKind, ContentRecord, ContentSource, Want,
-};
 use uuid::Uuid;
 
 use crate::entity::{Group, Unit};

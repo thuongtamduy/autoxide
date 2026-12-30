@@ -99,7 +99,7 @@ pub struct TestApp {
     /// `openapi` as JSON, for the contract-based response checker.
     contract: Value,
     // Giữ module sống cùng app: chúng sở hữu service của mình.
-    modules: Modules,
+    pub(crate) modules: Modules,
     database: Database,
     registry: DatabaseRegistry,
     dns: FakeDns,

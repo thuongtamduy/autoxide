@@ -140,9 +140,7 @@ impl Module for FilesModule {
         .retention(retention::policies(self.config.as_ref()))
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
-        .unstable(|unstable| {
-            unstable.content(content::KINDS.iter().copied(), content::FIELDS.iter().copied())
-        })
+        .content(content::KINDS.iter().copied(), content::FIELDS.iter().copied())
         .schedules([
             // Một lần mỗi ngày cho cả bản cài (database điều khiển): job quét mọi nơi lưu file và đối
             // chiếu từng khoá với database của đúng khách — chạy trên mọi database chỉ lặp lại việc đó.
@@ -227,7 +225,7 @@ impl Module for FilesModule {
         context.usage_counter(&service::STORAGE_LIMIT, Arc::new(service::StorageCounter))?;
         // Ô tìm chung (`GET /api/v1/kernel/find`) và trang tổng quan (`GET /api/v1/kernel/figures`).
         context.contribute::<dyn autoxide_kernel::find::FinderSource>(Arc::new(find::Files))?;
-        context.contribute::<dyn autoxide_kernel::unstable::content::ContentSource>(Arc::new(
+        context.contribute::<dyn autoxide_kernel::content::ContentSource>(Arc::new(
             content::FileContent,
         ))?;
         context.contribute::<dyn autoxide_kernel::figures::FigureSource>(Arc::new(

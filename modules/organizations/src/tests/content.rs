@@ -1,7 +1,7 @@
 //! Tên đơn vị, nhóm cho bộ quét nội dung: khai đủ, nạp đủ, chỉ người xem được đơn vị mới thấy. Cả SQLite và Postgres.
 
 use autoxide_kernel::access::{Grant, Principal};
-use autoxide_kernel::unstable::content::Want;
+use autoxide_kernel::content::Want;
 
 use super::*;
 
@@ -27,7 +27,7 @@ async fn khai_du_nap_du_dung_nhanh() {
         let unit = load("organizations.unit", &unit).await;
         let texts: Vec<&str> = unit.texts.iter().map(|text| text.text.as_str()).collect();
         assert_eq!(texts, ["Cửa hàng 7", "CH7"]);
-        assert_eq!(contents.outside("organizations.unit", &unit), None);
+        assert_eq!(contents.outside_part("organizations.unit", &unit), None);
         let group = load("organizations.group", &group).await;
         let may = async |at: &str, kind: &str, record| {
             let grant = Grant::new(org(at), Scope::Subtree);

@@ -4,12 +4,10 @@
 //! chính máy chủ này, không bao giờ gửi cho dịch vụ bên ngoài. Module có nội dung đăng công khai (bài viết, sản phẩm) thì
 //! khai `ContentField::outside`.
 
+use autoxide_kernel::content::{ContentField, ContentKind, ContentRecord, ContentSource, Want};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::content::{
-    ContentField, ContentKind, ContentRecord, ContentSource, Want,
-};
 use uuid::Uuid;
 
 use crate::entity::Note;
