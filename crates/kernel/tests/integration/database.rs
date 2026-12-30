@@ -412,9 +412,11 @@ async fn loi_khac_khong_chay_lai() {
     .unwrap();
 }
 
-/// Bảng `note` có index và 300 dòng, chưa có thống kê cho bộ lập kế hoạch truy vấn.
+/// Bảng `note` có index và 300 dòng, chưa có thống kê cho bộ lập kế hoạch truy vấn. Thêm một bảng nữa: từ hai bảng trở lên
+/// thì `PRAGMA optimize` xin khoá ghi ngay đầu câu và chờ nó, chỉ một bảng thì hỏng ngay.
 async fn note_table_without_statistics(database: &Database) {
     create_note_table(database.write()).await;
+    database.write().execute_unprepared("CREATE TABLE tag (id INTEGER)").await.unwrap();
     let index = sea_orm::sea_query::Index::create()
         .name("note_body_idx")
         .table("note")
@@ -474,18 +476,30 @@ async fn mo_va_dong_duoc_khi_ben_khac_dang_ghi() {
         let writing = other.begin_write().await.unwrap();
         insert_note(&writing, 300).await.unwrap();
 
-        let database = connect(test).await;
-        assert_eq!(count_notes(database.read()).await, 300);
-        if database.backend() == DatabaseBackend::Sqlite {
-            assert!(!has_statistics(&database).await, "the other side holds the write lock");
+        // Việc mở không chờ khoá: thời gian chờ của database (300 giây) dài hơn hẳn hạn của bài, nên có chờ là bài đỏ.
+        let patient = config_for(test.url(), &[("AUTOXIDE_DATABASE_WAIT_SECONDS", "300")]);
+        let opening = tokio::time::timeout(Duration::from_secs(60), Database::connect(&patient));
+        let patient = opening.await.expect("opening waits for the write lock").unwrap();
+        assert_eq!(count_notes(patient.read()).await, 300);
+        if patient.backend() == DatabaseBackend::Sqlite {
+            assert!(!has_statistics(&patient).await, "the other side holds the write lock");
+            // Thời gian chờ của kết nối ghi trở lại như cấu hình.
+            let sql = "SELECT timeout AS n FROM pragma_busy_timeout";
+            let statement = autoxide_kernel::database::statement(DbBackend::Sqlite, sql, []);
+            let row = patient.write().query_one_raw(statement).await.unwrap().unwrap();
+            assert_eq!(row.try_get::<i64>("", "n").unwrap(), 300_000);
         }
-        database.close().await.unwrap();
+
+        // Đóng (SQLite chạy `optimize` lần nữa, chờ khoá theo cấu hình rồi thôi) cũng không báo lỗi.
+        let short = config_for(test.url(), &[("AUTOXIDE_DATABASE_WAIT_SECONDS", "3")]);
+        Database::connect(&short).await.unwrap().close().await.unwrap();
 
         writing.commit().await.unwrap();
         let database = connect(test).await;
         assert_eq!(count_notes(database.read()).await, 301);
         assert!(has_statistics(&database).await, "no statistics for `note`");
         database.close().await.unwrap();
+        patient.close().await.unwrap();
         other.close().await.unwrap();
     })
     .await

@@ -302,8 +302,30 @@ async fn lenh_xoa_di_theo_khoa_chinh() {
         let now = Timestamp::now();
         let old = now - Duration::from_days(91);
         let tenant = TenantId::from_uuid(Uuid::now_v7());
-        let rows = (0..BATCH).map(|_| client(tenant, Uuid::now_v7(), old)).collect();
-        insert_clients(&sweep, rows).await;
+        // Client bỏ rơi (dùng lần cuối đã lâu) và client chưa từng dùng: hai điều kiện, hai lệnh.
+        let rows = (0..2 * BATCH).map(|index| {
+            let row = client(tenant, Uuid::now_v7(), old);
+            ClientRow { last_used_at: row.last_used_at.filter(|_| index < BATCH), ..row }
+        });
+        insert_clients(&sweep, rows.collect()).await;
+        let grants = (0..BATCH).map(|_| GrantRow {
+            tenant_id: TenantKey::new(tenant),
+            id: Uuid::now_v7(),
+            user_id: Uuid::now_v7(),
+            client_id: "client".to_owned(),
+            client_name: "Client".to_owned(),
+            registration: "dynamic".to_owned(),
+            redirect_uri: "https://example.com/callback".to_owned(),
+            resource: "https://example.com".to_owned(),
+            code_challenge: String::new(),
+            scope: String::new(),
+            created_at: old,
+            expires_at: old,
+            last_used_at: None,
+            revoked_at: None,
+            parent_grant_id: Some(Uuid::now_v7()),
+            actor_name: None,
+        });
         let write = sweep.begin_write().await.unwrap();
         let views = (0..BATCH).map(|_| ViewAsSessionRow {
             tenant_id: TenantKey::new(tenant),
@@ -320,29 +342,37 @@ async fn lenh_xoa_di_theo_khoa_chinh() {
             created_at: old,
         });
         write.insert_many(views).exec().await.unwrap();
+        write.insert_many(grants).exec().await.unwrap();
         write.commit().await.unwrap();
 
         let context = JobContext::for_database(database.clone(), KIND, serde_json::Value::Null, 1)
             .declared_by(&crate::testing::manifest());
         Cleanup { signups: None }.run(&context).await.unwrap();
 
-        assert_eq!(count(&database, "auth_oauth_clients").await, 0);
-        assert_eq!(count(&database, "auth_view_as_sessions").await, 0);
-        for (table, key) in
-            [("auth_oauth_clients", "(tenant_id=? AND id=?)"), ("auth_view_as_sessions", "(id=?)")]
-        {
-            let sent = deletes.lock().unwrap().clone();
-            let sql = sent.iter().find(|sql| sql.contains(table)).expect("a DELETE was sent");
+        // (bảng, khoá chính, số lệnh xoá)
+        let cases = [
+            ("auth_oauth_clients", "(tenant_id=? AND id=?)", 2),
+            ("auth_oauth_grants", "(tenant_id=? AND id=?)", 1),
+            ("auth_view_as_sessions", "(id=?)", 1),
+        ];
+        let sent = deletes.lock().unwrap().clone();
+        for (table, key, expected) in cases {
+            assert_eq!(count(&database, table).await, 0, "{table}");
+            let of_table: Vec<&String> = sent.iter().filter(|sql| sql.contains(table)).collect();
+            assert_eq!(of_table.len(), expected, "{table}: {of_table:?}");
             if test.backend() != autoxide_kernel::config::DatabaseBackend::Sqlite {
                 continue;
             }
-            // Cùng điều kiện nên cùng cách tìm dòng; handle đọc không nhận câu có `DELETE`.
-            let query = sql.replacen("DELETE FROM", "EXPLAIN QUERY PLAN SELECT * FROM", 1);
-            let plan: Vec<(i64, i64, i64, String)> = sweep.read().sql(&query).all().await.unwrap();
-            let steps: Vec<String> = plan.into_iter().map(|step| step.3).collect();
-            assert_eq!(steps.len(), 1, "{table}: {steps:?}");
-            assert!(steps[0].contains("sqlite_autoindex_"), "{table}: {steps:?}");
-            assert!(steps[0].ends_with(key), "{table}: {steps:?}");
+            for sql in of_table {
+                // Cùng điều kiện nên cùng cách tìm dòng; handle đọc không nhận câu có `DELETE`.
+                let query = sql.replacen("DELETE FROM", "EXPLAIN QUERY PLAN SELECT * FROM", 1);
+                let plan: Vec<(i64, i64, i64, String)> =
+                    sweep.read().sql(&query).all().await.unwrap();
+                let steps: Vec<String> = plan.into_iter().map(|step| step.3).collect();
+                assert_eq!(steps.len(), 1, "{table}: {steps:?}");
+                assert!(steps[0].contains("sqlite_autoindex_"), "{table}: {steps:?}");
+                assert!(steps[0].ends_with(key), "{table}: {steps:?}");
+            }
         }
     })
     .await

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use autoxide_kernel::time::{Duration, Timestamp};
 
-use autoxide_kernel::db::{AllTenants, Col, Cond, Queries as _, Record, Tenant, TenantKey};
+use autoxide_kernel::db::{AllTenants, Col, Cond, Expr, Queries as _, Record, Tenant, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
 use uuid::Uuid;
@@ -340,7 +340,8 @@ async fn pick<R: Record<Scope = Tenant>>(
 }
 
 /// Xoá các dòng `rows` còn thoả `condition`, trong một transaction; bảng khoá chính `(tenant_id, id)` thì mỗi khách một
-/// lệnh. Điều kiện nằm lại trong lệnh xoá: dòng được dùng lại hay gia hạn sau lúc chọn thì ở lại.
+/// lệnh. Điều kiện nằm lại trong lệnh xoá: dòng được dùng lại hay gia hạn sau lúc chọn thì ở lại. Nó bọc trong `CASE` để
+/// database không đi theo index của các cột đó (index theo khách: đọc mọi dòng của khách), chỉ còn đường khoá chính.
 async fn delete_picked<R: Record<Scope = Tenant>>(
     sweep: &AllTenants<'_>,
     key: Key<R>,
@@ -354,11 +355,13 @@ async fn delete_picked<R: Record<Scope = Tenant>>(
     for (tenant, id) in rows {
         by_tenant.entry(tenant).or_default().push(id);
     }
+    let still_expired = Expr::case_when(condition.clone(), Expr::value(1_i64), Expr::value(0_i64))
+        .eq(Expr::value(1_i64));
     let transaction = sweep.begin_write().await?;
     let mut removed = 0;
     for (owner, ids) in by_tenant {
         let mut delete =
-            transaction.delete::<R>().filter(key.id.is_in(ids)).filter(condition.clone());
+            transaction.delete::<R>().filter(key.id.is_in(ids)).filter(still_expired.clone());
         if let Some((tenant, owner)) = key.tenant.zip(owner) {
             delete = delete.filter(tenant.eq(owner));
         }

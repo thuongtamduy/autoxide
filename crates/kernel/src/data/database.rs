@@ -93,7 +93,7 @@ impl Database {
         // Mở phía ghi TRƯỚC: trên SQLite chính nó tạo file và chuyển file sang WAL;
         // phía đọc (read-only) không làm được hai việc đó.
         let write = open(write_options(config), &config.url).await?;
-        gather_statistics(&write, &config.url).await?;
+        gather_statistics(&write, config).await?;
         let read_url = config.read_url.as_ref().unwrap_or(&config.url);
         let read = open(read_options(config, read_url, "autoxide-read"), read_url).await?;
         let latest = match &config.read_url {
