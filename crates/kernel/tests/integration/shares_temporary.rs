@@ -13,9 +13,10 @@ use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::access::{ShareKind, ShareRelation, ShareTarget, Shares};
+use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
-use autoxide_testkit::{TestApp, TestDatabase, all_tenants};
+use autoxide_testkit::{MemoryIdempotencyStore, TestApp, TestDatabase, all_tenants};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -323,6 +324,101 @@ async fn quyen_tam_ket_thuc_dung_luc_dang_chia_thi_khong_chia() {
         write.commit().await.unwrap();
         share(&app, "temp", None).await;
         assert_eq!(live().await, 2);
+    })
+    .await
+    .unwrap();
+}
+
+// Lời từ chối "quyền tạm vừa kết thúc, gửi lại" không bị giữ theo `Idempotency-Key`: gửi lại cùng key thì chạy thật với
+// quyền lúc đó, và chỉ chia một lần. Cả REST lẫn tool MCP.
+#[tokio::test]
+async fn quyen_tam_ket_thuc_thi_gui_lai_cung_key_chay_that() {
+    TestDatabase::run(async |test| {
+        let until = Timestamp::now() + Duration::from_hours(1);
+        let temp = || manager(TEMP).with_temporary_access(Some(until), false, [], []);
+        let (shares, between) = (Arc::new(OnceLock::new()), Between::default());
+        let app = TestApp::builder(test)
+            .principal("temp", temp())
+            .principal("lasting", manager(LASTING))
+            .publish_users()
+            .provide::<dyn IdempotencyStore>(Arc::new(MemoryIdempotencyStore::default()))
+            .module(InterruptedProbe(shares, between.clone()))
+            .build()
+            .await
+            .unwrap();
+        let write = all_tenants(app.database()).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, NODE, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        // Lần tra bản ghi kế tiếp: người gọi mất quyền tạm.
+        let end_early = || {
+            let users = app.users().clone();
+            *between.lock().unwrap() = Some(Box::pin(async move {
+                users.set("temp", Principal::new(Uuid::from_u128(TEMP), Vec::<String>::new()));
+            }));
+        };
+        let stored = async || {
+            let listed = app
+                .get(&format!("/api/v1/kernel/shares?object_kind=probe.item&object_id={ITEM}"))
+                .token("lasting")
+                .send()
+                .await
+                .unwrap();
+            (listed.json()["data"].as_array().unwrap().len(), granted(&app).await)
+        };
+        let input = || {
+            json!({
+                "object_kind": "probe.item", "object_id": ITEM, "subject_kind": "user",
+                "subject_id": Uuid::now_v7(), "relation": "viewer",
+            })
+        };
+
+        // REST.
+        let send = async |key: &str, body: &serde_json::Value| {
+            app.post("/api/v1/kernel/shares")
+                .token("temp")
+                .header("Idempotency-Key", key)
+                .json(body.clone())
+                .send()
+                .await
+                .unwrap()
+        };
+        let (key, body) = (Uuid::now_v7().to_string(), input());
+        end_early();
+        let refused = send(&key, &body).await;
+        assert_eq!(refused.json()["code"], "kernel.share_access_ended", "{}", refused.text());
+        assert_eq!(stored().await, (0, 0));
+        // Có lại quyền (kích hoạt lại): cùng key chạy thật; gửi thêm lần nữa thì phát lại, không chia lần hai.
+        app.users().set("temp", temp());
+        let done = send(&key, &body).await;
+        assert_eq!(done.status_code(), StatusCode::CREATED, "{}", done.text());
+        let replayed = send(&key, &body).await;
+        assert_eq!(replayed.header("idempotent-replayed"), "true");
+        assert_eq!(replayed.json(), done.json());
+        assert_eq!(stored().await, (1, 1));
+        // Vẫn mất quyền lúc gửi lại: lời từ chối của lúc này, không phải câu 409 cũ.
+        let (key, body) = (Uuid::now_v7().to_string(), input());
+        end_early();
+        let refused = send(&key, &body).await;
+        assert_eq!(refused.json()["code"], "kernel.share_access_ended", "{}", refused.text());
+        let refused = send(&key, &body).await;
+        assert_eq!(refused.status_code(), StatusCode::FORBIDDEN, "{}", refused.text());
+        assert_eq!(stored().await, (1, 1));
+
+        // MCP.
+        app.users().set("temp", temp());
+        let key = Uuid::now_v7().to_string();
+        let mcp = app.mcp("temp").await.unwrap().with_header("Idempotency-Key", &key);
+        let call = json!({"name": "kernel.share_record", "arguments": input()});
+        end_early();
+        let refused = mcp.request("tools/call", call.clone()).await.unwrap();
+        assert!(refused.to_string().contains("kernel.share_access_ended"), "{refused}");
+        assert_eq!(stored().await, (1, 1));
+        app.users().set("temp", temp());
+        let done = mcp.request("tools/call", call.clone()).await.unwrap();
+        assert!(done["structuredContent"]["data"]["id"].is_string(), "{done}");
+        assert_eq!(mcp.request("tools/call", call).await.unwrap(), done);
+        assert_eq!(stored().await, (2, 2));
     })
     .await
     .unwrap();

@@ -13,7 +13,8 @@ Reference implementation: the sample module `notes` (`modules/notes`); `files` u
 - `tx.trash::<R>(by)` sets `deleted_at` / `deleted_by`; `tx.restore::<R>()` brings rows back; `tx.purge::<R>()`
   deletes trashed rows. Each matches only rows in the right state, so two racing requests cannot both succeed.
 - A **daily job** purges rows trashed longer than `AUTOXIDE_TRASH_RETENTION_DAYS`, calling the module's own purge in
-  each row's tenant (events, stored files and quotas handled as a manual purge).
+  each row's tenant (events, stored files and quotas handled as a manual purge). A call that fails is repeated with
+  fewer rows, so a row that cannot be purged does not hold back the others for good.
 - **Unique values** belong to live rows only; restoring a row whose value was taken meanwhile is a unique violation
   the module reports (`notes.title_taken`).
 - Export, backup and copy carry trashed rows like any other, `deleted_at` included.
