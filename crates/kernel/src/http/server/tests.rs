@@ -580,6 +580,18 @@ async fn khung_lon_duoc_gui_thanh_manh_nho() {
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn client_doc_cham_ma_deu_khong_bi_cat() {
+    let http1 = b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".to_vec();
+    let mut http2 = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
+    // SETTINGS: INITIAL_WINDOW_SIZE (0x4) lớn nhất; WINDOW_UPDATE cho cả kết nối: chỉ tốc độ đọc giữ máy chủ lại.
+    http2.extend_from_slice(&[0, 0, 6, 0x04, 0, 0, 0, 0, 0, 0, 0x04, 0x7F, 0xFF, 0xFF, 0xFF]);
+    http2.extend_from_slice(&[0, 0, 4, 0x08, 0, 0, 0, 0, 0, 0x7F, 0, 0, 0]);
+    // HEADERS stream 1: GET http://x/.
+    http2.extend_from_slice(&[0, 0, 6, 0x01, 0x05, 0, 0, 0, 1, 0x82, 0x84, 0x86, 0x41, 0x01, b'x']);
+    tokio::join!(doc_cham(&http1), doc_cham(&http2));
+}
+
+#[cfg(target_os = "linux")]
+async fn doc_cham(request: &[u8]) {
     const SIZE: usize = 64 * 1024 * 1024;
     let router = Router::new()
         .route("/", axum::routing::get(|| async { bytes::Bytes::from(vec![b'a'; SIZE]) }));
@@ -588,7 +600,7 @@ async fn client_doc_cham_ma_deu_khong_bi_cat() {
     let socket = tokio::net::TcpSocket::new_v4().unwrap();
     socket.set_recv_buffer_size(32 * 1024).unwrap();
     let mut stream = socket.connect(address).await.unwrap();
-    stream.write_all(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").await.unwrap();
+    stream.write_all(request).await.unwrap();
     let mut buffer = vec![0; 16 * 1024];
     let mut read = 0;
     // 120 lần đọc cách nhau 25 ms: hơn bảy lần `header_timeout`, chưa tới 2 MB.

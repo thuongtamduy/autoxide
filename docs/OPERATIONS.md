@@ -478,7 +478,7 @@ Browsers need bucket CORS, e.g. on S3:
 - An hourly job removes abandoned uploads; also add a bucket lifecycle rule aborting incomplete multipart uploads
   after a day.
 - On disk, the same addresses point at the server (`PUT /api/v1/files/uploads/{id}/parts/{n}?token=…`); a part may
-  take up to `AUTOXIDE_FILES_UPLOAD_LINK_SECONDS` while it keeps arriving at 1 KiB per second or faster. Set `AUTOXIDE_HTTP_PUBLIC_URL` so addresses are absolute.
+  take up to `AUTOXIDE_FILES_UPLOAD_LINK_SECONDS` (12 hours at most) while it keeps arriving at 1 KiB per second or faster. Set `AUTOXIDE_HTTP_PUBLIC_URL` so addresses are absolute.
 
 ### Virus scanning of uploads
 

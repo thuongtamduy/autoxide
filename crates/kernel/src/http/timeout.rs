@@ -2,7 +2,8 @@
 //!
 //! A route that receives large bodies ([`Routes::slow_body`](super::Routes::slow_body)) gets more time while its body
 //! arrives: the timeout, plus one second for each [`SLOWEST`] bytes received, never past the longest time the route
-//! declares, and never longer than the timeout without a byte. Once the body is in (or dropped unread), the handler has the usual timeout to answer.
+//! declares, and never waiting longer than the timeout for the next byte. Once the body is in (or dropped unread), the
+//! handler has the usual timeout to answer.
 //!
 //! A request that runs other requests inside the server (the sync write batch) cuts each inner call
 //! at a [`CallDeadline`] a little before the request's own deadline, INSIDE the idempotency layer: a write cut midway
@@ -23,6 +24,8 @@ use tokio::time::Instant;
 use super::route_marks::Marked;
 use crate::error::Error;
 
+/// The longest a [`slow_body`](super::Routes::slow_body) route may ask for.
+pub(super) const LONGEST: Duration = Duration::from_secs(12 * 60 * 60);
 /// The slowest a body may arrive on a [`slow_body`](super::Routes::slow_body) route, in bytes per second, on average
 /// after a first allowance of the request timeout. The slowest mobile networks are several times faster.
 pub(super) const SLOWEST: u64 = 1024;
@@ -102,8 +105,9 @@ struct Arrival {
 #[derive(Debug, Clone, Copy)]
 struct Progress {
     received: u64,
-    /// When the last byte came.
-    last: Instant,
+    /// Since when the server has been waiting for the next byte; `None` while the handler works on what came.
+    // Tính lúc CHỜ, không tính từ byte trước: handler đẩy một mảnh sang nơi khác lâu thì không phải lỗi của client.
+    waiting: Option<Instant>,
     /// When the body ended.
     ended: Option<Instant>,
 }
@@ -111,7 +115,7 @@ struct Progress {
 impl Arrival {
     fn new(limit: Duration, longest: Duration) -> Self {
         let started = Instant::now();
-        let progress = Mutex::new(Progress { received: 0, last: started, ended: None });
+        let progress = Mutex::new(Progress { received: 0, waiting: None, ended: None });
         Arrival { started, limit, longest, progress }
     }
 
@@ -119,12 +123,17 @@ impl Arrival {
         *self.progress.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn received(&self, bytes: usize, at: Instant) {
+    fn received(&self, bytes: usize) {
         let mut progress = self.progress.lock().unwrap_or_else(PoisonError::into_inner);
         if bytes > 0 {
             progress.received = progress.received.saturating_add(bytes as u64);
-            progress.last = at;
+            progress.waiting = None;
         }
+    }
+
+    fn wait(&self, at: Instant) {
+        let mut progress = self.progress.lock().unwrap_or_else(PoisonError::into_inner);
+        progress.waiting.get_or_insert(at);
     }
 
     fn end(&self, at: Instant) {
@@ -137,15 +146,16 @@ impl Arrival {
     }
 
     fn deadline(&self) -> Instant {
-        let Progress { received, last, ended } = self.progress();
+        let Progress { received, waiting, ended } = self.progress();
         match ended {
             Some(ended) => ended + self.limit,
             None => {
                 let earned = Duration::from_millis(received.saturating_mul(1000) / SLOWEST);
                 // `longest` ngắn hơn hạn thường thì hạn thường vẫn áp: khai route chậm không bao giờ làm nó chặt hơn.
                 let most = self.longest.max(self.limit);
+                let pace = self.started + self.limit.saturating_add(earned).min(most);
                 // Gửi dồn rồi im: phần đã gửi không mua được thời gian im lặng.
-                (self.started + self.limit.saturating_add(earned).min(most)).min(last + self.limit)
+                waiting.map_or(pace, |since| pace.min(since + self.limit))
             }
         }
     }
@@ -169,15 +179,14 @@ impl HttpBody for Arriving {
         let frame = Pin::new(&mut this.body).poll_frame(context);
         match &frame {
             Poll::Ready(Some(Ok(piece))) => {
-                this.arrival
-                    .received(piece.data_ref().map_or(0, bytes::Bytes::len), Instant::now());
+                this.arrival.received(piece.data_ref().map_or(0, bytes::Bytes::len));
                 // Bên đọc có thể dừng ngay ở mảnh cuối, không hỏi thêm lần nữa.
                 if this.body.is_end_stream() {
                     this.arrival.end(Instant::now());
                 }
             }
             Poll::Ready(_) => this.arrival.end(Instant::now()),
-            Poll::Pending => {}
+            Poll::Pending => this.arrival.wait(Instant::now()),
         }
         frame
     }
@@ -295,12 +304,15 @@ mod tests {
         let arrival = Arrival::new(second(30), second(100));
         let started = arrival.started;
         assert_eq!(arrival.deadline(), started + second(30));
-        arrival.received(10 * SLOWEST as usize, started + second(20));
+        arrival.received(10 * SLOWEST as usize);
         assert_eq!(arrival.deadline(), started + second(40));
         // Gửi dồn rất nhiều rồi im: chỉ được im đúng một hạn thường.
-        arrival.received(usize::MAX, started + second(25));
+        arrival.received(usize::MAX);
+        arrival.wait(started + second(25));
+        arrival.wait(started + second(26));
         assert_eq!(arrival.deadline(), started + second(55));
-        arrival.received(1, started + second(80));
+        // Byte tới rồi handler bận với nó: không phải client im.
+        arrival.received(1);
         assert_eq!(arrival.deadline(), started + second(100));
         arrival.end(started + second(90));
         assert_eq!(arrival.deadline(), started + second(120));

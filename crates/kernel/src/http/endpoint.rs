@@ -416,17 +416,18 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
 
     /// Lets the request body of the routes added so far take longer to arrive than the request timeout
     /// (`AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`), for a file sent over a slow network: as long as bytes keep coming, at
-    /// 1 KiB per second or faster on average and never silent for the length of the timeout, and for at most `longest`. A
-    /// slower body is cut off with 503 `request_body_too_slow`, so a client cannot hold a connection by trickling. The timeout still covers the wait for
-    /// the first bytes, and the work of the handler after the last one. Routes added after this call keep the plain
-    /// timeout.
+    /// 1 KiB per second or faster on average and never silent for the length of the timeout, and for at most `longest`
+    /// (12 hours when more is asked for). A slower body is cut off with 503 `request_body_too_slow`, so a client cannot
+    /// hold a connection by trickling. The timeout still covers the wait for the first bytes, and the work of the handler
+    /// after the last one. Routes added after this call keep the plain timeout.
     ///
     /// Read the body as a stream ([`Upload`](crate::unstable::http::Upload)). A request with an `Idempotency-Key` keeps
     /// its key locked for as long as it may run, `longest` plus the timeout: if the server dies in the middle, sending it
-    /// again answers `409 idempotency_key_in_progress` for that long, instead of about a minute on other routes. Keys are
-    /// remembered for a day, so keep `longest` well under that unless the route is safe to repeat.
+    /// again answers `409 idempotency_key_in_progress` for that long, instead of about a minute on other routes.
     #[must_use]
     pub fn slow_body(mut self, longest: std::time::Duration) -> Self {
+        // Khoá của `Idempotency-Key` dài theo `longest`, mà key chỉ được nhớ 24 giờ: khoá dài hơn thế thì mất tác dụng.
+        let longest = longest.min(super::timeout::LONGEST);
         self.record(RouteMarks { slow_body: Some(longest), ..RouteMarks::default() });
         self
     }

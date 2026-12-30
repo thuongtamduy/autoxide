@@ -216,10 +216,10 @@ async fn key_giu_khoa_suot_luc_than_toi() {
             .build()
             .await
             .unwrap();
-        // `count` mảnh 1 KiB, mỗi mảnh sau 250 ms; `declared`: có khai độ dài.
+        // `count` mảnh 1 KiB, mỗi mảnh sau 450 ms; `declared`: có khai độ dài.
         let post = async |path: &str, key: &str, count: usize, declared: bool| {
             let pieces = futures_util::stream::iter(0..count).then(|_| async {
-                tokio::time::sleep(Duration::from_millis(250)).await;
+                tokio::time::sleep(Duration::from_millis(450)).await;
                 Ok::<_, std::io::Error>(Bytes::from(vec![7; 1024]))
             });
             let mut request = Request::builder()
@@ -235,7 +235,7 @@ async fn key_giu_khoa_suot_luc_than_toi() {
         };
         let ran = || runs.load(Ordering::SeqCst);
 
-        // Lần đầu chạy 3 giây với hạn chung 1 giây. Gửi lại khi hạn chung đã qua mà thân còn đang tới.
+        // Lần đầu chạy hơn 5 giây với hạn chung 1 giây. Gửi lại khi hạn chung đã qua mà thân còn đang tới.
         let again = async {
             tokio::time::sleep(Duration::from_millis(1700)).await;
             problem(post("keyed", "a", 12, true).await, 409, "idempotency_key_in_progress").await
@@ -250,7 +250,8 @@ async fn key_giu_khoa_suot_luc_than_toi() {
         problem(post("keyed", "a", 12, true).await, 409, "idempotency_key_used_streamed").await;
         assert_eq!(ran(), 1);
 
-        // Thân nhỏ, tới trong 1,5 giây: được đọc trước mà không bị cắt, rồi phát lại được.
+        let small = asked().len();
+        // Thân nhỏ, tới trong gần 2 giây: được đọc trước mà không bị cắt, rồi phát lại được.
         for _ in 0..2 {
             assert_eq!(post("keyed", "b", 4, true).await.status(), 200);
         }
@@ -261,6 +262,8 @@ async fn key_giu_khoa_suot_luc_than_toi() {
         let before = asked().len();
         post("usual", "d", 12, true).await;
         assert!(asked()[before] < Duration::from_secs(60), "{:?}", asked());
+        // Thân đã đọc trước mà handler còn có thể có thêm một hạn nữa: khoá dài hơn của route thường.
+        assert!(asked()[small] > asked()[before], "{:?}", asked());
     })
     .await
     .unwrap();

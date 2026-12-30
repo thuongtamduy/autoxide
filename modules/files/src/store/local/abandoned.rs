@@ -89,18 +89,16 @@ fn sweep(root: &Path, grace: Duration) -> Result<Abandoned, IoError> {
             let path = entry.path();
             // `file_type` không đi theo symlink: không bao giờ ra ngoài thư mục lưu.
             let outcome = match entry.file_type() {
-                Ok(kind) if kind.is_dir() => match uploads {
-                    true => remove_empty(&path, &old).map(|gone| {
-                        removed.directories += u64::from(gone);
-                        if !gone {
-                            pending.push(path.clone());
-                        }
-                    }),
-                    false => {
+                Ok(kind) if kind.is_dir() => {
+                    let gone = if uploads { remove_empty(&path, &old) } else { Ok(false) };
+                    // Không xoá được thì vẫn xem bên trong.
+                    if matches!(gone, Ok(true)) {
+                        removed.directories += 1;
+                    } else {
                         pending.push(path.clone());
-                        Ok(())
                     }
-                },
+                    gone.map(drop)
+                }
                 Ok(kind) if kind.is_file() && is_staging(&path) => {
                     remove_unused(&path, &old).map(|gone| removed.files += u64::from(gone))
                 }
@@ -119,8 +117,9 @@ fn sweep(root: &Path, grace: Duration) -> Result<Abandoned, IoError> {
 /// tên ở chỗ khác là của người vận hành.
 fn holds_uploads(root: &Path, directory: &Path) -> bool {
     let Ok(inside) = directory.strip_prefix(root) else { return false };
-    let parts: Vec<&str> = inside.iter().filter_map(OsStr::to_str).collect();
-    match parts[..] {
+    // Tên không phải UTF-8 không do ta đặt.
+    let parts: Option<Vec<&str>> = inside.iter().map(OsStr::to_str).collect();
+    match parts.unwrap_or_default()[..] {
         [parts] => parts == PARTS,
         ["tenants", tenant, parts] => parts == PARTS && uuid::Uuid::try_parse(tenant).is_ok(),
         _ => false,
@@ -299,7 +298,15 @@ mod tests {
         age(&root.join("files-parts/used"), 2 * DAY);
         let other = format!("tenants/{}/files-parts/old", uuid::Uuid::now_v7());
         let gone = [make("files-parts/old", true), make(&other, true)];
+        #[cfg(unix)]
+        let foreign: &OsStr = std::os::unix::ffi::OsStrExt::from_bytes(&b"copy\xB0"[..]);
+        #[cfg(not(unix))]
+        let foreign = OsStr::new("copy");
+        let foreign = root.join(foreign).join("files-parts/old");
+        fs::create_dir_all(&foreign).unwrap();
+        age(&foreign, 2 * DAY);
         let kept = [
+            foreign,
             make("files-parts/new", false),
             make("files-variants/old", true),
             make("backup/files-parts/old", true),

@@ -3020,7 +3020,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   động của điện thoại còn ảnh tĩnh thường; chứng cứ (`hold_evidence`) và `Attachments::open` của bản ghi được giao file là
   bản gốc (chỉ mượn thì là bản sạch), module đưa nó cho người lạ thì tự chịu; đính kèm email (`mail`) cũng là bản gốc.
 - **Phần tải lên về máy chủ không theo hạn chung của request** (30/12/2026, do AI chọn): kernel có `Routes::slow_body`, thân
-  đang tới từ 1 KiB/giây trở lên và không im quá hạn chung thì chưa cắt, trần là hạn của địa chỉ gửi (`AUTOXIDE_FILES_UPLOAD_LINK_SECONDS`).
+  đang tới từ 1 KiB/giây trở lên và không im quá hạn chung thì chưa cắt, trần là hạn của địa chỉ gửi (`AUTOXIDE_FILES_UPLOAD_LINK_SECONDS`), không quá
+  12 giờ (key chỉ được nhớ 24 giờ).
   Khoá của `Idempotency-Key` trên route đó dài bằng trần cộng một hạn chung, để gửi lại lúc lần đầu còn chạy không chạy
   hai lần; đổi lại, máy chủ chết giữa chừng thì key đó bị giữ lâu bằng ấy (route thường: hạn chung cộng phần dư như cũ).
   Vì: hạn theo tốc độ để mạng chậm gửi xong mà người gửi nhỏ giọt không giữ được kết nối; không thêm cấu hình.
