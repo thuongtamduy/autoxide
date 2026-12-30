@@ -15,7 +15,7 @@ use crate::config::FilesConfig;
 use crate::store::ObjectStorage;
 
 /// Các nơi lưu cần thử: một thư mục tạm, và S3 nếu có.
-fn backends() -> Vec<(&'static str, ObjectStorage)> {
+pub(crate) fn backends() -> Vec<(&'static str, ObjectStorage)> {
     let dir = std::env::temp_dir().join(format!("autoxide-files-{}", uuid_like()));
     let mut settings = vec![vec![("AUTOXIDE_FILES_DIR", dir.display().to_string())]];
     if let Some(s3) = autoxide_testkit::s3_settings() {

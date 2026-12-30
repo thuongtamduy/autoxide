@@ -212,6 +212,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="rate_limited"></a>`rate_limited` | [429](#status-429) | Too many requests with this API key. Wait {seconds} seconds, then retry; send requests more slowly to avoid this.<br>Too many requests from your address. Wait {seconds} seconds, then retry; send requests more slowly to avoid this. |
 | <a id="read_only_access"></a>`read_only_access` | [403](#status-403) | You entered this workspace with read-only access; changes are refused. Ask for access that allows changes if you need to make one. |
 | <a id="reference_reused"></a>`reference_reused` | [409](#status-409) | The reference `{reference}` was already used for another amount of `{limit}`. |
+| <a id="request_body_too_slow"></a>`request_body_too_slow` | [503](#status-503) | The request body arrived too slowly and was cut off. Send it again, in smaller parts if you can. |
 | <a id="request_not_started"></a>`request_not_started` | [503](#status-503) | Not run: the request ran out of time before this call started; nothing was done. Send it again with the same key. |
 | <a id="request_timeout"></a>`request_timeout` | [408](#status-408), [503](#status-503) | The server did not finish handling the request within {seconds} seconds. Retry later. |
 | <a id="shutting_down"></a>`shutting_down` | [503](#status-503) | The server is shutting down. Connect again; another server will answer.<br>The service is shutting down: send requests to another instance. |
@@ -435,6 +436,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="files.file_unowned"></a>`files.file_unowned` | [409](#status-409) | File `{id}` cannot be restored: its uploader's account was deleted and no record holds it any more. It stays in the trash until it is deleted for good. |
 | <a id="files.file_withheld"></a>`files.file_withheld` | [409](#status-409) | File `{id}` cannot be made public or shared by link now: a record it is attached to is hidden (for example after a complaint). It can be again once that record is shown. |
 | <a id="files.infected"></a>`files.infected` | [409](#status-409) | File `{id}` contains a virus and is quarantined: it cannot be downloaded. |
+| <a id="files.location_not_removable"></a>`files.location_not_removable` | [409](#status-409) | Image `{id}` ({type}) cannot be given to people who are not signed in: where it was taken may be recorded in it, and that cannot be removed from this file ({reason}). Save it as JPEG, PNG, WebP or AVIF and upload that. |
 | <a id="files.not_running"></a>`files.not_running` | [503](#status-503) | This needs the `files` module, which is not running on this server. |
 | <a id="files.part_mismatch"></a>`files.part_mismatch` | [422](#status-422) | Part {number} does not match: {detail}. Send it again to the same address. |
 | <a id="files.part_too_large"></a>`files.part_too_large` | [413](#status-413) | The part is larger than {max} bytes, the largest part this server accepts. |

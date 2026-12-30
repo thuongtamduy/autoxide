@@ -233,7 +233,8 @@ pub(crate) struct AttachmentRow {
     /// Module chủ cần file này (`keep.rs`): còn liên kết thì không ai xoá được file. `None` là "không".
     pub kept: Option<bool>,
     /// Gắn được chỉ vì file đang công khai, người gắn không có quyền xem file (xem [`Self::is_borrowed`]). `None` là
-    /// "không".
+    /// "không". `false`: từng mượn, rồi được giao khi file không còn chủ — giữ file như mọi bản ghi được giao, nhưng chưa ai
+    /// từng cho nó xem bản gốc ([`Self::sees_original`]).
     pub borrowed: Option<bool>,
     /// Khoá module đặt cho file nó tự lưu vào bản ghi này (`stored.rs`): gọi lại cùng khoá thì trả file này. `None`: file gắn
     /// vào bằng `attach`.
@@ -246,6 +247,19 @@ impl AttachmentRow {
     /// File không còn chủ lẫn bản ghi nào được giao thì các bản ghi đang mượn thành được giao (`attachments::settle_unowned`).
     pub(crate) fn is_borrowed(&self) -> bool {
         self.borrowed == Some(true)
+    }
+
+    /// Bản ghi đọc được bản gốc: người gắn đã xem được file. Còn lại thì chỉ đọc được thứ ai cũng tải được, là ảnh đã bỏ
+    /// metadata (`cleaned.rs`), kể cả sau khi tài khoản chủ ảnh đã bị xoá.
+    pub(crate) fn sees_original(&self) -> bool {
+        self.borrowed.is_none()
+    }
+
+    /// Liên kết không phải mượn, viết bằng SQL (ngược của [`Self::is_borrowed`]).
+    pub(crate) fn given() -> autoxide_kernel::db::Cond<AttachmentRow> {
+        autoxide_kernel::db::Cond::any()
+            .with(AttachmentRow::BORROWED.is_null())
+            .with(AttachmentRow::BORROWED.eq(Some(false)))
     }
 
     /// Bản ghi đọc được nội dung `file` qua liên kết này, và liên kết giữ được `file` khi tài khoản người tải lên bị xoá: được

@@ -46,6 +46,7 @@ pub(crate) mod runtime_close;
 pub(crate) mod schema_resource;
 pub(crate) mod serve;
 mod session_idle_rename;
+mod slow_upload;
 pub(crate) mod startup;
 pub(crate) mod support_context;
 pub(crate) mod tenant_read_only;

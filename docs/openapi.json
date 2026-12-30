@@ -5896,7 +5896,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
@@ -13401,7 +13401,7 @@
             ]
           },
           "sha256": {
-            "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+            "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -20938,7 +20938,7 @@
                   ]
                 },
                 "sha256": {
-                  "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                  "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -30956,7 +30956,7 @@
         "description": "Changes to a file.",
         "properties": {
           "name": {
-            "description": "New file name, 1 to 255 characters, without `/`, `\\\\`, control or invisible formatting characters (the same\nrule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the\nfile is downloaded. The content and its type do not change.",
+            "description": "New file name, 1 to 255 characters, not `.` or `..`, without `/`, `\\\\`, control or invisible formatting characters (the same\nrule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the\nfile is downloaded. The content and its type do not change.",
             "example": "report-final.pdf",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -52055,7 +52055,7 @@
     },
     "/api/v1/files/public/{token}": {
       "get": {
-        "description": "No sign-in: the file was made public with `PUT /api/v1/files/{id}/public`, which gives this address (send it exactly\nas given). The answer depends on the address alone, so browsers and CDNs may cache it (`Cache-Control: public`,\n`ETag` / `If-None-Match` → `304`, `HEAD`). The whole file is always sent (`Range` is ignored; a CDN serves parts\nfrom its copy). Raster images (PNG, JPEG, GIF, WebP, AVIF) and thumbnails are sent `inline`; any other type, SVG\nand HTML included, as `attachment` (an `<img src>` still shows an SVG). Always with `X-Content-Type-Options:\nnosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, hidden with its record, in the trash, deleted, of another\ntenant or not cleared by the virus scan answers `404` alike, with `Cache-Control: no-store` (a file made public\nshows at once); a CDN may keep serving its copy of a file that stopped being public for up to\n`AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` (plus 5 minutes while it revalidates).",
+        "description": "No sign-in: the file was made public with `PUT /api/v1/files/{id}/public`, which gives this address (send it exactly\nas given). The answer depends on the address alone, so browsers and CDNs may cache it (`Cache-Control: public`,\n`ETag` / `If-None-Match` → `304`, `HEAD`). The whole file is always sent (`Range` is ignored; a CDN serves parts\nfrom its copy). Raster images (PNG, JPEG, GIF, WebP, AVIF) and thumbnails are sent `inline`; any other type, SVG\nand HTML included, as `attachment` (an `<img src>` still shows an SVG). An image comes without its metadata (EXIF,\nXMP, IPTC, comments: they may tell where it was taken), same pixels, rotation and colours; its size and `ETag` are\nthose of this copy, not of the original. Always with `X-Content-Type-Options:\nnosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, hidden with its record, in the trash, deleted, of another\ntenant or not cleared by the virus scan answers `404` alike, with `Cache-Control: no-store` (a file made public\nshows at once); a CDN may keep serving its copy of a file that stopped being public for up to\n`AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` (plus 5 minutes while it revalidates).",
         "operationId": "files_download_public_file",
         "parameters": [
           {
@@ -52382,7 +52382,7 @@
     },
     "/api/v1/files/shared/{token}": {
       "get": {
-        "description": "No sign-in: the link is the permission. Answers like `GET /api/v1/files/{id}/content` (`Range` too, unless the\nlink limits its downloads). Each answer that sends content counts as one download and is recorded in the audit\nlog.",
+        "description": "No sign-in: the link is the permission. Answers like `GET /api/v1/files/{id}/content` (`Range` too, unless the\nlink limits its downloads), except that an image comes without its metadata (location, camera), with the size and\n`ETag` of that copy. Each answer that sends content counts as one download and is recorded in the audit\nlog.",
         "operationId": "files_download_shared_file",
         "parameters": [
           {
@@ -52466,7 +52466,7 @@
                 }
               }
             },
-            "description": "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`."
+            "description": "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is an image whose metadata cannot be removed: `files.location_not_removable`."
           },
           "410": {
             "content": {
@@ -53524,6 +53524,16 @@
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The body arrived slower than 1 KiB per second, or took longer than an address stays valid (code `request_body_too_slow`): send the part again."
+          },
           "default": {
             "$ref": "#/components/responses/Problem"
           }
@@ -54048,7 +54058,7 @@
     },
     "/api/v1/files/{id}/download": {
       "get": {
-        "description": "No sign-in: the `token` in the address is the permission, like a presigned S3 URL. Only addresses given by\n`GET /api/v1/files/{id}/download-url` lead here (when files are kept on disk); send the URL exactly as given. Takes\n`Range` (`206`) like `GET /api/v1/files/{id}/content`.",
+        "description": "No sign-in: the `token` in the address is the permission, like a presigned S3 URL. Only addresses given by\n`GET /api/v1/files/{id}/download-url` lead here (when files are kept on disk); send the URL exactly as given. Takes\n`Range` (`206`) like `GET /api/v1/files/{id}/content`. An image comes without its metadata (location, camera), with\nthe size and `ETag` of that copy.",
         "operationId": "files_download_file_by_link",
         "parameters": [
           {
@@ -54153,7 +54163,7 @@
                 }
               }
             },
-            "description": "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`."
+            "description": "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is an image whose metadata cannot be removed: `files.location_not_removable`."
           },
           "416": {
             "content": {
@@ -54181,7 +54191,7 @@
     },
     "/api/v1/files/{id}/download-url": {
       "get": {
-        "description": "Requires `files.upload` for your own files, `files.manage` for anyone's. The address works for a short time\n(`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`, 5 minutes by default) for whoever holds it: use it for a browser download,\nan `<img>` or a video player. Where files are kept on S3-compatible storage it is a signed URL of the storage (the\ndownload does not go through this API); on disk it leads to `GET /api/v1/files/{id}/download`. Either way it takes\n`Range` and answers with the file's type and name as `attachment`. `variant` gives the address of a thumbnail.",
+        "description": "Requires `files.upload` for your own files, `files.manage` for anyone's. The address works for a short time\n(`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`, 5 minutes by default) for whoever holds it: use it for a browser download,\nan `<img>` or a video player. Where files are kept on S3-compatible storage it is a signed URL of the storage (the\ndownload does not go through this API); on disk it leads to `GET /api/v1/files/{id}/download`. Either way it takes\n`Range` and answers with the file's type and name as `attachment`. Whoever holds the address needs no access to the\nfile, so an image comes without its metadata (EXIF, XMP, IPTC: they may tell where it was taken) and, unless it had\nnone, through this API; for the exact bytes uploaded use `GET /api/v1/files/{id}/content`. `variant` gives the address of a thumbnail.",
         "operationId": "files_get_download_url",
         "parameters": [
           {
@@ -54268,7 +54278,7 @@
                 }
               }
             },
-            "description": "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`."
+            "description": "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is an image whose metadata cannot be removed: `files.location_not_removable`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -54395,7 +54405,7 @@
         ]
       },
       "put": {
-        "description": "Anyone may then download it at its public address (`url`, answered here) without signing in, for embedding on a\nwebsite (profile pictures, menu icons, product images). The address stays the same when the file is made public\nagain, so store it. Requires `files.share` and `files.share_permanent` (as for a permanent share link), and seeing\nthe file (`files.upload` for your own, `files.manage` for anyone's). Only files cleared by the virus scan can be\nmade public, and not one hidden with a record it is attached to (`withheld_at` of the file). Moving the file to the\ntrash or a virus found in it ends it, and so may the module whose record holds it (the record was deleted). Making a public file public again\nchanges nothing. Emits `files.file_published`.",
+        "description": "Anyone may then download it at its public address (`url`, answered here) without signing in, for embedding on a\nwebsite (profile pictures, menu icons, product images). An image is served there without its metadata, which may tell\nwhere it was taken; an image it cannot be removed from is refused. The address stays the same when the file is made public\nagain, so store it. Requires `files.share` and `files.share_permanent` (as for a permanent share link), and seeing\nthe file (`files.upload` for your own, `files.manage` for anyone's). Only files cleared by the virus scan can be\nmade public, and not one hidden with a record it is attached to (`withheld_at` of the file). Moving the file to the\ntrash or a virus found in it ends it, and so may the module whose record holds it (the record was deleted). Making a public file public again\nchanges nothing. Emits `files.file_published`.",
         "operationId": "files_publish_file",
         "parameters": [
           {
@@ -54483,7 +54493,7 @@
                 }
               }
             },
-            "description": "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is hidden with a record it is attached to: `files.file_withheld`."
+            "description": "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is hidden with a record it is attached to: `files.file_withheld`; or it is an image whose metadata cannot be removed: `files.location_not_removable`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -54900,7 +54910,7 @@
         ]
       },
       "post": {
-        "description": "Requires `files.share`, and seeing the file (`files.upload` for your own, `files.manage` for anyone's). The link\nlets anyone download the file without signing in, until `expires_at`, until `max_downloads` is reached, or until\nit is revoked; moving the file to the trash or a virus found in it revokes its links too. A permanent link\n(`permanent: true`, no `expires_at`) also needs `files.share_permanent`; without `max_downloads` its downloads\nare not counted. The answer holds the link (`url`) once: keep it. Only files cleared by the virus scan can be\nshared. Creating and revoking, and every counted download, are recorded in the audit log.",
+        "description": "Requires `files.share`, and seeing the file (`files.upload` for your own, `files.manage` for anyone's). The link\nlets anyone download the file without signing in, until `expires_at`, until `max_downloads` is reached, or until\nit is revoked; moving the file to the trash or a virus found in it revokes its links too. A permanent link\n(`permanent: true`, no `expires_at`) also needs `files.share_permanent`; without `max_downloads` its downloads\nare not counted. The answer holds the link (`url`) once: keep it. Only files cleared by the virus scan can be\nshared. An image is sent without its metadata, which may tell where it was taken; one it cannot be removed from\ncannot be shared. Creating and revoking, and every counted download, are recorded in the audit log.",
         "operationId": "files_create_share_link",
         "parameters": [
           {
@@ -55006,7 +55016,7 @@
                 }
               }
             },
-            "description": "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is hidden with a record it is attached to: `files.file_withheld`."
+            "description": "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is hidden with a record it is attached to: `files.file_withheld`; or it is an image whose metadata cannot be removed: `files.location_not_removable`."
           },
           "422": {
             "content": {

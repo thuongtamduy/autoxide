@@ -3055,6 +3055,34 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   tên file có thể là dữ liệu cá nhân, bên nhận đọc file theo quyền của mình.
 - **Range chỉ một khoảng**; nhiều khoảng thì trả cả file (RFC 9110 cho phép), không `multipart/byteranges`, vì client
   thực tế chỉ xin một khoảng.
+- **Ảnh ra ngoài không mang nơi chụp** (`modules/files/src/cleaned.rs`). MẶC ĐỊNH, và là cách duy nhất: đường nào người
+  chưa đăng nhập mở được (địa chỉ công khai, link chia sẻ, link của `/download-url`) phát bản đã bỏ metadata; bản gốc giữ
+  nguyên, người có quyền tải nhận đúng từng byte (chủ dự án, 30/12/2026). Bản ghi chỉ mượn ảnh công khai cũng đọc bản sạch.
+  Dựng lúc phát, không lưu bản thứ hai, không giải nén điểm ảnh; danh sách phần được GIỮ, không phải phần bị cấm. Ảnh loại
+  không hỗ trợ hay hỏng thì từ chối (`files.location_not_removable`; đã công khai từ trước: 404). Không có công tắc.
+  Vì: ảnh công khai từ trước được bảo vệ ngay, không cần chuyển đổi, không tốn hạn mức, không thêm chỗ phải xoá theo người.
+  Tự viết bộ đọc khối (~1500 dòng) thay vì thêm thư viện: ở đây cần đọc dần theo vị trí ở nơi lưu, không nạp cả file, và chỉ
+  giữ phần biết là cần; crate `image` thì phải mã hoá lại điểm ảnh. Các crate gỡ metadata trên crates.io ngày 30/12/2026
+  (`img-parts`, `little_exif`, `exifkit`, `cybermeta`) còn ở 0.x, chưa xem mã.
+  Giới hạn: trên S3, ảnh còn metadata đi qua máy chủ thay vì thẳng từ bucket; video, PDF, tài liệu văn phòng, bản vẽ (DWG,
+  DXF, DjVu) phát nguyên dù có thể mang vị trí, và sơ đồ draw.io dạng nén cất trong SVG cũng vậy; mô tả bằng chữ (tên nơi chụp) của SVG nhúng trong
+  `<style>` / `<script>` viết bằng ký hiệu XML không được gỡ; GeoTIFF công khai mất toạ độ bản đồ; ảnh HDR (gain map) của JPEG và ảnh
+  động của điện thoại còn ảnh tĩnh thường; chứng cứ (`hold_evidence`) và `Attachments::open` của bản ghi được giao file là
+  bản gốc (chỉ mượn thì là bản sạch), module đưa nó cho người lạ thì tự chịu; đính kèm email (`mail`) cũng là bản gốc.
+- **Phần tải lên về máy chủ không theo hạn chung của request** (30/12/2026, do AI chọn): kernel có `Routes::slow_body`, thân
+  đang tới từ 1 KiB/giây trở lên và không im quá hạn chung thì chưa cắt, trần là hạn của địa chỉ gửi (`AUTOXIDE_FILES_UPLOAD_LINK_SECONDS`), không quá
+  12 giờ (key chỉ được nhớ 24 giờ).
+  Khoá của `Idempotency-Key` trên route đó dài bằng trần cộng một hạn chung, để gửi lại lúc lần đầu còn chạy không chạy
+  hai lần; đổi lại, máy chủ chết giữa chừng thì key đó bị giữ lâu bằng ấy (route thường: hạn chung cộng phần dư như cũ).
+  Vì: hạn theo tốc độ để mạng chậm gửi xong mà người gửi nhỏ giọt không giữ được kết nối; không thêm cấu hình.
+- **Tải xuống chậm: chờ lâu hơn sau một thân lớn** (30/12/2026, do AI chọn). Kết nối đã gửi thân từ 64 KiB được im 2 phút thay vì
+  30 giây trước khi bị coi là bỏ đọc; hệ điều hành giữ tối đa 64 KiB chưa gửi (`TCP_NOTSENT_LOWAT`), nên tải một file từ
+  2 KiB/giây trở lên không bị cắt. Giới hạn: nhiều file cùng lúc trên một kết nối HTTP/2 chậm (vài KiB/giây) vẫn có thể bị cắt. Không chọn: đếm byte đã ghi xuống socket (câu trả lời PING cũng là byte, client chỉ gửi PING sẽ giữ được
+  kết nối); hỏi hệ điều hành client đã nhận tới đâu (cần `unsafe`).
+- **File tạm trên ổ đĩa: khoá file cộng tuổi lần ghi cuối** (30/12/2026, do AI chọn). Bên ghi giữ `flock`; lượt dọn chỉ xoá khi
+  xin được khoá VÀ lần ghi cuối quá 24 giờ theo đồng hồ của chính ổ đó.
+  Giới hạn: ổ mạng không hỗ trợ khoá file thì không dọn gì; lượt ghi của bản cũ (chưa giữ khoá) có thể bị xoá nếu đồng hồ
+  nhảy tới hơn 24 giờ đúng lúc nó đang ghi.
 - **Link tải xuống không qua máy chủ** (`/download-url`): S3 / R2 ký sẵn, ổ đĩa trả link token về máy chủ — một cách cho
   mọi nơi lưu.
   Giới hạn: không thu hồi được nên hạn ngắn `AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS` (300); link S3 không mang được

@@ -158,6 +158,7 @@ mod setting_system;
 mod share_guard;
 mod shares_latest;
 mod shares_temporary;
+mod slow_body;
 mod stack;
 mod statement_reuse;
 mod stream_probe;

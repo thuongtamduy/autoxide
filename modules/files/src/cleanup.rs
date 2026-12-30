@@ -8,6 +8,9 @@
 //! `tenants/<khách>/files/<id>`. Mỗi khoá được đối chiếu với dòng của **chính khách đó**
 //! (mở qua `TenantDirectory::open_other_tenant`, lý do `files.clean_orphans`). Khoá của khách không còn trong sổ thì để
 //! nguyên. Chạy một lần mỗi ngày cho cả nơi lưu.
+//!
+//! Cùng lượt, trên ổ đĩa: file tạm mà một tiến trình chết đột ngột để lại, và thư mục rỗng của lượt tải lên đã xong
+//! (`store/local/abandoned.rs`).
 
 use autoxide_kernel::time::{Duration, Timestamp};
 use std::collections::HashSet;
@@ -24,6 +27,7 @@ use autoxide_kernel::unstable::tenancy::TenantStatus;
 
 use crate::entity::{FileRow, UPLOAD_COMPLETING, UPLOAD_PENDING, UploadRow};
 use crate::service::FileService;
+use crate::store::{Abandoned, ObjectStorage};
 
 pub(crate) const CLEAN_ORPHANS: &str = "files.clean_orphans";
 /// Nội dung mới hơn chừng này không bị đụng tới: có thể đang được tải lên, chưa kịp lưu dòng.
@@ -74,12 +78,23 @@ impl Candidate {
 pub(crate) struct CleanOrphans {
     pub service: Arc<FileService>,
     pub tenants: TenantDirectory,
+    /// Nơi lưu đang chạy, để dọn thứ không có khoá nên hợp đồng `Storage` không thấy.
+    pub storage: Arc<ObjectStorage>,
 }
 
 #[autoxide_kernel::async_trait]
 impl JobHandler for CleanOrphans {
     async fn run(&self, _job: &JobContext) -> Result<(), Error> {
-        self.service.clean_orphans(&self.tenants, Timestamp::now()).await.map(|_| ())
+        // Hai việc độc lập: một việc lỗi thì việc kia vẫn chạy, rồi mới báo lỗi.
+        let grace = std::time::Duration::from_secs(GRACE_HOURS as u64 * 3600);
+        let abandoned = self.storage.remove_abandoned(grace).await.map(|removed| {
+            if removed != Default::default() {
+                let Abandoned { files, directories, failed } = removed;
+                tracing::info!(files, directories, failed, "abandoned temporary files removed");
+            }
+        });
+        self.service.clean_orphans(&self.tenants, Timestamp::now()).await?;
+        abandoned
     }
 }
 
