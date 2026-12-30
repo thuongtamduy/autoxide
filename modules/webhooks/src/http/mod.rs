@@ -130,8 +130,8 @@ pub(crate) struct LastDelivery {
     created_at: Timestamp,
 }
 
-impl From<crate::entity::DeliveryRow> for LastDelivery {
-    fn from(row: crate::entity::DeliveryRow) -> Self {
+impl From<crate::entity::LatestDeliveryRow> for LastDelivery {
+    fn from(row: crate::entity::LatestDeliveryRow) -> Self {
         LastDelivery {
             id: row.id,
             event_name: row.event_name,
