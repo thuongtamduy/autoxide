@@ -117,9 +117,51 @@ pub(crate) async fn jxl(reader: &mut Reader) -> Step<Plan> {
     cut(reader, &kept, &[b"jxlc", b"jxlp"]).await
 }
 
-/// JPEG 2000 một ảnh.
+/// JPEG 2000: như trên, và chú thích trong phần đầu của dòng mã thành byte 0.
 pub(crate) async fn jp2(reader: &mut Reader) -> Step<Plan> {
-    cut(reader, &[b"jP  ", b"ftyp", b"rreq", b"jp2h", b"jp2c"], &[b"jp2c"]).await
+    let mut plan = Plan::default();
+    let mut pictured = false;
+    for found in top(reader).await? {
+        match &found.kind {
+            b"jP  " | b"ftyp" | b"rreq" | b"jp2h" => plan.keep(found.start..found.data.end)?,
+            b"jp2c" => {
+                plan.keep(found.start..found.data.start)?;
+                codestream(reader, found.data, &mut plan).await?;
+                pictured = true;
+            }
+            _ => {}
+        }
+    }
+    if pictured { Ok(plan) } else { refuse("it holds no picture") }
+}
+
+/// Dòng mã JPEG 2000: các đoạn đầu tới khối ảnh thứ nhất (`FF 90`), rồi phần còn lại nguyên vẹn.
+async fn codestream(reader: &mut Reader, range: Range<u64>, plan: &mut Plan) -> Step<()> {
+    reader.seek(range.start).await?;
+    if reader.exact(2).await?[..] != [0xFF, 0x4F] {
+        return refuse("its structure is damaged");
+    }
+    let mut from = range.start;
+    let mut at = range.start + 2;
+    loop {
+        reader.seek(at).await?;
+        let head = reader.exact(4).await?;
+        if head[..2] == [0xFF, 0x90] {
+            break;
+        }
+        let end = at + 2 + u64::from(u16::from_be_bytes([head[2], head[3]]));
+        if head[0] != 0xFF || end < at + 4 || end > range.end {
+            return refuse("its structure is damaged");
+        }
+        // Chú thích: giữ dấu, độ dài và kiểu.
+        if head[1] == 0x64 && end >= at + 6 {
+            plan.keep(from..at + 6)?;
+            plan.zeros(end - at - 6)?;
+            from = end;
+        }
+        at = end;
+    }
+    plan.keep(from..range.end)
 }
 
 /// Giữ hộp loại `kept`, cắt hộp khác; phải có một hộp loại `picture`.

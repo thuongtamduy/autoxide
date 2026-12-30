@@ -71,7 +71,8 @@ impl Plan {
         self.push(Piece::Bytes(bytes))
     }
 
-    fn zeros(&mut self, length: u64) -> Step<()> {
+    /// Thêm `length` byte 0.
+    pub(crate) fn zeros(&mut self, length: u64) -> Step<()> {
         if length == 0 {
             return Ok(());
         }
@@ -231,7 +232,7 @@ pub(crate) struct InPlace {
 }
 
 /// Số khoảng tối đa mỗi loại.
-const RANGES_MAX: usize = 1_000_000;
+const RANGES_MAX: usize = 250_000;
 /// Hai khoảng giữ cách nhau ít hơn chừng này byte là liền nhau: byte đệm căn lề giữa hai khối ảnh.
 const PADDING: u64 = 4;
 

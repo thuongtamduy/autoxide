@@ -7,6 +7,7 @@
 //!   ảnh một lần; danh sách mảnh được nhớ lại ([`Plans`]).
 //! - Đầu vào là file của người lạ: chỉ giữ phần biết là cần (danh sách cho phép, không phải danh sách cấm); file hỏng, vượt
 //!   giới hạn, hay ảnh loại không hỗ trợ thì từ chối (`files.location_not_removable`), không bao giờ phát bản gốc thay.
+//! - Mọi vòng lặp trên nội dung trừ vào một ngân sách công việc và nhường thread đều đặn ([`Reader::spend`]).
 //! - Video, PDF, tài liệu văn phòng, bản vẽ (DWG, DXF, DjVu) đi nguyên: chúng cũng có thể mang vị trí, nhưng không thuộc việc
 //!   này.
 
@@ -28,6 +29,7 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use sha2::{Digest as _, Sha256};
 use tokio::sync::OnceCell;
 use uuid::Uuid;
 
@@ -37,12 +39,14 @@ use self::reader::{Step, Stop, refuse};
 use crate::entity::FileRow;
 use crate::service::FileService;
 
-/// Số byte tối đa đọc để dựng bản sạch của một ảnh (không tính phần nhảy qua): phải xong trong một request.
+/// Công việc tối đa để dựng bản sạch của một ảnh, tính bằng byte đọc (không tính phần nhảy qua): phải xong trong một request.
 const READ_MAX: u64 = 512 * 1024 * 1024;
+/// Số byte đầu được xem để nhận ra một SVG không khai là SVG.
+const SVG_HEAD: u64 = 64 * 1024;
 /// Phiên bản của cách làm sạch, nằm trong `ETag`: đổi byte phát ra thì tăng số này, để cache lấy bản mới.
 const VERSION: u32 = 1;
 /// Số ảnh được nhớ, và tổng bộ nhớ các bản mô tả của chúng.
-const REMEMBERED: usize = 1024;
+const REMEMBERED: usize = 16 * 1024;
 const REMEMBERED_WEIGHT: usize = 64 * 1024 * 1024;
 
 /// Cách xử lý một loại nội dung.
@@ -51,7 +55,7 @@ enum Treatment {
     AsIs,
     Image,
     Svg,
-    /// Loại không cho biết nội dung (`application/octet-stream`, loại riêng): xem có phải ảnh không.
+    /// Loại không cho biết nội dung (`application/octet-stream`, loại riêng, XML): xem có phải ảnh không.
     Look,
 }
 
@@ -61,6 +65,7 @@ fn treatment(content_type: &str) -> Treatment {
         // Bản vẽ và tài liệu quét đứng dưới `image/`: là tài liệu như PDF, không trình duyệt nào hiện như ảnh.
         "image/vnd.dwg" | "image/vnd.dxf" | "image/vnd.djvu" => Treatment::AsIs,
         kind if kind.starts_with("image/") => Treatment::Image,
+        "text/xml" | "application/xml" => Treatment::Look,
         kind if crate::sniff::is_text(kind)
             || kind.starts_with("audio/")
             || kind.starts_with("video/") =>
@@ -79,9 +84,10 @@ pub(crate) fn may_hold_location(content_type: &str) -> bool {
     treatment(content_type) != Treatment::AsIs
 }
 
-/// `ETag` của bản sạch của `file`.
+/// `ETag` của bản sạch của `file`. Băm lại: người lạ không được biết SHA-256 của bản gốc.
 pub(crate) fn etag(file: &FileRow) -> String {
-    format!("\"{}-c{VERSION}\"", file.sha256)
+    let version = Sha256::digest(format!("cleaned {VERSION} {}", file.sha256));
+    format!("\"{}\"", crate::uploads::hex(&version))
 }
 
 /// Định dạng ảnh nhận ra từ các byte đầu.
@@ -99,6 +105,13 @@ enum Format {
     Jp2,
     Bitmap,
     Icon,
+    /// Nhận ra là ảnh thô hay file của phần mềm vẽ, không làm sạch được.
+    Raw,
+}
+
+/// `content` mở đầu như một ảnh điểm.
+fn is_image(content: &[u8]) -> bool {
+    format(content, true).is_some()
 }
 
 fn format(head: &[u8], image: bool) -> Option<Format> {
@@ -114,8 +127,22 @@ fn format(head: &[u8], image: bool) -> Option<Format> {
         _ if at(0, b"GIF8") => Format::Gif,
         _ if at(8, b"WEBP") => Format::Webp,
         _ if at(0, b"II*\0") || at(0, b"MM\0*") || at(0, b"II+\0") || at(0, b"MM\0+") => {
-            // Canon CR2: ảnh thô của máy ảnh.
-            if at(8, b"CR") { return None } else { Format::Tiff }
+            if at(8, b"CR") { Format::Raw } else { Format::Tiff }
+        }
+        // Ảnh thô của máy ảnh (Fujifilm, Olympus, Panasonic, Canon, Sigma, Minolta) và file GIMP: trình duyệt không biết loại
+        // nên hay được khai là `application/octet-stream`.
+        _ if at(0, b"FUJIFILMCCD-RAW")
+            || at(0, b"IIRO")
+            || at(0, b"IIRS")
+            || at(0, b"MMOR")
+            || at(0, b"IIU\0")
+            || at(4, b"ftypcrx ")
+            || at(6, b"HEAPCCDR")
+            || at(0, b"FOVb")
+            || at(0, b"\0MRM")
+            || at(0, b"gimp xcf") =>
+        {
+            Format::Raw
         }
         _ if at(0, b"\0\0\0\x0CJXL ") => Format::Jxl,
         _ if at(0, b"\0\0\0\x0CjP  ") => Format::Jp2,
@@ -146,7 +173,10 @@ async fn plan_of(reader: &mut Reader, content_type: &str, nested: usize) -> Step
         Treatment::Image | Treatment::Look => {}
     }
     reader.seek(0).await?;
-    let head = reader.exact(reader.size().min(64)).await?;
+    let head = reader.exact(reader.size().min(SVG_HEAD)).await?;
+    if treatment == Treatment::Look && svg::is_svg(&head) {
+        return svg::plan(reader, nested).await.map(Some);
+    }
     let plan = match format(&head, treatment == Treatment::Image) {
         Some(Format::Jpeg) => jpeg::plan(reader).await?,
         Some(Format::Png) => png::plan(reader).await?,
@@ -163,6 +193,7 @@ async fn plan_of(reader: &mut Reader, content_type: &str, nested: usize) -> Step
             whole.keep(0..reader.size())?;
             whole
         }
+        Some(Format::Raw) => return refuse("camera raw and editor files are not supported"),
         None if treatment == Treatment::Look => return Ok(None),
         None => return refuse("this image type is not supported"),
     };

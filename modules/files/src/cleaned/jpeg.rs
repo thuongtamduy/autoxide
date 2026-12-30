@@ -16,6 +16,10 @@ pub(crate) struct Scan {
     /// Phần bỏ mà KHÔNG gồm dấu và độ dài của đoạn: cho bản sạch giữ nguyên vị trí.
     pub(crate) payloads: Vec<Range<u64>>,
     orientation: Option<u8>,
+    /// Đã gặp khối EXIF: bộ đọc nào cũng chỉ dùng khối đầu.
+    described: bool,
+    /// Có dữ liệu quét.
+    pictured: bool,
 }
 
 /// Số khoảng tối đa của một ảnh.
@@ -75,13 +79,18 @@ pub(crate) async fn plan(reader: &mut Reader) -> Step<Plan> {
 
 /// Đọc ảnh JPEG nằm ở `range` của nội dung.
 pub(crate) async fn scan(reader: &mut Reader, range: Range<u64>) -> Step<Scan> {
+    let found = tables(reader, range).await?;
+    if found.pictured { Ok(found) } else { refuse("it holds no picture") }
+}
+
+/// Như [`scan`], cho cả dãy chỉ có bảng mà không có ảnh (bảng dùng chung của các khối ảnh trong TIFF).
+pub(crate) async fn tables(reader: &mut Reader, range: Range<u64>) -> Step<Scan> {
     let mut found = Scan::default();
     reader.seek(range.start).await?;
     if reader.exact(2).await?[..] != [0xFF, 0xD8] {
         return refuse("it is not a JPEG image");
     }
     found.keep(range.start..range.start + 2)?;
-    let mut pictured = false;
     // Đoạn vừa đọc là đầu dữ liệu quét: byte theo sau tới dấu kế là dữ liệu ảnh.
     let mut scanning = false;
     let mut end = range.end;
@@ -118,11 +127,12 @@ pub(crate) async fn scan(reader: &mut Reader, range: Range<u64>) -> Step<Scan> {
         let kept = match marker {
             0xE0..=0xEF | 0xFE => {
                 let payload = reader.exact(length - 2).await?;
-                if marker == 0xE1 && payload.starts_with(b"Exif\0") && found.orientation.is_none() {
+                if marker == 0xE1 && payload.starts_with(b"Exif\0") && !found.described {
+                    found.described = true;
                     found.orientation = exif::orientation(&payload);
                 }
                 match marker {
-                    0xE0 => payload.starts_with(b"JFIF\0"),
+                    0xE0 => jfif(&payload),
                     0xE2 => payload.starts_with(b"ICC_PROFILE\0"),
                     // Dấu Adobe (cách trộn màu) dài đúng 12 byte.
                     0xEE => payload.starts_with(b"Adobe") && payload.len() == 12,
@@ -138,14 +148,18 @@ pub(crate) async fn scan(reader: &mut Reader, range: Range<u64>) -> Step<Scan> {
         }
         reader.seek(next).await?;
         if marker == 0xDA {
-            (pictured, scanning) = (true, true);
+            (found.pictured, scanning) = (true, true);
         }
-    }
-    if !pictured {
-        return refuse("it holds no picture");
     }
     push(&mut found.payloads, end..range.end)?;
     Ok(found)
+}
+
+/// Đoạn JFIF đúng cỡ nó khai: 14 byte và ảnh thu nhỏ, không byte thừa.
+fn jfif(payload: &[u8]) -> bool {
+    let (Some(width), Some(height)) = (payload.get(12), payload.get(13)) else { return false };
+    let thumbnail = 3 * usize::from(*width) * usize::from(*height);
+    payload.starts_with(b"JFIF\0") && payload.len() == 14 + thumbnail
 }
 
 /// Dấu kế tiếp và vị trí của nó, trước `end`; `None`: hết. Ngay sau đầu dữ liệu quét (`scanning`) thì byte trước dấu là

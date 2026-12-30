@@ -40,7 +40,7 @@ curl -sS "$API/api/v1/files/uploads" -H "Authorization: Bearer $TOKEN" -H "Idemp
 
 - Use exactly `target.method` and `target.headers`, before `target.expires_at` (`AUTOXIDE_FILES_UPLOAD_LINK_SECONDS`). **No** `Authorization`: the URL carries its own permission.
 - A `url` starting with `/` is this API (no `AUTOXIDE_HTTP_PUBLIC_URL` set): prefix your API address.
-- A slow network is fine: on disk too a request may take until its address expires, as long as bytes keep arriving at 1 KiB per second or faster (else `503 request_body_too_slow`: send it again).
+- A slow network is fine: on disk a request may take as long as an address stays valid (`AUTOXIDE_FILES_UPLOAD_LINK_SECONDS`) while bytes keep arriving, at 1 KiB per second or faster (else `503 request_body_too_slow`: send it again).
 - Resending replaces what was sent: retries are safe. Disk stops at the declared size (`422 files.part_mismatch` for a wrong size); a wrong or expired address → `403 files.upload_link_invalid` / `files.upload_link_expired`, like S3.
 
 <!-- example: send-bytes -->
@@ -126,9 +126,9 @@ curl -sS "$API$DOWNLOAD"
 A photo often records its location, date and camera. Whatever someone can open without signing in — a public address, a share link, an address from `download-url` — sends an image **without its metadata** (EXIF, XMP, IPTC, comments, data appended to the picture). Always on, no setting; also for images made public before. Pixels are not re-encoded; rotation and colour profile stay. `Content-Length`, `ETag` and `Range` are those of the copy sent, so its SHA-256 is not the file's `sha256`.
 
 - The original stays as uploaded: `GET /api/v1/files/{id}/content` gives whoever may download the file the exact bytes.
-- Handled: JPEG, PNG, WebP, GIF, TIFF, HEIC, AVIF, JPEG XL, JPEG 2000, ICO, BMP, SVG (pictures embedded in it too).
+- Handled: JPEG, PNG, WebP, GIF, TIFF, HEIC, AVIF, JPEG XL, JPEG 2000, ICO, BMP, SVG up to 20 MiB (pictures embedded in it too).
 - Any other image type (camera raw, Photoshop…) and a damaged image: `409 files.location_not_removable` when you make it public, share it or ask for an address; one already public answers `404`. Save it as JPEG, PNG, WebP or AVIF.
-- **Not** handled: videos, PDF and office documents, web pages (HTML), drawings (DWG, DXF, DjVu). They are sent as uploaded and may hold a location: check before you publish one.
+- **Not** handled: videos, PDF and office documents, web pages (HTML), drawings (DWG, DXF, DjVu). They are sent as uploaded and may hold a location: check before you publish one. An e-mail attachment is the file as uploaded too: whoever sends it may download it, and the recipient gets the same bytes.
 
 ## Delete
 

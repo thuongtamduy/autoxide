@@ -321,7 +321,7 @@ impl FileService {
                 .find::<AttachmentRow>()
                 .filter(AttachmentRow::FILE_ID.eq(id))
                 // Bản ghi chỉ mượn không giữ file.
-                .filter(AttachmentRow::BORROWED.is_null())
+                .filter(AttachmentRow::given())
                 .exists()
                 .await?;
             if !held {

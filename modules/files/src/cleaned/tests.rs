@@ -459,6 +459,177 @@ async fn khong_lam_sach_duoc_thi_tu_choi() {
     }
 }
 
+fn base64(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+/// Mọi chuỗi base64 dài trong `text`, đã giải mã.
+fn inner(text: &[u8]) -> Vec<u8> {
+    use base64::Engine as _;
+    let runs = text.split(|byte| !(byte.is_ascii_alphanumeric() || b"+/=".contains(byte)));
+    let engine = base64::engine::general_purpose::STANDARD;
+    runs.filter(|run| run.len() > 60)
+        .flat_map(|run| engine.decode(run).unwrap_or_default())
+        .collect()
+}
+
+/// Nhãn của ảnh nhúng trong SVG do người viết file đặt: ảnh được nhận theo nội dung, viết kiểu nào cũng được làm sạch.
+#[tokio::test]
+async fn anh_nhung_trong_svg_nhan_theo_noi_dung() {
+    let picture = base64(&jpeg(6));
+    let page = base64(format!("<img src='data:image/jpeg;base64,{picture}'>").as_bytes());
+    for link in [
+        format!("href=\"data:;base64,{picture}\""),
+        format!("href=\"data:img/jpeg;base64,{picture}\""),
+        format!("href=\"data:text/plain;base64,{picture}\""),
+        format!("href='DATA:binary/octet-stream;base64,{picture}'"),
+        format!("href=\"data&#58;image&#47;jpeg;base64,{picture}\""),
+        format!("href=\"data:text/html;base64,{page}\""),
+        format!("style=\"background:url(&quot;data:image/jpeg;base64,{picture}&quot;)\""),
+        format!("content=\"&lt;a style=&quot;image=data:image/jpeg,{picture};x=1;&quot;/&gt;\""),
+    ] {
+        let source = format!("<svg><image {link}/><path/></svg>").into_bytes();
+        assert!(tells(&inner(&source)) || link.contains("html"), "{}", &link[..40]);
+        let made = clean("image/svg+xml", &source).await;
+        let made = made.unwrap_or_else(|reason| panic!("{}: {reason}", &link[..40]));
+        let made = made.apply(&source);
+        let pictures = inner(&made);
+        assert!(pictures.len() > 500 && !tells(&pictures), "{}", &link[..40]);
+        assert!(!tells(&inner(&pictures)) && made.ends_with(b"/><path/></svg>"), "{}", &link[..40]);
+    }
+    // Không phải ảnh, hay không đủ dài để là ảnh: không đụng tới.
+    for whole in [
+        "<svg><!DOCTYPE></svg>",
+        "<!DOCTYPE svg [ <!-- don't --> <!ENTITY a \"b\"> ]><svg/>",
+        "<svg><image href=\"data:image/png;base64,\"/><text>data:image/png…, and more</text></svg>",
+        "<svg><style>a{src:url(data:font/woff2;base64,AAAA)}</style></svg>",
+    ] {
+        let plan = clean("image/svg+xml", whole.as_bytes()).await;
+        let made =
+            plan.unwrap_or_else(|reason| panic!("{whole}: {reason}")).apply(whole.as_bytes());
+        assert_eq!(String::from_utf8(made).unwrap(), whole);
+    }
+}
+
+/// File không khai là ảnh: SVG vẫn được làm sạch, ảnh thô của máy ảnh vẫn bị từ chối.
+#[tokio::test]
+async fn khong_khai_la_anh_van_nhan_ra() {
+    for kind in ["application/octet-stream", "text/xml", "application/xml"] {
+        for start in ["", "<?xml version=\"1.0\"?>\n<!-- x -->"] {
+            let source = format!("{start}<svg><metadata>{}</metadata></svg>", "SECRET-PLACE");
+            let made = clean(kind, source.as_bytes()).await.unwrap().apply(source.as_bytes());
+            assert!(!tells(&made) && holds(&made, b"<svg>"), "{kind}");
+        }
+    }
+    for start in [
+        &b"FUJIFILMCCD-RAW 0201"[..],
+        b"IIRO\x08\0\0\0",
+        b"IIU\0\x08\0\0\0",
+        b"\0\0\0\x18ftypcrx \0\0\0\x01crx isom",
+        b"FOVb\0\0\x03\0",
+        b"\0MRM\0\0\0\0",
+        b"gimp xcf v011\0",
+    ] {
+        let source = [start, &exif_block(1)].concat();
+        for kind in ["application/octet-stream", "image/x-raw"] {
+            assert!(clean(kind, &source).await.is_err(), "{:?}", String::from_utf8_lossy(start));
+        }
+    }
+}
+
+/// Chỗ mang chữ khác: chú thích trong dòng mã JPEG 2000, đuôi của BMP tiêu đề V5, khối EXIF thứ hai, bảng JPEG của TIFF.
+#[tokio::test]
+async fn cho_it_gap() {
+    let comment = [&b"\xFF\x64\0\x10\0\x01"[..], SECRET].concat();
+    let codes = [b"\xFF\x4F\xFF\x51\0\x04ab", &comment[..], b"\xFF\x90pixels"].concat();
+    let jp2 = [
+        boxed(b"jP  ", b"\x0D\x0A\x87\x0A"),
+        boxed(b"xml ", &xmp()),
+        boxed(b"jp2h", b"h"),
+        boxed(b"jp2c", &codes),
+    ]
+    .concat();
+    let made = clean("image/jp2", &jp2).await.unwrap().apply(&jp2);
+    assert!(!tells(&made) && holds(&made, b"\xFF\x90pixels"));
+
+    let mut bitmap = [0; 138 + 8];
+    bitmap[..2].copy_from_slice(b"BM");
+    for (at, value) in [(10, 138u32), (14, 124), (18, 2), (22, 1), (126, 124 + 8), (130, 4)] {
+        bitmap[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    bitmap[28] = 24;
+    let kept = [&bitmap[..], b"ICC!"].concat();
+    let source = [&kept[..], SECRET].concat();
+    assert_eq!(clean("image/bmp", &source).await.unwrap().apply(&source), kept);
+
+    // Bộ đọc nào cũng dùng khối EXIF đầu: khối sau không được đổi hướng xoay.
+    let second = segment(0xE1, &[b"Exif\0\0", &exif_block(6)[..]].concat());
+    let plain = jpeg(1);
+    let source = [&plain[..plain.len() - 2], &[]].concat();
+    let first = 4 + usize::from(u16::from_be_bytes([source[4], source[5]]));
+    let source = [&source[..first], &second, &source[first..]].concat();
+    assert!(!holds(&clean("image/jpeg", &source).await.unwrap().apply(&source), b"Exif"));
+}
+
+/// File nhỏ dựng để bắt đọc đi đọc lại một chỗ: hết ngân sách thì từ chối, và trong lúc làm vẫn nhường thread cho việc khác.
+#[tokio::test]
+async fn cong_viec_co_tran() {
+    let image = {
+        let whole = jpeg(1);
+        let end = whole.windows(2).position(|pair| pair == b"\xFF\xD9").unwrap() + 2;
+        [&whole[..2], &segment(0xEB, &vec![1; 60_000]), &whole[2..end]].concat()
+    };
+    // Icon có nhiều mục chồng nhau trên cùng một PNG.
+    let picture =
+        [&png(1)[..33], &super::png::chunk(b"teXt", &vec![0; 200_000]), &png(1)[33..]].concat();
+    let count = 200u16;
+    let mut icon = [&b"\0\0\x01\0"[..], &count.to_le_bytes()].concat();
+    for index in 0..u32::from(count) {
+        icon.extend([0; 8]);
+        icon.extend((picture.len() as u32 - index).to_le_bytes());
+        icon.extend((6 + 16 * u32::from(count)).to_le_bytes());
+    }
+    icon.extend(&picture);
+    // TIFF có các thư mục cùng trỏ một mảng thư mục con.
+    let count = 1000u32;
+    let mut wide = b"II*\0\x08\0\0\0".to_vec();
+    wide.extend(400u16.to_le_bytes());
+    for _ in 0..400 {
+        wide.extend(330u16.to_le_bytes());
+        wide.extend(4u16.to_le_bytes());
+        wide.extend(count.to_le_bytes());
+        wide.extend((8 + 2 + 400 * 12 + 4u32).to_le_bytes());
+    }
+    wide.extend([0; 4]);
+    (0..count).for_each(|at| wide.extend((at + 9).to_le_bytes()));
+    let link =
+        |bytes: &[u8]| format!("<svg><image href=\"data:;base64,{}\"/></svg>", base64(bytes));
+    let many = format!("<svg>{}</svg>", link(&image).repeat(100));
+    let words = format!("<svg a=\"{}\"/>", "data:".repeat(20_000));
+    for (name, kind, source) in [
+        ("icon", "image/x-icon", icon),
+        ("tiff", "image/tiff", wide.clone()),
+        ("tiff trong svg", "image/svg+xml", link(&wide).into_bytes()),
+        ("nhiều ảnh", "image/svg+xml", many.into_bytes()),
+        ("chữ data", "image/svg+xml", words.into_bytes()),
+    ] {
+        let mut reader = Reader::memory(source.into()).within(3 * 1024 * 1024);
+        let refused = plan_of(&mut reader, kind, 0).await;
+        assert!(matches!(refused, Err(Stop::Refused(_))), "{name}");
+    }
+    // Đang đọc vài chục MiB từ bộ nhớ thì việc khác trên cùng thread vẫn chạy.
+    let turns = std::cell::Cell::new(0);
+    let long = [&image[..2], &segment(0xEB, &vec![1; 65_000]).repeat(400), &image[2..]].concat();
+    let mut reader = Reader::memory(long.into());
+    tokio::select! {
+        biased;
+        () = async { loop { turns.set(turns.get() + 1); tokio::task::yield_now().await; } } => {}
+        done = plan_of(&mut reader, "image/jpeg", 0) => assert!(done.is_ok()),
+    }
+    assert!(turns.get() > 10, "{}", turns.get());
+}
+
 /// Chỗ nhớ có trần theo số ảnh và theo bộ nhớ: ảnh lâu không dùng bị bỏ trước.
 #[test]
 fn cho_nho_co_tran() {

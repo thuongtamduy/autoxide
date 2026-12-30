@@ -227,6 +227,28 @@ async fn ban_ghi_muon_anh_khong_doc_duoc_ban_goc() {
             files.download_public_id(&tenant, image.id, None, &whole, |_| false).await.unwrap();
         let public: Vec<Bytes> = public.unwrap().content.unwrap().try_collect().await.unwrap();
         assert_eq!(borrowed, public.concat());
+
+        // Chủ ảnh xoá tài khoản: bản ghi mượn được giao ảnh, nhưng vẫn không đọc được bản gốc. Người xem được ảnh gắn lại
+        // thì mới đọc được.
+        let lent = upload(&files, &tenant, &ada, "b.jpg", "image/jpeg", &source).await;
+        files.publish(&tenant, &ada, lent.id).await.unwrap();
+        files.attach(&tenant, &writer, &record("inherits"), lent.id).await.unwrap();
+        let gone = autoxide_kernel::event::Delivered::new(
+            tenant.clone(),
+            "auth",
+            autoxide_kernel::privacy::USER_DELETED.to_owned(),
+            json!({"before": {"id": ada.user_id()}}),
+        );
+        autoxide_kernel::event::EventHandler::handle(&*files, &gone).await.unwrap();
+        let read = async || {
+            let opened = Attachments::open(&*files, &tenant, &record("inherits"), lent.id).await;
+            let parts: Vec<Bytes> = opened.unwrap().content.try_collect().await.unwrap();
+            parts.concat()
+        };
+        assert_eq!(read().await, borrowed);
+        let manager = Principal::with_all_permissions(Uuid::now_v7());
+        files.attach(&tenant, &manager, &record("inherits"), lent.id).await.unwrap();
+        assert_eq!(read().await, source);
     })
     .await
     .unwrap();

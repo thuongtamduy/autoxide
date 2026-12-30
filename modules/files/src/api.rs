@@ -337,7 +337,7 @@ impl std::fmt::Display for RecordKey {
 ///   hidden or deleted. But hiding, withdrawing or detaching the borrowing record does not close the file
 ///   ([`Stopped::still_public`]); naming it in [`RecordFiles::hide`] does, for an order that covers the picture itself.
 /// - Still public when its uploader's account is deleted, it is kept and belongs to the records that use it, borrowed no
-///   more: from then on it is hidden when all of them are. Not public by then, or also attached to a record of that person
+///   more, though `open` still gives an image without its metadata: from then on it is hidden when all of them are. Not public by then, or also attached to a record of that person
 ///   (a portrait), it is deleted like their other files.
 /// - A file someone else uploaded and attached, not borrowed, to a record of the deleted person counts as about them:
 ///   records that borrow it lose it, and it stops being public. Do not attach a shared picture, such as a default portrait,

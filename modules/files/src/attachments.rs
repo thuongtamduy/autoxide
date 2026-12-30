@@ -148,7 +148,7 @@ impl FileService {
                 .filter(AttachmentRow::RECORD.eq(record.as_str().to_owned()))
         };
         // Cùng luật với `AttachmentRow::reads`, viết bằng SQL: file mượn chỉ hiện khi còn công khai.
-        let own = linked().filter(AttachmentRow::BORROWED.is_null());
+        let own = linked().filter(AttachmentRow::given());
         let open = Cond::all()
             .with(FileRow::PUBLISHED_AT.is_not_null())
             .with(FileRow::WITHHELD_AT.is_null());
@@ -173,9 +173,9 @@ impl FileService {
             .one()
             .await?;
         let file = read.find::<FileRow>().filter(FileRow::ID.eq(file_id)).one().await?;
-        // Liên kết chỉ mượn file đang công khai: đọc được đúng thứ ai cũng tải được, không phải bản gốc.
+        // Người gắn chưa từng được xem file: đọc được đúng thứ ai cũng tải được, không phải bản gốc.
         let copy = match &link {
-            Some(link) if link.is_borrowed() => Copy::Cleaned,
+            Some(link) if !link.sees_original() => Copy::Cleaned,
             _ => Copy::Original,
         };
         let file = file
@@ -308,7 +308,7 @@ pub(crate) enum Unowned {
 /// Luật của một file không còn chủ (dòng đã khoá, còn sống) mà còn các liên kết `links`:
 ///
 /// - còn bản ghi được giao file: để nguyên;
-/// - chỉ còn bản ghi mượn, file đang để công khai: chúng thành được giao (hết mượn); mọi bản ghi ấy đang ẩn thì file bị giữ
+/// - chỉ còn bản ghi mượn, file đang để công khai: chúng thành được giao (hết mượn, vẫn không đọc được bản gốc); mọi bản ghi ấy đang ẩn thì file bị giữ
 ///   lại, vì trước đó nó mở chỉ do là của người khác;
 /// - không còn bản ghi nào, hay chỉ còn bản ghi mượn mà file đã thôi công khai: vào thùng rác theo hạn giữ thường, thu hồi
 ///   link chia sẻ. Không ai còn "là chủ" để dọn nó, và liên kết mượn không cho khôi phục.
@@ -327,11 +327,11 @@ pub(crate) async fn settle_unowned(
     }
     transaction
         .update::<AttachmentRow>()
-        .set(AttachmentRow::BORROWED, None)
+        .set(AttachmentRow::BORROWED, Some(false))
         .filter(AttachmentRow::FILE_ID.eq(file.id))
         .exec()
         .await?;
-    links.iter_mut().for_each(|link| link.borrowed = None);
+    links.iter_mut().for_each(|link| link.borrowed = Some(false));
     let Some(hidden) = after_loss(file, &links, &[]).withhold.map(|link| link.record.clone())
     else {
         return Ok(Unowned::Held);

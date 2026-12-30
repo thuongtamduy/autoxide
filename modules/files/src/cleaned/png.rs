@@ -61,7 +61,13 @@ pub(crate) async fn blank(reader: &mut Reader, range: Range<u64>, edit: &mut InP
                 let data = range.start + 8..range.end - 4;
                 let mut crc = Crc::new();
                 crc.feed(&kind);
-                crc.zeros(data.end - data.start);
+                let mut left = data.end - data.start;
+                while left > 0 {
+                    let some = left.min(64 * 1024);
+                    reader.spend(some).await?;
+                    crc.zeros(some);
+                    left -= some;
+                }
                 edit.write(range.start + 4, Bytes::copy_from_slice(&kind))?;
                 edit.write(data.end, Bytes::copy_from_slice(&crc.finish()))?;
                 edit.drop(data)?;
@@ -132,6 +138,10 @@ impl Chunks {
             left -= data.len() as u64;
         }
         if reader.exact(4).await?[..] != crc.finish() {
+            // Chunk phụ hỏng (màu, độ phân giải): bộ đọc nào cũng bỏ qua nó mà vẫn hiện ảnh.
+            if kind[0].is_ascii_lowercase() && &kind != b"fdAT" && &kind != b"fcTL" {
+                return Ok(Some(Part::Dropped(start..next, None)));
+            }
             return refuse("one of its parts is damaged");
         }
         Ok(Some(Part::Kept(start..next)))

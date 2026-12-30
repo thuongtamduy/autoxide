@@ -32,6 +32,11 @@ pub(crate) fn refuse<T>(reason: &'static str) -> Step<T> {
 const SKIP_WITHIN: u64 = 512 * 1024;
 /// Khối liền lớn nhất được đọc vào bộ nhớ một lần.
 pub(crate) const BLOCK_MAX: usize = 8 * 1024 * 1024;
+/// Một lần mở lại nguồn tính bằng đọc chừng này byte; nội dung trong bộ nhớ cũng được đưa ra từng mảnh cỡ này.
+const OPEN_COST: u64 = 64 * 1024;
+/// Làm chừng này công việc thì nhường thread một lần: đọc từ bộ nhớ không bao giờ phải chờ, nên không nhường thì request khác
+/// đứng yên và hạn của request không cắt được.
+const YIELD_EVERY: u64 = 1024 * 1024;
 
 enum Source {
     Stored {
@@ -50,8 +55,10 @@ pub(crate) struct Reader {
     /// Byte đã đọc mà chưa dùng, bắt đầu ở `position`.
     chunk: Bytes,
     position: u64,
-    /// Số byte còn được kéo từ nguồn.
+    /// Công việc còn được làm, tính bằng byte: byte lấy từ nguồn, lần mở, byte phải tính mà không đọc.
     budget: u64,
+    /// Công việc đã làm từ lần nhường thread gần nhất.
+    busy: u64,
 }
 
 impl Reader {
@@ -66,13 +73,44 @@ impl Reader {
     }
 
     fn over(source: Source, size: u64) -> Self {
-        Reader { source, size, stream: None, chunk: Bytes::new(), position: 0, budget: u64::MAX }
+        Reader {
+            source,
+            size,
+            stream: None,
+            chunk: Bytes::new(),
+            position: 0,
+            budget: u64::MAX,
+            busy: 0,
+        }
     }
 
-    /// Kéo tối đa `bytes` byte từ nguồn, quá thì [`Stop::Refused`]: file lớn không giữ request mãi.
-    pub(crate) fn within(mut self, bytes: u64) -> Self {
-        self.budget = bytes;
+    /// Làm tối đa `work` byte công việc, quá thì [`Stop::Refused`]: file dựng để đọc đi đọc lại một chỗ không giữ máy chủ mãi.
+    pub(crate) fn within(mut self, work: u64) -> Self {
+        self.budget = work;
         self
+    }
+
+    /// Bộ đọc của `content` nhúng trong nội dung này: chung một ngân sách, trả lại phần còn lại bằng [`Self::resume`].
+    pub(crate) fn inside(&self, content: Bytes) -> Self {
+        Self::memory(content).within(self.budget)
+    }
+
+    pub(crate) fn resume(&mut self, inner: &Reader) {
+        self.budget = inner.budget;
+    }
+
+    /// Trừ `work` byte công việc vào ngân sách, thỉnh thoảng nhường thread.
+    pub(crate) async fn spend(&mut self, work: u64) -> Step<()> {
+        self.budget = match self.budget.checked_sub(work) {
+            Some(budget) => budget,
+            None => return refuse("it takes too long to read"),
+        };
+        self.busy += work;
+        if self.busy >= YIELD_EVERY {
+            self.busy = 0;
+            tokio::task::yield_now().await;
+        }
+        Ok(())
     }
 
     pub(crate) fn size(&self) -> u64 {
@@ -118,7 +156,11 @@ impl Reader {
                 match &self.source {
                     Source::Memory(content) => {
                         let start = usize::try_from(self.position).unwrap_or(usize::MAX);
-                        self.chunk = content.slice(start.min(content.len())..);
+                        let start = start.min(content.len());
+                        let end = content.len().min(start.saturating_add(OPEN_COST as usize));
+                        let chunk = content.slice(start..end);
+                        self.spend(chunk.len() as u64).await?;
+                        self.chunk = chunk;
                         return Ok(());
                     }
                     Source::Stored { store, key } => {
@@ -127,6 +169,7 @@ impl Reader {
                             Error::internal(format!("the content `{key}` is missing from storage"))
                         })?;
                         self.stream = Some(stored.content);
+                        self.spend(OPEN_COST).await?;
                     }
                 }
             }
@@ -140,10 +183,7 @@ impl Reader {
                     // Nguồn dài hơn cỡ đã ghi: không bao giờ đưa ra byte ngoài cỡ đó.
                     let left = usize::try_from(self.size - self.position).unwrap_or(usize::MAX);
                     chunk.truncate(left);
-                    self.budget = match self.budget.checked_sub(chunk.len() as u64) {
-                        Some(budget) => budget,
-                        None => return refuse("it is too large"),
-                    };
+                    self.spend(chunk.len() as u64).await?;
                     self.chunk = chunk;
                 }
                 None => {
@@ -179,11 +219,16 @@ impl Reader {
 
     /// Đúng `length` byte (tối đa [`BLOCK_MAX`]); thiếu thì từ chối.
     pub(crate) async fn exact(&mut self, length: u64) -> Step<Bytes> {
+        self.block(length, BLOCK_MAX as u64).await
+    }
+
+    /// Như [`Self::exact`], tối đa `most` byte.
+    pub(crate) async fn block(&mut self, length: u64, most: u64) -> Step<Bytes> {
         // Kiểm trước khi cấp phát: độ dài đọc từ file là của người lạ.
         if length > self.size.saturating_sub(self.position) {
             return refuse("it is cut short");
         }
-        if length > BLOCK_MAX as u64 {
+        if length > most {
             return refuse("one of its blocks is too large");
         }
         let first = self.next(length).await?;

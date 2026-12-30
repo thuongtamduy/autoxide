@@ -12,11 +12,22 @@ pub(crate) async fn bitmap(reader: &mut Reader) -> Step<Plan> {
     let head = reader.exact(34).await?;
     let read = Slice::little(&head);
     let mut end = size;
+    // Tiêu đề V5 (124 byte) đặt hồ sơ màu ở sau điểm ảnh: phần cần giữ tới hết hồ sơ đó.
+    let mut profile = 0;
+    if read.u32(14).is_some_and(|header| header >= 124) {
+        reader.seek(126).await?;
+        let place = reader.exact(8).await?;
+        let place = Slice::little(&place);
+        let number = |at| u64::from(place.u32(at).unwrap_or_default());
+        if number(4) > 0 {
+            profile = 14 + number(0) + number(4);
+        }
+    }
     // Tiêu đề 40 byte trở lên mang cách nén; loại cổ (12 byte) thì để nguyên.
     if read.u32(14).is_some_and(|header| header >= 40) {
         match read.u32(30) {
-            // Điểm ảnh không nén: biết chính xác chỗ kết thúc. Tiêu đề V5 (124 byte) đặt hồ sơ màu ở sau điểm ảnh.
-            Some(0 | 3 | 6) if read.u32(14).is_some_and(|header| header < 124) => {
+            // Điểm ảnh không nén: biết chính xác chỗ kết thúc.
+            Some(0 | 3 | 6) => {
                 let side = |at| read.u32(at).map(|side| u64::from((side as i32).unsigned_abs()));
                 let (width, height) = (side(18), side(22));
                 let bits = read.u16(28).map(u64::from);
@@ -24,7 +35,8 @@ pub(crate) async fn bitmap(reader: &mut Reader) -> Step<Plan> {
                     (width, height, bits, read.u32(10))
                 {
                     let row = (width * bits).div_ceil(32) * 4;
-                    end = row.saturating_mul(height).saturating_add(u64::from(start)).min(size);
+                    end = row.saturating_mul(height).saturating_add(u64::from(start));
+                    end = end.max(profile).min(size);
                 }
             }
             // Ảnh JPEG hay PNG nằm trong BMP: chỉ dùng khi in, không trình xem nào mở.

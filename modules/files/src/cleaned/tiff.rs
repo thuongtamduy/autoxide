@@ -13,7 +13,7 @@ use super::reader::{BLOCK_MAX, Reader, Step, Stop, refuse};
 const DIRECTORIES_MAX: usize = 1000;
 const ENTRIES_MAX: u64 = 4096;
 /// Số khối ảnh (strip / tile) tối đa của một thư mục.
-const STRIPS_MAX: u64 = 1_000_000;
+const STRIPS_MAX: u64 = 250_000;
 
 const COMPRESSION: u16 = 259;
 const PHOTOMETRIC: u16 = 262;
@@ -25,6 +25,7 @@ const SUB_DIRECTORIES: u16 = 330;
 const EXIF_DIRECTORY: u16 = 34665;
 const GPS_DIRECTORY: u16 = 34853;
 const INTEROP_DIRECTORY: u16 = 40965;
+const JPEG_TABLES: u16 = 347;
 const DNG_VERSION: u16 = 50706;
 
 /// Thẻ mô tả cách đọc điểm ảnh, hướng xoay, độ phân giải và màu.
@@ -80,7 +81,7 @@ const KEPT: [u16; 57] = [
     340,
     341,
     342,
-    347,
+    JPEG_TABLES,
     529,
     530,
     531,
@@ -285,6 +286,14 @@ async fn clean(
             }
             SUB_DIRECTORIES => {
                 pending.extend(numbers(reader, layout, entry, DIRECTORIES_MAX as u64).await?);
+                if pending.len() > DIRECTORIES_MAX {
+                    return refuse("it is made of too many fragments");
+                }
+            }
+            JPEG_TABLES => {
+                for range in jpeg::tables(reader, entry.values.clone()).await?.payloads {
+                    edit.drop(range)?;
+                }
             }
             _ => {}
         }
@@ -298,6 +307,8 @@ async fn clean(
     }
 
     let mut pictured = false;
+    // Vài phần mềm dùng chung một khối cho nhiều chỗ giống nhau: đọc một lần.
+    let mut scanned = HashSet::new();
     for (offsets, lengths) in [(STRIP_OFFSETS, STRIP_BYTES), (TILE_OFFSETS, TILE_BYTES)] {
         let of = |tag: u16| kept.iter().find(|entry| entry.tag == tag);
         let Some(offsets) = of(offsets) else { continue };
@@ -317,7 +328,7 @@ async fn clean(
             pictured = true;
             match compression {
                 // Mỗi khối là một ảnh JPEG, có thể mang metadata riêng.
-                7 => {
+                7 if scanned.insert((strip.start, strip.end)) => {
                     for range in jpeg::scan(reader, strip.clone()).await?.payloads {
                         edit.drop(range)?;
                     }
