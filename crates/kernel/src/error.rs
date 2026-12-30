@@ -28,6 +28,7 @@ use crate::time::Timestamp;
 use std::borrow::Cow;
 use std::fmt;
 use std::num::NonZeroU32;
+mod database;
 mod without_values;
 
 /// Kind of error; determines the HTTP status code.
@@ -340,6 +341,11 @@ impl Error {
         self.kind == ErrorKind::Internal && self.code == INTERNAL_CODE
     }
 
+    /// A passing server-side problem (503) with a cause the client does not see (`database_busy`): log it.
+    pub(crate) fn hides_cause(&self) -> bool {
+        self.kind == ErrorKind::Unavailable && std::error::Error::source(self).is_some()
+    }
+
     /// Assigns a value to the `{name}` placeholder in the message.
     pub fn with_param(mut self, name: impl Into<Cow<'static, str>>, value: impl ToString) -> Self {
         self.params.push((name.into(), value.to_string()));
@@ -499,14 +505,6 @@ impl std::error::Error for Error {
         // Đổi `&Box<dyn Error + Send + Sync>` thành `&dyn Error`.
         let source = self.extra.as_ref().and_then(|extra| extra.source.as_deref());
         source.map(|source| source as &(dyn std::error::Error + 'static))
-    }
-}
-
-// Nhờ `From`, service viết `?` trên kết quả của SeaORM: lỗi database tự thành lỗi
-// nội bộ, nguyên nhân được giữ cho log và không lộ ra client.
-impl From<sea_orm::DbErr> for Error {
-    fn from(error: sea_orm::DbErr) -> Self {
-        Error::internal(error)
     }
 }
 
@@ -692,16 +690,6 @@ mod tests {
         // …còn log (Display) và `source()` thì có.
         assert!(error.to_string().ends_with("(caused by: connection reset by peer)"));
         assert_eq!(error.source().unwrap().to_string(), "connection reset by peer");
-    }
-
-    #[test]
-    fn loi_database_thanh_loi_noi_bo() {
-        let error: Error = sea_orm::DbErr::Custom("syntax error at or near".to_owned()).into();
-
-        assert_eq!(error.kind(), ErrorKind::Internal);
-        assert_eq!(error.code(), "internal_error");
-        assert!(!error.message().contains("syntax error"));
-        assert!(error.to_string().contains("syntax error at or near"));
     }
 
     #[derive(Validate)]

@@ -7,6 +7,9 @@ use super::*;
 // Tên việc trong lỗi xác nhận lại khi duyệt lệnh của agent không khai permission nào.
 const AGENT_COMMAND: &str = "kernel.approvals.agent_command";
 
+/// The longest the answer to a recorded decision waits for the names of its records.
+const NAMING: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Approves request `id`. See [`decide`].
 pub(super) async fn approve(
     state: &ApprovalsState,
@@ -166,9 +169,20 @@ async fn decide(
     if typed {
         personal::queue_cleanup(&crate::db::Raw::of(&transaction), tenant).await?;
     }
+    // Đọc câu trả lời TRƯỚC khi commit, trên chính transaction này: commit rồi thì quyết định đã có hiệu lực, một lần đọc hỏng (vd
+    // hết hạn chờ kết nối) mà trả lỗi là nói sai với người vừa quyết. Nội dung lệnh thì họ được xem: đã qua `may_decide` và
+    // `uncovered` ở trên.
+    let mut decided = find_on(&transaction, tenant, id).await?.approval;
     transaction.commit().await?;
-    // Vừa commit: đọc bản mới nhất (bản sao đọc có thể trễ).
-    view_for(state, tenant, principal, id, true).await?.ok_or_else(|| not_found(id))
+    // Tên bản ghi do module khác đọc: ngoài transaction (nó lấy kết nối riêng). Hỏng hay treo thì chỉ thiếu tên: chờ quá hạn của
+    // request là lại trả lỗi cho một quyết định đã ghi.
+    if let Some(details) = &mut decided.details {
+        let naming = super::labels::name_records(state, tenant, principal, details);
+        if tokio::time::timeout(NAMING, naming).await.is_err() {
+            tracing::warn!(approval_id = %id, "naming the records of a decided request took too long");
+        }
+    }
+    Ok(decided)
 }
 
 /// The reason of a rejection, trimmed: 1 to 500 characters.

@@ -447,19 +447,23 @@ async fn checked(
     let mut head: String = version.hashed.iter().map(|line| format!("{line}\n")).collect();
     head.push_str(&format!("{}\n{target}\n", parts.method));
     let hash = hashed(&tenant, "autoxide/approvals/command/v1", &head, &bytes).await?;
-    // Credential uỷ quyền (API key hay grant OAuth): lệnh đã duyệt chỉ dùng lại được bằng đúng credential đó.
-    let api_key = principal.credential_id();
     if parts.headers.contains_key(&APPROVAL_HEADER) {
+        // Vào được cửa quyền của endpoint nhờ một permission thì phần chung cũng phải còn permission mở được nó: handler có thể
+        // không tự hỏi lại. (Người dùng cuối vào bằng `end_users` thì không nhờ permission nào.)
+        let by_permission = permissions.iter().any(|name| principal.allows(name));
         let used = match named_in(&parts.headers) {
             Some(id) => {
                 let authenticator = parts.extensions.get::<Arc<dyn crate::access::Authenticator>>();
                 let authenticator = authenticator.map(Arc::as_ref);
-                let user = principal.user_id();
-                command::consume(&tenant, id, user, api_key, &hash, authenticator, catalog).await?
+                command::consume(&tenant, id, principal, &hash, authenticator, catalog).await?
             }
             None => None,
         };
-        let Some(command::Used { requester, approval, approver }) = used else {
+        // Lệnh chạy trong phạm vi agent có LÚC XIN và không quá quyền của người duyệt: chủ key được nới quyền trong lúc chờ
+        // duyệt thì lần gửi lại không rộng hơn, và thứ người duyệt không tự làm được thì handler từ chối. Handler đọc
+        // `Principal` đã xác thực từ extension của request.
+        // Người duyệt đã xác nhận lại lúc duyệt (`decide`): việc đòi xác nhận riêng trong service không chặn key của agent.
+        let Some(bounded) = used else {
             return Err(Error::conflict(
                 "kernel.approval_invalid",
                 "The `Autoxide-Approval` header names no approved request for exactly this \
@@ -469,15 +473,6 @@ async fn checked(
                  whether the command took effect; to ask again, send the command without this header.",
             ));
         };
-        // Lệnh chạy trong phạm vi agent có LÚC XIN và không quá quyền của người duyệt: chủ key được nới quyền trong lúc chờ
-        // duyệt thì lần gửi lại không rộng hơn, và thứ người duyệt không tự làm được thì handler từ chối. Handler đọc
-        // `Principal` đã xác thực từ extension của request.
-        // Người duyệt đã xác nhận lại lúc duyệt (`decide`): việc đòi xác nhận riêng trong service không chặn key của agent.
-        // Vào được cửa quyền của endpoint nhờ một permission thì phần chung cũng phải còn permission mở được nó: handler có thể
-        // không tự hỏi lại. (Người dùng cuối vào bằng `end_users` thì không nhờ permission nào.)
-        let by_permission = permissions.iter().any(|name| principal.allows(name));
-        let bounded =
-            within_approved(&tenant, principal, &requester, approver, approval, catalog).await?;
         if by_permission {
             bounded.require_any_named(&permissions)?;
         }
