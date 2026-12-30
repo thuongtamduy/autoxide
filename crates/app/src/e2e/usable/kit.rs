@@ -261,7 +261,8 @@ fn unix_now() -> u64 {
     u64::try_from(autoxide_kernel::time::Timestamp::now().as_unix_seconds()).unwrap()
 }
 
-/// Bước thời gian TOTP (30 giây) của đồng hồ thật — cùng đồng hồ máy chủ dùng khi kiểm mã.
+/// Bước thời gian TOTP (30 giây) theo `Timestamp::now` — cùng đồng hồ máy chủ dùng khi kiểm mã (trong
+/// `TestDatabase::run` là đồng hồ của bài test).
 fn step_now() -> u64 {
     unix_now() / 30
 }
