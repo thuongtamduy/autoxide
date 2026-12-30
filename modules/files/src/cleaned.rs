@@ -24,7 +24,7 @@ mod svg;
 mod tiff;
 mod webp;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::Error;
@@ -103,6 +103,8 @@ enum Format {
     /// Dòng mã JPEG XL trần: không có chỗ cho metadata.
     BareJxl,
     Jp2,
+    /// Dòng mã JPEG 2000 trần.
+    BareJp2,
     Bitmap,
     Icon,
     /// Nhận ra là ảnh thô hay file của phần mềm vẽ, không làm sạch được.
@@ -146,6 +148,7 @@ fn format(head: &[u8], image: bool) -> Option<Format> {
         }
         _ if at(0, b"\0\0\0\x0CJXL ") => Format::Jxl,
         _ if at(0, b"\0\0\0\x0CjP  ") => Format::Jp2,
+        _ if at(0, b"\xFF\x4F\xFF\x51") => Format::BareJp2,
         // Nhãn chính hay nhãn tương thích; đã khai là ảnh thì nhãn nào cũng vào đây.
         _ if at(4, b"ftyp")
             && (image
@@ -174,8 +177,12 @@ async fn plan_of(reader: &mut Reader, content_type: &str, nested: usize) -> Step
     }
     reader.seek(0).await?;
     let head = reader.exact(reader.size().min(SVG_HEAD)).await?;
-    if treatment == Treatment::Look && svg::is_svg(&head) {
-        return svg::plan(reader, nested).await.map(Some);
+    if treatment == Treatment::Look {
+        match svg::is_svg(&head) {
+            Some(true) => return svg::plan(reader, nested).await.map(Some),
+            None if reader.size() > SVG_HEAD => return refuse("its first element comes too late"),
+            _ => {}
+        }
     }
     let plan = match format(&head, treatment == Treatment::Image) {
         Some(Format::Jpeg) => jpeg::plan(reader).await?,
@@ -186,6 +193,7 @@ async fn plan_of(reader: &mut Reader, content_type: &str, nested: usize) -> Step
         Some(Format::Heif) => boxes::heif(reader).await?,
         Some(Format::Jxl) => boxes::jxl(reader).await?,
         Some(Format::Jp2) => boxes::jp2(reader).await?,
+        Some(Format::BareJp2) => boxes::bare_jp2(reader).await?,
         Some(Format::Bitmap) => icon::bitmap(reader).await?,
         Some(Format::Icon) => icon::icon(reader).await?,
         Some(Format::BareJxl) => {
@@ -209,10 +217,13 @@ type Outcome = Result<Option<Arc<Plan>>, &'static str>;
 pub(crate) struct Plans(Mutex<Remembered>);
 
 type Cell = Arc<OnceCell<Outcome>>;
+type Key = (TenantId, Uuid);
 
 #[derive(Debug, Default)]
 struct Remembered {
-    cells: HashMap<(TenantId, Uuid), Entry>,
+    cells: HashMap<Key, Entry>,
+    /// Lần dùng cuối của mỗi mục, cũ nhất trước: bỏ mục cũ không phải quét cả bảng trong lúc giữ khoá.
+    order: BTreeMap<u64, Key>,
     clock: u64,
     weight: usize,
 }
@@ -226,12 +237,12 @@ struct Entry {
 }
 
 impl Remembered {
-    /// Bỏ ảnh lâu không dùng nhất.
-    fn drop_oldest(&mut self) {
-        let oldest = self.cells.iter().min_by_key(|(_, entry)| entry.used).map(|(key, _)| *key);
-        if let Some(entry) = oldest.and_then(|key| self.cells.remove(&key)) {
-            self.weight -= entry.weight;
-        }
+    /// Lấy ra ảnh lâu không dùng nhất.
+    fn take_oldest(&mut self) -> Option<Entry> {
+        let (_, key) = self.order.pop_first()?;
+        let entry = self.cells.remove(&key)?;
+        self.weight -= entry.weight;
+        Some(entry)
     }
 }
 
@@ -241,26 +252,32 @@ impl Plans {
         self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn cell(&self, key: (TenantId, Uuid)) -> Cell {
+    fn cell(&self, key: Key) -> Cell {
         let mut held = self.held();
         held.clock += 1;
         let clock = held.clock;
         if !held.cells.contains_key(&key) && held.cells.len() >= REMEMBERED {
-            held.drop_oldest();
+            held.take_oldest();
         }
         let entry = held.cells.entry(key).or_default();
-        entry.used = clock;
-        entry.cell.clone()
+        let before = std::mem::replace(&mut entry.used, clock);
+        let cell = entry.cell.clone();
+        held.order.remove(&before);
+        held.order.insert(clock, key);
+        cell
     }
 
     /// Ghi bộ nhớ mà ảnh `key` chiếm, bỏ ảnh cũ cho tới khi vừa.
-    fn weigh(&self, key: (TenantId, Uuid), weight: usize) {
+    fn weigh(&self, key: Key, weight: usize) {
+        // Khai trước `held` nên được giải phóng sau khi đã nhả khoá.
+        let mut gone = Vec::new();
         let mut held = self.held();
         let Some(entry) = held.cells.get_mut(&key) else { return };
         let before = std::mem::replace(&mut entry.weight, weight);
         held.weight = held.weight - before + weight;
         while held.weight > REMEMBERED_WEIGHT {
-            held.drop_oldest();
+            let Some(oldest) = held.take_oldest() else { break };
+            gone.push(oldest);
         }
     }
 }
@@ -308,7 +325,7 @@ impl FileService {
         plan.sha256(self.reader(tenant, file)?).await
     }
 
-    fn reader(&self, tenant: &TenantContext, file: &FileRow) -> Result<Reader, Error> {
+    pub(crate) fn reader(&self, tenant: &TenantContext, file: &FileRow) -> Result<Reader, Error> {
         let size = u64::try_from(file.size).map_err(Error::internal)?;
         Ok(Reader::stored(self.store(tenant), file.storage_key(), size))
     }

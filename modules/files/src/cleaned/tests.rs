@@ -498,12 +498,61 @@ async fn anh_nhung_trong_svg_nhan_theo_noi_dung() {
         assert!(pictures.len() > 500 && !tells(&pictures), "{}", &link[..40]);
         assert!(!tells(&inner(&pictures)) && made.ends_with(b"/><path/></svg>"), "{}", &link[..40]);
     }
+    // Cách viết khác của cùng một ảnh: ngắt dòng, đuôi `#…`, chữ thay bằng ký hiệu.
+    let (left, right) = picture.split_at(400);
+    let drawn = format!("<svg><metadata>{}</metadata></svg>", String::from_utf8_lossy(SECRET));
+    let coded = |text: &str| text.bytes().map(|byte| format!("&#{byte};")).collect::<String>();
+    for link in [
+        format!("data:;base64,{picture}#x"),
+        format!("data:image/jpeg;base64,{left}%0D%0A{right}"),
+        format!("data:application/octet-stream;base64,{left}&#x0A;{right}&#32;"),
+        format!("data:image/svg+xml;base64,{}#icon", base64(drawn.as_bytes())),
+        format!("data:image/svg+xml,{}", coded(&drawn)),
+        format!("&#100;ata&#058;image/jpeg;base64,{picture}"),
+        format!("da&#10;ta:image/jpeg;base64,{picture}"),
+    ] {
+        let source = format!("<svg><image href=\"{link}\"/></svg>");
+        let made = clean("image/svg+xml", source.as_bytes()).await;
+        let made = made.unwrap_or_else(|reason| panic!("{}: {reason}", &link[..40]));
+        assert!(!made.is_whole(source.len() as u64), "{}", &link[..40]);
+        let made = made.apply(source.as_bytes());
+        assert!(!tells(&made) && !tells(&inner(&made)), "{}", &link[..40]);
+        assert_eq!(
+            link.contains('#') && link.ends_with(['x', 'n']),
+            made.ends_with(b"#x\"/></svg>") || made.ends_with(b"#icon\"/></svg>")
+        );
+    }
+    // Đủ dài để là ảnh mà không đọc chắc được: từ chối, không phát nguyên.
+    let wide: Vec<u8> = drawn.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    for source in [
+        format!("<svg><image href=\"data:;base64,!{picture}\"/></svg>"),
+        format!("<svg a=\"data%3Aimage%2Fjpeg%3Bbase64%2C{picture}\"/>"),
+        format!("<svg><style>a{{b:url(\\64 ata:image/jpeg;base64,{picture})}}</style></svg>"),
+        format!("<svg><style>a{{b:url(data:image/jpeg;base64\\2c {picture})}}</style></svg>"),
+        format!(
+            "<!DOCTYPE svg [<!ENTITY r \"{picture}\">]><svg><a href=\"data:;base64,&r;\"/></svg>"
+        ),
+        "<!DOCTYPE svg [<!ENTITY r \"<metadata/>\">]><svg>&r;</svg>".to_owned(),
+        "<svg><image href=\"data:image/jpeg;base64,&r;\"/></svg>".to_owned(),
+        format!("<svg><image href=\"data:;base64,{}\"/></svg>", base64(&wide)),
+    ] {
+        let refused = clean("image/svg+xml", source.as_bytes()).await;
+        assert!(refused.is_err(), "{}", &source[..60]);
+    }
+    for kind in ["image/svg+xml", "application/octet-stream", "text/xml"] {
+        assert!(clean(kind, &wide).await.is_err(), "{kind}");
+    }
+    let late = format!("<!--{}-->{drawn}", "x".repeat(super::SVG_HEAD as usize));
+    assert!(clean("text/xml", late.as_bytes()).await.is_err());
+
     // Không phải ảnh, hay không đủ dài để là ảnh: không đụng tới.
     for whole in [
         "<svg><!DOCTYPE></svg>",
         "<!DOCTYPE svg [ <!-- don't --> <!ENTITY a \"b\"> ]><svg/>",
         "<svg><image href=\"data:image/png;base64,\"/><text>data:image/png…, and more</text></svg>",
         "<svg><style>a{src:url(data:font/woff2;base64,AAAA)}</style></svg>",
+        "<!DOCTYPE svg [<!ENTITY ns \"http://www.w3.org/2000/svg\">]><svg xmlns=\"&ns;\"/>",
+        "<svg id=\"metadata: a, b\"><text>100% d\\d &amp; data</text></svg>",
     ] {
         let plan = clean("image/svg+xml", whole.as_bytes()).await;
         let made =
@@ -542,26 +591,57 @@ async fn khong_khai_la_anh_van_nhan_ra() {
 #[tokio::test]
 async fn cho_it_gap() {
     let comment = [&b"\xFF\x64\0\x10\0\x01"[..], SECRET].concat();
-    let codes = [b"\xFF\x4F\xFF\x51\0\x04ab", &comment[..], b"\xFF\x90pixels"].concat();
+    let block = [&comment[..], b"\xFF\x93pixels"].concat();
+    let length = (12 + block.len() as u32).to_be_bytes();
+    let codes = [
+        b"\xFF\x4F\xFF\x51\0\x04ab",
+        &comment[..],
+        b"\xFF\x90\0\x0A\0\0",
+        &length,
+        b"\0\x01",
+        &block,
+        b"\xFF\xD9",
+        SECRET,
+    ]
+    .concat();
     let jp2 = [
         boxed(b"jP  ", b"\x0D\x0A\x87\x0A"),
         boxed(b"xml ", &xmp()),
-        boxed(b"jp2h", b"h"),
+        boxed(b"jp2h", &[boxed(b"ihdr", b"size"), boxed(b"uuid", SECRET)].concat()),
         boxed(b"jp2c", &codes),
     ]
     .concat();
     let made = clean("image/jp2", &jp2).await.unwrap().apply(&jp2);
-    assert!(!tells(&made) && holds(&made, b"\xFF\x90pixels"));
+    assert!(!tells(&made) && holds(&made, b"\xFF\x93pixels\xFF\xD9") && holds(&made, b"ihdrsize"));
+    for kind in ["image/jp2", "application/octet-stream"] {
+        let made = clean(kind, &codes).await.unwrap().apply(&codes);
+        assert!(!tells(&made) && holds(&made, b"\xFF\x93pixels\xFF\xD9"), "{kind}");
+    }
 
     let mut bitmap = [0; 138 + 8];
     bitmap[..2].copy_from_slice(b"BM");
-    for (at, value) in [(10, 138u32), (14, 124), (18, 2), (22, 1), (126, 124 + 8), (130, 4)] {
+    let place = [(70, 0x4D42_4544), (126, 124 + 8), (130, 128)];
+    for (at, value) in [(10, 138u32), (14, 124), (18, 2), (22, 1)].into_iter().chain(place) {
         bitmap[at..at + 4].copy_from_slice(&value.to_le_bytes());
     }
     bitmap[28] = 24;
-    let kept = [&bitmap[..], b"ICC!"].concat();
+    let mut profile = [0; 128];
+    profile[3] = 128;
+    profile[36..40].copy_from_slice(b"acsp");
+    let kept = [&bitmap[..], &profile].concat();
     let source = [&kept[..], SECRET].concat();
     assert_eq!(clean("image/bmp", &source).await.unwrap().apply(&source), kept);
+    // Khai hồ sơ màu tới hết file mà ở đó không có hồ sơ: chỉ giữ điểm ảnh.
+    bitmap[130] = 60;
+    let source = [&bitmap[..], &[1; 60], SECRET].concat();
+    assert_eq!(clean("image/bmp", &source).await.unwrap().apply(&source), bitmap);
+    // Nén theo dãy: cỡ điểm ảnh ghi ở đầu file. Tiêu đề cổ: cạnh ghi bằng 2 byte.
+    (bitmap[14], bitmap[30], bitmap[34], bitmap[130]) = (40, 1, 5, 0);
+    let source = [&bitmap[..], SECRET].concat();
+    assert_eq!(clean("image/bmp", &source).await.unwrap().apply(&source), bitmap[..143]);
+    let old = [&b"BM\0\0\0\0\0\0\0\0\x1A\0\0\0\x0C\0\0\0\x01\0\x01\0\x01\0\x18\0RGB\0"[..], SECRET]
+        .concat();
+    assert_eq!(clean("image/bmp", &old).await.unwrap().apply(&old), old[..30]);
 
     // Bộ đọc nào cũng dùng khối EXIF đầu: khối sau không được đổi hướng xoay.
     let second = segment(0xE1, &[b"Exif\0\0", &exif_block(6)[..]].concat());
@@ -618,6 +698,12 @@ async fn cong_viec_co_tran() {
         let refused = plan_of(&mut reader, kind, 0).await;
         assert!(matches!(refused, Err(Stop::Refused(_))), "{name}");
     }
+    // SVG lồng nhau dạng chữ: bản viết lại dài gấp mấy lần bản gốc thì từ chối, không giữ nó trong bộ nhớ lúc phát.
+    for (length, fits) in [(1_000_000, true), (8_000_000, false)] {
+        let fill = " ".repeat(length);
+        let nested = format!("<svg a='data:image/svg+xml,<svg><metadata/>{fill}</svg>'/>");
+        assert_eq!(clean("image/svg+xml", nested.as_bytes()).await.is_ok(), fits, "{length}");
+    }
     // Đang đọc vài chục MiB từ bộ nhớ thì việc khác trên cùng thread vẫn chạy.
     let turns = std::cell::Cell::new(0);
     let long = [&image[..2], &segment(0xEB, &vec![1; 65_000]).repeat(400), &image[2..]].concat();
@@ -642,6 +728,7 @@ fn cho_nho_co_tran() {
         plans.cell(key(id));
     }
     assert_eq!(plans.held().cells.len(), super::REMEMBERED);
+    assert_eq!(plans.held().order.len(), super::REMEMBERED);
     assert!(!plans.held().cells.contains_key(&key(9)) && plans.held().cells.contains_key(&key(10)));
     plans.cell(key(10));
     plans.weigh(key(10), super::REMEMBERED_WEIGHT);
@@ -649,5 +736,6 @@ fn cho_nho_co_tran() {
     let held = plans.held();
     // Ảnh 10 vừa dùng nên ở lại tới cuối; nó nặng bằng cả trần nên mọi ảnh khác phải đi trước.
     assert!(held.weight <= super::REMEMBERED_WEIGHT, "{}", held.weight);
+    assert_eq!(held.order.len(), held.cells.len());
     assert!(!held.cells.contains_key(&key(20)) && held.cells.contains_key(&key(10)));
 }

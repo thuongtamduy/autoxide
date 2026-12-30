@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::http::{Method, StatusCode};
@@ -14,7 +15,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::tests::{SECRET, holds, jpeg, png, svg, tells, webp};
-use crate::api::{Attachments, RecordKey};
+use crate::api::{Attachments, EvidenceStore, RecordKey, Which};
 use crate::entity::FileRow;
 use crate::range::RangeRequest;
 use crate::testing::{no_limits, service_on, upload, upload_http};
@@ -227,6 +228,36 @@ async fn ban_ghi_muon_anh_khong_doc_duoc_ban_goc() {
             files.download_public_id(&tenant, image.id, None, &whole, |_| false).await.unwrap();
         let public: Vec<Bytes> = public.unwrap().content.unwrap().try_collect().await.unwrap();
         assert_eq!(borrowed, public.concat());
+        // Chứng cứ chép từ liên kết mượn cũng vậy; từ bản ghi được giao thì là bản gốc.
+        let raw =
+            upload(&files, &tenant, &ada, "a.psd", "image/vnd.adobe.photoshop", b"8BPS\0\x01")
+                .await;
+        // Công khai từ bản trước: nay không công khai được nữa.
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let update =
+            transaction.update::<FileRow>().set(FileRow::PUBLISHED_AT, Some(Timestamp::now()));
+        update.filter(FileRow::ID.eq(raw.id)).exec().await.unwrap();
+        transaction.commit().await.unwrap();
+        files.attach(&tenant, &writer, &record("borrows"), raw.id).await.unwrap();
+        for (from, wanted) in [("borrows", &borrowed), ("owns", &source)] {
+            let (giver, case) = (record(from), record(&format!("case-{from}")));
+            let held = EvidenceStore::hold(
+                &*files,
+                &tenant,
+                Actor::system(),
+                (&giver, Which::All),
+                &case,
+                None,
+            );
+            let held = held.await.unwrap();
+            assert_eq!(held.held, [image.id]);
+            // Ảnh không làm sạch được: nêu ra là không giữ, không phải lỗi để thử lại mãi.
+            assert_eq!(held.not_held, if from == "borrows" { vec![raw.id] } else { vec![] });
+            let kept = EvidenceStore::open(&*files, &tenant, &case, image.id).await.unwrap();
+            let size = kept.info.size;
+            let content: Vec<Bytes> = kept.content.try_collect().await.unwrap();
+            assert_eq!((&content.concat(), size), (wanted, wanted.len() as u64), "{from}");
+        }
 
         // Chủ ảnh xoá tài khoản: bản ghi mượn được giao ảnh, nhưng vẫn không đọc được bản gốc. Người xem được ảnh gắn lại
         // thì mới đọc được.

@@ -15,6 +15,9 @@ use super::reader::{Reader, Step, Stop, refuse};
 
 /// Số mảnh tối đa: file dựng để có hàng triệu mảnh vụn thì từ chối thay vì giữ chúng trong bộ nhớ.
 const PIECES_MAX: usize = 50_000;
+/// Tổng byte thay thế tối đa của một bản sạch: chúng nằm trong bộ nhớ suốt lúc phát, và phải vừa chỗ nhớ (`REMEMBERED_WEIGHT`)
+/// để mọi lượt phát của một ảnh dùng chung một bản.
+const INSERTED_MAX: u64 = 24 * 1024 * 1024;
 /// Mảnh gửi đi lớn nhất.
 const CHUNK: u64 = 64 * 1024;
 static ZEROS: [u8; CHUNK as usize] = [0; CHUNK as usize];
@@ -43,6 +46,7 @@ impl Piece {
 pub(crate) struct Plan {
     pieces: Vec<Piece>,
     size: u64,
+    inserted: u64,
     sha256: OnceCell<String>,
 }
 
@@ -68,6 +72,10 @@ impl Plan {
             return Ok(());
         }
         self.size += bytes.len() as u64;
+        self.inserted += bytes.len() as u64;
+        if self.inserted > INSERTED_MAX {
+            return refuse("too much of it would have to be rewritten");
+        }
         self.push(Piece::Bytes(bytes))
     }
 

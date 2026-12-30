@@ -3018,7 +3018,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: trên S3, ảnh còn metadata đi qua máy chủ thay vì thẳng từ bucket; video, PDF, tài liệu văn phòng, bản vẽ (DWG,
   DXF, DjVu) phát nguyên dù có thể mang vị trí; GeoTIFF công khai mất toạ độ bản đồ; ảnh HDR (gain map) của JPEG và ảnh
   động của điện thoại còn ảnh tĩnh thường; chứng cứ (`hold_evidence`) và `Attachments::open` của bản ghi được giao file là
-  bản gốc, module đưa nó cho người lạ thì tự chịu; đính kèm email (`mail`) cũng là bản gốc.
+  bản gốc (chỉ mượn thì là bản sạch), module đưa nó cho người lạ thì tự chịu; đính kèm email (`mail`) cũng là bản gốc.
 - **Phần tải lên về máy chủ không theo hạn chung của request** (30/12/2026, do AI chọn): kernel có `Routes::slow_body`, thân
   đang tới từ 1 KiB/giây trở lên và không im quá hạn chung thì chưa cắt, trần là hạn của địa chỉ gửi (`AUTOXIDE_FILES_UPLOAD_LINK_SECONDS`).
   Khoá của `Idempotency-Key` trên route đó dài bằng trần cộng một hạn chung, để gửi lại lúc lần đầu còn chạy không chạy

@@ -29,6 +29,9 @@ const PICTURES: [&[u8; 4]; 12] = [
 const META_KEPT: [&[u8; 4]; 9] =
     [b"hdlr", b"pitm", b"iloc", b"iinf", b"iref", b"iprp", b"idat", b"dinf", b"grpl"];
 
+/// Hộp con của đầu ảnh JPEG 2000 cần để dựng ảnh.
+const JP2_HEADER: [&[u8; 4]; 7] = [b"ihdr", b"bpcc", b"colr", b"pclr", b"cmap", b"cdef", b"res "];
+
 /// Một hộp: loại, đầu hộp, dữ liệu.
 struct Boxed {
     kind: [u8; 4],
@@ -123,7 +126,23 @@ pub(crate) async fn jp2(reader: &mut Reader) -> Step<Plan> {
     let mut pictured = false;
     for found in top(reader).await? {
         match &found.kind {
-            b"jP  " | b"ftyp" | b"rreq" | b"jp2h" => plan.keep(found.start..found.data.end)?,
+            b"jP  " | b"ftyp" | b"rreq" => plan.keep(found.start..found.data.end)?,
+            b"jp2h" => {
+                reader.seek(found.data.start).await?;
+                let bytes = reader.exact(found.data.end - found.data.start).await?;
+                plan.keep(found.start..found.data.start)?;
+                for (part, _) in inside(&bytes, found.data.start)? {
+                    if JP2_HEADER.contains(&&part.kind) {
+                        plan.keep(part.start..part.data.end)?;
+                    } else {
+                        // Giữ độ dài để hộp ngoài vẫn đúng.
+                        plan.keep(part.start..part.start + 4)?;
+                        plan.insert(Bytes::from_static(b"free"))?;
+                        plan.keep(part.start + 8..part.data.start)?;
+                        plan.zeros(part.data.end - part.data.start)?;
+                    }
+                }
+            }
             b"jp2c" => {
                 plan.keep(found.start..found.data.start)?;
                 codestream(reader, found.data, &mut plan).await?;
@@ -135,7 +154,15 @@ pub(crate) async fn jp2(reader: &mut Reader) -> Step<Plan> {
     if pictured { Ok(plan) } else { refuse("it holds no picture") }
 }
 
-/// Dòng mã JPEG 2000: các đoạn đầu tới khối ảnh thứ nhất (`FF 90`), rồi phần còn lại nguyên vẹn.
+/// Dòng mã JPEG 2000 không nằm trong hộp.
+pub(crate) async fn bare_jp2(reader: &mut Reader) -> Step<Plan> {
+    let mut plan = Plan::default();
+    codestream(reader, 0..reader.size(), &mut plan).await?;
+    Ok(plan)
+}
+
+/// Dòng mã JPEG 2000: đoạn đầu chung, rồi từng khối ảnh có đoạn đầu riêng. Chú thích trong các đoạn đầu và mọi thứ sau dấu kết
+/// thúc (`FF D9`) thành byte 0.
 async fn codestream(reader: &mut Reader, range: Range<u64>, plan: &mut Plan) -> Step<()> {
     reader.seek(range.start).await?;
     if reader.exact(2).await?[..] != [0xFF, 0x4F] {
@@ -143,18 +170,44 @@ async fn codestream(reader: &mut Reader, range: Range<u64>, plan: &mut Plan) -> 
     }
     let mut from = range.start;
     let mut at = range.start + 2;
+    // Chỗ hết của khối ảnh đang đọc.
+    let mut block = None;
     loop {
         reader.seek(at).await?;
-        let head = reader.exact(4).await?;
-        if head[..2] == [0xFF, 0x90] {
-            break;
+        let mark = reader.exact(2).await?;
+        match mark[..] {
+            // Hết đoạn đầu của khối: tới khối sau.
+            [0xFF, 0x93] => {
+                let Some(end) = block.take() else { return refuse("its structure is damaged") };
+                at = end;
+                if at == range.end {
+                    break;
+                }
+                continue;
+            }
+            [0xFF, 0xD9] => {
+                plan.keep(from..at + 2)?;
+                return plan.zeros(range.end - at - 2);
+            }
+            _ => {}
         }
-        let end = at + 2 + u64::from(u16::from_be_bytes([head[2], head[3]]));
-        if head[0] != 0xFF || end < at + 4 || end > range.end {
+        let length = reader.exact(2).await?;
+        let end = at + 2 + u64::from(u16::from_be_bytes([length[0], length[1]]));
+        if mark[0] != 0xFF || end < at + 4 || end > range.end {
             return refuse("its structure is damaged");
         }
+        if mark[1] == 0x90 {
+            let head = reader.exact(6).await?;
+            let length = u64::from(Slice::big(&head).u32(2).unwrap_or_default());
+            // 0: khối cuối, kéo tới hết dòng mã.
+            let until = if length == 0 { range.end } else { at + length };
+            if until < end || until > range.end {
+                return refuse("its structure is damaged");
+            }
+            block = Some(until);
+        }
         // Chú thích: giữ dấu, độ dài và kiểu.
-        if head[1] == 0x64 && end >= at + 6 {
+        if mark[1] == 0x64 && end >= at + 6 {
             plan.keep(from..at + 6)?;
             plan.zeros(end - at - 6)?;
             from = end;

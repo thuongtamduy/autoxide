@@ -92,11 +92,14 @@ impl Reader {
 
     /// Bộ đọc của `content` nhúng trong nội dung này: chung một ngân sách, trả lại phần còn lại bằng [`Self::resume`].
     pub(crate) fn inside(&self, content: Bytes) -> Self {
-        Self::memory(content).within(self.budget)
+        let mut inner = Self::memory(content).within(self.budget);
+        inner.busy = self.busy;
+        inner
     }
 
     pub(crate) fn resume(&mut self, inner: &Reader) {
         self.budget = inner.budget;
+        self.busy = inner.busy;
     }
 
     /// Trừ `work` byte công việc vào ngân sách, thỉnh thoảng nhường thread.

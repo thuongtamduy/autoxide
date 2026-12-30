@@ -9,43 +9,49 @@ use super::reader::{Reader, Step, refuse};
 pub(crate) async fn bitmap(reader: &mut Reader) -> Step<Plan> {
     let size = reader.size();
     reader.seek(0).await?;
-    let head = reader.exact(34).await?;
+    let head = reader.exact(size.min(138)).await?;
     let read = Slice::little(&head);
-    let mut end = size;
-    // Tiêu đề V5 (124 byte) đặt hồ sơ màu ở sau điểm ảnh: phần cần giữ tới hết hồ sơ đó.
-    let mut profile = 0;
-    if read.u32(14).is_some_and(|header| header >= 124) {
-        reader.seek(126).await?;
-        let place = reader.exact(8).await?;
-        let place = Slice::little(&place);
-        let number = |at| u64::from(place.u32(at).unwrap_or_default());
-        if number(4) > 0 {
-            profile = 14 + number(0) + number(4);
-        }
-    }
-    // Tiêu đề 40 byte trở lên mang cách nén; loại cổ (12 byte) thì để nguyên.
-    if read.u32(14).is_some_and(|header| header >= 40) {
-        match read.u32(30) {
-            // Điểm ảnh không nén: biết chính xác chỗ kết thúc.
-            Some(0 | 3 | 6) => {
-                let side = |at| read.u32(at).map(|side| u64::from((side as i32).unsigned_abs()));
-                let (width, height) = (side(18), side(22));
-                let bits = read.u16(28).map(u64::from);
-                if let (Some(width), Some(height), Some(bits), Some(start)) =
-                    (width, height, bits, read.u32(10))
-                {
-                    let row = (width * bits).div_ceil(32) * 4;
-                    end = row.saturating_mul(height).saturating_add(u64::from(start));
-                    end = end.max(profile).min(size);
-                }
+    let (Some(start), Some(header)) = (read.u32(10), read.u32(14)) else {
+        return refuse("it is cut short");
+    };
+    // Loại cổ (12 byte) ghi cạnh bằng 2 byte và không bao giờ nén.
+    let (width, height, bits, packing) = if header == 12 {
+        (read.u16(18).map(u64::from), read.u16(20).map(u64::from), read.u16(24), Some(0))
+    } else {
+        let side = |at| read.u32(at).map(|side| u64::from((side as i32).unsigned_abs()));
+        (side(18), side(22), read.u16(28), read.u32(30))
+    };
+    let (Some(width), Some(height), Some(bits), Some(packing)) = (width, height, bits, packing)
+    else {
+        return refuse("it is cut short");
+    };
+    let pixels = match packing {
+        // Điểm ảnh không nén: biết chính xác chỗ kết thúc.
+        0 | 3 | 6 => ((width * u64::from(bits)).div_ceil(32) * 4).saturating_mul(height),
+        // Nén theo dãy: cỡ phần điểm ảnh nằm ở đầu file.
+        1 | 2 => match read.u32(34) {
+            Some(length) if length > 0 => u64::from(length),
+            _ => return refuse("it does not say where the picture ends"),
+        },
+        // Ảnh JPEG hay PNG nằm trong BMP: chỉ dùng khi in, không trình xem nào mở.
+        _ => return refuse("its compression is not supported"),
+    };
+    let mut end = pixels.saturating_add(u64::from(start));
+    // Tiêu đề V5 (124 byte) đặt hồ sơ màu nhúng ở sau điểm ảnh: phần cần giữ tới hết hồ sơ đó. Hồ sơ ICC tự ghi độ dài của nó.
+    if header >= 124 && read.u32(70) == Some(0x4D42_4544) {
+        let place = 14 + u64::from(read.u32(126).unwrap_or_default());
+        let length = u64::from(read.u32(130).unwrap_or_default());
+        if length >= 128 && place + length <= size {
+            reader.seek(place).await?;
+            let profile = reader.exact(40).await?;
+            let own = Slice::big(&profile);
+            if own.u32(0).map(u64::from) == Some(length) && own.tag(36) == Some(*b"acsp") {
+                end = end.max(place + length);
             }
-            // Ảnh JPEG hay PNG nằm trong BMP: chỉ dùng khi in, không trình xem nào mở.
-            Some(4 | 5) => return refuse("its compression is not supported"),
-            _ => {}
         }
     }
     let mut plan = Plan::default();
-    plan.keep(0..end)?;
+    plan.keep(0..end.min(size))?;
     Ok(plan)
 }
 
