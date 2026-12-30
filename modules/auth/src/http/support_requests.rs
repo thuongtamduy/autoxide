@@ -168,7 +168,7 @@ pub(crate) struct RequestsQuery {
     responses(
         (status = 200, description = "The mode.", body = Data<SupportModeResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.support_access.read`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.support_access.read` (code `permission_denied`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
     )
 )]
 async fn get_support_mode(
@@ -176,7 +176,7 @@ async fn get_support_mode(
     tenant: TenantContext,
     principal: Principal,
 ) -> Result<Data<SupportModeResponse>, Error> {
-    principal.require(&SUPPORT_ACCESS_READ)?;
+    crate::role::require_whole_tenant(&principal, &SUPPORT_ACCESS_READ)?;
     Ok(Data { data: state.support.policy(&tenant).await?.into() })
 }
 
@@ -223,7 +223,7 @@ async fn set_support_mode(
     responses(
         (status = 201, description = "The request, waiting for the tenant.", body = Data<SupportRequestResponse>, headers(("Location" = String, description = "Address of the request."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`), not called in the platform tenant (`auth.support_platform_only`), or the tenant turned support access off (`auth.support_access_disabled`).", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`), not called in the platform tenant (`auth.support_platform_only`), or the tenant turned support access off (`auth.support_access_disabled`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No such tenant; code `tenant_not_found`.", body = Problem),
         (status = 422, description = "A value is invalid (see `errors`), or more than 4 hours (`auth.support_duration_exceeded`).", body = Problem),
     )
@@ -233,7 +233,7 @@ async fn request_support_access(
     principal: Principal,
     ValidJson(input): ValidJson<SupportRequestInput>,
 ) -> Result<Created<SupportRequestResponse>, Error> {
-    principal.require(&SUPPORT_REQUEST)?;
+    crate::role::require_whole_tenant(&principal, &SUPPORT_REQUEST)?;
     let input = NewSupportRequest {
         tenant_id: input.tenant_id,
         role_id: input.role_id,
@@ -259,7 +259,7 @@ async fn request_support_access(
     responses(
         (status = 200, description = "One page of requests.", body = Page<SupportRequestResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`).", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 422, description = "A filter or paging parameter is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -269,7 +269,7 @@ async fn list_support_requests(
     Query(query): Query<RequestsQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<SupportRequestResponse>, Error> {
-    principal.require(&SUPPORT_REQUEST)?;
+    crate::role::require_whole_tenant(&principal, &SUPPORT_REQUEST)?;
     let statuses = [PENDING, APPROVED, REJECTED, CANCELLED, EXPIRED];
     if query.status.as_deref().is_some_and(|status| !statuses.contains(&status)) {
         return Err(Error::validation(vec![FieldError::new(
@@ -296,7 +296,7 @@ async fn list_support_requests(
     responses(
         (status = 200, description = "The request.", body = Data<SupportRequestResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`).", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No request with this id; code `auth.support_request_not_found`.", body = Problem),
     )
 )]
@@ -305,7 +305,7 @@ async fn get_support_request(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<SupportRequestResponse>, Error> {
-    principal.require(&SUPPORT_REQUEST)?;
+    crate::role::require_whole_tenant(&principal, &SUPPORT_REQUEST)?;
     Ok(Data { data: state.support.request_one(&principal, id).await?.into() })
 }
 
@@ -322,7 +322,7 @@ async fn get_support_request(
     responses(
         (status = 200, description = "The request, cancelled.", body = Data<SupportRequestResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`).", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No request of yours with this id; code `auth.support_request_not_found`.", body = Problem),
         (status = 409, description = "It is no longer pending; code `auth.support_request_closed`.", body = Problem),
     )
@@ -332,6 +332,6 @@ async fn cancel_support_request(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<SupportRequestResponse>, Error> {
-    principal.require(&SUPPORT_REQUEST)?;
+    crate::role::require_whole_tenant(&principal, &SUPPORT_REQUEST)?;
     Ok(Data { data: state.support.cancel_request(&principal, id).await?.into() })
 }

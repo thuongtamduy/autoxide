@@ -554,9 +554,10 @@ impl PhoneService {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<crate::api::User, Error> {
+        // Bản vừa commit: dẫn tới một lần ghi số.
         let user = self
             .users
-            .get(tenant, user_id)
+            .get_latest(tenant, user_id)
             .await?
             .ok_or_else(|| crate::user::user_not_found(user_id))?;
         if user.service_account {

@@ -55,18 +55,31 @@ impl RoleService {
         // Có rào thì luôn là lỗi, nêu permission đọc tài khoản: `require_at_root` dựng đúng lời từ chối (kể cả khi là lệnh đã duyệt của agent).
         caller.require_at_root(&USERS_READ)
     }
+
+    /// [`require_own_branch`] trên bản vừa commit, cho bước kiểm trước transaction ghi.
+    pub(crate) async fn require_own_branch(
+        &self,
+        tenant: &TenantContext,
+        actor: &Principal,
+        target: Uuid,
+    ) -> Result<(), Error> {
+        require_own_branch(&tenant.db().read_latest(), tenant, actor, target).await
+    }
 }
 
-/// Chốt của lệnh gán role, trong transaction đã khoá dòng tài khoản `target`: key gắn đơn vị chỉ đổi role của tài khoản đã
-/// thuộc nhánh của nó. Không có chốt này thì key tự kéo người chưa ở đơn vị nào vào nhánh mình rồi quản họ.
-pub(super) async fn require_own_branch(
-    transaction: &TenantTx,
+/// Chốt của mọi lệnh ghi lên tài khoản `target`: key gắn đơn vị chỉ đụng tài khoản thuộc nhánh của nó; gán role cũng vậy, không
+/// thì key tự kéo người chưa ở đơn vị nào vào nhánh mình rồi quản họ. Đứng TRƯỚC mọi câu trả lời khác về tài khoản đó
+/// (không có, là tài khoản dịch vụ, là người dùng cuối, sai phiên bản): ID không có thật cũng nhận đúng lời từ chối này.
+pub(super) async fn require_own_branch<
+    H: Handle<Access = InTenant> + autoxide_kernel::db::Executor,
+>(
+    connection: &H,
     tenant: &TenantContext,
     actor: &Principal,
     target: Uuid,
 ) -> Result<(), Error> {
     let Some(branch) = actor.fence() else { return Ok(()) };
-    if belongs_to_branch(transaction, tenant, target, branch).await? {
+    if belongs_to_branch(connection, tenant, target, branch).await? {
         return Ok(());
     }
     let refused = target_has_more_permissions();

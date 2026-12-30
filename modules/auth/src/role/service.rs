@@ -362,7 +362,7 @@ impl RoleService {
                 transaction.rollback().await?;
                 return Err(error);
             }
-            // Không ai trong số quản trị viên có yếu tố thứ hai thì bật xong là không còn ai quản trị được (kể cả tắt lại).
+            // Không quản trị viên nào có yếu tố thứ hai thì bật xong là mọi quản trị viên mất quyền, kể cả quyền tắt lại.
             if requires_mfa
                 && current.all_permissions
                 && !admin_with_second_factor(&transaction).await?

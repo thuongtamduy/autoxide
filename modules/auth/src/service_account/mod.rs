@@ -149,6 +149,7 @@ impl ServiceAccounts<'_> {
         expected: Option<Timestamp>,
     ) -> Result<User, Error> {
         principal.require(&SERVICE_ACCOUNTS_MANAGE)?;
+        self.roles.require_own_branch(tenant, principal, id).await?;
         let account = find(tenant, id).await?;
         // Mở lại tài khoản đang khoá (như người dùng): người mở vừa xác nhận lại.
         if changes.disabled == Some(false) && !account.is_active() {
@@ -172,6 +173,7 @@ impl ServiceAccounts<'_> {
         expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         principal.require(&SERVICE_ACCOUNTS_MANAGE)?;
+        self.roles.require_own_branch(tenant, principal, id).await?;
         find(tenant, id).await?;
         self.roles.require_covers(tenant, principal, id).await?;
         self.users.delete_account(tenant, Actor::from(principal), id, SERVICE, expected).await

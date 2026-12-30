@@ -164,8 +164,11 @@ impl EmailVerifications {
         user_id: Uuid,
         language: Language,
     ) -> Result<(), Error> {
-        let user =
-            self.users.get(tenant, user_id).await?.ok_or_else(|| user::user_not_found(user_id))?;
+        let user = self
+            .users
+            .get_latest(tenant, user_id)
+            .await?
+            .ok_or_else(|| user::user_not_found(user_id))?;
         if user.email_verified_at.is_some() {
             return Err(already_verified());
         }
@@ -270,8 +273,11 @@ impl EmailVerifications {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<(), Error> {
-        let user =
-            self.users.get(tenant, user_id).await?.ok_or_else(|| user::user_not_found(user_id))?;
+        let user = self
+            .users
+            .get_latest(tenant, user_id)
+            .await?
+            .ok_or_else(|| user::user_not_found(user_id))?;
         let Some((email, _)) = self.pending_change(tenant, &user).await? else {
             return Err(no_pending_change());
         };
@@ -413,7 +419,7 @@ impl EmailVerifications {
         self.outbox.record(&transaction, tenant, Actor::user(user_id), subject, &event).await?;
         transaction.commit().await?;
         tracing::info!(user_id = %user_id, changed = old != email, claimed, "email verified");
-        self.users.get(tenant, user_id).await?.ok_or_else(|| user::user_not_found(user_id))
+        self.users.get_latest(tenant, user_id).await?.ok_or_else(|| user::user_not_found(user_id))
     }
 
     /// Tạo token cho (`user`, `email`) và gửi mail tới `email`. Vừa gửi cho địa chỉ đó

@@ -14,7 +14,7 @@ use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::http::test_support::{PASSWORD, app_built, bearer, call};
+use crate::http::test_support::{PASSWORD, app_built, bearer, call, call_with};
 use crate::role::RoleInput;
 use crate::role::entity::UserRoleRow;
 use crate::testing::Services;
@@ -214,7 +214,8 @@ fn listed(page: &Value, field: &str) -> BTreeSet<Uuid> {
     rows.iter().map(|row| row[field].as_str().unwrap().parse().unwrap()).collect()
 }
 
-const READ: [&str; 6] = [
+const READ: [&str; 7] = [
+    "auth.passkeys.read",
     "auth.users.read",
     "auth.roles.read",
     "auth.service_accounts.read",
@@ -301,6 +302,7 @@ async fn doc_chi_thay_tai_khoan_trong_nhanh() {
             }
             paths.push(format!("/users/{id}"));
             paths.push(format!("/users/{id}/phone"));
+            paths.push(format!("/users/{id}/passkeys"));
             paths.push(format!("/users/{id}/identity-verification"));
             for path in paths {
                 if account.inside {
@@ -323,6 +325,15 @@ async fn doc_chi_thay_tai_khoan_trong_nhanh() {
                 assert_eq!(code, expected, "{name} {}", account.name);
             }
         }
+
+        // ID không có thật: đúng câu trả lời như người ngoài nhánh, key không dò được ai có thật.
+        let nobody = Uuid::now_v7();
+        for path in ["", "/roles", "/memberships", "/phone", "/identity-verification", "/passkeys"]
+        {
+            let path = format!("/users/{nobody}{path}");
+            shop.refuses(&bound, "GET", &path, None, OUTSIDE).await;
+        }
+        shop.refuses(&bound, "GET", &format!("/service-accounts/{nobody}"), None, OUTSIDE).await;
 
         // Người dùng cuối, tài khoản khẩn cấp là của cả khách.
         let buyer = shop.buyer;
@@ -374,6 +385,9 @@ async fn ghi_len_thu_cua_ca_khach_bi_tu_choi() {
             "auth.identity_verifications.manage",
             "auth.oidc.manage",
             "auth.support_access.revoke",
+            "auth.support_access.read",
+            "auth.support.grant",
+            "auth.support.request",
         ];
         let bound = shop.key(Some(shop.a), &manage).await;
         let wide = shop.key(None, &manage).await;
@@ -383,7 +397,6 @@ async fn ghi_len_thu_cua_ca_khach_bi_tu_choi() {
         let cases = [
             ("PATCH", format!("/end-users/{buyer}"), json!({"name": "Renamed"})),
             ("PATCH", format!("/end-users/{buyer}"), json!({"disabled": true})),
-            ("DELETE", format!("/users/{buyer}/identity-verification"), Value::Null),
             ("POST", "/users".to_owned(), json!({"email": "new@example.com", "name": "New"})),
             ("POST", "/service-accounts".to_owned(), json!({"name": "new-robot"})),
             ("POST", "/roles".to_owned(), json!({"name": "new-role", "permissions": []})),
@@ -403,7 +416,6 @@ async fn ghi_len_thu_cua_ca_khach_bi_tu_choi() {
         }
         for (name, input) in [
             ("auth.update_end_user", json!({"id": buyer, "name": "Again"})),
-            ("auth.remove_user_identity_verification", json!({"id": buyer})),
             ("auth.create_service_account", json!({"name": "mcp-robot"})),
             ("auth.create_role", json!({"name": "mcp-role", "permissions": []})),
             ("auth.replace_role", json!({"id": shop.label, "name": "label", "permissions": []})),
@@ -418,10 +430,36 @@ async fn ghi_len_thu_cua_ca_khach_bi_tu_choi() {
         }
         // Từ chối trước khi tra bản ghi: key không gắn đơn vị thì mới biết là không có.
         let none = Uuid::now_v7();
-        for path in [format!("/oidc-providers/{none}"), format!("/support-access/{none}")] {
+        let shop_id = shop.services.tenant.id().as_uuid();
+        for path in [
+            format!("/oidc-providers/{none}"),
+            format!("/support-access/{none}"),
+            format!("/support-grants/{none}?tenant_id={shop_id}"),
+        ] {
             shop.refuses(&bound, "DELETE", &path, None, OUTSIDE).await;
             let (status, (), answer) = shop.send(&wide, "DELETE", &path, None).await;
             assert_eq!(status, StatusCode::NOT_FOUND, "{path}: {answer}");
+        }
+        // Quyền hỗ trợ (khách mặc định là khách nền tảng): cấp, xin, xem đều là việc trên cả khách.
+        for path in ["/support-access", "/support-access/mode", "/support-grants", "/support-requests"] {
+            shop.refuses(&bound, "GET", path, None, OUTSIDE).await;
+            shop.allows(&wide, "GET", path, None).await;
+        }
+        let grant = json!({
+            "tenant_id": shop_id, "staff_user_id": shop.id("in-b"), "role_id": shop.label,
+            "basis": "support", "reason": "The customer asked for help with their accounts", "hours": 2,
+        });
+        shop.refuses(&bound, "POST", "/support-grants", Some(grant), OUTSIDE).await;
+        let ask = json!({
+            "tenant_id": shop_id, "role_id": shop.label, "scope": "read", "hours": 2, "ticket_reference": "T-1",
+            "reason": "The customer asked for help with their accounts",
+        });
+        shop.refuses(&bound, "POST", "/support-requests", Some(ask), OUTSIDE).await;
+        for path in [
+            format!("/support-grants/{none}/disclose?tenant_id={shop_id}"),
+            format!("/support-requests/{none}/cancel"),
+        ] {
+            shop.refuses(&bound, "POST", &path, None, OUTSIDE).await;
         }
     })
     .await
@@ -461,11 +499,7 @@ async fn gan_role_chi_cho_tai_khoan_trong_nhanh() {
                 "PATCH",
                 &format!("/users/{id}"),
                 Some(json!({"name": "X"})),
-                if name == "robot-new" {
-                    (StatusCode::CONFLICT, "auth.not_a_person")
-                } else {
-                    STRONGER
-                },
+                STRONGER,
             )
             .await;
             shop.allows(&wide, "PUT", &path, body).await;
@@ -506,10 +540,12 @@ async fn key_cua_nguoi_ngoai_nhanh_khong_thay_khong_thu_hoi_duoc() {
         assert!(listed(&page, "id").is_superset(&BTreeSet::from([inside, outside, end_user])));
 
         shop.refuses(&bound, "DELETE", &format!("/all-api-keys/{outside}"), None, STRONGER).await;
-        shop.refuses(&bound, "DELETE", &format!("/all-api-keys/{end_user}"), None, OUTSIDE).await;
-        let input = json!({"id": end_user});
-        let answer = shop.tool(&bound, "auth.revoke_any_api_key", input).await;
-        assert_eq!(answer.unwrap_err(), OUTSIDE.1);
+        for id in [end_user, Uuid::now_v7()] {
+            shop.refuses(&bound, "DELETE", &format!("/all-api-keys/{id}"), None, STRONGER).await;
+            let input = json!({"id": id});
+            let answer = shop.tool(&bound, "auth.revoke_any_api_key", input).await;
+            assert_eq!(answer.unwrap_err(), STRONGER.1);
+        }
         shop.allows(&bound, "DELETE", &format!("/all-api-keys/{inside}"), None).await;
         for id in [outside, end_user] {
             shop.allows(&wide, "DELETE", &format!("/all-api-keys/{id}"), None).await;
@@ -568,7 +604,7 @@ async fn quyet_theo_ban_vua_commit() {
         let moved = shop.id("in-a");
         shop.refuses(&bound, "GET", &format!("/users/{moved}/roles"), None, OUTSIDE).await;
         shop.refuses(&bound, "DELETE", &format!("/all-api-keys/{key}"), None, STRONGER).await;
-        shop.refuses(&bound, "DELETE", &format!("/all-api-keys/{fresh}"), None, OUTSIDE).await;
+        shop.refuses(&bound, "DELETE", &format!("/all-api-keys/{fresh}"), None, STRONGER).await;
         let body = Some(json!({"memberships": []}));
         shop.refuses(&bound, "PUT", &format!("/users/{moved}/memberships"), body, STRONGER).await;
         shop.allows(&shop.session, "DELETE", &format!("/all-api-keys/{fresh}"), None).await;
@@ -618,6 +654,128 @@ async fn agent_khong_xin_duyet_viec_chi_nguoi_lam_duoc() {
         let path = format!("/users/{}", shop.id("in-root"));
         let ask = (StatusCode::PRECONDITION_REQUIRED, "kernel.approval_version_required");
         shop.refuses(&agent, "DELETE", &path, None, ask).await;
+    })
+    .await
+    .unwrap();
+}
+
+/// Ghi lên tài khoản ngoài nhánh: một lời từ chối cho mọi trường hợp — người, tài khoản dịch vụ, người dùng cuối, ID không có
+/// thật, phiên bản sai — nên key không dò được ID nào là ai.
+#[tokio::test]
+async fn ghi_len_tai_khoan_ngoai_nhanh_tra_loi_nhu_nhau() {
+    TestDatabase::run(async |test| {
+        let shop = Shop::open(test).await;
+        let permissions = [
+            "auth.users.manage",
+            "auth.users.read",
+            "auth.roles.manage",
+            "auth.passkeys.manage",
+            "auth.service_accounts.manage",
+            "auth.identity_verifications.manage",
+        ];
+        let bound = shop.key(Some(shop.a), &permissions).await;
+        // Một `ETag` đọc được nhưng của bản ghi khác.
+        let path = format!("/users/{}", shop.id("in-a"));
+        let (_, headers, _) = call(&shop.app, "GET", &path, Some(&shop.session), None).await;
+        let stale = headers["etag"].to_owned();
+        let mut targets: Vec<Uuid> = shop.ids(|account| !account.inside).into_iter().collect();
+        targets.extend([shop.buyer, Uuid::now_v7()]);
+        for id in targets {
+            let none = json!({"role_ids": []});
+            for (method, path, body) in [
+                ("PATCH", format!("/users/{id}"), json!({"name": "X"})),
+                ("DELETE", format!("/users/{id}"), Value::Null),
+                ("DELETE", format!("/users/{id}/sessions"), Value::Null),
+                ("DELETE", format!("/users/{id}/passkeys"), Value::Null),
+                ("DELETE", format!("/users/{id}/phone"), Value::Null),
+                ("PUT", format!("/users/{id}/phone"), json!({"phone": "+84901234567"})),
+                ("DELETE", format!("/users/{id}/identity-verification"), Value::Null),
+                ("PUT", format!("/users/{id}/roles"), none),
+                ("PUT", format!("/users/{id}/memberships"), json!({"memberships": []})),
+                ("PATCH", format!("/service-accounts/{id}"), json!({"name": "X"})),
+                ("DELETE", format!("/service-accounts/{id}"), Value::Null),
+            ] {
+                let body = Some(body).filter(|body| !body.is_null());
+                // Phiên bản sai không được trả lời khác (412) cho ID có thật.
+                let headers = [("authorization", bound.as_str()), ("if-match", stale.as_str())];
+                let (status, _, answer) =
+                    call_with(&shop.app, method, &path, &headers, body.clone()).await;
+                assert_eq!(answer["code"], STRONGER.1, "{status} {method} {path}: {answer}");
+                shop.refuses(&bound, method, &path, body, STRONGER).await;
+            }
+            for (name, input) in [
+                ("auth.update_user", json!({"id": id, "name": "X"})),
+                ("auth.set_user_roles", json!({"user_id": id, "role_ids": []})),
+                ("auth.set_memberships", json!({"user_id": id, "memberships": []})),
+                ("auth.update_service_account", json!({"id": id, "name": "X"})),
+                ("auth.remove_user_identity_verification", json!({"id": id})),
+            ] {
+                let answer = shop.tool(&bound, name, input).await;
+                assert_eq!(answer.unwrap_err(), STRONGER.1, "{name}");
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhãn tên trong yêu cầu duyệt: agent gắn đơn vị tự nêu `user_id` nào cũng được, nên chỉ thấy tên người trong nhánh.
+#[tokio::test]
+async fn nhan_trong_yeu_cau_duyet_chi_neu_nguoi_trong_nhanh() {
+    TestDatabase::run(async |test| {
+        let shop = Shop::open(test).await;
+        let agent = async |unit: Option<OrgId>| {
+            let body = json!({
+                "name": "agent", "kind": "agent", "current_password": PASSWORD,
+                "org_id": unit.map(|unit| unit.as_uuid()),
+                "permissions": [
+                    "auth.service_accounts.manage", "auth.service_accounts.read", "auth.users.read",
+                    "auth.end_users.read", "auth.read_personal",
+                ],
+            });
+            let made = shop.allows(&shop.session, "POST", "/api-keys", Some(body)).await;
+            format!("Bearer {}", made["data"]["key"].as_str().unwrap())
+        };
+        let (bound, wide) = (agent(Some(shop.a)).await, agent(None).await);
+        let mut asked: Vec<Uuid> = shop.accounts.iter().map(|account| account.id).collect();
+        asked.push(shop.buyer);
+        let everyone: BTreeSet<Uuid> = asked.iter().copied().collect();
+        asked.push(Uuid::now_v7());
+        for (who, seen) in [(&bound, shop.ids(|account| account.inside)), (&wide, everyone)] {
+            let body = json!({"name": "x", "user_ids": asked});
+            let (status, (), made) = shop.send(who, "POST", "/service-accounts", Some(body)).await;
+            assert_eq!(status, StatusCode::ACCEPTED, "{made}");
+            let path = format!("/api/v1/kernel/approvals/{}", made["data"]["id"].as_str().unwrap());
+            let shown =
+                shop.app.get(&path).header("authorization", who).send().await.unwrap().json();
+            let details = shown["data"]["details"]["fields"].as_array().unwrap();
+            let field = details.iter().find(|field| field["labels"].is_object());
+            let labels = field.unwrap_or_else(|| panic!("{shown}"))["labels"].as_object().unwrap();
+            let named: BTreeSet<Uuid> = labels.keys().map(|id| id.parse().unwrap()).collect();
+            assert_eq!(named, seen, "{shown}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Tài khoản vừa tạo mà bản sao chưa thấy: lệnh quản trị trên nó không trả "không có người này".
+#[tokio::test]
+async fn quan_tai_khoan_vua_tao_khi_ban_sao_tre() {
+    TestDatabase::run(async |test| {
+        let shop = Shop::open(test).await;
+        test.freeze_reads(shop.app.database()).await.unwrap();
+        let tenant = &shop.services.tenant;
+        let new =
+            shop.services.users.create(tenant, Actor::system(), person("late")).await.unwrap().id;
+        for path in ["passkeys", "mfa"] {
+            shop.allows(&shop.session, "DELETE", &format!("/users/{new}/{path}"), None).await;
+        }
+        let body = Some(json!({"phone": "+84901234567"}));
+        shop.allows(&shop.session, "PUT", &format!("/users/{new}/phone"), body).await;
+        let path = format!("/users/{new}/email/verification");
+        let (status, (), answer) = shop.send(&shop.session, "POST", &path, None).await;
+        assert_ne!(status, StatusCode::NOT_FOUND, "{answer}");
     })
     .await
     .unwrap();

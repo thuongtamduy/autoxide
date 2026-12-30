@@ -3,7 +3,7 @@
 //!
 //! Chỉ cho người được xem tài khoản đó qua REST: nhân sự với `auth.users.read`, người dùng cuối với
 //! `auth.end_users.read`, tài khoản dịch vụ với `auth.service_accounts.read` — cùng luật với `GET /users`,
-//! `GET /end-users`, `GET /service-accounts` (không giới hạn theo nút); chỉ dòng của đúng khách (`tenant.db()`). Email
+//! `GET /end-users`, `GET /service-accounts`, kể cả với key gắn đơn vị; chỉ dòng của đúng khách (`tenant.db()`). Email
 //! như `GET /users`: đầy đủ với `auth.read_personal` (hay chính chủ), không thì không hiện. Trong repo, `user_id` ở mọi
 //! module là id tài khoản của `auth`; id không phải tài khoản (hay người đọc không được thấy) thì vắng, không lỗi.
 
@@ -42,11 +42,13 @@ impl RecordLabels for UserLabels {
         }
         // Có quyền mà phiên cần xác nhận lại: chỉ hiện tên (nhãn không phải chỗ đòi step-up).
         let personal = principal.sees_personal(&READ_PERSONAL).unwrap_or(false);
-        let rows: Vec<(Uuid, String, String, String, String)> = tenant
-            .db()
-            .read()
+        let read = tenant.db().read();
+        let rows: Vec<(Uuid, String, String, String, String)> = read
             .find::<UserRow>()
             .filter(UserRow::ID.is_in(ids.to_vec()))
+            // Agent tự nêu `user_id` bất kỳ trong lệnh xin duyệt rồi đọc nhãn: key gắn đơn vị không được biết tên người ngoài
+            // nhánh, kể cả ID đó có thật hay không.
+            .filter(crate::role::visible_accounts(&read, tenant, principal, UserRow::ID))
             .select((UserRow::ID, UserRow::NAME, UserRow::EMAIL, UserRow::REALM, UserRow::KIND))
             .all()
             .await?;

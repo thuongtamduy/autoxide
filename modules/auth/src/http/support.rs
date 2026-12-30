@@ -194,7 +194,7 @@ async fn described_one(
     responses(
         (status = 200, description = "One page of grants, newest first.", body = Page<SupportGrantResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.support_access.read`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.support_access.read` (code `permission_denied`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -204,7 +204,7 @@ async fn list_support_access(
     principal: Principal,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<SupportGrantResponse>, Error> {
-    principal.require(&SUPPORT_ACCESS_READ)?;
+    crate::role::require_whole_tenant(&principal, &SUPPORT_ACCESS_READ)?;
     let page = PageRequest::try_from(page)?;
     let rows = state.support.grants_page(Some(tenant.id()), true, &page).await?;
     described_page(&state, rows).await
@@ -242,7 +242,6 @@ async fn revoke_support_access(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<SupportGrantResponse>, Error> {
-    // Quyền hỗ trợ là trên cả khách: key gắn đơn vị không thu hồi được.
     crate::role::require_whole_tenant(&principal, &SUPPORT_ACCESS_REVOKE)?;
     let row = state.support.revoke(tenant.id(), &principal, id, true).await?;
     Ok(Data { data: described_one(&state, row).await? })
@@ -262,7 +261,7 @@ async fn revoke_support_access(
     responses(
         (status = 200, description = "One page of grants, newest first.", body = Page<SupportGrantResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`).", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 422, description = "A filter or paging parameter is invalid; see `errors`.", body = Problem),
     )
 )]
@@ -272,7 +271,7 @@ async fn list_support_grants(
     Query(query): Query<GrantsQuery>,
     Query(page): Query<PageQuery>,
 ) -> Result<Page<SupportGrantResponse>, Error> {
-    principal.require(&SUPPORT_GRANT)?;
+    crate::role::require_whole_tenant(&principal, &SUPPORT_GRANT)?;
     state.support.require_platform(&principal)?;
     let page = PageRequest::try_from(page)?;
     let rows =
@@ -293,7 +292,7 @@ async fn list_support_grants(
     responses(
         (status = 200, description = "The tenant's choice.", body = Data<SupportAllowedResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`).", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No such tenant; code `tenant_not_found`.", body = Problem),
     )
 )]
@@ -302,7 +301,7 @@ async fn support_allowed(
     principal: Principal,
     Query(query): Query<TenantQuery>,
 ) -> Result<Data<SupportAllowedResponse>, Error> {
-    principal.require(&SUPPORT_GRANT)?;
+    crate::role::require_whole_tenant(&principal, &SUPPORT_GRANT)?;
     state.support.require_platform(&principal)?;
     let mode = state.support.mode_of(TenantId::from_uuid(query.tenant_id)).await?;
     Ok(Data {
@@ -327,7 +326,7 @@ async fn support_allowed(
     responses(
         (status = 201, description = "The grant is in force.", body = Data<SupportGrantResponse>, headers(("Location" = String, description = "Address of the grant."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`), not called in the platform tenant (`auth.support_platform_only`), or the tenant turned support access off and the basis is not `legal_request` (`auth.support_access_disabled`).", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`), not called in the platform tenant (`auth.support_platform_only`), or the tenant turned support access off and the basis is not `legal_request` (`auth.support_access_disabled`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 409, description = "The tenant approves each support access (mode `per_request`) and the basis is `support`: send a request instead; code `auth.support_request_required`.", body = Problem),
         (status = 422, description = "A value is invalid (see `errors`), or the duration is too long (`auth.support_duration_exceeded`).", body = Problem),
     )
@@ -337,7 +336,7 @@ async fn grant_support(
     principal: Principal,
     ValidJson(input): ValidJson<SupportGrantRequest>,
 ) -> Result<Created<SupportGrantResponse>, Error> {
-    principal.require(&SUPPORT_GRANT)?;
+    crate::role::require_whole_tenant(&principal, &SUPPORT_GRANT)?;
     let input = NewSupportGrant {
         tenant_id: input.tenant_id,
         staff_user_id: input.staff_user_id,
@@ -367,7 +366,7 @@ async fn grant_support(
     responses(
         (status = 200, description = "The grant, revoked.", body = Data<SupportGrantResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`).", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No grant with this id for this tenant; code `auth.support_grant_not_found`.", body = Problem),
     )
 )]
@@ -377,7 +376,7 @@ async fn revoke_support_grant(
     Path(id): Path<Uuid>,
     Query(query): Query<TenantQuery>,
 ) -> Result<Data<SupportGrantResponse>, Error> {
-    principal.require(&SUPPORT_GRANT)?;
+    crate::role::require_whole_tenant(&principal, &SUPPORT_GRANT)?;
     state.support.require_platform(&principal)?;
     let target = TenantId::from_uuid(query.tenant_id);
     let row = state.support.revoke(target, &principal, id, false).await?;
@@ -398,7 +397,7 @@ async fn revoke_support_grant(
     responses(
         (status = 200, description = "The grant, now shown to the tenant.", body = Data<SupportGrantResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`).", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No grant with this id for this tenant; code `auth.support_grant_not_found`.", body = Problem),
     )
 )]
@@ -408,7 +407,7 @@ async fn disclose_support_grant(
     Path(id): Path<Uuid>,
     Query(query): Query<TenantQuery>,
 ) -> Result<Data<SupportGrantResponse>, Error> {
-    principal.require(&SUPPORT_GRANT)?;
+    crate::role::require_whole_tenant(&principal, &SUPPORT_GRANT)?;
     let target = TenantId::from_uuid(query.tenant_id);
     let row = state.support.disclose(target, &principal, id).await?;
     Ok(Data { data: described_one(&state, row).await? })

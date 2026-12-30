@@ -183,15 +183,12 @@ impl ApiKeyService {
         caller.require(&crate::permissions::API_KEYS_MANAGE)?;
         // Key của người khác: bên gọi phải có mọi permission chủ key có (như khoá, xoá tài khoản), không thì
         // người quản lý key quyền thấp tắt được key của người quyền cao hơn (UT-2). Không thấy key: 404 như cũ.
-        let owner = tenant
-            .db()
-            .read_latest()
-            .find::<KeyRow>()
-            .filter(KeyRow::ID.eq(id))
-            .one()
-            .await?
-            .ok_or_else(|| api_key_not_found(id))?
-            .user_id;
+        let read = tenant.db().read_latest();
+        let row = read.find::<KeyRow>().filter(KeyRow::ID.eq(id)).one().await?;
+        let owner = row.map(|row| row.user_id);
+        // Key gắn đơn vị: `id` không có thật nhận cùng lời từ chối như key của người ngoài nhánh (`id` không phải tài khoản nào).
+        self.roles.require_own_branch(tenant, caller, owner.unwrap_or(id)).await?;
+        let owner = owner.ok_or_else(|| api_key_not_found(id))?;
         // Chỉ bỏ qua kiểm khi chính chủ gọi bằng phiên đăng nhập. API key hay token OAuth mang
         // `auth.api_keys.manage` cũng phải bao trùm quyền của chủ key đích — kể cả key khác của cùng chủ, như
         // `DELETE /api-keys/{id}`.
@@ -202,8 +199,8 @@ impl ApiKeyService {
     }
 
     /// `require_covers` với chủ key `owner`. Chủ key không phải nhân sự (người dùng cuối): không có gì để so — quyền
-    /// `auth.api_keys.manage` là đủ (`require_covers` chỉ nhận nhân sự và trả `auth.user_not_found` với người khác), trừ
-    /// key gắn đơn vị: người dùng cuối là của cả khách. Đọc bản vừa commit, vì dẫn tới một lần ghi.
+    /// `auth.api_keys.manage` là đủ (`require_covers` chỉ nhận nhân sự và trả `auth.user_not_found` với người khác).
+    /// Đọc bản vừa commit, vì dẫn tới một lần ghi.
     async fn require_covers_owner(
         &self,
         tenant: &TenantContext,
@@ -219,10 +216,10 @@ impl ApiKeyService {
             .filter(UserRow::REALM.eq("staff".to_owned()))
             .exists()
             .await?;
-        if !staff {
-            return crate::role::require_whole_tenant(caller, &crate::permissions::API_KEYS_MANAGE);
+        if staff {
+            self.roles.require_covers(tenant, caller, owner).await?;
         }
-        self.roles.require_covers(tenant, caller, owner).await
+        Ok(())
     }
 
     /// Thu hồi (xoá) key `id` của bên gọi. Key thôi dùng được ngay.

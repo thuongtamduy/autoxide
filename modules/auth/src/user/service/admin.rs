@@ -45,6 +45,7 @@ impl<'a> UserAdmin<'a> {
         expected: Option<Timestamp>,
     ) -> Result<User, Error> {
         principal.require(&USERS_MANAGE)?;
+        self.roles.require_own_branch(tenant, principal, id).await?;
         self.require_person(tenant, id).await?;
         self.roles.require_covers(tenant, principal, id).await?;
         self.require_fresh_to_enable(tenant, principal, &USERS_MANAGE, id, changes.disabled)
@@ -64,6 +65,7 @@ impl<'a> UserAdmin<'a> {
         expected: Option<Timestamp>,
     ) -> Result<(), Error> {
         principal.require(&USERS_MANAGE)?;
+        self.roles.require_own_branch(tenant, principal, id).await?;
         self.require_person(tenant, id).await?;
         principal.require_fresh(&USERS_MANAGE)?;
         self.roles.require_covers(tenant, principal, id).await?;
@@ -79,6 +81,7 @@ impl<'a> UserAdmin<'a> {
         password: String,
     ) -> Result<(), Error> {
         principal.require(&USERS_MANAGE)?;
+        self.roles.require_own_branch(tenant, principal, id).await?;
         self.require_person(tenant, id).await?;
         // Đặt mật khẩu đầu cho tài khoản người khác là mở cho mình một cửa vào tài khoản đó (có thể là quản trị viên
         // chỉ đăng nhập bằng OIDC): phiên vừa xác nhận lại (step-up), như trao quyền.

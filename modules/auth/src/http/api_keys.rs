@@ -155,7 +155,7 @@ pub(crate) async fn list_all(
     responses(
         (status = 204, description = "The key was revoked."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.api_keys.manage` (code `permission_denied`), or the key's owner has permissions you do not have (code `auth.target_has_more_permissions`), or your API key is bound to a unit and the key belongs to an end user (code `org_out_of_scope`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.api_keys.manage` (code `permission_denied`), or the key's owner has permissions you do not have, or your API key is bound to a unit and the owner does not have all their roles there (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No key has this id; code `auth.api_key_not_found`.", body = Problem),
     )
 )]

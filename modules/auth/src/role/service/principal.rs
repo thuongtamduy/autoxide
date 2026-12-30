@@ -331,7 +331,7 @@ impl RoleService {
     /// quản trị viên tác động lên tài khoản người khác (gỡ MFA, khoá, đặt mật khẩu đầu):
     /// người chỉ có `auth.users.manage` không được làm yếu tài khoản của người quyền cao
     /// hơn mình, rồi chiếm nó. API key gắn đơn vị: mọi membership của họ còn phải nằm trong nhánh của key
-    /// ([`belongs_to_branch`](super::branch)).
+    /// ([`require_own_branch`](super::branch)).
     pub(crate) async fn require_covers(
         &self,
         tenant: &TenantContext,
@@ -342,6 +342,7 @@ impl RoleService {
         // `read_latest()`: chốt này quyết một lần ghi; bản sao trễ chưa thấy role vừa gán cho `target` thì người
         // quyền thấp hơn qua được.
         let read = tenant.db().read_latest();
+        super::branch::require_own_branch(&read, tenant, actor, target).await?;
         let staff = read
             .find::<UserRow>()
             .filter(UserRow::ID.eq(target))
@@ -352,14 +353,8 @@ impl RoleService {
             return Err(crate::user::user_not_found(target));
         }
         let held = self.principal(tenant, target).await?;
-        let covers = async |who: &Principal| {
-            if let Some(fence) = who.fence()
-                && !super::branch::belongs_to_branch(&read, tenant, target, fence).await?
-            {
-                return Ok(false);
-            }
-            super::grants::covers_all(&read, tenant, who, &held).await
-        };
+        let covers =
+            async |who: &Principal| super::grants::covers_all(&read, tenant, who, &held).await;
         if covers(actor).await? {
             return Ok(());
         }

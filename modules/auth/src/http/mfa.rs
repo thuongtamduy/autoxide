@@ -287,7 +287,7 @@ async fn reset_user_mfa(
     principal.require(&USERS_MANAGE)?;
     // Gỡ yếu tố thứ hai của người khác mở đường vào tài khoản đó cho ai biết mật khẩu: phiên vừa xác nhận lại.
     principal.require_fresh(&USERS_MANAGE)?;
-    state.users.get(&tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
+    // `require_covers` đọc bản vừa commit và trả `auth.user_not_found` khi `id` không phải nhân sự của khách.
     state.roles.require_covers(&tenant, &principal, id).await?;
     state.mfa.reset(&tenant, Actor::from(&principal), id).await?;
     Ok(NoContent)

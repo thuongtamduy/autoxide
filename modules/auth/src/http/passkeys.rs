@@ -288,6 +288,7 @@ pub(crate) async fn check_reader(
     id: Uuid,
 ) -> Result<(), Error> {
     principal.require_any(&[&PASSKEYS_READ, &PASSKEYS_MANAGE])?;
+    state.roles.require_visible(tenant, principal, id).await?;
     check_target(state, tenant, principal, id).await
 }
 
@@ -299,7 +300,7 @@ async fn check_target(
     principal: &Principal,
     id: Uuid,
 ) -> Result<(), Error> {
-    state.users.get(tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
+    // `require_covers` đọc bản vừa commit và trả `auth.user_not_found` khi `id` không phải nhân sự của khách.
     state.roles.require_covers(tenant, principal, id).await
 }
 
@@ -317,7 +318,7 @@ async fn check_target(
     responses(
         (status = 200, description = "One page of the user's passkeys.", body = Page<PasskeyResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.passkeys.read` or `auth.passkeys.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.passkeys.read` or `auth.passkeys.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`), or your API key is bound to a unit and the account does not have all its roles there (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )

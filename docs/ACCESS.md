@@ -59,11 +59,12 @@ Under `/api/v1/auth`: `GET /permissions`, `GET /roles[/{id}]` (`auth.roles.read`
 |---|---|
 | Lists and counts (users, service accounts, memberships, every API key, OAuth approvals, the members export) | only those accounts |
 | Reading another account | 403 `org_out_of_scope` |
-| Acting on another staff account, giving it roles | 403 `auth.target_has_more_permissions` |
-| What belongs to the whole tenant: end users, creating an account or a role, changing or deleting a role, its activation rule, emergency accounts, deleting an OIDC provider, revoking support access | 403 `org_out_of_scope` |
+| Acting on another account or its keys, giving it roles | 403 `auth.target_has_more_permissions` |
+| What belongs to the whole tenant: end users, creating an account or a role, changing or deleting a role, its activation rule, emergency accounts, deleting an OIDC provider, support access (both sides) | 403 `org_out_of_scope` |
 
-An account without a role belongs to the whole tenant; to bring someone into the unit, the key sends an invitation.
-A key bound to the root unit has no such limit.
+An id that does not exist gets the same 403, so the key cannot probe for accounts. An account without a role belongs
+to the whole tenant; to bring someone into the unit, the key sends an invitation. A key bound to the root unit has no
+such limit.
 
 **Conditions** on a membership: `allowed_ips` (IPs / CIDRs, ≤ 50) and `hours` (`days` 1–7, `from`, `to`, IANA
 `time_zone`). All must hold on each request (sessions, the owner's API keys, OAuth); a failure just drops that

@@ -278,3 +278,37 @@ async fn thu_hep_role_nguoi_khac_doi_co_permission_do() {
     .await
     .unwrap();
 }
+
+/// Role cấm vừa gán cho người đang thao tác (quyền nạp lúc xác thực chưa có lệnh cấm đó): họ không tự gỡ nó, kể cả khi thay
+/// cả danh sách membership. Người khác có đủ quyền thì gỡ được.
+#[tokio::test]
+async fn khong_tu_go_lenh_cam_vua_gan() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let (roles, tenant) = (services.roles.clone(), services.tenant.clone());
+        let manage = ["auth.roles.manage", "auth.users.read", "auth.users.manage"];
+        let manager =
+            roles.create(&tenant, Actor::system(), input("manager", &manage)).await.unwrap();
+        let mut barred = input("barred", &[]);
+        barred.denies = vec!["auth.users.manage".to_owned()];
+        let barred = roles.create(&tenant, Actor::system(), barred).await.unwrap();
+        let ann = user(&services, "ann@example.com").await;
+        roles.set_user_roles(&tenant, Actor::system(), ann, vec![manager.id]).await.unwrap();
+        let before = principal_of(&services, ann).await;
+        let both = vec![manager.id, barred.id];
+        roles.set_user_roles(&tenant, Actor::system(), ann, both).await.unwrap();
+
+        let error =
+            roles.set_user_roles_as(&tenant, &before, ann, vec![manager.id]).await.unwrap_err();
+        assert_eq!(error.code(), "auth.role_beyond_you");
+        let root = root_of(tenant.id()).as_uuid();
+        let kept = vec![(root, vec![manager.id])];
+        let error = roles.set_memberships(&tenant, &before, ann, kept).await.unwrap_err();
+        assert_eq!(error.code(), "auth.role_beyond_you");
+        assert_eq!(roles.user_roles(&tenant, ann).await.unwrap().len(), 2);
+        let boss = Principal::with_all_permissions(Uuid::now_v7()).in_tenant(tenant.id());
+        roles.set_user_roles_as(&tenant, &boss, ann, vec![manager.id]).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
