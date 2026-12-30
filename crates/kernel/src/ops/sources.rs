@@ -3,7 +3,7 @@
 //! also the work inbox's (`work`).
 
 use std::future::Future;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::StreamExt as _;
@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::access::{OrgTarget, Permission, Principal};
 use crate::error::{Error, FieldError};
+use crate::module::Registrations;
 use crate::tenancy::{OrgId, TenantContext, UnitScope, root_of};
 
 /// At most this many sources are asked at the same time for one request (each holds a read connection).
@@ -32,7 +33,7 @@ impl<S: ?Sized> Clone for Entry<S> {
 /// The registry of one kind of source, in the order modules start. Cheap to clone: all clones see the same registry.
 pub(crate) struct Sources<S: ?Sized> {
     // Ghi chỉ lúc khởi động; đọc mỗi request. Không giữ khoá qua `await`.
-    entries: Arc<RwLock<Vec<Entry<S>>>>,
+    entries: Arc<Registrations<Vec<Entry<S>>>>,
 }
 
 impl<S: ?Sized> Clone for Sources<S> {
@@ -63,16 +64,22 @@ impl<S: ?Sized> Sources<S> {
                 "{what} `{id}` of module `{module}` must be named `{module}.<name>`"
             )));
         }
-        let mut entries = self.entries.write().unwrap_or_else(PoisonError::into_inner);
-        if entries.iter().any(|entry| entry.id == id) {
-            return Err(Error::internal(format!("{what} `{id}` is registered twice")));
-        }
-        entries.push(Entry { id, source });
-        Ok(())
+        self.entries.change(|entries| {
+            if entries.iter().any(|entry| entry.id == id) {
+                return Err(Error::internal(format!("{what} `{id}` is registered twice")));
+            }
+            entries.push(Entry { id, source });
+            Ok(())
+        })?
     }
 
-    pub(crate) fn all(&self) -> Vec<Entry<S>> {
-        self.entries.read().unwrap_or_else(PoisonError::into_inner).clone()
+    pub(crate) fn all(&self) -> Result<Vec<Entry<S>>, Error> {
+        self.entries.read(Clone::clone)
+    }
+
+    /// Drops the sources (with the module registry).
+    pub(crate) fn release(&self) {
+        self.entries.release();
     }
 }
 
@@ -267,6 +274,6 @@ mod tests {
         assert!(add("shop.orders").is_err(), "trùng");
         assert!(add("shopping.orders").is_err());
         assert!(add("shop.").is_err());
-        assert_eq!(sources.all().len(), 1);
+        assert_eq!(sources.all().unwrap().len(), 1);
     }
 }

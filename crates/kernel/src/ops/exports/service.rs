@@ -195,7 +195,7 @@ pub(super) async fn delete_files(
         .await?;
     transaction.commit().await?;
     // Không còn nơi lưu file (gỡ module `files`): không có gì để xoá.
-    if databases.shared_storage().is_some() {
+    if databases.shared_storage()?.is_some() {
         let store = files::store(databases, tenant)?;
         for id in ids {
             files::delete_run(&store, *id).await?;

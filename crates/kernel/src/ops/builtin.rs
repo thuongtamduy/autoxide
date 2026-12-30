@@ -175,8 +175,7 @@ impl KernelModule {
     /// Tenant data export, only when there is a file storage (module `files`): with no place to write the
     /// export there is no route, tool, job or schedule for it.
     fn live_exports(&self) -> Option<&Arc<crate::tenancy::TenantExports>> {
-        let storage =
-            self.registry.as_ref().is_some_and(|registry| registry.shared_storage().is_some());
+        let storage = self.registry.as_ref().is_some_and(|registry| registry.has_storage());
         self.exports.as_ref().filter(|_| storage)
     }
 

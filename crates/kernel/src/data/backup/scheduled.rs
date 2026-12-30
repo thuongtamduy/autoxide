@@ -105,7 +105,7 @@ impl ScheduledBackups {
     /// One round: backs the database up, with a row in the ledger. A failure before the copy starts (no file store,
     /// module not started, the ledger cannot be written) is an `Err`.
     pub async fn run(&self) -> Result<BackupOutcome, Error> {
-        let storage = self.registry.shared_storage().ok_or_else(|| {
+        let storage = self.registry.shared_storage()?.ok_or_else(|| {
             Error::internal(
                 "scheduled backups need a file storage (module `files`): install it, or set \
                  AUTOXIDE_BACKUP_INTERVAL_HOURS=0",
@@ -564,7 +564,7 @@ impl crate::doctor::Probe for BackupAge {
                 program = crate::program::name(),
             ));
         }
-        if self.registry.shared_storage().is_none() {
+        if !self.registry.has_storage() {
             return Finding::warning(
                 "Scheduled backups have nowhere to go: no file storage is configured (module \
                  `files`).",

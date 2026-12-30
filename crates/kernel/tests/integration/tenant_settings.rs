@@ -314,7 +314,7 @@ async fn names(database: &Database) -> Vec<String> {
 async fn doi_ten_cau_hinh_chi_doc_ten_moi() {
     TestDatabase::run(async |test| {
         // Bản cũ: khách đặt hai cấu hình dưới tên cũ.
-        let (database, _, old) = start(test).await;
+        let (database, _old_modules, old) = start(test).await;
         let secret = "not-a-real-partner-value";
         for (name, value) in [("demo.api_key", secret), ("demo.greeting", "Xin chào")] {
             let path = format!("/api/v1/kernel/settings/{name}");

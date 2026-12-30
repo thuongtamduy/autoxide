@@ -119,6 +119,15 @@ impl ModuleCatalog {
         let _ = self.checks.set(checks);
     }
 
+    /// Drops what modules contributed to the registries this one keeps (with the module registry).
+    pub(crate) fn release(&self) {
+        self.work.release();
+        self.finders.release();
+        self.figures.release();
+        self.probes.release();
+        self.shareables.release();
+    }
+
     pub(crate) fn work_sources(&self) -> crate::ops::work::WorkSources {
         self.work.clone()
     }

@@ -299,7 +299,12 @@ impl TenantDomains {
     async fn probe(&self, domain: &str, token: &str) -> Probe {
         let name = format!("{CHALLENGE_PREFIX}.{domain}");
         let expected = format!("{CHALLENGE_VALUE_PREFIX}{token}");
-        let lookup = self.dns.get();
+        let lookup = match self.dns.get() {
+            Ok(lookup) => lookup,
+            Err(error) => {
+                return Probe::Unreachable(format!("DNS lookup failed: {}", error.message()));
+            }
+        };
         match tokio::time::timeout(LOOKUP_TIMEOUT, lookup.txt(&name)).await {
             Ok(Ok(values)) if values.iter().any(|value| value.trim() == expected) => Probe::Found,
             Ok(Ok(values)) if values.is_empty() => {

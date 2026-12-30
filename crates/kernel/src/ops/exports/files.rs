@@ -28,7 +28,7 @@ pub(super) fn store(
     registry: &DatabaseRegistry,
     tenant: &TenantContext,
 ) -> Result<Arc<TenantStorage>, Error> {
-    let shared = registry.shared_storage().ok_or_else(|| {
+    let shared = registry.shared_storage()?.ok_or_else(|| {
         Error::unavailable(
             "kernel.export_storage_unavailable",
             "Exports need file storage; the `files` module is not installed.",

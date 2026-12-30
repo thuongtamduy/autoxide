@@ -119,6 +119,7 @@ mod module;
 mod module_catalog;
 mod module_optional;
 mod module_webhooks;
+mod modules_released;
 mod multi_server;
 mod navigation;
 mod oauth_resource;

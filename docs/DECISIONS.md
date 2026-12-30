@@ -131,8 +131,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   cần nhau (vòng): kernel điền ô sau khi MỌI module đã start, nên chỉ đọc khi phục vụ, không đọc trong `start`. Không tự làm ô
   `OnceLock<Arc<…>>` trong service, vì thành vòng tham chiếu.
 - **Không vòng `Arc` giữa module và kernel:** ô kernel trỏ tới trait module giữ `Weak`; `Drop` của `Modules` dọn các sổ
-  chung. Đọc ô / sổ đã dọn thì lỗi `shutting_down`, không coi như "không giới hạn" / "đã xác minh" / bản xuất thiếu.
-  Test `e2e::runtime_close` giữ luật này trên hai database.
+  chung (bộ kiểm, luật chéo và kho của cài đặt, bộ đếm hạn mức, gieo / xoá khách, chia sẻ, kho file, nguồn việc / tìm kiếm /
+  số liệu…; `module/release.rs`). Đọc ô / sổ đã dọn thì lỗi `shutting_down`, không coi như "không giới hạn" / "đã xác minh" / "không có bộ kiểm" /
+  bản xuất thiếu. Test: `modules_released.rs` (từng chỗ góp), `e2e::runtime_close` (đủ module). Route, tool, job, bước kiểm và
+  cấu hình giao diện do sổ module và app giữ, không handle nào của module tới được, nên bỏ theo app.
 - **Hàm tạo kiểu kernel:** `new(…)` nhận trường bắt buộc, setter mang đúng tên trường (không `with_`), trả `Self`.
 - **Bản giả** trait của module ở `autoxide_<tên>::api::testing`, không sau feature (chỉ là dữ liệu trong bộ nhớ; sau feature thì module ở repo
   riêng phải khai crate hai lần), tên `Fake<Trait>` / `Fake<Trait>Module`. Ngoại lệ duy nhất của "testkit chỉ ở dev-dependencies": module khai testkit `optional` sau
@@ -834,13 +836,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   gợi ý chỉ đi theo trong nhóm AND, rơi mất ở `any`, `!`, `UPDATE` mà không đổi kết quả. Không viết thành `rowid IN
   (…)` ngay trong điều kiện: không buộc được SQLite đi từ đó. `matches` là `async` vì đi
   chỉ mục hay không do mẫu dòng của chính khách quyết. Test kế hoạch: `text_search_condition.rs`.
-- **Không phân biệt hoa thường / dấu, tính trong Rust**: khoá tìm lưu `search::fold` (cột `<cột>_folded` hay
-  `search_text`) ghi cùng lúc với cột gốc, khoá chặn trùng `search::normalize`; không `LOWER` của SQL — SQLite chỉ hạ
 - **Chữ ở bảng con** (bản dịch của một sản phẩm): cùng điều kiện đó đặt vào câu con, không thêm API. `Sub::filter` đổi `FROM` của câu
   con như `Find::filter`; `exists_in` thấy câu con đã thu hẹp thì viết thành `khoá IN (…)` thay vì `EXISTS`. Vì: `EXISTS` hỏi lại chỉ
   mục cho từng dòng của câu ngoài, danh sách khoá thì dựng một lần; hai vế loại `NULL` nên dòng giống hệt cả khi phủ định.
   Chốt chặn khách nhận nhiều lần đọc chỉ mục trong một câu, mỗi lần trong cặp ngoặc của nó và vẫn đúng một dạng (nối `rowid` với bảng
   khách có bộ lọc khách riêng). Vì: một câu có thể tìm chữ ở hai bảng, hay lặp điều kiện ở từng nhánh (`newest_per`).
+- **Không phân biệt hoa thường / dấu, tính trong Rust**: khoá tìm lưu `search::fold` (cột `<cột>_folded` hay
+  `search_text`) ghi cùng lúc với cột gốc, khoá chặn trùng `search::normalize`; không `LOWER` của SQL — SQLite chỉ hạ
   ASCII, Postgres theo locale, nên `ưu` tìm ra `Ưu đãi` ở bên này mà không ở bên kia. Kernel không có bộ lọc dựa
   `LOWER` (đã gỡ `Col::contains` / `Col::starts_with` kiểu cũ); muốn bỏ qua hoa thường thì thêm cột đã fold (migration
   có bước dữ liệu điền dòng cũ).

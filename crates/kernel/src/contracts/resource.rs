@@ -29,6 +29,7 @@ pub use labels::RecordLabels;
 
 use crate::time::Timestamp;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, PoisonError, RwLock};
 
 use uuid::Uuid;
@@ -239,6 +240,8 @@ pub struct ResourceDirectory {
     entries: Arc<RwLock<Vec<Entry>>>,
     badges: Arc<RwLock<Vec<BadgeEntry>>>,
     labels: LabelSources,
+    /// Set by [`release`](Self::release).
+    released: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for ResourceDirectory {
@@ -257,8 +260,10 @@ fn is_badge(code: &str) -> bool {
 impl ResourceDirectory {
     /// Drops everything modules registered (the module registry does this when it is dropped): a module's service
     /// both holds this registry and is held by it, so without this the two keep each other alive after the program
-    /// is dropped.
+    /// is dropped. From then on every kind is [known](Self::knows) and asking about it fails: a caller that skips what
+    /// nobody registered must not take the empty registry for that.
     pub(crate) fn release(&self) {
+        self.released.store(true, Ordering::Release);
         self.entries.write().unwrap_or_else(PoisonError::into_inner).clear();
         self.badges.write().unwrap_or_else(PoisonError::into_inner).clear();
         self.labels.release();
@@ -318,7 +323,7 @@ impl ResourceDirectory {
 
     /// Whether there is a resolver for kind `kind`.
     pub fn knows(&self, kind: &str) -> bool {
-        self.types().contains(&kind)
+        self.released.load(Ordering::Acquire) || self.types().contains(&kind)
     }
 
     /// Object `id` of kind `kind`. `Ok(None)` when no such object exists; an error when there is no resolver
@@ -376,8 +381,11 @@ impl ResourceDirectory {
             let entries = self.entries.read().map_err(|_| poisoned())?;
             entries.iter().find(|(name, _)| *name == kind).map(|(_, resolver)| resolver.clone())
         };
-        resolver
-            .ok_or_else(|| Error::internal(format!("no module resolves resource type `{kind}`")))
+        // Đọc cờ SAU khi đọc sổ: sổ vừa bị dọn giữa hai lần đọc thì cờ đã bật.
+        resolver.ok_or_else(|| match self.released.load(Ordering::Acquire) {
+            true => crate::module::stopped(),
+            false => Error::internal(format!("no module resolves resource type `{kind}`")),
+        })
     }
 
     /// Registers the badge computer of module `module` for kind `kind`; any module's kind is allowed

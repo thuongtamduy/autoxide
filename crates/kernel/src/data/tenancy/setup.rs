@@ -7,6 +7,7 @@ use utoipa::ToSchema;
 
 use crate::error::Error;
 use crate::migration::Migrator;
+use crate::module::Slot;
 use crate::transfer::CopiedTable;
 
 /// Rows of the tenant in one table.
@@ -27,7 +28,14 @@ impl From<CopiedTable> for TenantTableRows {
 /// What every module declares about the data of its tenants: filled once after every module has started
 /// (`Modules::start_in`). Cheap to clone.
 #[derive(Clone, Default)]
-pub(crate) struct TenantSetup(Arc<OnceLock<Setup>>);
+pub(crate) struct TenantSetup {
+    declared: Arc<OnceLock<Setup>>,
+    /// What modules do before a tenant is erased for good (`BeforeTenantErased`): enabled modules' contributions,
+    /// then turned-off modules' (`DormantContext::before_tenant_erased`), in registration order.
+    erase_hooks: Arc<Slot<Arc<EraseHooks>>>,
+}
+
+type EraseHooks = Vec<super::erasure::NamedEraseHook>;
 
 pub(crate) struct Setup {
     pub(crate) modules: Vec<&'static str>,
@@ -51,14 +59,17 @@ pub(crate) struct Setup {
     /// mode): deleting and exporting a tenant cover their tables too. `control_plane`, `retained` and the other lists
     /// already include their declarations.
     pub(crate) dormant: Vec<&'static str>,
-    /// What modules do before a tenant is erased for good (`BeforeTenantErased`): enabled modules' contributions,
-    /// then turned-off modules' (`DormantContext::before_tenant_erased`), in registration order.
-    pub(crate) erase_hooks: Vec<super::erasure::NamedEraseHook>,
 }
 
 impl TenantSetup {
-    pub(crate) fn fill(&self, setup: Setup) {
-        let _ = self.0.set(setup);
+    pub(crate) fn fill(&self, setup: Setup, erase_hooks: EraseHooks) {
+        let _ = self.declared.set(setup);
+        self.erase_hooks.fill(Arc::new(erase_hooks));
+    }
+
+    /// Drops the hooks (with the module registry): no tenant is erased from then on, never without a module's clean-up.
+    pub(crate) fn release(&self) {
+        self.erase_hooks.release();
     }
 
     /// The migrator of scheduled backups (`Setup::backup_migrator`).
@@ -97,14 +108,12 @@ impl TenantSetup {
     }
 
     /// The modules' hooks run before a tenant is erased for good.
-    pub(crate) fn erase_hooks(&self) -> Result<&[super::erasure::NamedEraseHook], Error> {
-        Ok(&self.get()?.erase_hooks)
+    pub(crate) fn erase_hooks(&self) -> Result<Arc<EraseHooks>, Error> {
+        self.erase_hooks.get()?.ok_or_else(not_started)
     }
 
     fn get(&self) -> Result<&Setup, Error> {
-        self.0
-            .get()
-            .ok_or_else(|| Error::internal("the tenant setup is used before modules started"))
+        self.declared.get().ok_or_else(not_started)
     }
 
     /// Every module's names, the turned-off modules too, and the control-plane tables: what deleting and exporting a
@@ -114,4 +123,8 @@ impl TenantSetup {
         let modules = setup.modules.iter().chain(&setup.dormant).copied().collect();
         Ok((modules, setup.control_plane.clone()))
     }
+}
+
+fn not_started() -> Error {
+    Error::internal("the tenant setup is used before modules started")
 }

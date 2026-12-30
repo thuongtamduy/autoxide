@@ -188,7 +188,9 @@ to another. Classify every table:
   It runs inside the write transaction: read only, no network call; the guards of one save get 2 seconds together
   (then 503 `kernel.setting_check_timeout`). It cannot see a change made at the same moment or later: also refuse to
   delete the section a setting names, or ignore a value that no longer fits when you read it. Values changed
-  because a unit moved are not checked.
+  because a unit moved are not checked. The guard may hold your service, also one that holds `TenantSettings`: the core
+  drops everything modules registered when the program stops (in tests, when the `TestApp` is dropped), so there is no
+  cycle to break with `Weak`. A request still running then is refused (503 `shutting_down`), never saved unchecked.
 - **React to a changed setting**: subscribe to `kernel.setting_changed` and read the payload as
   `tenancy::SettingChanged` (`name`, `before`, `after`). A secret setting has `secret: true` and never a value. A
   webhook receives the event only when its creator holds `kernel.settings.manage`.
@@ -1072,8 +1074,6 @@ Full-text steps:
    The rows are those of `page`, without its ranking. Pass the condition to `Find::filter`, alone or in `Cond::all()`,
    so that a rare word goes through the index; in `Cond::any()` or negated it still matches the right rows but SQLite
    checks each row. Keep the index of the sort column (`tenant_id`, column, `id`): a common word walks that one.
-
-Every typed word must start a word of the row (`da lat` finds `Đà Lạt`); results are ranked in tiers then by id, so
 5. Text in a table of its own (the translations of a product): give that table the column, the index and a `TextSearch`,
    and put the condition into a subquery on it. It may stand anywhere, `Cond::any()` and `!` included:
 
@@ -1083,6 +1083,8 @@ Every typed word must start a word of the row (`da lat` finds `Đà Lạt`); res
    ```
 
    Index the child table by (`tenant_id`, `product_id`): a common word looks each product up through it.
+
+Every typed word must start a word of the row (`da lat` finds `Đà Lạt`); results are ranked in tiers then by id, so
 pages stay keyset and `count=true` works. Searches never cross tenants. Describe these rules on `q` in OpenAPI.
 
 ## Translations

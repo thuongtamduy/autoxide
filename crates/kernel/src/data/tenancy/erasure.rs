@@ -146,7 +146,7 @@ async fn delete_tenant_files(
     tenant: Uuid,
     held: &dyn Holder,
 ) -> Result<u64, Error> {
-    let Some(store) = registry.shared_storage() else { return Ok(0) };
+    let Some(store) = registry.shared_storage()? else { return Ok(0) };
     let mut files = 0;
     let mut check = Paced::default();
     for key in store.keys_with_prefix(&format!("tenants/{tenant}/")).await? {
@@ -237,7 +237,8 @@ impl TenantAdmin {
         // Hook của module: xoá thứ module giữ NGOÀI database và nơi lưu file (bản ghi âm ở nhà
         // cung cấp thoại) khi dòng của khách còn nguyên. Lỗi thì dừng trước khi xoá gì: khách vẫn `suspended`, gọi
         // xoá lần nữa chạy lại mọi hook.
-        for (module, hook) in setup.erase_hooks()? {
+        let hooks = setup.erase_hooks()?;
+        for (module, hook) in hooks.iter() {
             hook.before_erase(&context).await.inspect_err(|error| {
                 tracing::warn!(
                     tenant_id = %row.id,
@@ -249,7 +250,7 @@ impl TenantAdmin {
             })?;
         }
         // Hook có thể gọi mạng lâu: khách bị mở lại trong lúc đó thì không xoá.
-        if !setup.erase_hooks()?.is_empty() {
+        if !hooks.is_empty() {
             held.still_held().await?;
         }
         // Khoá dữ liệu của bảng giữ lại: bọc lại bằng khoá bản cài ngay trước khi xoá dòng (cần khoá của khách, mà dòng

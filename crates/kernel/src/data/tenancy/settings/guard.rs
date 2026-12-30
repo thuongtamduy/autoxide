@@ -40,6 +40,8 @@ pub(super) const TIME_LIMIT: Duration =
 /// - **What it cannot see:** a change of the data it read, made at the same moment or later (the section deleted right
 ///   after it was made the default). Check there too: refuse to delete what a setting names, or ignore a value that no
 ///   longer fits when you read it.
+/// - It may hold the module's service, whatever that service holds: the core drops the guards when the program stops, and
+///   refuses every save from then on (503 `shutting_down`).
 /// - Not run when a value is not typed by someone: a tenant's settings restored from a backup, and a unit moved under another parent (it inherits other values).
 ///
 /// ```
