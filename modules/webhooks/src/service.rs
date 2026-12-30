@@ -15,7 +15,7 @@ use autoxide_kernel::unstable::event::EventCatalog;
 use serde_json::Value;
 use uuid::Uuid;
 
-use crate::entity::{DeliveryRow, EndpointRow};
+use crate::entity::{DeliveryRow, EndpointRow, LatestDeliveryRow};
 use crate::events::{self, EndpointChange, EndpointSnapshot, SecretReplaced};
 use crate::permissions::WEBHOOKS_MANAGE;
 use crate::scope::{self, Owner};
@@ -318,19 +318,27 @@ impl WebhookService {
     }
 
     /// Lần gửi mới nhất của từng endpoint trong `ids` — một câu truy vấn (`Find::newest_per` của kernel: mỗi endpoint
-    /// một lần tra index `(tenant_id, endpoint_id, created_at)` đọc đúng một dòng). Chi phí theo cỡ trang, không theo
-    /// số lần gửi đã tích tụ của các endpoint (câu `MAX … GROUP BY` cũ đọc cả index của chúng: 7 600 dòng → ~1,6 ms /
-    /// request, tăng tuyến tính).
+    /// một lần tra index `(tenant_id, endpoint_id, created_at, id)` đọc đúng một dòng). Chi phí theo cỡ trang, không
+    /// theo số lần gửi đã tích tụ của các endpoint.
+    ///
+    /// Index phải có đủ cả `id` (khoá phụ `newest_per` thêm khi hai lần gửi cùng `created_at`). Thiếu nó thì SQLite mở
+    /// một b-tree tạm ở MỖI nhánh để sắp — mỗi lần mở lấy lock chung của cả tiến trình, nên nhiều request song song
+    /// thì phần lớn CPU đi vào tranh lock; còn Postgres có thể chọn đi ngược index `created_at` rồi lọc theo endpoint,
+    /// đọc cả bảng cho endpoint lâu không có lần gửi.
     pub(crate) async fn last_deliveries(
         &self,
         tenant: &TenantContext,
         ids: &[Uuid],
-    ) -> Result<HashMap<Uuid, DeliveryRow>, Error> {
+    ) -> Result<HashMap<Uuid, LatestDeliveryRow>, Error> {
         let rows = tenant
             .db()
             .read()
-            .find::<DeliveryRow>()
-            .newest_per(DeliveryRow::ENDPOINT_ID, ids.iter().copied(), DeliveryRow::CREATED_AT)
+            .find::<LatestDeliveryRow>()
+            .newest_per(
+                LatestDeliveryRow::ENDPOINT_ID,
+                ids.iter().copied(),
+                LatestDeliveryRow::CREATED_AT,
+            )
             .await?;
         Ok(rows.into_iter().map(|row| (row.endpoint_id, row)).collect())
     }

@@ -1,10 +1,14 @@
 //! Lần gửi mới nhất của mỗi endpoint trên trang `GET /webhooks` (`Find::newest_per`: một `UNION ALL`, mỗi nhánh
-//! `ORDER BY created_at DESC LIMIT 1`) đi theo index `webhooks_delivery_endpoint_created_idx` `(tenant_id, endpoint_id,
-//! created_at)`: mỗi nhánh tra index đọc một dòng, không quét theo số lần gửi đã tích tụ. Trang giữ hai câu (endpoint, lần gửi mới
-//! nhất) dù endpoint có nhiều lần gửi. Kế hoạch chỉ đọc trên SQLite (Postgres: `EXPLAIN` khác, đo ở `docs/BENCHMARKS.md`); kết
-//! quả kiểm trên cả hai database.
+//! `ORDER BY created_at DESC, id DESC LIMIT 1`) đi theo index `webhooks_delivery_endpoint_latest_idx`
+//! `(tenant_id, endpoint_id, created_at, id)`: mỗi nhánh tra index đọc một dòng, không quét theo số lần gửi đã tích
+//! tụ và KHÔNG sắp lại (b-tree tạm ở mỗi nhánh làm các request song song tranh lock của SQLite — từng làm danh sách
+//! này chậm gấp nhiều lần các danh sách khác). Câu chỉ đọc các cột `last_delivery` hiện, không đọc thân request hay
+//! phản hồi. Trang giữ hai câu (endpoint, lần gửi mới
+//! nhất) dù có nhiều endpoint và nhiều lần gửi, kể cả endpoint chưa có lần gửi nào. Kế hoạch đọc trên cả hai database
+//! (Postgres: sau `ANALYZE`); số đo ở `docs/BENCHMARKS.md`.
 
 use super::*;
+use autoxide_kernel::config::DatabaseBackend;
 
 const DELIVERIES: usize = 2000;
 
@@ -42,7 +46,11 @@ async fn lan_gui_moi_nhat_doc_qua_index() {
                 body: "{}".to_owned(),
                 status: if newest { "succeeded" } else { "failed" }.to_owned(),
                 attempts: 1,
-                response_status: Some(if newest { 200 + i32::try_from(index % 2).unwrap() } else { 500 }),
+                response_status: Some(if newest {
+                    200 + i32::try_from(index % 2).unwrap()
+                } else {
+                    500
+                }),
                 last_error: None,
                 response_body: None,
                 created_at: start + Duration::from_millis(i64::try_from(index).unwrap()),
@@ -67,35 +75,97 @@ async fn lan_gui_moi_nhat_doc_qua_index() {
         assert!(rows[2]["last_delivery"].is_null(), "{page}");
         assert_eq!(statements.len(), 2, "{statements:#?}");
 
-        if test.backend() == autoxide_kernel::config::DatabaseBackend::Sqlite {
-            let reads: Vec<&String> = statements
-                .iter()
-                .filter(|sql| sql.starts_with("SELECT") && sql.contains("webhooks_delivery"))
-                .collect();
-            assert_eq!(reads.len(), 1, "{statements:#?}");
-            for sql in reads {
-                let plan = all_tenants(app.database())
-                    .read()
-                    .sql(&format!("EXPLAIN QUERY PLAN {sql}"))
-                    .all::<(i64, i64, i64, String)>()
-                    .await
-                    .unwrap();
-                let details: Vec<&str> = plan.iter().map(|(_, _, _, detail)| detail.as_str()).collect();
-                if sql.contains("UNION ALL") {
-                    assert!(
-                        details.iter().any(|detail| detail.contains("webhooks_delivery_endpoint_created_idx")),
-                        "the latest-delivery query does not use (tenant_id, endpoint_id, created_at): {details:#?}"
-                    );
-                }
-                assert!(
-                    details.iter().all(|detail| !detail.starts_with("SCAN webhooks_delivery")),
-                    "the latest-delivery query scans webhooks_delivery: {details:#?}"
-                );
+        let reads: Vec<&String> = statements
+            .iter()
+            .filter(|sql| sql.starts_with("SELECT") && sql.contains("webhooks_delivery"))
+            .collect();
+        assert_eq!(reads.len(), 1, "{statements:#?}");
+        let sql = reads[0];
+        assert!(sql.contains("UNION ALL"), "not `newest_per`: {sql}");
+        for column in ["\"body\"", "\"response_body\"", "\"last_error\""] {
+            assert!(!sql.contains(column), "the latest-delivery query reads {column}: {sql}");
+        }
+        match test.backend() {
+            DatabaseBackend::Sqlite => sqlite_plan(app.database(), sql).await,
+            DatabaseBackend::Postgres => {
+                postgres_plan(app.database(), sql, tenant.id().as_uuid(), &endpoints).await;
             }
         }
     })
     .await
     .unwrap();
+}
+
+/// Đúng một lần tra index cho mỗi endpoint trên trang, không nhánh nào sắp lại, không quét bảng.
+async fn sqlite_plan(database: &Database, sql: &str) {
+    let plan = all_tenants(database)
+        .read()
+        .sql(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .all::<(i64, i64, i64, String)>()
+        .await
+        .unwrap();
+    let details: Vec<&str> = plan.iter().map(|(_, _, _, detail)| detail.as_str()).collect();
+    let seeks = details
+        .iter()
+        .filter(|detail| {
+            detail.contains("webhooks_delivery_endpoint_latest_idx (tenant_id=? AND endpoint_id=?)")
+        })
+        .count();
+    assert_eq!(seeks, 3, "one seek of the latest-delivery index per endpoint: {details:#?}");
+    assert!(
+        details.iter().all(|detail| !detail.contains("TEMP B-TREE")),
+        "a branch of the latest-delivery query sorts instead of reading the index in order: {details:#?}"
+    );
+    assert!(
+        details.iter().all(|detail| !detail.starts_with("SCAN webhooks_delivery")),
+        "the latest-delivery query scans webhooks_delivery: {details:#?}"
+    );
+}
+
+/// Như [`sqlite_plan`] trên Postgres, sau `ANALYZE`, với tham số điền sẵn. Index thiếu `id` thì mỗi nhánh có nút
+/// `Incremental Sort` và Postgres được chọn đi ngược index `created_at` rồi lọc theo endpoint — ở kế hoạch chung của
+/// câu đã prepare, đó là đọc cả bảng cho endpoint chưa có lần gửi.
+async fn postgres_plan(database: &Database, sql: &str, tenant: Uuid, endpoints: &[Uuid]) {
+    // Tham số theo đúng thứ tự trong câu: `tenant_id` của câu ngoài, rồi mỗi nhánh `tenant_id`, `endpoint_id`, `LIMIT`.
+    let mut arguments = vec![format!("'{tenant}'::uuid")];
+    for endpoint in endpoints {
+        arguments.extend([
+            format!("'{tenant}'::uuid"),
+            format!("'{endpoint}'::uuid"),
+            "1".to_owned(),
+        ]);
+    }
+    let count = arguments.len();
+    assert!(
+        sql.contains(&format!("${count}")) && !sql.contains(&format!("${}", count + 1)),
+        "the statement does not bind {count} values: {sql}"
+    );
+    // Thay từ số lớn xuống: `$1` là đầu của `$10`.
+    let inlined =
+        arguments.iter().enumerate().rev().fold(sql.to_owned(), |text, (index, value)| {
+            text.replace(&format!("${}", index + 1), value)
+        });
+    let transaction = all_tenants(database).begin_write().await.unwrap();
+    transaction.sql("ANALYZE webhooks_delivery").execute().await.unwrap();
+    let plan: Vec<String> = transaction
+        .sql(&format!("EXPLAIN {inlined}"))
+        .all::<(String,)>()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(line,)| line)
+        .collect();
+    transaction.commit().await.unwrap();
+    let seeks = plan
+        .iter()
+        .filter(|line| line.contains("using webhooks_delivery_endpoint_latest_idx"))
+        .count();
+    assert_eq!(seeks, 3, "one seek of the latest-delivery index per endpoint: {plan:#?}");
+    assert!(
+        plan.iter()
+            .all(|line| !line.contains("Sort") && !line.contains("Seq Scan on webhooks_delivery")),
+        "a branch of the latest-delivery query does not read the index in order: {plan:#?}"
+    );
 }
 
 /// Câu `UNION ALL` của `newest_per` lọc `tenant_id` ở từng nhánh: khách khác truyền đúng id endpoint của khách này vẫn không
