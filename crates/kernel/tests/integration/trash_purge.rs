@@ -54,7 +54,8 @@ impl Migration for Tables {
 /// Xoá vĩnh viễn, trừ các khách và các dòng sau:
 /// - khách `stuck`: lần nào cũng hỏng (nơi lưu file của khách đó không trả lời);
 /// - khách `leaky`: xoá dòng xong mới báo lỗi, như một module xoá dòng trước, nội dung sau;
-/// - khách `panicking`, khách `hung`: ghi dở rồi panic, hay không bao giờ trả lời;
+/// - khách `slow`: xoá được, nhưng mỗi lần gọi mất 200 ms;
+/// - khách `panicking`, các khách `hung…`: ghi dở rồi panic, hay không bao giờ trả lời;
 /// - lần gọi có một dòng `broken` hỏng cả lần, có một dòng `hanging` thì không bao giờ trả lời; không dòng nào được xoá.
 #[derive(Clone, Default)]
 struct Bins {
@@ -65,6 +66,8 @@ struct Bins {
     call_limit: Option<std::time::Duration>,
     /// Mọi dòng từng được đưa cho module.
     offered: Arc<Mutex<HashSet<Uuid>>>,
+    /// Khách của từng lần gọi, theo thứ tự.
+    called: Arc<Mutex<Vec<String>>>,
 }
 
 impl Bins {
@@ -83,6 +86,7 @@ impl Purge for Bins {
         trashed_before: Timestamp,
     ) -> Result<(), Error> {
         self.offered.lock().unwrap().extend(ids);
+        self.called.lock().unwrap().push(tenant.slug().to_owned());
         if tenant.slug() == "stuck" || ids.iter().any(|id| self.broken.contains(id)) {
             self.refused.fetch_add(1, Ordering::SeqCst);
             return Err(Error::unavailable("bins.storage_down", "The storage does not answer."));
@@ -98,7 +102,10 @@ impl Purge for Bins {
         if tenant.slug() == "panicking" {
             panic!("the module has a bug");
         }
-        if tenant.slug() == "hung" || ids.iter().any(|id| self.hanging.contains(id)) {
+        if tenant.slug() == "slow" {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+        if tenant.slug().starts_with("hung") || ids.iter().any(|id| self.hanging.contains(id)) {
             std::future::pending::<()>().await;
         }
         write.commit().await?;
@@ -187,7 +194,7 @@ async fn khach_nhieu_dong_khong_giu_cho_cua_khach_dung_sau() {
         for (slug, expected) in [("stuck", 10_500), ("busy", 0), ("small", 0)] {
             assert_eq!(left(&app, slug).await.len(), expected, "{slug}");
         }
-        // Khách hỏng mãi thì thôi hỏi trong lượt này: 3 lô đầu, rồi nhiều nhất 20 lần mỗi phía của một dòng ngẫu nhiên.
+        // Khách hỏng mãi thì thôi hỏi trong lượt này: 3 lần đầu, rồi nhiều nhất 20 lần mỗi phía của một dòng ngẫu nhiên.
         let refused = bins.refused.load(Ordering::SeqCst);
         assert!((3..=43).contains(&refused), "{refused}");
     })
@@ -252,7 +259,7 @@ async fn lo_dau_hong_mai_khong_giu_dong_dung_sau() {
 }
 
 /// Module xoá dòng rồi mới báo lỗi (nơi lưu file không trả lời): không dòng nào chặn đường, nên một lượt chỉ gọi thêm một lần
-/// sau 3 lô hỏng, không gọi dồn vào nơi đang hỏng.
+/// sau 3 lần hỏng, không gọi dồn vào nơi đang hỏng.
 #[tokio::test]
 async fn dong_da_di_ma_van_bao_loi_thi_khong_goi_don() {
     TestDatabase::run(async |test| {
@@ -308,18 +315,44 @@ async fn run_jobs_that_may_hang(app: &TestApp) {
 }
 
 /// Code dọn của module không trả lời ở một khách: bị cắt, transaction dở không để lại gì, khách đứng sau vẫn được dọn trong
-/// cùng lượt.
+/// cùng lượt. Lượt sau khách đó đứng cuối ngay từ đầu, nên bao nhiêu khách treo cũng không giữ mãi khách khác.
 #[tokio::test]
 async fn module_treo_o_mot_khach_khong_dung_ca_luot() {
     TestDatabase::run(async |test| {
-        let limit = Some(std::time::Duration::from_secs(2));
+        let limit = Some(std::time::Duration::from_secs(1));
         let bins = Bins { call_limit: limit, ..Bins::default() };
         let app = app_with(test, &bins, &["hung", "small"]).await;
+        let small = app.tenant("small").await.unwrap();
         throw_away(&app.tenant("hung").await.unwrap(), 1, 600).await;
-        throw_away(&app.tenant("small").await.unwrap(), 50_000, 2).await;
+        throw_away(&small, 50_000, 2).await;
         run_jobs_that_may_hang(&app).await;
         assert_eq!(left(&app, "small").await, Vec::<u128>::new());
         assert_eq!(left(&app, "hung").await.len(), 600);
+        assert_eq!(bins.called.lock().unwrap().first().unwrap(), "hung");
+
+        bins.called.lock().unwrap().clear();
+        throw_away(&small, 50_000, 2).await;
+        app.clock().advance(Duration::from_days(1));
+        run_jobs_that_may_hang(&app).await;
+        assert_eq!(bins.called.lock().unwrap().first().unwrap(), "small");
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhiều khách treo đứng trước không làm khách chậm mà lành bị cắt theo: hạn của mỗi lần gọi không đổi trong lượt.
+#[tokio::test]
+async fn khach_treo_khong_rut_ngan_han_cua_khach_cham() {
+    TestDatabase::run(async |test| {
+        let limit = Some(std::time::Duration::from_millis(700));
+        let bins = Bins { call_limit: limit, ..Bins::default() };
+        let app = app_with(test, &bins, &["hung-a", "hung-b", "hung-c", "slow"]).await;
+        for (slug, first) in [("hung-a", 1), ("hung-b", 2), ("hung-c", 3)] {
+            throw_away(&app.tenant(slug).await.unwrap(), first, 1).await;
+        }
+        throw_away(&app.tenant("slow").await.unwrap(), 1_000, 250).await;
+        run_jobs_that_may_hang(&app).await;
+        assert_eq!(left(&app, "slow").await, Vec::<u128>::new());
     })
     .await
     .unwrap();

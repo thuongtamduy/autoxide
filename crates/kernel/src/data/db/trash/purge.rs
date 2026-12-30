@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::panic::AssertUnwindSafe;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use futures_util::FutureExt as _;
 use uuid::Uuid;
@@ -36,23 +36,25 @@ pub(crate) fn read_retention(reader: &mut ConfigReader<'_>) -> Result<Duration, 
 
 /// Rows read per pass of the purge job.
 const BATCH: u64 = 500;
+/// Rows offered to the module in one call. Fewer than [`BATCH`]: a call that does not answer holds the run for one
+/// [`CALL_LIMIT`], which must be enough for this many rows.
+const CALL_ROWS: usize = 100;
+/// How long one call of [`Purge::purge`] may take: [`CALL_ROWS`] rows whose files, with their variants, are deleted from a
+/// remote storage one after the other (more than a second for each row).
+const CALL_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+/// A failed call that took this part of [`CALL_LIMIT`] is as bad for the run as one cut for time.
+const SLOW_PART: u32 = 4;
 /// How long one run may take: it goes on until every row past its retention was offered to the module, except
 /// some of a tenant whose purge fails ([`FAILURES`], [`WALK_FAILURES`]).
 const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(3600);
-/// Failed batches after which a run puts a tenant aside until every other one had its turn: its file storage may be
-/// down, and the others wait.
+/// Failed calls after which a run puts a tenant aside until every other one had its turn (one is enough when it was slow):
+/// its file storage may be down, and the others wait.
 const FAILURES: usize = 3;
-/// How long one call of [`Purge::purge`] may take: enough for [`BATCH`] rows whose files are deleted from a remote storage
-/// one after the other (more than a second each).
-const CALL_LIMIT: std::time::Duration = std::time::Duration::from_secs(600);
-/// Each call cut for time halves the limit of the next calls of the run, down to this part of the first limit (30
-/// seconds): many tenants whose storage never answers do not take the whole [`TIME_LIMIT`] from the others.
-const LEAST_LIMIT: u32 = 20;
 /// Failed calls after which [`PurgeJob::walk`] stops, on each side of the row it starts at. Finding the one bad row of a
-/// batch takes 10 (500 rows halved down to 1).
+/// call takes 8 (100 rows halved down to 1).
 const WALK_FAILURES: usize = 20;
-/// What a call cut for time counts for among [`WALK_FAILURES`]: it cost far more than one that failed at once.
-const CUT_COUNTS: usize = 10;
+/// What a slow failure counts for among [`WALK_FAILURES`].
+const SLOW_COUNTS: usize = 10;
 
 /// What a module does to delete trashed rows for good, in their tenant: the same as its "delete for good" endpoint
 /// (events, files in storage, quota, links). Registered through [`Trash::purge_job`].
@@ -64,8 +66,8 @@ pub trait Purge: Send + Sync {
     /// `trashed_before` (check both inside the write transaction: a row may have been restored, or trashed again,
     /// since the job read it). Called again after an error, with the same rows or some of them (the job looks for the
     /// rows that fail, so that they do not hold back the others): purging must tolerate it. A panic counts as an error, and
-    /// so does a call that takes longer than 10 minutes (less when others were cut before it in the run): it is dropped where
-    /// it waits, and its open transaction is rolled back.
+    /// so does a call that takes longer than two minutes (at most 100 rows are given): it is dropped where it waits, and its
+    /// open transaction is rolled back. Never block the thread in it: such a call cannot be cut.
     async fn purge(
         &self,
         tenant: &TenantContext,
@@ -104,7 +106,7 @@ impl Trash {
         }
     }
 
-    /// The same trash, whose purge job cuts a call of [`Purge::purge`] after `limit` instead of 10 minutes. For tests
+    /// The same trash, whose purge job cuts a call of [`Purge::purge`] after `limit` instead of two minutes. For tests
     /// only (feature `testing`).
     #[autoxide_macros::unstable_pub(feature = "testing")]
     #[must_use]
@@ -159,6 +161,7 @@ impl Trash {
             tenants: self.tenants.clone(),
             reason,
             purge,
+            aside: Mutex::default(),
             _marker: std::marker::PhantomData,
         };
         JobRegistration::new(kind, Arc::new(job)).timeout(TIME_LIMIT)
@@ -171,59 +174,18 @@ struct PurgeJob<R> {
     tenants: Option<TenantDirectory>,
     reason: CrossTenant,
     purge: Arc<dyn Purge>,
+    /// The tenants this process put aside in an earlier run: their turn comes after the others from the start.
+    // Chỉ nhớ trong bộ nhớ (mất khi khởi động lại thì học lại). Dòng đọc theo id cố định, nên không nhớ thì đủ nhiều khách
+    // treo đứng đầu sẽ ăn hết giờ của mọi lượt, và khách đứng sau không bao giờ tới lượt.
+    aside: Mutex<HashSet<TenantId>>,
     _marker: std::marker::PhantomData<fn() -> R>,
 }
 
-/// The calls of one run into the code of the module. A call that panics or does not answer in time is a failure of its
-/// tenant, like an error: the run goes on.
-struct Calls<'a> {
-    purge: &'a dyn Purge,
-    /// How long the next call may take.
-    limit: std::time::Duration,
-    /// The shortest `limit` ([`LEAST_LIMIT`]).
-    least: std::time::Duration,
-}
-
-/// A failed call.
+/// A failed call into the code of the module.
 struct Missed {
     error: Error,
-    /// The call did not answer in time.
-    cut: bool,
-}
-
-impl<'a> Calls<'a> {
-    fn new(purge: &'a dyn Purge, limit: std::time::Duration) -> Self {
-        Calls { purge, limit, least: limit / LEAST_LIMIT }
-    }
-
-    // `AssertUnwindSafe`: sau panic không ai dùng lại thứ dở dang của lần gọi đó; transaction mở trong nó bị thả, tức rollback.
-    // Hết hạn cũng là thả future như vậy.
-    async fn purge(
-        &mut self,
-        tenant: &TenantContext,
-        ids: &[Uuid],
-        before: Timestamp,
-    ) -> Result<(), Missed> {
-        let call = AssertUnwindSafe(async { self.purge.purge(tenant, ids, before).await });
-        match tokio::time::timeout(self.limit, call.catch_unwind()).await {
-            Ok(Ok(Ok(()))) => Ok(()),
-            Ok(Ok(Err(error))) => Err(Missed { error, cut: false }),
-            Ok(Err(_)) => {
-                tracing::error!(tenant = %tenant.id(), rows = ids.len(), "the module panicked while purging trashed rows");
-                Err(Missed {
-                    error: Error::internal("the purge of the module panicked"),
-                    cut: false,
-                })
-            }
-            Err(_) => {
-                let seconds = self.limit.as_secs();
-                tracing::warn!(tenant = %tenant.id(), rows = ids.len(), seconds, "purging trashed rows was cut: no answer in time");
-                self.limit = Ord::max(self.limit / 2, self.least);
-                let error = Error::internal(format!("no answer after {seconds} seconds"));
-                Err(Missed { error, cut: true })
-            }
-        }
-    }
+    /// The call did not answer in time, or took long to fail.
+    slow: bool,
 }
 
 /// A tenant whose purge failed in this run: some of its rows are still in the trash.
@@ -272,15 +234,49 @@ impl<R> PurgeJob<R>
 where
     R: SoftDelete + Record<Scope = Tenant>,
 {
+    /// The tenants put aside; only a memory of earlier runs, so a panic of another thread does not spoil it.
+    fn aside(&self) -> std::sync::MutexGuard<'_, HashSet<TenantId>> {
+        self.aside.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Calls the module. A call that panics or does not answer in time is a failure of its tenant, like an error: the run
+    /// goes on.
+    // `AssertUnwindSafe`: sau panic không ai dùng lại thứ dở dang của lần gọi đó; transaction mở trong nó bị thả, tức rollback.
+    // Hết hạn cũng là thả future như vậy. `timeout` nằm trong `catch_unwind` để panic lúc thả cũng bị bắt.
+    async fn call(
+        &self,
+        tenant: &TenantContext,
+        ids: &[Uuid],
+        before: Timestamp,
+    ) -> Result<(), Missed> {
+        let started = tokio::time::Instant::now();
+        let limit = self.call_limit;
+        let call = AssertUnwindSafe(async {
+            tokio::time::timeout(limit, async { self.purge.purge(tenant, ids, before).await }).await
+        });
+        let error = match call.catch_unwind().await {
+            Ok(Ok(Ok(()))) => return Ok(()),
+            Ok(Ok(Err(error))) => error,
+            Ok(Err(_)) => {
+                tracing::warn!(tenant = %tenant.id(), rows = ids.len(), "purging trashed rows was cut: no answer in time");
+                Error::internal(format!("no answer after {} seconds", limit.as_secs()))
+            }
+            Err(_) => {
+                tracing::error!(tenant = %tenant.id(), rows = ids.len(), "the module panicked while purging trashed rows");
+                Error::internal("the purge of the module panicked")
+            }
+        };
+        Err(Missed { error, slow: started.elapsed() >= limit / SLOW_PART })
+    }
+
     /// Offers the rows of a tenant whose purge failed again, from row `start` up, then from `start` down, halving each part
-    /// that fails: the rows that can be purged go, those that cannot stay. Each side ends after [`WALK_FAILURES`] failures
-    /// ([`CUT_COUNTS`] for a call cut for time).
+    /// that fails: the rows that can be purged go, those that cannot stay. Each side ends after [`WALK_FAILURES`] failures (a
+    /// slow one counts for [`SLOW_COUNTS`]).
     // Vì sao bắt đầu ở một dòng ngẫu nhiên: không có chỗ nhớ "lượt trước dừng ở đâu" (thêm cột là một migration), mà bắt
     // đầu ở chỗ cố định thì đủ nhiều dòng hỏng đứng đầu là dòng sau không bao giờ tới lượt. Dòng nào cũng có thể là dòng
     // bắt đầu, và khi đó nó được thử một mình trước hết, nên sớm muộn cũng đi, dù trần số lần hỏng thấp tới đâu.
     async fn walk(
         &self,
-        calls: &mut Calls<'_>,
         tenant: &TenantContext,
         start: Uuid,
         before: Timestamp,
@@ -291,6 +287,8 @@ where
         let read = tenant.db().read_latest();
         let due = || read.find::<R>().only_deleted().filter(deleted_at.lt(Some(before)));
         let mut failure = None;
+        // Lần gọi chậm mà hỏng thì từ đó đưa ít dòng hơn: module chỉ chậm chứ không treo vẫn kịp trong hạn.
+        let mut size = CALL_ROWS;
         for up in [true, false] {
             let mut failures = 0;
             let mut last: Option<Uuid> = None;
@@ -303,24 +301,31 @@ where
                 let rows = rows.limit(BATCH).select((id,)).all().await?;
                 let ids: Vec<Uuid> = rows.into_iter().map(|(id,)| id).collect();
                 let full = ids.len() as u64 == BATCH;
-                let opening = last.is_none();
+                let mut opening = last.is_none();
                 last = ids.last().copied();
-                let mut parts = if up && opening {
-                    let (first, rest) = ids.split_at(ids.len().min(1));
-                    vec![rest.to_vec(), first.to_vec()]
-                } else {
-                    vec![ids]
-                };
-                while let Some(ids) = parts.pop() {
+                let mut parts = vec![ids];
+                while let Some(mut ids) = parts.pop() {
+                    let take = if std::mem::take(&mut opening) { 1 } else { size };
+                    if ids.len() > take {
+                        parts.push(ids.split_off(take));
+                    }
                     if ids.is_empty() {
                         continue;
                     }
-                    let Err(missed) = calls.purge(tenant, &ids, before).await else { continue };
+                    let Err(missed) = self.call(tenant, &ids, before).await else { continue };
                     if let [row] = ids[..] {
                         tracing::warn!(tenant = %tenant.id(), %row, code = missed.error.code(), "a trashed row cannot be purged");
                     }
                     failure.get_or_insert(missed.error);
-                    failures += if missed.cut { CUT_COUNTS } else { 1 };
+                    if missed.slow {
+                        failures += SLOW_COUNTS;
+                        // Một dòng đứng riêng mà chậm là lỗi của dòng đó, không phải vì đưa nhiều.
+                        if ids.len() > 1 {
+                            size = ids.len() / 2;
+                        }
+                    } else {
+                        failures += 1;
+                    }
                     // Dòng đã đi mà vẫn báo lỗi (nơi lưu file hỏng, module xoá dòng trước nội dung sau): không dòng nào
                     // chặn đường, thử tiếp chỉ thêm lần gọi vào nơi đang hỏng.
                     if !due().filter(id.is_in(ids.iter().copied())).exists().await? {
@@ -330,8 +335,8 @@ where
                         break 'side;
                     }
                     if ids.len() > 1 {
-                        let (near, far) = ids.split_at(ids.len() / 2);
-                        parts.extend([far.to_vec(), near.to_vec()]);
+                        let far = ids.split_off(ids.len() / 2);
+                        parts.extend([far, ids]);
                     }
                 }
                 if !full {
@@ -363,7 +368,6 @@ where
         let mut failure = None;
         let mut behind: HashMap<TenantId, Behind> = HashMap::new();
         let mut missing: HashSet<TenantId> = HashSet::new();
-        let mut calls = Calls::new(&*self.purge, self.call_limit);
         let read = sweep.read();
         // Đi hết mọi dòng quá hạn, không đặt trần số dòng mỗi lượt: dòng đọc theo id, nên có trần thì khách có nhiều dòng cũ
         // (nhất là dòng xoá không được, còn nguyên ở lượt sau) chiếm hết lượt và khách đứng sau không bao giờ được dọn.
@@ -392,31 +396,38 @@ where
                 if missing.contains(&tenant_id) {
                     continue;
                 }
-                if let Some(behind) = behind.get_mut(&tenant_id)
-                    && behind.failures >= FAILURES
-                {
-                    behind.leave(&ids);
-                    continue;
+                if self.aside().contains(&tenant_id) {
+                    behind.entry(tenant_id).or_default().failures = FAILURES;
                 }
-                let result = match tenants.open_other_tenant(tenant_id, &self.reason).await {
-                    Ok(context) => calls.purge(&context, &ids, before).await,
-                    // Khách không còn trong sổ (dòng sót trên database): bỏ qua, không xoá thẳng — chỉ module (ở khách của
-                    // dòng) biết phải dọn gì kèm theo (nội dung file ở nơi lưu…). Lượt sau đi tiếp sau ID cuối.
-                    Err(error) if error.kind() == ErrorKind::NotFound => {
-                        missing.insert(tenant_id);
-                        tracing::warn!(tenant = %tenant_id, rows = ids.len(), "trashed rows of a tenant missing from the registry left in place");
-                        Ok(())
+                for ids in ids.chunks(CALL_ROWS) {
+                    if let Some(behind) = behind.get_mut(&tenant_id)
+                        && behind.failures >= FAILURES
+                    {
+                        behind.leave(ids);
+                        continue;
                     }
-                    Err(error) => Err(Missed { error, cut: false }),
-                };
-                // Lỗi của một khách (nơi lưu hỏng…) không chặn khách khác; job báo lỗi ở cuối để chạy lại.
-                if let Err(Missed { error, cut }) = result {
+                    let result = match tenants.open_other_tenant(tenant_id, &self.reason).await {
+                        Ok(context) => self.call(&context, ids, before).await,
+                        // Khách không còn trong sổ (dòng sót trên database): bỏ qua, không xoá thẳng — chỉ module (ở khách của
+                        // dòng) biết phải dọn gì kèm theo (nội dung file ở nơi lưu…). Lượt sau đi tiếp sau ID cuối.
+                        Err(error) if error.kind() == ErrorKind::NotFound => {
+                            missing.insert(tenant_id);
+                            tracing::warn!(tenant = %tenant_id, rows = ids.len(), "trashed rows of a tenant missing from the registry left in place");
+                            break;
+                        }
+                        Err(error) => Err(Missed { error, slow: false }),
+                    };
+                    // Lỗi của một khách (nơi lưu hỏng…) không chặn khách khác; job báo lỗi ở cuối để chạy lại.
+                    let Err(Missed { error, slow }) = result else { continue };
                     tracing::warn!(tenant = %tenant_id, code = error.code(), "purging the trash of a tenant failed");
-                    let behind = behind.entry(tenant_id).or_default();
-                    // Bị cắt vì hết hạn thì gác khách đó ngay: thử thêm hai lô nữa là các khách sau chờ thêm hai lần hạn.
-                    behind.failures += if cut { FAILURES } else { 1 };
-                    behind.leave(&ids);
                     failure.get_or_insert(error);
+                    let behind = behind.entry(tenant_id).or_default();
+                    // Hỏng mà chậm thì gác khách đó ngay: thử thêm hai lần nữa là các khách sau chờ thêm chừng ấy.
+                    behind.failures += if slow { FAILURES } else { 1 };
+                    behind.leave(ids);
+                    if behind.failures >= FAILURES {
+                        self.aside().insert(tenant_id);
+                    }
                 }
             }
             if !full {
@@ -430,12 +441,14 @@ where
         behind.rotate_left(first);
         for (tenant_id, behind) in behind {
             let walked = match tenants.open_other_tenant(tenant_id, &self.reason).await {
-                Ok(context) => self.walk(&mut calls, &context, behind.start(), before).await,
+                Ok(context) => self.walk(&context, behind.start(), before).await,
                 Err(error) => Err(error),
             };
             if let Err(error) = walked {
                 tracing::warn!(tenant = %tenant_id, code = error.code(), "some trashed rows of a tenant are left for the next run");
                 failure.get_or_insert(error);
+            } else {
+                self.aside().remove(&tenant_id);
             }
         }
         failure.map_or(Ok(()), Err)

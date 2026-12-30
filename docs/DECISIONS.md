@@ -451,9 +451,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `delete` xoá cả thùng rác (xoá dữ liệu cá nhân dọn cả thùng rác); unique chỉ trên dòng sống (`Index::live_only`);
   kernel dọn sau `AUTOXIDE_TRASH_RETENTION_DAYS` (30), mỗi lượt đi hết mọi dòng quá hạn chứ không đặt trần số dòng (có trần thì khách có
   nhiều dòng cũ, hay dòng xoá không được, chiếm hết lượt của khách khác); khách hỏng ba lần thì chờ các khách khác xong, rồi được đi lại từ
-  dòng mới nhất hay một dòng ngẫu nhiên, chia đôi lô hỏng, tối đa 20 lần hỏng mỗi phía; module panic hay
-  quá 10 phút một lần gọi (rút ngắn dần sau mỗi lần bị cắt) cũng chỉ là lần hỏng của khách đó (dòng xoá không được không giữ mãi dòng khác của cùng
-  khách; ngẫu nhiên vì không lưu chỗ dừng, khỏi thêm cột). Thùng rác (xem, khôi phục, xoá vĩnh viễn) chỉ theo phạm vi, không theo
+  dòng mới nhất hay một dòng ngẫu nhiên, chia đôi phần hỏng, tối đa 20 lần hỏng mỗi phía. Vì: dòng xoá không được không được
+  giữ mãi dòng khác của cùng khách; ngẫu nhiên vì không lưu chỗ dừng, khỏi thêm cột. Module panic hay không trả lời sau 2 phút
+  (mỗi lần gọi tối đa 100 dòng) cũng là lần hỏng của khách đó; hỏng mà chậm thì gác khách ngay, và tiến trình nhớ khách bị gác
+  để lượt sau cho đi cuối (không nhớ thì đủ nhiều khách treo đứng đầu ăn hết giờ của mọi lượt). Thùng rác (xem, khôi phục, xoá vĩnh viễn) chỉ theo phạm vi, không theo
   chia sẻ: chủ không thu hồi được chia sẻ của bản ghi đã xoá, nên người được chia mất nó tới khi nó được khôi phục. Dòng trong thùng rác vẫn tính hạn mức tới khi xoá vĩnh viễn, để
   khôi phục không cần giữ chỗ và không lệch sổ khi khôi phục đồng thời. Xoá vĩnh viễn do agent AI gọi cần người duyệt.
 
