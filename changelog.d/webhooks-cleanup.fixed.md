@@ -1,0 +1,1 @@
+- Module `webhooks`: the daily clean-up keeps an old delivery that is set back to `pending` (sent again) while it runs.
