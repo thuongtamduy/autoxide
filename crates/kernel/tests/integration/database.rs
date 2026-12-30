@@ -490,7 +490,7 @@ async fn mo_va_dong_duoc_khi_ben_khac_dang_ghi() {
             assert_eq!(row.try_get::<i64>("", "n").unwrap(), 300_000);
         }
 
-        // Đóng (SQLite chạy `optimize` lần nữa, chờ khoá theo cấu hình rồi thôi) cũng không báo lỗi.
+        // Đóng cũng không báo lỗi. SQLite chạy `optimize` lần nữa lúc đó, có thể chờ khoá: đặt thời gian chờ ngắn.
         let short = config_for(test.url(), &[("AUTOXIDE_DATABASE_WAIT_SECONDS", "3")]);
         Database::connect(&short).await.unwrap().close().await.unwrap();
 

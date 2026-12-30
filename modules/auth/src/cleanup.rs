@@ -341,7 +341,7 @@ async fn pick<R: Record<Scope = Tenant>>(
 
 /// Xoá các dòng `rows` còn thoả `condition`, trong một transaction; bảng khoá chính `(tenant_id, id)` thì mỗi khách một
 /// lệnh. Điều kiện nằm lại trong lệnh xoá: dòng được dùng lại hay gia hạn sau lúc chọn thì ở lại. Nó bọc trong `CASE` để
-/// database không đi theo index của các cột đó (index theo khách: đọc mọi dòng của khách), chỉ còn đường khoá chính.
+/// database không đi theo index của các cột đó (index theo khách: đọc mọi dòng của khách): SQLite chỉ còn đường khoá chính, Postgres cũng vậy khi có thống kê.
 async fn delete_picked<R: Record<Scope = Tenant>>(
     sweep: &AllTenants<'_>,
     key: Key<R>,
