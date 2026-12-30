@@ -28,8 +28,8 @@ async fn xem_truoc_khi_chua_co_file_thi_khong_tao_gi() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// Bên khác đang giữ khoá ghi: `--dry-run` chỉ đọc nên vẫn chạy; lệnh thật cần ghi thì hỏng sau thời gian chờ, lời báo nói
-/// đúng nguyên nhân (khoá) và chưa áp dụng gì.
+/// Bên khác đang giữ khoá ghi: `--dry-run` chỉ đọc nên vẫn chạy; lệnh thật cần ghi thì bị từ chối sau thời gian chờ,
+/// lời báo nói đúng nguyên nhân (khoá) kèm cách xử lý, và chưa áp dụng gì.
 #[tokio::test]
 async fn file_dang_bi_giu_khoa_ghi_thi_noi_ro() {
     let dir = scratch("locked");
@@ -65,8 +65,11 @@ async fn file_dang_bi_giu_khoa_ghi_thi_noi_ro() {
 
     let real = Arguments::default();
     let blocked = execute(&real, read(), || Ok(read())).await.unwrap();
-    assert_eq!((blocked.outcome, blocked.applied), (Outcome::Failed, 0), "{blocked:?}");
+    assert_eq!((blocked.outcome, blocked.applied), (Outcome::Refused, 0), "{blocked:?}");
     let message = blocked.message.unwrap_or_default();
+    assert!(message.contains("another process is holding the write lock"), "{message}");
+    assert!(message.contains("wait for that process or stop it, then run again"), "{message}");
+    assert!(message.contains("AUTOXIDE_DATABASE_WAIT_SECONDS"), "{message}");
     assert!(message.contains("database is locked"), "{message}");
     assert!(!message.contains("cannot connect"), "{message}");
     // Bên kia xong thì chạy lại được.

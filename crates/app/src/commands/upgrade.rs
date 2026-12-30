@@ -321,6 +321,9 @@ async fn locked(
         report.outcome = Outcome::UpToDate;
         return Ok(report);
     }
+    if let Some(message) = write_lock_held(context.database).await {
+        return Ok(Report { outcome: Outcome::Refused, message: Some(message), ..report });
+    }
     if mode == Some(BackupMode::Now) {
         let directory =
             arguments.backup_dir.clone().unwrap_or_else(|| default_backup_dir(from.as_deref()));
@@ -467,6 +470,28 @@ fn add_message(report: &mut Report, text: String) {
         Some(earlier) => format!("{text}. Also: {earlier}"),
         None => text,
     });
+}
+
+/// SQLite: thử lấy quyền ghi một lần trước khi sao lưu và migrate. Trả lời báo kèm cách xử lý khi bên khác giữ khoá quá thời
+/// gian chờ; `None` khi ghi được, hay khi hỏng vì lý do khác (bước migrate báo lỗi đó như cũ). Hỏi ở đây vì lỗi của migrator
+/// chỉ còn là chữ, không còn mã lỗi của database để nhận ra khoá. Postgres: khoá theo dòng / bảng, không có gì để thử.
+async fn write_lock_held(database: &Database) -> Option<String> {
+    if database.backend() != autoxide_kernel::config::DatabaseBackend::Sqlite {
+        return None;
+    }
+    let error = match database.begin_write().await {
+        // Thả ngay (rollback): chỉ hỏi, không ghi gì.
+        Ok(transaction) => transaction.rollback().await.err()?,
+        Err(error) => error,
+    };
+    autoxide_kernel::unstable::db::is_transient(&error).then(|| {
+        format!(
+            "another process is holding the write lock of the database (a long write, a migration, a backup or an open \
+             SQLite shell). Nothing was changed: wait for that process or stop it, then run again; \
+             `AUTOXIDE_DATABASE_WAIT_SECONDS` sets how many seconds to wait for the lock. Cause: {}",
+            clean(&error.to_string())
+        )
+    })
 }
 
 /// Ghim bản định kỳ `report.recent_backup` (nếu có) `PIN_DAYS` ngày. Không ghim được thì nói trong báo cáo (đường lui
