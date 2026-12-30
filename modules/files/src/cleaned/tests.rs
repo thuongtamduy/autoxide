@@ -514,6 +514,13 @@ async fn anh_nhung_trong_svg_nhan_theo_noi_dung() {
     for text in [
         format!("<image href=\"data:;base64,{picture}#x\"/>"),
         format!("<image href=\"data:image/jpeg;base64,{}\"/>", lines(76, "%0D%0A")),
+        // Dòng đầu ngắn: phần mềm gập dòng tính cả phần đầu của thẻ.
+        format!("<image href=\"data:image/jpeg;base64,{}\n{}\"/>", &picture[..8], &picture[8..]),
+        format!("<image href=\"data:;base64,\n  {}\n{}\"/>", &picture[..5], &picture[5..]),
+        format!(
+            "<text>Put &lt;metadata&gt; in</text><image href=\"data:image/svg+xml,{}\"/>",
+            percent(&drawn)
+        ),
         format!("<image href=\"data:octet/stream;bas&#10;e64,{}&#32;\"/>", lines(60, "&#x0A;")),
         format!("<image href=\"data:image/svg+xml;base64,{}#icon\"/>", base64(drawn.as_bytes())),
         format!("<image href=\"data:image/svg+xml,{}\"/>", base64(drawn.as_bytes())),
@@ -582,6 +589,16 @@ async fn anh_nhung_trong_svg_nhan_theo_noi_dung() {
     for kind in ["image/svg+xml", "application/octet-stream", "text/xml"] {
         assert!(clean(kind, &wide).await.is_err(), "{kind}");
     }
+    let many = "&lt;metadata&gt;".repeat(100_000);
+    let mut unfinished = vec![format!("<svg><text>{many}</text></svg>&lt;/metadata")];
+    unfinished.push(format!("<svg a=\"{many}&lt;/metadata\"/>"));
+    unfinished
+        .push(format!("<svg><style>{}%3C/metadata</style></svg>", many.replace("&lt;", "%3C")));
+    unfinished.push(format!("<svg><![CDATA[{}</metadata]]></svg>", many.replace("&lt;", "<")));
+    unfinished.push(format!("<svg><g {}/></svg>", "&lt;metadata \"\" ".repeat(100_000)));
+    for source in unfinished {
+        let _ = clean("image/svg+xml", source.as_bytes()).await;
+    }
     let late = format!("<!--{}-->{drawn}", "x".repeat(super::SVG_HEAD as usize));
     assert!(clean("text/xml", late.as_bytes()).await.is_err());
     // Mẩu dở dang lặp hàng triệu lần: mỗi byte chỉ được đọc một số lần cố định, không thì mất hàng giờ.
@@ -608,6 +625,9 @@ async fn anh_nhung_trong_svg_nhan_theo_noi_dung() {
         "<!DOCTYPE svg [<!ENTITY ns \"http://www.w3.org/2000/svg\">]><svg xmlns=\"&ns;\"/>",
         "<svg><text>data: a, data: b, data: c, data: d, data: e, data: f</text></svg>",
         "<!DOCTYPE svg [ <!-- <!ENTITY x> --> ]><svg><style>g>#a{b:c}</style><text>#1</text></svg>",
+        "<svg><text>&lt;metadata&gt;</text><text>&lt;/metadata&gt;</text></svg>",
+        "<svg><g title=\"List&lt;Metadata\"/><g title='&lt;metadata&gt;' id='&lt;/metadata&gt;'/></svg>",
+        "<svg><a href=\"/v8/developers/documentation/reference/objects\"/></svg>",
         "<svg><desc>&lt;metadata&gt; is where a drawing says what it shows.</desc></svg>",
         "<svg><desc>Write data:image/png;base64, followed by the content of the picture, encoded, \
          and nothing else at all in the address of the picture.</desc></svg>",

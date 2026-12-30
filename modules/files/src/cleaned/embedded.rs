@@ -46,20 +46,23 @@ pub(crate) async fn clean(
 ) -> Step<()> {
     outer.spend(range.len() as u64).await?;
     let text = &source[..range.end];
-    let mut unclosed = [false; DESCRIPTIONS.len()];
+    let mut place = Place::new(range.len());
     let mut letters = Vec::new();
+    // Dấu phẩy ngay trước chỗ đang đọc, không kể khoảng trắng: nhãn của một địa chỉ `data:` đứng trước nó.
+    let mut comma = None;
     let (mut from, mut at) = (range.start, range.start);
     while at < range.end {
         let (character, length) = unit(&text[at..]);
         if character == b'<'
-            && let Some(end) = description(text, at + length, &mut unclosed)
+            && let Some(end) = place.description(text, at, length)?
         {
             keep(plan, source, from..at)?;
             (from, at) = (end, end);
         } else if is_letter(character) {
-            let run = run(text, at, &mut letters);
+            let label = Label::before(text, comma.take());
+            let run = run(text, at, label.named(), &mut letters);
             if letters.len() >= SHORTEST
-                && let Some(clean) = picture(outer, &letters, &text[..at], nested).await?
+                && let Some(clean) = picture(outer, &letters, &label, nested).await?
             {
                 keep(plan, source, from..at)?;
                 plan.insert(STANDARD.encode(clean))?;
@@ -67,10 +70,34 @@ pub(crate) async fn clean(
             }
             at = run.next;
         } else {
+            place.pass(text[at], length);
+            if character == b',' {
+                comma = Some(at);
+            } else if !character.is_ascii_whitespace() {
+                comma = None;
+            }
             at += length;
         }
     }
     keep(plan, source, from..range.end)
+}
+
+/// Phần chữ đứng ngay trước một chuỗi base64 và dấu phẩy của nó (`data:image/png;base64`).
+struct Label<'a>(&'a [u8]);
+
+impl<'a> Label<'a> {
+    fn before(text: &'a [u8], comma: Option<usize>) -> Self {
+        Label(comma.map_or(&[], |comma| &text[comma.saturating_sub(64)..comma]))
+    }
+
+    fn says(&self, word: &[u8]) -> bool {
+        self.0.windows(word.len()).any(|text| text.eq_ignore_ascii_case(word))
+    }
+
+    /// Thứ đứng sau là một ảnh hay một file, không phải câu chữ.
+    fn named(&self) -> bool {
+        self.says(b"image/") || self.says(b"base64")
+    }
 }
 
 /// Giữ `source[range]`. Toạ độ viết ngoài phần mô tả: không phần mềm vẽ nào làm vậy, không đoán. Ảnh điểm viết bằng mã phần trăm thay
@@ -88,30 +115,26 @@ fn keep(plan: &mut Plan, source: &[u8], range: Range<usize>) -> Step<()> {
     plan.keep(range.start as u64..range.end as u64)
 }
 
-/// Bản sạch của ảnh hay chữ mà chuỗi base64 `letters` chứa; `None`: không có gì phải bỏ. `before`: phần chữ đứng trước nó.
+/// Bản sạch của ảnh hay chữ mà chuỗi base64 `letters` chứa; `None`: không có gì phải bỏ.
 async fn picture(
     outer: &mut Reader,
     letters: &[u8],
-    before: &[u8],
+    label: &Label<'_>,
     nested: usize,
 ) -> Step<Option<Vec<u8>>> {
     // Thừa một chữ (chuỗi bị cắt cụt): phần trước vẫn đọc được.
     let whole = letters.len() - usize::from(letters.len() % 4 == 1);
     let Ok(content) = LENIENT.decode(&letters[..whole]) else { return Ok(None) };
     let content = Bytes::from(content);
-    let label = &before[before.len().saturating_sub(64)..];
-    let label = label.strip_suffix(b",").unwrap_or_default();
-    let says = |word: &[u8]| label.windows(word.len()).any(|text| text.eq_ignore_ascii_case(word));
     // Chữ ký chỉ có vài byte (BMP, ICO) thì phải có nhãn đi kèm mới tin.
-    let image = super::format(&content, says(b"image/") || says(b"base64")).is_some();
+    let image = super::format(&content, label.named()).is_some();
     let drawn = !image && svg::is_svg(&content) == Some(true);
     let words = !content.contains(&0);
-    let wide = [&b"\xFF\xFE"[..], b"\xFE\xFF", b"<\0", b"\0<"];
-    if !image && !drawn && wide.iter().any(|start| content.starts_with(start)) {
+    if !image && !drawn && is_wide(&content) {
         return refuse("its text is not UTF-8");
     }
     if !image && !drawn && !words {
-        if says(b"image/") {
+        if label.says(b"image/") {
             return refuse("a picture inside it is of a type that is not supported");
         }
         // Font và thứ nhị phân khác.
@@ -151,8 +174,9 @@ struct Run {
     next: usize,
 }
 
-/// Đọc chuỗi base64 bắt đầu ở `start` vào `letters`, bỏ qua chỗ ngắt dòng.
-fn run(text: &[u8], start: usize, letters: &mut Vec<u8>) -> Run {
+/// Đọc chuỗi base64 bắt đầu ở `start` vào `letters`, bỏ qua chỗ ngắt dòng. `named`: có nhãn đứng trước, nên dòng đầu ngắn tới
+/// đâu cũng thuộc chuỗi.
+fn run(text: &[u8], start: usize, named: bool, letters: &mut Vec<u8>) -> Run {
     letters.clear();
     let (mut at, mut end) = (start, start);
     // Số chữ và chỗ hết của phần trước lần ngắt gần nhất.
@@ -171,7 +195,7 @@ fn run(text: &[u8], start: usize, letters: &mut Vec<u8>) -> Run {
                 at += length;
             }
             return Run { end: at, next: at };
-        } else if character.is_ascii_whitespace() && letters.len() >= LINE {
+        } else if character.is_ascii_whitespace() && (named || letters.len() >= LINE) {
             if end == at {
                 broken = Some((letters.len(), end));
             }
@@ -204,35 +228,97 @@ pub(crate) fn describes(name: &[u8]) -> Option<usize> {
     DESCRIPTIONS.iter().position(|kind| local.eq_ignore_ascii_case(kind))
 }
 
-/// Chỗ hết của phần tử mô tả có dấu `<` đứng ngay trước `at`; `None`: không phải, hay không có thẻ đóng. `unclosed`: loại đã
-/// biết là không còn thẻ đóng nào phía sau, để không tìm lại.
-fn description(text: &[u8], at: usize, unclosed: &mut [bool]) -> Option<usize> {
-    let kind = describes(&name(text, at))?;
-    if unclosed[kind] {
-        return None;
+/// Chỗ đang đọc trong lớp chữ ngoài cùng, để không cắt một khối mô tả vắt qua ranh giới của lớp đó.
+struct Place {
+    /// Trong một thẻ viết thẳng, và dấu nháy của thuộc tính đang mở.
+    tag: bool,
+    quote: Option<u8>,
+    /// Hết thuộc tính hay đoạn chữ đang đọc; `0`: chưa tìm.
+    limit: usize,
+    /// Loại mô tả đã biết là không còn thẻ đóng phía sau, để không tìm lại: ở lớp ngoài cùng, và trong đoạn đang đọc.
+    unclosed: [[bool; DESCRIPTIONS.len()]; 2],
+    /// Số ký tự còn được dò: các phép dò trên không lặp lại, đây là chốt cuối để thời gian không bao giờ tăng theo bình phương.
+    work: usize,
+}
+
+impl Place {
+    fn new(length: usize) -> Self {
+        let unclosed = [[false; DESCRIPTIONS.len()]; 2];
+        let work = length.saturating_mul(16).saturating_add(1024);
+        Place { tag: false, quote: None, limit: 0, unclosed, work }
     }
-    let mut previous = 0;
-    let mut opened = false;
-    let mut at = at;
-    while at < text.len() {
-        let (character, length) = unit(&text[at..]);
-        at += length;
-        match character {
-            // Thẻ tự đóng.
-            b'>' if !opened && previous == b'/' => return Some(at),
-            b'>' => opened = true,
-            b'<' if opened => {
-                let (slash, length) = unit(&text[at..]);
-                if slash == b'/' && describes(&name(text, at + length)) == Some(kind) {
-                    return find(text, at, b'>');
-                }
-            }
+
+    /// Đi qua ký tự viết bằng `length` byte, byte đầu là `byte`.
+    fn pass(&mut self, byte: u8, length: usize) {
+        let before = (self.tag, self.quote);
+        match (byte, self.quote) {
+            _ if length != 1 => {}
+            (b'<', None) => self.tag = true,
+            // `<![CDATA[`: sau đó là chữ.
+            (b'>' | b'[', None) => self.tag = false,
+            (b'"' | b'\'', None) if self.tag => self.quote = Some(byte),
+            (_, Some(quote)) if byte == quote => self.quote = None,
             _ => {}
         }
-        previous = character;
+        if before != (self.tag, self.quote) {
+            self.limit = 0;
+        }
     }
-    unclosed[kind] = true;
-    None
+
+    /// Chỗ hết của phần tử mô tả mở bằng dấu `<` ở `start` (viết bằng `length` byte); `None`: không phải, hay không có thẻ đóng.
+    fn description(&mut self, text: &[u8], start: usize, length: usize) -> Step<Option<usize>> {
+        let coded = length > 1;
+        // Ký hiệu XML giữa hai thẻ là chữ hiện ra cho người xem, không phải nội dung của ảnh nào.
+        let shown = coded && text[start] == b'&' && !self.tag;
+        // Trong thẻ mà ngoài mọi dấu nháy: không phải XML.
+        let stray = coded && self.tag && self.quote.is_none();
+        let Some(kind) = describes(&name(text, start + length)).filter(|_| !shown && !stray) else {
+            return Ok(None);
+        };
+        if coded && start >= self.limit {
+            let stop = self.quote.unwrap_or(b'<');
+            let left = text[start..].iter().position(|&byte| byte == stop);
+            self.limit = left.map_or(text.len(), |left| start + left);
+            self.unclosed[1] = Default::default();
+        }
+        let text = if coded { &text[..self.limit] } else { text };
+        if self.unclosed[usize::from(coded)][kind] {
+            return Ok(None);
+        }
+        let (mut previous, mut opened, mut closing) = (0, false, false);
+        let mut at = start + length;
+        while at < text.len() {
+            let Some(work) = self.work.checked_sub(1) else {
+                return refuse("it takes too long to read");
+            };
+            self.work = work;
+            let (character, length) = unit(&text[at..]);
+            at += length;
+            match character {
+                // Thẻ tự đóng, hay hết thẻ đóng.
+                b'>' if closing || !opened && previous == b'/' => return Ok(Some(at)),
+                b'>' => opened = true,
+                b'<' if opened && !closing && (length > 1) == coded => {
+                    let (slash, length) = unit(&text[at..]);
+                    closing = slash == b'/' && describes(&name(text, at + length)) == Some(kind);
+                }
+                _ => {}
+            }
+            previous = character;
+        }
+        self.unclosed[usize::from(coded)][kind] = true;
+        Ok(None)
+    }
+}
+
+/// Chữ UTF-16: byte 0 xen kẽ, sau dấu thứ tự byte hay ngay từ dấu `<` đầu tiên.
+fn is_wide(content: &[u8]) -> bool {
+    let zeros = |first: usize| [0, 2, 4].iter().all(|at| content.get(first + at) == Some(&0));
+    let starts = |start: &[u8]| content.starts_with(start);
+    starts(b"\xFF\xFE") && zeros(3)
+        || starts(b"\xFE\xFF") && zeros(2)
+        || starts(b"<\0") && zeros(1)
+        || starts(b"\0<") && zeros(0)
 }
 
 /// Tên thẻ ở `at`; rỗng nếu dài quá mức của một tên thật.
@@ -247,18 +333,6 @@ fn name(text: &[u8], mut at: usize) -> Vec<u8> {
         at += length;
     }
     name
-}
-
-/// Ngay sau ký tự `wanted` đầu tiên từ `at`.
-fn find(text: &[u8], mut at: usize, wanted: u8) -> Option<usize> {
-    while at < text.len() {
-        let (character, length) = unit(&text[at..]);
-        at += length;
-        if character == wanted {
-            return Some(at);
-        }
-    }
-    None
 }
 
 /// Số lớp mã hoá chồng nhau tối đa của một ký tự.
