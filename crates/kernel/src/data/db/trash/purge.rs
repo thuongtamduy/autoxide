@@ -47,8 +47,8 @@ const SLOW_PART: u32 = 4;
 /// How long one run may take: it goes on until every row past its retention was offered to the module, except
 /// some of a tenant whose purge fails ([`FAILURES`], [`WALK_FAILURES`]).
 const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(3600);
-/// Failed calls after which a run puts a tenant aside until every other one had its turn (one is enough when it was slow):
-/// its file storage may be down, and the others wait.
+/// Failed calls among the rows of one pass ([`BATCH`]) after which a run puts a tenant aside until every other one had its
+/// turn: its file storage may be down, and the others wait. One is enough when it was slow, or for the passes after it.
 const FAILURES: usize = 3;
 /// Failed calls after which [`PurgeJob::walk`] stops, on each side of the row it starts at. Finding the one bad row of a
 /// call takes 8 (100 rows halved down to 1).

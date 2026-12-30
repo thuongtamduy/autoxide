@@ -450,7 +450,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Xoá mềm / thùng rác dùng chung** (record khai `soft_delete`; áp cho `notes`, `files`): đọc mặc định bỏ dòng đã xoá;
   `delete` xoá cả thùng rác (xoá dữ liệu cá nhân dọn cả thùng rác); unique chỉ trên dòng sống (`Index::live_only`);
   kernel dọn sau `AUTOXIDE_TRASH_RETENTION_DAYS` (30), mỗi lượt đi hết mọi dòng quá hạn chứ không đặt trần số dòng (có trần thì khách có
-  nhiều dòng cũ, hay dòng xoá không được, chiếm hết lượt của khách khác); khách hỏng ba lần thì chờ các khách khác xong, rồi được đi lại từ
+  nhiều dòng cũ, hay dòng xoá không được, chiếm hết lượt của khách khác); khách hỏng ba lần trong một lô đọc, hay một lần ở lô trước, thì chờ các khách khác xong, rồi được đi lại từ
   dòng mới nhất hay một dòng ngẫu nhiên, chia đôi phần hỏng, tối đa 20 lần hỏng mỗi phía. Vì: dòng xoá không được không được
   giữ mãi dòng khác của cùng khách; ngẫu nhiên vì không lưu chỗ dừng, khỏi thêm cột. Module panic hay không trả lời sau 2 phút
   (mỗi lần gọi tối đa 100 dòng) cũng là lần hỏng của khách đó; hỏng mà chậm thì gác khách ngay, và tiến trình nhớ khách có lần hỏng
