@@ -186,7 +186,8 @@ impl Module for FilesModule {
                 format!("S3 bucket `{}`", s3.bucket)
             }
         };
-        let storage: Arc<dyn Storage> = Arc::new(ObjectStorage::open(&config.backend)?);
+        let place = Arc::new(ObjectStorage::open(&config.backend)?);
+        let storage: Arc<dyn Storage> = place.clone();
         context.contribute::<dyn autoxide_kernel::privacy::DataProcessors>(Arc::new(
             processors::FileProcessors::new(storage.clone()),
         ))?;
@@ -262,7 +263,11 @@ impl Module for FilesModule {
         context.task(bench_seed::task(context.kernel()?))?;
         context.job(JobRegistration::new(
             cleanup::CLEAN_ORPHANS,
-            Arc::new(cleanup::CleanOrphans { service: service.clone(), tenants: tenants.clone() }),
+            Arc::new(cleanup::CleanOrphans {
+                service: service.clone(),
+                tenants: tenants.clone(),
+                storage: place,
+            }),
         ))?;
         context.job(JobRegistration::new(
             uploads::SWEEP,

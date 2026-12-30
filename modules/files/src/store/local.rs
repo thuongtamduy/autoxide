@@ -2,7 +2,9 @@
 //! khoá là một file dưới thư mục gốc, thư mục con theo `/` của khoá.
 //!
 //! Ghi an toàn như S3: ghi vào file tạm cùng thư mục, `fsync`, rồi đổi tên — người đọc không bao giờ thấy file
-//! ghi dở, mất điện không mất file đã báo là lưu xong. Ghi hỏng hay bị huỷ giữa chừng thì file tạm bị xoá.
+//! ghi dở, mất điện không mất file đã báo là lưu xong. Ghi hỏng hay bị huỷ giữa chừng thì file tạm bị xoá; tiến trình chết
+//! đột ngột thì file tạm còn lại, lượt dọn hằng ngày xoá ([`LocalStore::remove_abandoned`], `abandoned.rs`). Bên ghi giữ khoá
+//! file (`flock`) từ lúc tạo tới sau khi đổi tên: khoá mất cùng tiến trình, nên file tạm còn khoá là đang được ghi.
 
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
@@ -13,6 +15,8 @@ use autoxide_kernel::unstable::storage::{ObjectInfo, StoredFile};
 use bytes::Bytes;
 use futures_util::StreamExt as _;
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _};
+
+pub(super) mod abandoned;
 
 /// Đọc file theo từng đoạn chừng này byte.
 const CHUNK: usize = 64 * 1024;
@@ -41,9 +45,7 @@ impl LocalStore {
     pub(super) async fn put(&self, key: &str, mut content: ByteStream) -> Result<u64, Error> {
         let path = self.path(key);
         let parent = path.parent().unwrap_or(&self.root).to_path_buf();
-        create_directories(&parent).await?;
-        let staging = Staging::new(&path);
-        let mut file = create_private_file(&staging.path).await?;
+        let (staging, mut file) = stage(&path, &parent).await?;
         let mut written: u64 = 0;
         while let Some(chunk) = content.next().await {
             // Lỗi của luồng (vd quá lớn) trả lại nguyên vẹn; `staging` bị bỏ thì file tạm bị xoá.
@@ -52,8 +54,9 @@ impl LocalStore {
             file.write_all(&chunk).await.map_err(|error| io_error("write", error))?;
         }
         file.sync_all().await.map_err(|error| io_error("sync", error))?;
-        drop(file);
+        // Đóng file (nhả khoá) SAU khi đổi tên: nhả trước thì lượt dọn có thể xoá file tạm đúng lúc này.
         staging.commit(&path).await?;
+        drop(file);
         // Đổi tên chỉ bền khi thư mục cha cũng được ghi xuống đĩa (POSIX). Windows không mở được thư mục:
         // bỏ qua ở đó.
         if let Ok(directory) = tokio::fs::File::open(&parent).await {
@@ -208,14 +211,42 @@ async fn create_directories(path: &Path) -> Result<(), Error> {
     builder.create(path).await.map_err(|error| io_error("create directory", error))
 }
 
-/// Tạo file tạm mới với quyền `0600` trên unix (đặt lúc tạo, không `chmod` sau); `rename` giữ nguyên quyền này.
+/// Số lần tạo lại thư mục khi nó biến mất ngay trước lúc tạo file.
+const STAGE_ATTEMPTS: u32 = 5;
+
+/// Tạo thư mục `parent` và file tạm của `path` trong đó. Lượt dọn chỉ xoá thư mục rỗng, có thể đúng giữa hai bước: tạo lại.
+async fn stage(path: &Path, parent: &Path) -> Result<(Staging, tokio::fs::File), Error> {
+    let mut attempt = 1;
+    loop {
+        create_directories(parent).await?;
+        let staging = Staging::new(path);
+        match create_private_file(staging.path.clone()).await {
+            Ok(file) => return Ok((staging, file)),
+            Err(error)
+                if error.kind() == std::io::ErrorKind::NotFound && attempt < STAGE_ATTEMPTS =>
+            {
+                attempt += 1;
+            }
+            Err(error) => return Err(io_error("create file", error)),
+        }
+    }
+}
+
+/// Tạo file tạm mới với quyền `0600` trên unix (đặt lúc tạo, không `chmod` sau) và giữ khoá của nó; `rename` giữ nguyên quyền.
 /// `create_new`: file tạm có tên duy nhất, không bao giờ ghi đè file có sẵn.
-async fn create_private_file(path: &Path) -> Result<tokio::fs::File, Error> {
+async fn create_private_file(path: PathBuf) -> std::io::Result<tokio::fs::File> {
     let mut options = tokio::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
     options.mode(0o600);
-    options.open(path).await.map_err(|error| io_error("create file", error))
+    let file = options.open(path).await?.into_std().await;
+    // `spawn_blocking`: trên ổ mạng, xin khoá là một lượt hỏi máy chủ file. Ổ không có khoá file thì vẫn ghi được; lượt dọn
+    // trên ổ đó không xin được khoá nên không xoá gì.
+    let locked = tokio::task::spawn_blocking(move || {
+        let _ = file.try_lock();
+        file
+    });
+    Ok(tokio::fs::File::from_std(locked.await.map_err(std::io::Error::other)?))
 }
 
 /// Đọc tối đa `remaining` byte của `file` thành luồng từng đoạn.
