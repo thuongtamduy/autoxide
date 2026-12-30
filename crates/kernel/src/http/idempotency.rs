@@ -47,13 +47,16 @@ pub(super) struct OutcomeUnknown;
 pub(super) struct RetryLater;
 
 /// Whether `error` is temporary for the idempotency layer: a server error, a temporary status (429, 408, 425), a
-/// refusal while the tenant is read-only or suspended, or a challenge the caller answers and retries (`step_up_required`,
-/// `insufficient_scope`). A run that ended so is not kept.
+/// refusal while the tenant is read-only or suspended, a share refused because of what happened at the same moment, or a
+/// challenge the caller answers and retries (`step_up_required`, `insufficient_scope`). A run that ended so is not kept.
 pub(crate) fn is_retryable(error: &Error) -> bool {
     // Khách chỉ đọc hay tạm khoá là trạng thái sẽ qua: khi đó cùng lệnh phải chạy, nên không giữ lời từ chối làm kết quả.
     // Tạm khoá tới được đây khi khách bị khoá lúc đang chờ thân của một lượt tải lên lớn (key giữ trước khi đọc thân).
-    matches!(error.code(), "tenant_read_only" | "tenant_suspended")
-        || error.challenge().is_some_and(answerable)
+    // Hai lời từ chối của chia sẻ (`ops::shares`) cũng vậy: chưa ghi gì, và câu của chúng bảo gửi lại.
+    matches!(
+        error.code(),
+        "tenant_read_only" | "tenant_suspended" | "kernel.share_busy" | "kernel.share_access_ended"
+    ) || error.challenge().is_some_and(answerable)
         || StatusCode::from_u16(error.kind().status())
             .is_ok_and(|status| status.is_server_error() || is_temporary(status))
 }
@@ -732,6 +735,9 @@ mod tests {
             &Error::unauthenticated("invalid_token", "Bad.").with_challenge("Bearer")
         ));
         assert!(!is_retryable(&Error::conflict("x.taken", "Taken.")));
+        // Hai lời từ chối của chia sẻ bảo "gửi lại": không giữ, không thì lần gửi lại cùng key nhận lại chính nó.
+        assert!(is_retryable(&Error::conflict("kernel.share_busy", "Again.")));
+        assert!(is_retryable(&Error::conflict("kernel.share_access_ended", "Again.")));
     }
 
     #[tokio::test]
