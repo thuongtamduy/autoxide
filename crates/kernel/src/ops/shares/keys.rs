@@ -103,7 +103,8 @@ impl Shares {
     /// Writes the records of API key `key` (from [`prepare_for_key`](Self::prepare_for_key)) in the key's write
     /// transaction, until `expires_at` (the key's expiry) — and no later than the temporary access `granted_by` holds
     /// now (an activated role), like any share; such shares are withdrawn when that access ends early
-    /// ([`withdraw_temporary`](Self::withdraw_temporary)).
+    /// ([`withdraw_temporary`](Self::withdraw_temporary)). 409 `kernel.share_access_ended` when that access ended or
+    /// changed since `granted_by` was let in.
     pub async fn grant_to_key(
         &self,
         transaction: &crate::db::TenantTx,
@@ -113,6 +114,9 @@ impl Shares {
         shares: &KeyShares,
         expires_at: Option<Timestamp>,
     ) -> Result<(), Error> {
+        if !shares.is_empty() {
+            self.keep_temporary_access(transaction, tenant, granted_by).await?;
+        }
         let temporary_until = granted_by.temporary_until();
         let expires_at = match (expires_at, temporary_until) {
             (Some(at), Some(until)) => Some(Ord::min(at, until)),

@@ -169,6 +169,7 @@ mod tenant_cors;
 mod tenant_domains;
 mod tenant_erasure_held;
 mod tenant_erasure_keys;
+mod tenant_erasure_lost;
 mod tenant_erasure_race;
 mod tenant_exports;
 mod tenant_exports_files;

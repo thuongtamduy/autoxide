@@ -392,7 +392,8 @@ impl Module for KernelModule {
         self.database = Some(context.database().clone());
         self.translations = context.translations().clone();
         self.outbox = Some(context.outbox()?);
-        let shares = crate::access::Shares::new(context.shareables(), context.outbox()?);
+        let recheck = context.recheck();
+        let shares = crate::access::Shares::new(context.shareables(), context.outbox()?, recheck);
         context.provide::<crate::access::Shares>(Arc::new(shares.clone()))?;
         self.shares = Some(shares);
         // Đọc dữ liệu nhạy cảm có audit.

@@ -145,6 +145,7 @@ the record (403 `kernel.share_escalation`). Under `/api/v1/kernel`: `GET /shares
 `DELETE /shares/{id}` (MCP `list_share_kinds`, `list_shares`, `share_record`, `revoke_share`). `expires_at` must be
 in the future; expired shares stop at once. Sharing with yourself, a role you hold or your unit is cut to your
 activation's end and refused if some of your permissions have IP/hour conditions (403 `kernel.share_self_temporary`).
+An activation that ends while you share, before the share is stored, refuses it (409 `kernel.share_access_ended`).
 Events `kernel.share_granted`, `kernel.share_revoked`.
 
 ### Just-in-time roles and emergency accounts

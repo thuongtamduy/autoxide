@@ -33,6 +33,7 @@ mod forget;
 mod http;
 mod keys;
 mod registry;
+mod temporary;
 
 pub(crate) use http::{routes, tools};
 #[cfg(feature = "unstable")]
@@ -189,11 +190,12 @@ fn require_guard(
 pub struct Shares {
     kinds: Shareables,
     outbox: Outbox,
+    recheck: crate::access::Recheck,
 }
 
 impl Shares {
-    pub(crate) fn new(kinds: Shareables, outbox: Outbox) -> Self {
-        Shares { kinds, outbox }
+    pub(crate) fn new(kinds: Shareables, outbox: Outbox, recheck: crate::access::Recheck) -> Self {
+        Shares { kinds, outbox, recheck }
     }
 
     pub(crate) fn kinds(&self) -> &Shareables {
@@ -395,6 +397,7 @@ impl Shares {
             )]));
         }
         let transaction = tenant.db().begin_write().await?;
+        self.keep_temporary_access(&transaction, tenant, principal).await?;
         let Upserted { share, created, changed: wrote } = upsert(
             &transaction,
             tenant,

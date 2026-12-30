@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use autoxide_kernel::access::{Grant, OrgTarget, Permission, Principal, Scope, ScopedPermission};
 use autoxide_kernel::error::Error;
@@ -208,6 +208,179 @@ async fn chia_bang_quyen_tam_khong_vuot_han_va_rut_khi_ket_thuc_som() {
         let data = listed.json()["data"].as_array().unwrap().clone();
         assert_eq!(data.len(), 1, "{data:?}");
         assert_eq!(data[0]["granted_by"], json!(Uuid::nil()), "{data:?}");
+    })
+    .await
+    .unwrap();
+}
+
+// Việc chạy đúng một lần, ở lần tra bản ghi kế tiếp: đứng giữa lúc request được xác thực và lúc chia sẻ được ghi.
+type Between = Arc<Mutex<Option<futures_util::future::BoxFuture<'static, ()>>>>;
+
+struct Interrupted(Between);
+
+#[async_trait::async_trait]
+impl ShareTarget for Interrupted {
+    async fn target(&self, _: &TenantContext, id: Uuid) -> Result<Option<OrgTarget>, Error> {
+        let between = self.0.lock().unwrap().take();
+        if let Some(between) = between {
+            between.await;
+        }
+        Ok((id == ITEM).then(|| OrgTarget::unowned(NODE)))
+    }
+}
+
+struct InterruptedProbe(Arc<OnceLock<Arc<Shares>>>, Between);
+
+impl Module for InterruptedProbe {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("probe", "").permissions([READ, WRITE])
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        let _ = self.0.set(context.require::<Shares>()?);
+        context.shareable(ITEMS, Arc::new(Interrupted(self.1.clone())))
+    }
+}
+
+// Quyền tạm kết thúc sớm SAU khi request chia sẻ được xác thực, TRƯỚC khi dòng được ghi: lượt rút chưa thấy dòng nào, nên
+// lượt chia phải tự thấy quyền đã mất. Cả chia sẻ thường lẫn bản ghi của API key. Mất một phần (còn quyền tạm khác) cũng
+// vậy; quyền tạm còn nguyên thì chia được.
+#[tokio::test]
+async fn quyen_tam_ket_thuc_dung_luc_dang_chia_thi_khong_chia() {
+    TestDatabase::run(async |test| {
+        let until =
+            Timestamp::from_unix_seconds(Timestamp::now().as_unix_seconds() + 3600).unwrap();
+        let temp = || manager(TEMP).with_temporary_access(Some(until), false, [], []);
+        let (shares, between) = (Arc::new(OnceLock::new()), Between::default());
+        let app = TestApp::builder(test)
+            .principal("temp", temp())
+            .principal("lasting", manager(LASTING))
+            .publish_users()
+            .module(InterruptedProbe(shares.clone(), between.clone()))
+            .build()
+            .await
+            .unwrap();
+        let write = all_tenants(app.database()).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, NODE, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let shares = shares.get().unwrap().clone();
+        // Như module tài khoản: gỡ quyền và rút chia sẻ trong một transaction.
+        let end_early = |left: Principal| {
+            let (users, tenant, shares) =
+                (app.users().clone(), app.default_tenant(), shares.clone());
+            *between.lock().unwrap() = Some(Box::pin(async move {
+                let write = tenant.db().begin_write().await.unwrap();
+                users.set("temp", left);
+                let gone = [Uuid::from_u128(TEMP)];
+                shares.withdraw_temporary(&write, &tenant, Actor::system(), &gone).await.unwrap();
+                write.commit().await.unwrap();
+            }));
+        };
+        let live = async || {
+            let listed = app
+                .get(&format!("/api/v1/kernel/shares?object_kind=probe.item&object_id={ITEM}"))
+                .token("lasting")
+                .send()
+                .await
+                .unwrap();
+            listed.json()["data"].as_array().unwrap().len()
+        };
+
+        let later = until + Duration::from_hours(1);
+        let half = Principal::with_grants(
+            Uuid::from_u128(TEMP),
+            [("probe.read".to_owned(), Grant::new(NODE, Scope::Subtree))],
+        )
+        .with_temporary_access(Some(later), false, [], []);
+        for left in [Principal::new(Uuid::from_u128(TEMP), Vec::<String>::new()), half] {
+            app.users().set("temp", temp());
+            end_early(left);
+            let (status, refused) = share_with(&app, "temp", Uuid::now_v7(), None).await;
+            assert!(between.lock().unwrap().is_none(), "the early end ran");
+            assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+            assert_eq!(refused["code"], "kernel.share_access_ended");
+            assert_eq!((live().await, granted(&app).await), (0, 0));
+        }
+
+        // Bản ghi của API key: kiểm lúc còn quyền, ghi sau khi quyền đã mất.
+        app.users().set("temp", temp());
+        let tenant = app.default_tenant();
+        let chosen = [("probe.item".to_owned(), ITEM, "viewer".to_owned())];
+        let records = shares.prepare_for_key(&tenant, &temp(), &chosen).await.unwrap();
+        app.users().remove("temp");
+        let key = Uuid::now_v7();
+        let write = tenant.db().begin_write().await.unwrap();
+        let refused =
+            shares.grant_to_key(&write, &tenant, key, &temp(), &records, None).await.unwrap_err();
+        assert_eq!(refused.code(), "kernel.share_access_ended");
+        write.rollback().await.unwrap();
+
+        // Quyền tạm còn nguyên: cả hai đường chia được.
+        app.users().set("temp", temp());
+        let write = tenant.db().begin_write().await.unwrap();
+        shares.grant_to_key(&write, &tenant, key, &temp(), &records, None).await.unwrap();
+        write.commit().await.unwrap();
+        share(&app, "temp", None).await;
+        assert_eq!(live().await, 2);
+    })
+    .await
+    .unwrap();
+}
+
+// Kết thúc sớm và chia sẻ thật sự chạy cùng lúc: dù bên nào trước, xong cả hai thì không còn chia sẻ nào sống.
+#[tokio::test]
+async fn ket_thuc_som_va_chia_se_cung_luc_khong_de_lai_chia_se() {
+    TestDatabase::run(async |test| {
+        let until = Timestamp::now() + Duration::from_hours(1);
+        let temp = || manager(TEMP).with_temporary_access(Some(until), false, [], []);
+        let shares = Arc::new(OnceLock::new());
+        let app = TestApp::builder(test)
+            .principal("temp", temp())
+            .principal("lasting", manager(LASTING))
+            .publish_users()
+            .module(Probe(shares.clone()))
+            .build()
+            .await
+            .unwrap();
+        let write = all_tenants(app.database()).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, NODE, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let shares = shares.get().unwrap().clone();
+        let tenant = app.default_tenant();
+        for _ in 0..8 {
+            app.users().set("temp", temp());
+            let end = async {
+                let write = tenant.db().begin_write().await.unwrap();
+                let gone = [Uuid::from_u128(TEMP)];
+                shares.withdraw_temporary(&write, &tenant, Actor::system(), &gone).await.unwrap();
+                // Người giả đổi quyền trong bộ nhớ: đổi lúc còn giữ khoá chia sẻ, như dòng kích hoạt đổi cùng commit.
+                app.users().set("temp", Principal::new(gone[0], Vec::<String>::new()));
+                write.commit().await.unwrap();
+            };
+            let subjects: Vec<Uuid> = (0..4).map(|_| Uuid::now_v7()).collect();
+            let sharing = futures_util::future::join_all(
+                subjects.iter().map(|subject| share_with(&app, "temp", *subject, None)),
+            );
+            let (answers, ()) = tokio::join!(sharing, end);
+            for (status, body) in answers {
+                assert!(
+                    status == StatusCode::CREATED
+                        || status == StatusCode::CONFLICT
+                        || status == StatusCode::FORBIDDEN,
+                    "{status}: {body}"
+                );
+            }
+            let listed = app
+                .get(&format!("/api/v1/kernel/shares?object_kind=probe.item&object_id={ITEM}"))
+                .token("lasting")
+                .send()
+                .await
+                .unwrap()
+                .json();
+            assert!(listed["data"].as_array().unwrap().is_empty(), "{listed}");
+        }
     })
     .await
     .unwrap();
