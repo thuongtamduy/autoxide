@@ -310,7 +310,7 @@ mod tests {
         std::iter::repeat_with(worker).take(workers).collect()
     }
 
-    /// Nhiều khách hơn [`MAX_TENANTS_PER_ROUND`], khách nào cũng luôn còn job tới hạn: `count` khách, mỗi khách ba job.
+    // Nhiều khách hơn [`MAX_TENANTS_PER_ROUND`], khách nào cũng luôn còn job tới hạn: `count` khách, mỗi khách ba job.
     async fn crowd(database: &Database, count: u128, now: Timestamp) {
         for _ in 0..3 {
             insert(database, (1..=count).map(|n| Row::due(tenant(n), now)).collect(), now).await;
