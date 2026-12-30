@@ -316,9 +316,7 @@ impl McpServer {
     /// `current` and `version` of a conditional write, `errors`).
     fn failure_body(&self, tool: &str, error: &Error, language: Language) -> Value {
         // Lỗi tạm có nguyên nhân bên trong (`database_busy`) cũng vậy: nguyên nhân chỉ nằm ở log.
-        let hidden_cause =
-            error.kind() == ErrorKind::Unavailable && std::error::Error::source(error).is_some();
-        if error.kind() == ErrorKind::Internal || hidden_cause {
+        if error.kind() == ErrorKind::Internal || error.hides_cause() {
             tracing::error!(tool, error = ?error, "MCP tool failed");
         }
         // Câu của `precondition_failed` nhắc header `If-Match`, vô nghĩa với agent MCP: ở đây nói tham số `version`.

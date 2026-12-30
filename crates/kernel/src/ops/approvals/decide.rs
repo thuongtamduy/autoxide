@@ -7,6 +7,9 @@ use super::*;
 // Tên việc trong lỗi xác nhận lại khi duyệt lệnh của agent không khai permission nào.
 const AGENT_COMMAND: &str = "kernel.approvals.agent_command";
 
+/// The longest the answer to a recorded decision waits for the names of its records.
+const NAMING: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Approves request `id`. See [`decide`].
 pub(super) async fn approve(
     state: &ApprovalsState,
@@ -171,9 +174,13 @@ async fn decide(
     // `uncovered` ở trên.
     let mut decided = find_on(&transaction, tenant, id).await?.approval;
     transaction.commit().await?;
-    // Tên bản ghi do module khác đọc: ngoài transaction (nó lấy kết nối riêng), hỏng thì chỉ thiếu tên.
+    // Tên bản ghi do module khác đọc: ngoài transaction (nó lấy kết nối riêng). Hỏng hay treo thì chỉ thiếu tên: chờ quá hạn của
+    // request là lại trả lỗi cho một quyết định đã ghi.
     if let Some(details) = &mut decided.details {
-        super::labels::name_records(state, tenant, principal, details).await;
+        let naming = super::labels::name_records(state, tenant, principal, details);
+        if tokio::time::timeout(NAMING, naming).await.is_err() {
+            tracing::warn!(approval_id = %id, "naming the records of a decided request took too long");
+        }
     }
     Ok(decided)
 }

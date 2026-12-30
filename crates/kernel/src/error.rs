@@ -340,6 +340,11 @@ impl Error {
         self.kind == ErrorKind::Internal && self.code == INTERNAL_CODE
     }
 
+    /// A passing server-side problem (503) with a cause the client does not see (`database_busy`): log it.
+    pub(crate) fn hides_cause(&self) -> bool {
+        self.kind == ErrorKind::Unavailable && std::error::Error::source(self).is_some()
+    }
+
     /// Assigns a value to the `{name}` placeholder in the message.
     pub fn with_param(mut self, name: impl Into<Cow<'static, str>>, value: impl ToString) -> Self {
         self.params.push((name.into(), value.to_string()));
@@ -511,7 +516,7 @@ impl From<sea_orm::DbErr> for Error {
         if matches!(error, sea_orm::DbErr::ConnectionAcquire(sea_orm::ConnAcquireErr::Timeout)) {
             return Error::unavailable(
                 "database_busy",
-                "The database is busy and gave no connection in time. Wait a moment and try again; for a command that \
+                "The database is busy or not answering: no connection in time. Wait a moment and try again; for a command that \
                  changes something, check first whether it took effect.",
             )
             .with_retry_after(5)
@@ -722,7 +727,7 @@ mod tests {
         let busy: Error = DbErr::ConnectionAcquire(ConnAcquireErr::Timeout).into();
         assert_eq!((busy.kind(), busy.code()), (ErrorKind::Unavailable, "database_busy"));
         assert_eq!(busy.retry_after(), Some(5));
-        assert!(!busy.message().contains("pool"), "{}", busy.message());
+        assert!(!busy.message().contains("pool timed out"), "{}", busy.message());
         assert!(busy.to_string().contains("Connection pool timed out"), "{busy}");
         assert!(crate::http::idempotency::is_retryable(&busy));
         let closed: Error = DbErr::ConnectionAcquire(ConnAcquireErr::ConnectionClosed).into();

@@ -236,7 +236,12 @@ impl McpServer {
                         Err(unknown_task())
                     }
                     // Lỗi tạm thời (giới hạn tốc độ, hạn mức, bảo trì…): task vẫn còn, báo lý do.
-                    _ => state(Err(self.translations.message(&error, caller.language))),
+                    _ => {
+                        if error.hides_cause() {
+                            tracing::error!(tool = status_tool.name(), error = ?error, "MCP task state failed");
+                        }
+                        state(Err(self.translations.message(&error, caller.language)))
+                    }
                 }
             }
         }
@@ -335,6 +340,10 @@ impl McpServer {
                         Err(RpcError::internal())
                     }
                     _ if error.challenge().is_some() => {
+                        Err(self.protocol_error(cancel_tool.name(), &error, caller))
+                    }
+                    // Database không trả lời: ack là nói sai, chưa chắc đã huỷ gì.
+                    _ if error.hides_cause() => {
                         Err(self.protocol_error(cancel_tool.name(), &error, caller))
                     }
                     // Lệnh huỷ dừng ở bước duyệt: client phải biết là chưa huỷ, và cần ai làm gì.

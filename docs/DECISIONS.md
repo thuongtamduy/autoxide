@@ -415,6 +415,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   nhầm qua handle đọc hỏng ngay trên cả hai database, không chạy lọt ở một bên.
 - **Cấu hình.** SQLite trong bộ nhớ bị từ chối; `DATABASE_READ_URL` (replica) chỉ cho Postgres;
   `AUTOXIDE_DATABASE_WAIT_SECONDS` vừa là chờ kết nối rảnh vừa là chờ lock ghi.
+- **Hết hạn chờ kết nối là 503 `database_busy`** (`Retry-After`), không phải 500: tình trạng sẽ qua. Chỉ đúng trường hợp
+  đó; lỗi database khác vẫn là `internal_error`. Câu lỗi bảo kiểm xem lệnh đã có tác dụng chưa, vì lệnh có thể hết hạn ở lần
+  lấy kết nối sau khi phần trước đã commit. Lớp idempotency không giữ nó, như mọi 5xx.
 - **Đọc bản vừa commit bằng `read_latest()`**, không `begin_write()` rồi rollback; có replica thì đi pool chỉ đọc riêng
   trên database chính (`autoxide-latest`), không mượn kết nối ghi. Mỗi câu một lượt đọc, không snapshot giữa các câu.
   Vì: dưới tải ghi `begin_write` + rollback p50 ~6,6 ms, `read_latest` ~0,15 ms.
@@ -1346,6 +1349,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Xét duyệt đọc bản vừa commit:** yêu cầu và phạm vi của agent đọc cùng một câu, lúc quyết thì qua kết nối ghi: thiếu phạm vi nghĩa là "yêu cầu cũ, không so",
   nên đọc riêng trên bản sao trễ sẽ nới quyền người duyệt. Cây tổ chức lúc quyết, lúc dùng lượt duyệt và lúc
   cắt quyền của agent theo phạm vi lúc xin cũng đọc bản vừa commit.
+- **Hỏng giữa bước duyệt:** `used` ghi sau cùng, khi đã đọc xong quyền, cây tổ chức: hỏng trước đó thì lượt duyệt còn
+  nguyên. Giữa lúc ghi `used` và lúc thân lệnh chạy không còn việc nào của bước duyệt chạm database; tiến trình chết hay
+  thân lệnh hỏng ở đó thì lượt đã dùng, phải xin lại. Vì: không biết chắc thì chọn không chạy, thay vì chạy hai lần.
+  Câu trả lời của lần quyết đọc trong chính transaction ghi nó: commit rồi thì không cần thêm kết nối để trả lời.
 - **Lúc agent dùng lượt duyệt, người duyệt phải vẫn còn duyệt được lệnh đó** (điều phối, 28/12/2026): tài khoản còn hoạt động,
   còn đủ permission và phạm vi như lúc duyệt, hỏi qua `Authenticator::principal_of` (quyền thường trực: ngoài giờ làm việc
   thì lần duyệt vẫn đứng); không còn → 409 `kernel.approval_approver_revoked`, lượt duyệt thành
@@ -4547,6 +4554,8 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **Độ phủ API:** `cargo xtask coverage-api` đếm endpoint / tool MCP được test gọi thành công; chặn ở lần chạy đủ mọi test
   khi biến repo `API_COVERAGE_GATE=true` (bật khi đạt 100%). Chỉ đo trên SQLite vì test nào cũng chạy cả hai database.
 - **Test nguồn chậm** tự đặt `AUTOXIDE_SOURCE_TIMEOUT_MS` ngắn — không dùng vòng hỏi lại.
+- **`TestApp` chờ kết nối tới 60 giây** khi test không đặt `AUTOXIDE_DATABASE_WAIT_SECONDS`: máy CI có lúc đứng gần 10 giây
+  (đúng mặc định) làm lệnh bình thường hỏng. Vẫn hữu hạn để test tự khoá pool còn đỏ; test về hết hạn tự đặt hạn ngắn.
 - **Độ phủ phân quyền** (`e2e/access.rs`): mọi operation không công khai trả 401 khi thiếu token, 403 khi thiếu quyền;
   tool MCP phải `.requires(…)` hay `.for_any_signed_in()`.
 
