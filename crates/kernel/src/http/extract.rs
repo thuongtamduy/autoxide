@@ -152,21 +152,27 @@ fn from_rejection<T: Schema>(rejection: JsonRejection, body: &[u8]) -> Error {
 struct Refusal<'a> {
     /// The way to the value: struct fields, map keys (chosen by the client) and array indexes.
     path: Vec<&'a Segment>,
-    /// serde_json's sentence, ending with its position.
+    /// serde_json's sentence, ending with its position when it has one.
     message: String,
+    /// The sentence without the position.
+    reason: String,
 }
 
 impl Refusal<'_> {
-    /// The sentence without the position.
-    fn reason(&self) -> &str {
-        let text = self.message.as_str();
-        text.rsplit_once(" at line ").map_or(text, |(head, _)| head)
-    }
-
     /// The path written like the other field errors, `None` at the top of the body.
     fn path(&self) -> Option<String> {
         written(&self.path)
     }
+}
+
+/// `message` without the position serde_json appends to it.
+// Chỉ cắt đúng đuôi mà serde_json tự gắn (dòng, cột của chính lỗi). Có lỗi không mang vị trí (enum có tag đọc qua bộ
+// đệm): cắt ở chữ " at line " bất kỳ thì nhát cắt rơi vào giữa giá trị đã gửi, và phần sau nó bị tưởng là câu của serde.
+fn without_position(message: &str, line: usize, column: usize) -> &str {
+    if line == 0 {
+        return message;
+    }
+    message.strip_suffix(&format!(" at line {line} column {column}")).unwrap_or(message)
 }
 
 /// `a.b[2].c`, every name filtered by [`shown_name`]; `None` for an empty path.
@@ -191,8 +197,15 @@ fn refusal<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<Refusal<'
     let mut cause = Some(error);
     while let Some(error) = cause {
         if let Some(found) = error.downcast_ref::<serde_path_to_error::Error<serde_json::Error>>() {
-            let path = found.path().iter().collect();
-            return Some(Refusal { path, message: found.inner().to_string() });
+            let mut path: Vec<&Segment> = found.path().iter().collect();
+            // Chỗ cuối không biết tên (thân bị cụt, khoá không phải chữ): nói về object chứa nó, không thêm `*`.
+            while matches!(path.last(), Some(Segment::Unknown)) {
+                path.pop();
+            }
+            let inner = found.inner();
+            let message = inner.to_string();
+            let reason = without_position(&message, inner.line(), inner.column()).to_owned();
+            return Some(Refusal { path, message, reason });
         }
         cause = error.source();
     }
@@ -217,7 +230,7 @@ fn data_error<T: Schema>(refusal: Option<&Refusal>, body: &[u8]) -> Error {
     // `detail` nêu vài mục đầu, phần còn lại ở `errors`.
     const DETAIL_ENTRIES: usize = 3;
     let detail = if fields.is_empty() {
-        readable_data_error(refusal.map_or("", Refusal::reason))
+        readable_data_error(refusal.map_or("", |refusal| refusal.reason.as_str()))
     } else {
         let parts: Vec<String> = fields
             .iter()
@@ -288,6 +301,10 @@ fn readable_data_error(reason: &str) -> String {
     if let Some(name) = missing_field(reason) {
         return format!("the required field `{}` is missing.", shown_name(name));
     }
+    // Khoá lặp trong byte của thân REST: đọc thành cây JSON thì phép đối chiếu schema không thấy.
+    if let Some(name) = reason.strip_prefix("duplicate field `").and_then(|r| r.strip_suffix('`')) {
+        return format!("the field `{}` is sent twice.", shown_name(name));
+    }
     match expected_of(reason) {
         Some(expected) => {
             format!("a value has the wrong type or is out of range; expected {expected}.")
@@ -299,7 +316,7 @@ fn readable_data_error(reason: &str) -> String {
 /// The field a data error is about, when serde places it or names one. Serde stops at the FIRST such error; the
 /// others come from the schema check ([`data_error`]).
 fn data_error_field(refusal: &Refusal) -> Option<FieldError> {
-    let reason = refusal.reason();
+    let reason = refusal.reason.as_str();
     if let Some((name, expected)) = unknown_field(reason) {
         // Đường dẫn kết thúc bằng chính khoá lạ thì bỏ nó đi: mục nói về object CHỨA nó (trùng tên mục của phép đối
         // chiếu schema, nên chỉ còn lại khi schema không thấy). Enum có tag đọc qua bộ đệm: đường dẫn đã là object.
@@ -350,10 +367,13 @@ fn data_error_field(refusal: &Refusal) -> Option<FieldError> {
 // Tên do client đặt nên có thể chứa dấu `` ` `` hay chữ "expected": cắt ở phần "expected" CUỐI CÙNG.
 fn unknown_field(reason: &str) -> Option<(&str, Option<&str>)> {
     let rest = reason.strip_prefix("unknown field `")?;
-    if let Some(end) = rest.rfind("`, expected ") {
-        return Some((rest.get(..end)?, rest.get(end + "`, expected ".len()..)));
+    // Kiểu không có trường nào (`NoInput`) thì câu không có phần "expected" thật: xét trước, không thì chữ "expected"
+    // nằm trong khoá client gửi bị tưởng là của serde.
+    if let Some(name) = rest.strip_suffix("`, there are no fields") {
+        return Some((name, None));
     }
-    Some((rest.strip_suffix("`, there are no fields")?, None))
+    let end = rest.rfind("`, expected ")?;
+    Some((rest.get(..end)?, rest.get(end + "`, expected ".len()..)))
 }
 
 /// What stands in an error for a name that is not repeated ([`shown_name`]).
@@ -551,6 +571,36 @@ mod tests {
             Some(("open", "has a field this request does not have: `nmae`; expected `at`")),
             "{}",
             told(&error)
+        );
+    }
+
+    #[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+    #[serde(deny_unknown_fields)]
+    struct Empty {}
+
+    #[derive(Debug, serde::Deserialize, utoipa::ToSchema)]
+    #[serde(tag = "kind", rename_all = "snake_case")]
+    #[allow(dead_code)]
+    enum Graded {
+        Card { grade: char },
+    }
+
+    // Câu của serde chứa giá trị đã gửi, và giá trị tự mang những chữ mà kernel dùng để cắt câu.
+    #[test]
+    fn gia_tri_mang_chu_cua_serde_cung_khong_lot() {
+        let key = "x`, expected ZZsecret an@x.vn";
+        let error = arguments_error::<Empty>(&serde_json::json!({ (key): 1 }));
+        assert!(!told(&error).contains("ZZsecret"), "{}", told(&error));
+        assert!(error.fields().iter().all(|f| f.field == "body"), "{}", told(&error));
+
+        let grade = "ab, expected ZZsecret at line 3";
+        let error = arguments_error::<Graded>(&serde_json::json!({"kind": "card", "grade": grade}));
+        assert!(!told(&error).contains("ZZsecret"), "{}", told(&error));
+        assert!(error.message().contains("expected a character"), "{}", told(&error));
+
+        assert_eq!(
+            readable_data_error("duplicate field `name`"),
+            "the field `name` is sent twice."
         );
     }
 

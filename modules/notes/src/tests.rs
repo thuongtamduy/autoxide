@@ -386,7 +386,7 @@ async fn thieu_tieu_de_thi_hoi_lai_nguoi_dung() {
         let plain = mcp(&app, "ada").await;
         let invalid =
             plain.call_tool(tool("notes.create_note", json!({"body": "x"}))).await.unwrap();
-        assert_eq!(invalid.structured_content.unwrap()["code"], "validation_failed");
+        assert_eq!(invalid.structured_content.unwrap()["code"], "invalid_body");
     })
     .await
     .unwrap();
