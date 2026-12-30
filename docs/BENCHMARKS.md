@@ -100,6 +100,9 @@ tie-breaker `id` of the query.
 `last_delivery` shows, not the request body or the response. On 500 000 deliveries the migration takes 1.3 s on
 SQLite and 0.5 s on PostgreSQL; writes to the table wait meanwhile.
 
+Reading fewer columns, on its own (old and new query, both on the new index, SQLite, same seeded database, 2 alternated
+rounds): 841–902 → 972–1 087 req/s with request bodies of ~450 bytes, 740–748 → 1 008–1 014 req/s with bodies of 8 KB.
+
 **Still slower than `units`,** not changed here:
 
 - The page reads two sets of rows (endpoints and their latest deliveries).
