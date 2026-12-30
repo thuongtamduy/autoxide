@@ -27,6 +27,7 @@
 
 use serde_json::Value;
 
+use super::extract::shown_name;
 use crate::error::{Error, ErrorKind, FieldError};
 
 /// The default cap on the items of each JSON array, and the keys of each object, in a request input; see
@@ -199,7 +200,8 @@ fn push_key(path: &mut String, key: &str) {
     if !path.is_empty() {
         path.push('.');
     }
-    path.push_str(key);
+    // Khoá do client đặt (có thể là dữ liệu cá nhân): cùng luật với lỗi hình dạng.
+    path.push_str(shown_name(key));
 }
 
 /// Checks every array of the already parsed JSON `value` (MCP tool arguments) against `max`.
@@ -494,8 +496,10 @@ mod tests {
 
     #[test]
     fn duong_dan_dai_bi_cat() {
-        let key = "k".repeat(2000);
-        let body = format!(r#"{{"{key}": [1, 2]}}"#);
+        // Khoá quá dài thành `*`, nên đường dẫn dài phải do nhiều tầng.
+        let key = "k".repeat(60);
+        let body =
+            format!(r#"{{"{key}":{{"{key}":{{"{key}":{{"{key}":{{"{key}": [1, 2]}}}}}}}}}}"#);
         let field = field_of(check_bytes(body.as_bytes(), 1));
         assert!(field.len() <= MAX_PATH_BYTES + '…'.len_utf8() && field.ends_with('…'), "{field}");
         let value: Value = serde_json::from_str(&body).unwrap();

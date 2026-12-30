@@ -117,7 +117,7 @@ pub(crate) use disposition::content_disposition;
 pub(crate) use endpoint::route_collisions;
 pub use endpoint::{Endpoint, EndpointDoc, Routes};
 pub use extract::ValidJson;
-pub(crate) use extract::{contains_nul_escape, nul_refused, value_contains_nul};
+pub(crate) use extract::{arguments_error, contains_nul_escape, nul_refused, value_contains_nul};
 pub(crate) use extras::Extras;
 pub use headers::Headers;
 pub(crate) use inner_call::kept_extensions;

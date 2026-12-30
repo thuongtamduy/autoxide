@@ -887,6 +887,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   và lỗi giá trị của service
   là hai lượt (chưa có `T` thì không gọi được service; không chép luật giá trị ra ngoài service), ghi ở OpenAPI; tham số
   đường dẫn sai kiểu → 400 `invalid_path_parameter` (giữ tên, giá trị, lý do để bản dịch nêu đúng chỗ sai); giá trị sai, query sai / thiếu → 422 `validation_failed` kèm ô sai. Không thêm trường `hint`: `detail` đã nói phải sửa gì.
+- **Lỗi hình dạng không chép giá trị đã gửi** (REST và MCP): giá trị có thể là dữ liệu cá nhân, mà câu lỗi đi vào log của
+  ứng dụng gọi và hội thoại của agent. Câu của serde không bao giờ được chép nguyên (chỉ lấy đường dẫn và phần
+  "expected …" do kiểu sinh; `Deserialize` viết tay chỉ được câu chung); khoá của object không giống tên trường (email,
+  số điện thoại, câu chữ) thành `*`, kể cả ở `too_many_items`. Đối số tool MCP không đọc được đi đúng đường của
+  `ValidJson` (đọc lại bằng `axum::Json::from_bytes`, cùng `invalid_body`): một luật, không hai. Không áp cho tham số
+  đường dẫn / query của REST (ghi ngay trên).
 - **`type` trỏ danh mục lỗi trên GitHub nhánh `main`** (`docs/error-codes.md#<code>`, sinh bằng `cargo xtask regen`);
   module ngoài repo khai trang riêng bằng `Manifest::error_docs`.
   Vì: URI tuyệt đối, giống nhau trên mọi bản cài (agent nhận ra cùng lỗi), không cần `AUTOXIDE_HTTP_PUBLIC_URL`.
