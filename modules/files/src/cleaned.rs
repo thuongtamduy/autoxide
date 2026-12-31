@@ -32,6 +32,7 @@ use std::sync::{Arc, Mutex};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use sha2::{Digest as _, Sha256};
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use self::lasting::{Lasting, Leftover};
@@ -45,6 +46,8 @@ use crate::service::FileService;
 const READ_MAX: u64 = 512 * 1024 * 1024;
 /// Ảnh tới cỡ này được đọc trọn vào bộ nhớ trước: một request tới S3, dù bộ đọc phải lùi bao nhiêu lần.
 const WHOLE_MAX: u64 = 4 * 1024 * 1024;
+/// Số ảnh được đọc trọn cùng lúc: chúng nằm trong bộ nhớ suốt lúc chờ nơi lưu. Hết chỗ thì ảnh được đọc dần như ảnh lớn.
+static WHOLE: Semaphore = Semaphore::const_new(16);
 /// Số byte đầu được xem để nhận ra một SVG không khai là SVG.
 const SVG_HEAD: u64 = 64 * 1024;
 /// Phiên bản của cách làm sạch, nằm trong `ETag`: đổi byte phát ra thì tăng số này, để cache lấy bản mới.
@@ -218,7 +221,8 @@ fn work_max(size: u64) -> u64 {
 /// Bản sạch của ảnh nằm ở nơi lưu.
 async fn build(mut reader: Reader, content_type: &str) -> Step<Option<Plan>> {
     let size = reader.size();
-    if size <= WHOLE_MAX {
+    let room = if size <= WHOLE_MAX { WHOLE.try_acquire().ok() } else { None };
+    if room.is_some() {
         reader = Reader::memory(reader.exact(size).await?);
     }
     plan_of(&mut reader.within(work_max(size)), content_type, 0).await

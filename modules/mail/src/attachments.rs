@@ -12,11 +12,13 @@
 //! - Thư đi ra ngoài nên ảnh đi kèm là bản đã bỏ metadata, trong đó có nơi chụp (`Files::open_cleaned`). Ảnh không bỏ được
 //!   thì không bao giờ gửi bản gốc thay: từ chối lúc người gửi yêu cầu, thư đã nhận rồi thì thất bại, cùng mã
 //!   [`LOCATION_NOT_REMOVABLE`].
-//! - Nơi lưu file lỗi tạm đúng lúc xếp hàng thì thư vẫn được nhận (cỡ tính theo file gốc); lúc gửi kiểm lại đủ, và thử lại
+//! - Nơi lưu file lỗi tạm (hay không trả lời) đúng lúc xếp hàng thì thư vẫn được nhận (cỡ tính theo file gốc); lúc gửi kiểm lại đủ, và thử lại
 //!   tới khi đọc được hay hết lượt. Lỗi nào là tạm: một chỗ quyết, [`classify`].
 //! - Đọc nội dung file NGOÀI transaction ghi (luật: transaction ghi không làm IO dài).
 //! - Tên file đặt trong header đã làm sạch (không ký tự điều khiển, không xuống dòng, không dấu nháy); Content-Type
 //!   không đọc được thì `application/octet-stream`.
+
+use std::time::Duration;
 
 use autoxide_files::api::{FileInfo, Files};
 use autoxide_kernel::access::{
@@ -57,7 +59,13 @@ pub(crate) struct Attachments {
     files: Later<dyn Files>,
     recheck: Recheck,
     limits: Limits,
+    /// Lúc xếp hàng chờ nơi lưu chừng này cho cả thư.
+    patience: Duration,
 }
+
+/// Nơi lưu treo thì không trả lỗi: chờ quá mức này coi như lỗi tạm. Ngắn hơn hẳn hạn của request (30 giây), để người yêu cầu
+/// nhận được câu trả lời "đã nhận" chứ không phải quá hạn.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 pub(crate) fn not_found(id: Uuid) -> Error {
     Error::not_found(
@@ -95,6 +103,11 @@ fn not_removable(index: usize, id: Uuid, error: &Error) -> FieldError {
     .with_param("reason", param("reason").unwrap_or_default())
 }
 
+/// Nơi lưu file không trả lời kịp ([`PATIENCE`]); không bao giờ tới người gọi, chỉ vào log.
+fn silent() -> Error {
+    Error::internal("the file storage did not answer in time")
+}
+
 fn unavailable() -> Error {
     Error::unavailable(
         "mail.attachments_unavailable",
@@ -104,7 +117,14 @@ fn unavailable() -> Error {
 
 impl Attachments {
     pub(crate) fn new(files: Later<dyn Files>, recheck: Recheck, limits: Limits) -> Self {
-        Attachments { files, recheck, limits }
+        Attachments { files, recheck, limits, patience: PATIENCE }
+    }
+
+    /// Chờ nơi lưu `patience`, để test không phải chờ thật.
+    #[cfg(test)]
+    pub(crate) fn waiting(mut self, patience: Duration) -> Self {
+        self.patience = patience;
+        self
     }
 
     /// Người gửi với quyền HIỆN TẠI, không rộng hơn bản chụp `snapshot` — cơ chế chung của kernel cho việc chạy sau thay
@@ -140,8 +160,13 @@ impl Attachments {
         };
         let mut problems = Vec::new();
         let mut total: u64 = 0;
+        let until = tokio::time::Instant::now() + self.patience;
         for id in ids {
-            let size = match files.cleaned_size(tenant, &caller, *id).await {
+            // Hết giờ thì file sau vẫn được hỏi một lần: cỡ đã biết trả lời ngay.
+            let asked = files.cleaned_size(tenant, &caller, *id);
+            let asked =
+                tokio::time::timeout_at(until, asked).await.unwrap_or_else(|_| Err(silent()));
+            let size = match asked {
                 Ok(size) => size,
                 Err(error) => {
                     let index = named.iter().position(|one| one == id).unwrap_or_default();

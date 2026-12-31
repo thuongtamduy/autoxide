@@ -13,7 +13,7 @@ use std::ops::Range;
 use bytes::{Bytes, BytesMut};
 
 use super::bytes::{Endian, Slice};
-use super::plan::{InPlace, Plan, crossed};
+use super::plan::{InPlace, Plan, crossed, touching};
 use super::reader::{Reader, Step, Stop, refuse};
 use super::{boxes, jpeg, webp};
 
@@ -42,7 +42,7 @@ const JPEG_TABLES: u16 = 347;
 const DNG_VERSION: u16 = 50706;
 
 /// Thẻ mô tả cách đọc điểm ảnh, hướng xoay, độ phân giải và màu.
-const KEPT: [u16; 57] = [
+const KEPT: [u16; 60] = [
     254,
     255,
     256,
@@ -99,7 +99,12 @@ const KEPT: [u16; 57] = [
     530,
     531,
     532,
+    // Ảnh nhiều lát: số lát của ảnh và của một khối.
+    32997,
+    32998,
     34675,
+    // Lớp nén thêm bên ngoài LERC: thiếu nó thì không giải nén được.
+    50674,
 ];
 
 /// Kiểu nén mà dữ liệu chỉ là điểm ảnh: không nén, CCITT, LZW, Deflate, PackBits, ThunderScan, Pixar, SGI, LERC, LZMA, Zstandard.
@@ -276,7 +281,7 @@ pub(crate) async fn plan(reader: &mut Reader) -> Step<Plan> {
     let mut pending = vec![first.unwrap_or_default()];
     let mut seen = HashSet::new();
     let mut pictured = false;
-    let (mut pictures, mut inner) = (Vec::new(), Vec::new());
+    let (mut plain, mut inner) = (Vec::new(), Vec::new());
     while let Some(at) = pending.pop() {
         if at == 0 {
             continue;
@@ -290,12 +295,8 @@ pub(crate) async fn plan(reader: &mut Reader) -> Step<Plan> {
         }
         let directory = directory(&mut source, layout, at).await?;
         pending.push(directory.next);
-        let mut found = Found {
-            edit: &mut edit,
-            pending: &mut pending,
-            pictures: &mut pictures,
-            inner: &mut inner,
-        };
+        let mut found =
+            Found { edit: &mut edit, pending: &mut pending, plain: &mut plain, inner: &mut inner };
         pictured |= clean(&mut source, layout, &directory, &mut found).await?;
     }
     if !pictured {
@@ -303,7 +304,9 @@ pub(crate) async fn plan(reader: &mut Reader) -> Step<Plan> {
     }
     // Vd con trỏ EXIF cũ trỏ vào giữa điểm ảnh: không biết chỗ đó là metadata hay là hình.
     let ranges: Vec<_> = inner.iter().map(|(range, _)| range.clone()).collect();
-    if edit.spoils(&pictures) || crossed(&ranges) {
+    let spoiled = edit.spoils(&plain) || edit.spoils(&ranges);
+    // Phần nối đuôi của một khối nén bị xoá, nên khối đó không được trùm lên thứ khác được giữ.
+    if spoiled || crossed(&ranges) || touching(&ranges, &plain) {
         return refuse("its structure overlaps itself");
     }
     // Vài phần mềm dùng chung một khối cho nhiều chỗ giống nhau: đọc một lần.
@@ -370,8 +373,8 @@ struct Found<'a> {
     edit: &'a mut InPlace,
     /// Thư mục còn phải đọc.
     pending: &'a mut Vec<u64>,
-    /// Khối ảnh.
-    pictures: &'a mut Vec<Range<u64>>,
+    /// Khối điểm ảnh, và giá trị của thẻ được giữ.
+    plain: &'a mut Vec<Range<u64>>,
     /// Khối dữ liệu phải xem bên trong.
     inner: &'a mut Vec<(Range<u64>, Inner)>,
 }
@@ -406,6 +409,9 @@ async fn clean(
         if KEPT.contains(&entry.tag) && sound {
             if entry.outside {
                 found.edit.keep(entry.values.clone())?;
+                if entry.tag != JPEG_TABLES {
+                    InPlace::add(found.plain, entry.values.clone())?;
+                }
             }
             kept.push(entry);
         } else if entry.outside && sound {
@@ -430,7 +436,8 @@ async fn clean(
             }
             SUB_DIRECTORIES => {
                 let more = numbers(source, layout, entry, DIRECTORIES_MAX as u64).await?;
-                found.pending.extend(more);
+                // Lấy ra từ cuối: đảo lại để đọc theo thứ tự trong thư mục, thường cũng là thứ tự trong file.
+                found.pending.extend(more.into_iter().rev());
                 if found.pending.len() > DIRECTORIES_MAX {
                     return refuse(TOO_MANY);
                 }
@@ -466,10 +473,10 @@ async fn clean(
                 continue;
             }
             pictured = true;
-            if let Some(kind) = kind {
-                found.look(strip.clone(), kind)?;
+            match kind {
+                Some(kind) => found.look(strip.clone(), kind)?,
+                None => InPlace::add(found.plain, strip.clone())?,
             }
-            InPlace::add(found.pictures, strip.clone())?;
             found.edit.keep(strip)?;
         }
     }

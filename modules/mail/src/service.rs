@@ -428,8 +428,12 @@ impl MailService {
     ) -> Result<(), Error> {
         let checked = match self.checked(tenant, &mail).await {
             // Thư của `send_in` đã nhận rồi, không còn ai để từ chối, và chạy lại job này cũng ra đúng lỗi đó: cho vào hàng để
-            // nó thất bại một lần lúc gửi (`Attachments::load`), có dòng nhật ký mang mã.
-            Err(error) if rerun_key.is_some() && error.code() == LOCATION_NOT_REMOVABLE => {
+            // nó thất bại một lần lúc gửi (`Attachments::load`), có dòng nhật ký mang mã. Vượt giới hạn cũng vậy: cỡ có thể mới
+            // chỉ là cỡ file gốc (nơi lưu đang lỗi), lúc gửi mới biết cỡ thật. Lỗi của chính lá thư thì `well_formed` báo lại.
+            Err(error)
+                if rerun_key.is_some()
+                    && matches!(error.code(), LOCATION_NOT_REMOVABLE | "validation_failed") =>
+            {
                 self.well_formed(&mail)
             }
             checked => checked,

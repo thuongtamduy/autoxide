@@ -317,7 +317,7 @@ pub(crate) async fn heif(reader: &mut Reader) -> Step<Plan> {
                 edit.keep(found.start..found.data.end)?;
                 reader.seek(found.data.start).await?;
                 let bytes = reader.exact(found.data.end - found.data.start).await?;
-                movie(&bytes, found.data.start, &mut edit)?;
+                movie(&bytes, found.data.start, reader.size(), &mut edit)?;
             }
             // Ảnh động: khung nằm rải trong `mdat`, chỉ xoá những chỗ biết là metadata. Ảnh tĩnh: chỉ giữ chỗ ảnh dùng.
             b"mdat" if moving => edit.keep(found.start..found.data.end)?,
@@ -349,19 +349,22 @@ struct Item {
     extents: Vec<Range<u64>>,
 }
 
-/// Đọc hộp `meta`: giữ byte của mục là ảnh, xoá mục chỉ mô tả ảnh; mục loại khác, hay mục chính không phải ảnh, thì từ chối. Nội
-/// dung sau `end` sẽ bị cắt.
-async fn items(reader: &mut Reader, meta: &Boxed, end: u64, edit: &mut InPlace) -> Step<()> {
-    reader.seek(meta.data.start).await?;
-    let bytes = reader.exact(meta.data.end - meta.data.start).await?;
+/// Những gì hộp `meta` khai.
+struct Items {
+    /// Theo thứ tự trong file: mỗi lần đọc lùi là một lần mở lại nguồn.
+    all: Vec<(u64, Item)>,
+    primary: Option<u64>,
+}
+
+/// Đọc hộp `meta` có nội dung `bytes` bắt đầu ở `base` của file; hộp con không cần thì thành hộp trống.
+fn declared(bytes: &[u8], base: u64, size: u64, edit: &mut InPlace) -> Step<Items> {
     // 4 byte phiên bản và cờ rồi tới các hộp con.
     let Some(children) = bytes.get(4..) else { return refuse("its structure is damaged") };
-    let base = meta.data.start + 4;
     let mut found: HashMap<u64, Item> = HashMap::new();
     let mut store = None;
     let mut places = None;
     let mut primary = None;
-    for (child, at) in inside(children, base)? {
+    for (child, at) in inside(children, base + 4)? {
         if !META_KEPT.contains(&&child.kind) {
             empty(edit, &child)?;
             continue;
@@ -380,19 +383,29 @@ async fn items(reader: &mut Reader, meta: &Boxed, end: u64, edit: &mut InPlace) 
         }
     }
     let Some(places) = places else { return refuse("it holds no picture") };
-    if locations(&children[places], store, reader.size(), &mut found).is_none() {
+    if locations(&children[places], store, size, &mut found).is_none() {
         return refuse("its structure is damaged");
     }
+    let mut all: Vec<(u64, Item)> = found.into_iter().collect();
+    all.sort_by_key(|(id, item)| (item.extents.first().map(|extent| extent.start), *id));
+    Ok(Items { all, primary })
+}
+
+/// Đọc hộp `meta` của file: giữ byte của mục là ảnh, xoá mục chỉ mô tả ảnh; mục loại khác, hay mục chính không phải ảnh, thì từ
+/// chối. Nội dung sau `end` sẽ bị cắt.
+async fn items(reader: &mut Reader, meta: &Boxed, end: u64, edit: &mut InPlace) -> Step<()> {
+    reader.seek(meta.data.start).await?;
+    let bytes = reader.exact(meta.data.end - meta.data.start).await?;
+    let Items { all, primary } = declared(&bytes, meta.data.start, reader.size(), edit)?;
     // `iden` là bản xoay, lật của ảnh khác, không có dữ liệu riêng.
-    let shown = primary.and_then(|id| found.get(&id)).is_some_and(|item| {
+    let main = all.iter().find(|(id, _)| Some(*id) == primary);
+    let shown = main.is_some_and(|(_, item)| {
         PICTURES.contains(&&item.kind) && (!item.extents.is_empty() || &item.kind == b"iden")
     });
     if !shown {
         return refuse("its main picture is missing or of a type that is not supported");
     }
-    // Theo thứ tự trong file: `HashMap` trả thứ tự ngẫu nhiên, mà mỗi lần đọc lùi là một lần mở lại nguồn.
-    let mut found: Vec<Item> = found.into_values().collect();
-    found.sort_by_key(|item| item.extents.first().map(|extent| extent.start));
+    let found: Vec<Item> = all.into_iter().map(|(_, item)| item).collect();
     let mut pictures = Vec::new();
     for item in &found {
         if PICTURES.contains(&&item.kind) {
@@ -553,12 +566,29 @@ fn properties(data: &[u8], base: u64, edit: &mut InPlace) -> Step<()> {
 }
 
 /// Phần `moov` của ảnh động: chỉ nhận track hình; hộp mô tả (`udta`, `meta`, `uuid`) thành hộp trống.
-fn movie(bytes: &[u8], base: u64, edit: &mut InPlace) -> Step<()> {
+///
+/// `meta` của phim hay của một track tự khai chỗ của EXIF, XMP trong `mdat`, mà `mdat` của ảnh động được giữ cả khối: phải xoá
+/// chúng ở đó trước khi bỏ hộp khai.
+fn movie(bytes: &[u8], base: u64, size: u64, edit: &mut InPlace) -> Step<()> {
     let mut pending = vec![(0..bytes.len(), base, 0)];
     while let Some((range, base, depth)) = pending.pop() {
         for (found, at) in inside(&bytes[range.clone()], base)? {
             let at = range.start + at.start..range.start + at.end;
+            let places = || bytes[at.clone()].windows(4).any(|name| name == b"iloc");
             match &found.kind {
+                b"meta" if places() => {
+                    for (_, item) in declared(&bytes[at], found.data.start, size, edit)?.all {
+                        if !DESCRIPTIONS.contains(&&item.kind) {
+                            return refuse("it holds an item of a type that is not supported");
+                        }
+                        // Chỉ xoá, không để lại khối EXIF rỗng: `meta` của file thường khai cùng chỗ đó và đã làm việc này.
+                        for extent in item.extents {
+                            edit.drop(extent)?;
+                        }
+                    }
+                    empty(edit, &found)?;
+                }
+                b"udta" if places() => return refuse("its structure is not supported"),
                 b"udta" | b"meta" | b"uuid" | b"free" | b"skip" => empty(edit, &found)?,
                 b"trak" | b"mdia" | b"minf" if depth < DEPTH_MAX => {
                     pending.push((at, found.data.start, depth + 1));

@@ -456,7 +456,8 @@ impl crate::api::Files for FileService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<crate::api::FileInfo, Error> {
-        Ok(info(&self.get(tenant, principal, id).await?))
+        // Bản mới nhất: module khác hỏi để quyết một lần ghi (gắn file, xếp thư), bản sao trễ thì chưa thấy file vừa tải lên.
+        Ok(info(&self.latest(tenant, principal, id).await?))
     }
 
     async fn open(

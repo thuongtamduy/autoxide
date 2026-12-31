@@ -390,10 +390,12 @@ async fn noi_luu_hong_luc_yeu_cau_thi_van_nhan_thu() {
         let transaction = tenant.db().begin_write().await.unwrap();
         let mailer = app.api::<dyn Mailer>().unwrap();
         mailer.send_in(&transaction, &tenant, mail(&[file])).await.unwrap();
+        // Bản gốc vượt giới hạn mà bản sạch vừa: không còn ai để từ chối, nên chờ biết cỡ thật.
+        mailer.send_in(&transaction, &tenant, mail(&[large])).await.unwrap();
         transaction.commit().await.unwrap();
         drain(&app).await;
         // Kể cả thư xếp trong transaction: có dòng nhật ký ngay, không đợi nơi lưu chạy lại.
-        assert_eq!(log(&app).await, vec![("queued".to_owned(), None); 3]);
+        assert_eq!(log(&app).await, vec![("queued".to_owned(), None); 4]);
         assert!(dirs.written().is_empty());
 
         let _ = std::fs::remove_dir_all(dirs.path("files"));
@@ -403,11 +405,30 @@ async fn noi_luu_hong_luc_yeu_cau_thi_van_nhan_thu() {
         let mut ended = log(&app).await;
         ended.sort();
         let failed = ("failed".to_owned(), Some(LOCATION_NOT_REMOVABLE.to_owned()));
-        assert_eq!(ended, [failed, ("sent".to_owned(), None), ("sent".to_owned(), None)]);
+        let sent = ("sent".to_owned(), None);
+        assert_eq!(ended, [failed, sent.clone(), sent.clone(), sent]);
         let written = dirs.written();
-        assert_eq!(written.len(), 2);
+        assert_eq!(written.len(), 3);
         for text in &written {
-            assert_eq!(attached(text, "photo.jpg"), plain);
+            let name = if text.contains("large.jpg") { "large.jpg" } else { "photo.jpg" };
+            assert_eq!(attached(text, name), plain);
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Ảnh vừa tải lên mà bản sao đọc chưa thấy, đúng lúc nơi lưu hỏng: vẫn là ảnh có thật.
+#[tokio::test]
+async fn ban_sao_doc_tre_khong_lam_anh_thanh_khong_co() {
+    TestDatabase::run(async |test| {
+        let dirs = Dirs::new();
+        let app = app(test, &dirs, &[]).await;
+        test.freeze_reads(app.database()).await.unwrap();
+        let file = upload(&app, "photo.jpg", "image/jpeg", &photo(200).1).await;
+        std::fs::rename(dirs.path("files"), dirs.path("away")).unwrap();
+        for accepted in ask(&app, &[file]).await {
+            accepted.unwrap();
         }
     })
     .await

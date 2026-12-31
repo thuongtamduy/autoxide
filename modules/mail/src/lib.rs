@@ -31,6 +31,8 @@ mod tools;
 mod transport;
 
 #[cfg(test)]
+mod attachments_tests;
+#[cfg(test)]
 mod attribution_tests;
 #[cfg(test)]
 mod bounce_tests;

@@ -193,6 +193,42 @@ async fn tiff_nhieu_trang_khong_mo_lai_noi_luu_moi_trang() {
     .unwrap();
 }
 
+/// Thư mục con (bản nhỏ của ảnh) được đọc theo thứ tự nó được kể, không ngược lại.
+#[tokio::test]
+async fn thu_muc_con_cua_tiff_doc_theo_thu_tu() {
+    TestDatabase::run(async |test| {
+        let (_, database) = crate::testing::service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let mut source = pages(40, &vec![7; 100_000], 1, Arrays::After);
+        // Gỡ chuỗi trang, rồi kể mọi trang trong một thư mục gốc ở cuối file.
+        let read = |file: &[u8], at: usize| {
+            u32::from_le_bytes(file[at..at + 4].try_into().unwrap()) as usize
+        };
+        let (mut found, mut link) = (Vec::new(), 4);
+        while read(&source, link) != 0 {
+            let at = read(&source, link);
+            source[link..link + 4].fill(0);
+            found.push(at as u32);
+            link = at + 2 + 6 * 12;
+        }
+        assert_eq!(found.len(), 40);
+        let root = source.len() as u32;
+        source[4..8].copy_from_slice(&root.to_le_bytes());
+        source.extend(1u16.to_le_bytes());
+        source.extend([330u16.to_le_bytes(), 4u16.to_le_bytes()].concat());
+        source.extend([40u32.to_le_bytes(), (root + 18).to_le_bytes(), [0; 4]].concat());
+        source.extend(found.iter().flat_map(|at| at.to_le_bytes()));
+        let far = Far::new();
+        let size = far.hold(vec![Bytes::from(source)]);
+        let mut reader =
+            Reader::stored(TenantStorage::new(far.clone(), &tenant), "x".to_owned(), size);
+        assert!(plan_of(&mut reader, "image/tiff", 0).await.unwrap().is_some());
+        assert!(far.opened() <= 4, "{}", far.opened());
+    })
+    .await
+    .unwrap();
+}
+
 /// Request bị cắt giữa chừng (quá hạn, người gọi bỏ đi) không làm mất phần đã làm: lần gọi sau dùng tiếp kết quả của chính lần
 /// đọc đó, nên ảnh nào cuối cùng cũng phát được. Cả danh sách mảnh lẫn SHA-256.
 #[tokio::test]
@@ -305,10 +341,19 @@ async fn anh_rat_lon_van_lam_sach_duoc() {
         parts.extend(std::iter::repeat_n(part, count));
         parts.push(source.slice(2..));
         file.size = far.hold(parts) as i64;
+        let before = far.opened();
         let plan = files.cleaned(&tenant, &file).await.unwrap().unwrap();
         assert!(plan.size() < source.len() as u64);
-        // Hàng nghìn đoạn, một lần mở: đọc tới dấu kế không được lùi lại.
-        assert!(far.opened() <= 2, "{}", far.opened());
+        // Hàng nghìn đoạn, một lần mở: đọc tới dấu kế, hay đọc lại phần đầu đã xem, không phải mở lại.
+        assert_eq!(far.opened() - before, 1);
+
+        // Hết chỗ đọc trọn vào bộ nhớ: ảnh nhỏ được đọc dần, vẫn một lần mở.
+        file.id = Uuid::now_v7();
+        file.size = far.hold(vec![source.clone()]) as i64;
+        let _full = super::WHOLE.acquire_many(16).await.unwrap();
+        let before = far.opened();
+        assert!(files.cleaned(&tenant, &file).await.unwrap().is_some());
+        assert_eq!(far.opened() - before, 1);
     })
     .await
     .unwrap();
@@ -379,10 +424,30 @@ async fn heif_khong_phat_anh_mat_hinh() {
             assert!(holds(&made, part), "{kind:?}");
         }
     }
+    // EXIF, XMP chỉ khai trong một track của ảnh động: `mdat` được giữ cả khối nhưng chúng vẫn bị xoá ở đó.
+    let xmp = [b"<rdf:RDF exif:GPSLatitude=\"1\">", SECRET].concat();
+    let mut source = heif_of(1, &[(b"Exif", "", &exif), (b"mime", XMP_TYPE, &xmp)]);
+    let find = |bytes: &[u8], name: &[u8]| bytes.windows(4).position(|part| part == name).unwrap();
+    let (meta, data) = (find(&source, b"meta") - 4, find(&source, b"mdat") - 4);
+    let end = data + 8 + exif.len() + xmp.len() + SECRET.len();
+    source.truncate(end);
+    source[end - SECRET.len()..].copy_from_slice(b"FRAMES-HERE!");
+    let track = |meta: &[u8]| boxed(b"moov", &boxed(b"trak", meta));
+    let film = [&source[..], &track(&source[meta..data])].concat();
+    let film = [&film[..meta + 4], b"free", &film[meta + 8..]].concat();
+    let made = clean("image/avif", &film).await.unwrap().apply(&film);
+    assert!(tells(&film) && !tells(&made) && holds(&made, b"FRAMES-HERE!"));
     // Dòng mã JPEG 2000 trong HEIF: chú thích của nó cũng bị xoá.
     let source = heif_of(1, &[(b"j2k1", "", &codestream())]);
     let made = clean("image/heif", &source).await.unwrap().apply(&source);
     assert!(!tells(&made) && holds(&made, b"\xFF\x93pixels\xFF\xD9"));
+    // Nó khai dài trùm sang ảnh sau: phần nối đuôi của nó chính là hình của ảnh sau.
+    let mut source = heif_of(1, &[(b"j2k1", "", &codestream()), thumbnail]);
+    assert!(clean("image/heif", &source).await.is_ok());
+    let length = find(&source, b"iloc") + 4 + 8 + 10;
+    let longer = (codestream().len() as u32 + 3).to_be_bytes();
+    source[length..length + 4].copy_from_slice(&longer);
+    assert!(clean("image/heif", &source).await.unwrap_err().contains("overlaps"));
 }
 
 /// File nhỏ có hàng nghìn thư mục chồng nhau: chặn ngay khi phần phải viết lại quá trần, trước khi giữ hết trong bộ nhớ.
@@ -418,7 +483,7 @@ async fn phan_viet_lai_bi_chan_ngay_luc_them() {
     assert!(refused.contains("rewritten"), "{refused}");
 }
 
-/// Dòng mã JPEG XL trần không nói ảnh hết ở đâu nên không biết có gì nối sau: từ chối, kể cả khi không khai loại.
+/// Dòng mã JPEG XL trần không nói ảnh hết ở đâu nên không biết có gì nối sau: từ chối.
 #[tokio::test]
 async fn jpeg_xl_tran_bi_tu_choi() {
     let source = [b"\xFF\x0Apixels", SECRET].concat();
@@ -460,6 +525,29 @@ async fn tiff_khong_phat_anh_mat_hinh() {
     let longer = (picture.len() as u32 * 2).to_le_bytes();
     source[place..place + 4].copy_from_slice(&longer);
     assert!(clean("image/tiff", &source).await.unwrap_err().contains("overlaps"));
+    // Khối JPEG của trang này trùm lên khối không nén của trang khác; thẻ bị bỏ dùng chung giá trị với thẻ được giữ.
+    let mut source = pages(2, &picture, 7, Arrays::After);
+    let table = 2 + 6 * 12 + 4 + 16 + SECRET.len();
+    let last = source.len() - table;
+    source[last + 2 + 2 * 12 + 8] = 1;
+    assert!(clean("image/tiff", &source).await.is_ok());
+    let shared = (last as u32 + 2 + 6 * 12 + 4).to_le_bytes();
+    let mut both = source.clone();
+    both[last + 2 + 3 * 12 + 8..][..4].copy_from_slice(&shared);
+    assert!(clean("image/tiff", &both).await.unwrap_err().contains("overlaps"));
+    // Độ dài hai khối của trang đầu: khối sau trong file kéo tới giữa trang hai.
+    let first = 8 + 2 * picture.len() + 2 + 6 * 12 + 4 + 8;
+    let longer = (picture.len() as u32 + table as u32 + 20).to_le_bytes();
+    source[first..first + 4].copy_from_slice(&longer);
+    assert!(clean("image/tiff", &source).await.unwrap_err().contains("overlaps"));
+    // Thẻ cần để giải nén LERC, và để biết ảnh có mấy lát, được giữ.
+    for tag in [50674u16, 32997] {
+        let mut source = tiff(true, 34887, b"PIXELS!!");
+        let place = source.windows(2).rposition(|pair| pair == 270u16.to_le_bytes()).unwrap();
+        source[place..place + 2].copy_from_slice(&tag.to_le_bytes());
+        let made = clean("image/tiff", &source).await.unwrap().apply(&source);
+        assert!(holds(&made, &source[place..place + 12]), "{tag}");
+    }
     // Khai kiểu nén hai lần.
     let mut source = tiff(true, 7, &picture);
     let place = source.windows(2).rposition(|pair| pair == 262u16.to_le_bytes()).unwrap();

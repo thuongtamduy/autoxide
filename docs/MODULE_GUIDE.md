@@ -724,7 +724,7 @@ needed).
 
 - **Send with the write it belongs to:** `mailer.send_in(&transaction, &tenant, mail)` in the transaction that inserts
   the row: rolled back, nothing is sent; committed, it is queued once. No job of your own. An
-  attachment that cannot be read shows only after the commit (dead-letter queue), not to the caller, and mail with a
+  attachment that does not exist, or that the sender may not view, shows only after the commit (dead-letter queue), not to the caller, and mail with a
   private recipient is refused: use `send` for those. `mailer.send(&tenant, mail)`
   is for mail that follows from no write; never call it while holding a transaction.
 - **Text:** a `MailTemplate` (English in code, translations in `locales/`). `Mail::dedupe_key("<module>.<kind>:<id>")`

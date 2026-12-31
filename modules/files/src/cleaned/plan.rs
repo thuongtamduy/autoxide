@@ -265,11 +265,7 @@ impl InPlace {
 
     /// Phần đã bỏ có lấn vào `pictures` không: bỏ nó là ảnh mất hình. Hỏi trước khi bỏ metadata BÊN TRONG từng khối ảnh.
     pub(crate) fn spoils(&self, pictures: &[Range<u64>]) -> bool {
-        let pictures = merged(pictures.to_vec(), 0);
-        self.drops.iter().any(|drop| {
-            let near = pictures.partition_point(|picture| picture.end <= drop.start);
-            pictures.get(near).is_some_and(|picture| picture.start < drop.end)
-        })
+        touching(&self.drops, pictures)
     }
 
     pub(super) fn add(ranges: &mut Vec<Range<u64>>, range: Range<u64>) -> Step<()> {
@@ -357,6 +353,15 @@ impl InPlace {
         blank(&mut plan, &mut at, size)?;
         Ok(plan)
     }
+}
+
+/// Có khoảng nào của `some` chồng lên khoảng nào của `others` không.
+pub(super) fn touching(some: &[Range<u64>], others: &[Range<u64>]) -> bool {
+    let others = merged(others.to_vec(), 0);
+    some.iter().any(|one| {
+        let near = others.partition_point(|other| other.end <= one.start);
+        others.get(near).is_some_and(|other| other.start < one.end)
+    })
 }
 
 /// Có hai khoảng KHÁC nhau của `ranges` chồng lên nhau không. Phần nối đuôi của ảnh này khi đó là hình của ảnh kia.
