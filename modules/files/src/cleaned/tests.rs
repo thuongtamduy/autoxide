@@ -138,7 +138,7 @@ fn gif() -> Vec<u8> {
 }
 
 /// TIFF 4×2 xám: khối ảnh, chữ, GPS, toạ độ bản đồ, ICC và byte không thẻ nào trỏ tới. `compression` 7: khối ảnh là một JPEG.
-fn tiff(little: bool, compression: u16, strip: &[u8]) -> Vec<u8> {
+pub(crate) fn tiff(little: bool, compression: u16, strip: &[u8]) -> Vec<u8> {
     let two = |value: u16| if little { value.to_le_bytes() } else { value.to_be_bytes() };
     let four = |value: u32| if little { value.to_le_bytes() } else { value.to_be_bytes() };
     let mut data: Vec<u8> = Vec::new();
@@ -188,33 +188,44 @@ fn tiff(little: bool, compression: u16, strip: &[u8]) -> Vec<u8> {
     [mark, &two(42), &four(at), &data].concat()
 }
 
-fn boxed(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+pub(crate) fn boxed(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
     [&u32::try_from(data.len() + 8).unwrap().to_be_bytes()[..], kind, data].concat()
 }
 
 /// File kiểu HEIC: một ảnh, một mục EXIF, một mục XMP, byte thừa trong `mdat`, hộp lạ và đoạn phim ở cuối.
 fn heif() -> Vec<u8> {
     let exif = [&[0; 4][..], &exif_block(6)].concat();
-    let infe = |id: u16, kind: &[u8; 4]| {
-        boxed(b"infe", &[&[2, 0, 0, 0][..], &id.to_be_bytes(), &[0, 0], kind, b"\0"].concat())
+    heif_of(1, &[(b"hvc1", "", b"PIXEL"), (b"Exif", "", &exif), (b"mime", XMP_TYPE, &xmp())])
+}
+
+pub(crate) const XMP_TYPE: &str = "application/rdf+xml";
+
+/// Như trên với các mục `items` (loại, kiểu MIME, nội dung), đánh số từ 1; `primary`: số của mục chính, 0: không nêu.
+pub(crate) fn heif_of(primary: u16, items: &[(&[u8; 4], &str, &[u8])]) -> Vec<u8> {
+    let numbered = || (1u16..).zip(items);
+    let count = u16::try_from(items.len()).unwrap().to_be_bytes();
+    let infe = |(id, (kind, mime, _)): (u16, &(&[u8; 4], &str, &[u8]))| {
+        let name = [&[2, 0, 0, 0][..], &id.to_be_bytes(), &[0, 0], *kind, b"\0"].concat();
+        boxed(b"infe", &[&name[..], mime.as_bytes(), b"\0"].concat())
     };
-    let items = [infe(1, b"hvc1"), infe(2, b"Exif"), infe(3, b"mime")].concat();
+    let named: Vec<u8> = numbered().flat_map(infe).collect();
     let build = |mdat: u32| {
-        let mut places = vec![0, 0, 0, 0, 0x44, 0, 0, 3];
-        let xmp = xmp();
+        let mut places = [&[0, 0, 0, 0, 0x44, 0][..], &count].concat();
         let mut at = mdat;
-        for (id, length) in [(1u16, 5), (2, exif.len()), (3, xmp.len())] {
+        for (id, (_, _, content)) in numbered() {
             places.extend([&id.to_be_bytes()[..], &[0, 0, 0, 1], &at.to_be_bytes()].concat());
-            places.extend((length as u32).to_be_bytes());
-            at += length as u32;
+            places.extend((content.len() as u32).to_be_bytes());
+            at += content.len() as u32;
         }
         let property = [&[0; 4][..], b"en\0", SECRET, b"\0"].concat();
         let properties =
             boxed(b"ipco", &[boxed(b"irot", &[1]), boxed(b"udes", &property)].concat());
+        let main = boxed(b"pitm", &[&[0; 4][..], &primary.to_be_bytes()].concat());
         let children = [
             &[0; 4][..],
             &boxed(b"hdlr", &[0; 20]),
-            &boxed(b"iinf", &[&[0, 0, 0, 0, 0, 3][..], &items].concat()),
+            if primary == 0 { &[] } else { &main },
+            &boxed(b"iinf", &[&[0; 4][..], &count, &named].concat()),
             &boxed(b"iloc", &places),
             &boxed(b"iprp", &properties),
             &boxed(b"uuid", SECRET),
@@ -222,7 +233,8 @@ fn heif() -> Vec<u8> {
         [boxed(b"ftyp", b"heic\0\0\0\0mif1heic"), boxed(b"meta", &children.concat())].concat()
     };
     let mdat = build(0).len() as u32 + 8;
-    let content = [b"PIXEL", &exif[..], &xmp(), SECRET].concat();
+    let mut content: Vec<u8> = items.iter().flat_map(|(_, _, content)| content.to_vec()).collect();
+    content.extend(SECRET);
     [build(mdat), boxed(b"mdat", &content), boxed(b"mpvd", SECRET), SECRET[..5].to_vec()].concat()
 }
 
@@ -490,13 +502,12 @@ async fn khong_khai_la_anh_van_nhan_ra() {
     }
 }
 
-/// Chỗ mang chữ khác: chú thích trong dòng mã JPEG 2000, đuôi của BMP tiêu đề V5, khối EXIF thứ hai, bảng JPEG của TIFF.
-#[tokio::test]
-async fn cho_it_gap() {
+/// Dòng mã JPEG 2000 một khối ảnh, có chú thích ở cả hai đoạn đầu và byte nối đuôi.
+pub(crate) fn codestream() -> Vec<u8> {
     let comment = [&b"\xFF\x64\0\x10\0\x01"[..], SECRET].concat();
     let block = [&comment[..], b"\xFF\x93pixels"].concat();
     let length = (12 + block.len() as u32).to_be_bytes();
-    let codes = [
+    [
         b"\xFF\x4F\xFF\x51\0\x04ab",
         &comment[..],
         b"\xFF\x90\0\x0A\0\0",
@@ -506,7 +517,13 @@ async fn cho_it_gap() {
         b"\xFF\xD9",
         SECRET,
     ]
-    .concat();
+    .concat()
+}
+
+/// Chỗ mang chữ khác: chú thích trong dòng mã JPEG 2000, đuôi của BMP tiêu đề V5, khối EXIF thứ hai, bảng JPEG của TIFF.
+#[tokio::test]
+async fn cho_it_gap() {
+    let codes = codestream();
     let jp2 = [
         boxed(b"jP  ", b"\x0D\x0A\x87\x0A"),
         boxed(b"xml ", &xmp()),

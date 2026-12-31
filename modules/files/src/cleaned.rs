@@ -4,7 +4,7 @@
 //! - Không giải nén, không mã hoá lại điểm ảnh: chất lượng không đổi. Hướng xoay và hồ sơ màu ICC được giữ.
 //! - Dựng lúc phát từ bản gốc ([`Plan`]: mảnh nào của bản gốc được giữ, byte nào thay), không lưu bản thứ hai: file công khai
 //!   từ trước cũng được bảo vệ, không tốn hạn mức, không có gì phải dọn. Lần phát đầu của mỗi ảnh ở mỗi tiến trình đọc qua
-//!   ảnh một lần; danh sách mảnh được nhớ lại ([`Plans`]).
+//!   ảnh một lần, ở một task sống lâu hơn request ([`lasting`]); danh sách mảnh được nhớ lại ([`Plans`]).
 //! - Đầu vào là file của người lạ: chỉ giữ phần biết là cần (danh sách cho phép, không phải danh sách cấm); file hỏng, vượt
 //!   giới hạn, hay ảnh loại không hỗ trợ thì từ chối (`files.location_not_removable`), không bao giờ phát bản gốc thay.
 //! - Mọi vòng lặp trên nội dung trừ vào một ngân sách công việc và nhường thread đều đặn ([`Reader::spend`]).
@@ -18,6 +18,7 @@ mod exif;
 mod gif;
 mod icon;
 mod jpeg;
+mod lasting;
 mod plan;
 mod png;
 mod reader;
@@ -31,21 +32,25 @@ use std::sync::{Arc, Mutex};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use sha2::{Digest as _, Sha256};
-use tokio::sync::OnceCell;
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
+use self::lasting::Lasting;
 pub(crate) use self::plan::Plan;
 pub(crate) use self::reader::Reader;
 use self::reader::{Step, Stop, refuse};
 use crate::entity::FileRow;
 use crate::service::FileService;
 
-/// Công việc tối đa để dựng bản sạch của một ảnh, tính bằng byte đọc (không tính phần nhảy qua): phải xong trong một request.
+/// Công việc được làm cho một ảnh ngoài phần tỉ lệ với cỡ của nó ([`work_max`]), tính bằng byte đọc. Ảnh lớn hơn mức này là
+/// ảnh lớn ([`LARGE`]).
 const READ_MAX: u64 = 512 * 1024 * 1024;
+/// Số ảnh lớn được đọc cùng lúc: đọc hết một ảnh như vậy có thể mất vài phút.
+static LARGE: Semaphore = Semaphore::const_new(2);
 /// Số byte đầu được xem để nhận ra một SVG không khai là SVG.
 const SVG_HEAD: u64 = 64 * 1024;
 /// Phiên bản của cách làm sạch, nằm trong `ETag`: đổi byte phát ra thì tăng số này, để cache lấy bản mới.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 /// Số ảnh được nhớ, và tổng bộ nhớ các bản mô tả của chúng.
 const REMEMBERED: usize = 16 * 1024;
 const REMEMBERED_WEIGHT: usize = 64 * 1024 * 1024;
@@ -101,7 +106,7 @@ enum Format {
     Tiff,
     Heif,
     Jxl,
-    /// Dòng mã JPEG XL trần: không có chỗ cho metadata.
+    /// Dòng mã JPEG XL trần: muốn biết ảnh hết ở đâu, có gì nối sau không, thì phải giải mã nó.
     BareJxl,
     Jp2,
     /// Dòng mã JPEG 2000 trần.
@@ -174,6 +179,7 @@ async fn plan_of(reader: &mut Reader, content_type: &str, nested: usize) -> Step
     }
     reader.seek(0).await?;
     let head = reader.exact(reader.size().min(SVG_HEAD)).await?;
+    reader.put_back(head.clone());
     if treatment == Treatment::Look {
         match svg::is_svg(&head) {
             Some(true) => return svg::plan(reader, nested).await.map(Some),
@@ -194,9 +200,9 @@ async fn plan_of(reader: &mut Reader, content_type: &str, nested: usize) -> Step
         Some(Format::Bitmap) => icon::bitmap(reader).await?,
         Some(Format::Icon) => icon::icon(reader).await?,
         Some(Format::BareJxl) => {
-            let mut whole = Plan::default();
-            whole.keep(0..reader.size())?;
-            whole
+            return refuse(
+                "a JPEG XL image has to be in the JPEG XL container, not a bare codestream",
+            );
         }
         Some(Format::Raw) => return refuse("camera raw and editor files are not supported"),
         None if treatment == Treatment::Look => return Ok(None),
@@ -205,15 +211,21 @@ async fn plan_of(reader: &mut Reader, content_type: &str, nested: usize) -> Step
     Ok(Some(plan))
 }
 
+/// Công việc tối đa để dựng bản sạch của một ảnh `size` byte. Theo cỡ: ảnh hợp lệ được đọc không quá hai lượt (tìm cấu trúc, rồi
+/// xem trong từng khối ảnh) nên luôn đủ, còn file nhỏ dựng để bắt đọc đi đọc lại thì hết sớm.
+fn work_max(size: u64) -> u64 {
+    READ_MAX.saturating_add(size.saturating_mul(2))
+}
+
 /// Kết quả nhớ được của một ảnh: bản sạch, `None` (không phải ảnh), hay lý do không làm được.
 type Outcome = Result<Option<Arc<Plan>>, &'static str>;
 
 /// Bản sạch của các ảnh phát ra gần đây, trong bộ nhớ của tiến trình này. Nội dung một file không bao giờ đổi nên không phải
 /// xoá mục nào.
-#[derive(Debug, Default)]
-pub(crate) struct Plans(Mutex<Remembered>);
+#[derive(Debug, Default, Clone)]
+pub(crate) struct Plans(Arc<Mutex<Remembered>>);
 
-type Cell = Arc<OnceCell<Outcome>>;
+type Cell = Arc<Lasting<Outcome>>;
 type Key = (TenantId, Uuid);
 
 #[derive(Debug, Default)]
@@ -227,7 +239,7 @@ struct Remembered {
 
 #[derive(Debug, Default)]
 struct Entry {
-    /// `OnceCell`: nhiều request cùng hỏi một ảnh thì chỉ một request đọc ảnh.
+    /// Nhiều request cùng hỏi một ảnh thì ảnh chỉ được đọc một lần.
     cell: Cell,
     used: u64,
     weight: usize,
@@ -291,22 +303,31 @@ impl FileService {
         }
         let key = (tenant.id(), file.id);
         let cell = self.plans.cell(key);
-        let outcome = cell.get_or_try_init(|| async {
-            let mut reader = self.reader(tenant, file)?.within(READ_MAX);
-            match plan_of(&mut reader, &file.content_type, 0).await {
-                Ok(plan) => {
-                    self.plans.weigh(key, plan.as_ref().map_or(0, Plan::weight));
-                    Ok(Ok(plan.map(Arc::new)))
+        let outcome = cell.get(|| {
+            // Chạy ở task riêng nên phải cầm bản của chính nó, không mượn được từ request.
+            let (reader, plans) = (self.reader(tenant, file), self.plans.clone());
+            let content_type = file.content_type.clone();
+            async move {
+                let mut reader = reader?;
+                let size = reader.size();
+                // `LARGE` không bao giờ đóng nên `acquire` không lỗi.
+                let _turn = match size > READ_MAX {
+                    true => Some(LARGE.acquire().await.map_err(Error::internal)?),
+                    false => None,
+                };
+                reader = reader.within(work_max(size));
+                match plan_of(&mut reader, &content_type, 0).await {
+                    Ok(plan) => {
+                        plans.weigh(key, plan.as_ref().map_or(0, Plan::weight));
+                        Ok(Ok(plan.map(Arc::new)))
+                    }
+                    Err(Stop::Refused(reason)) => Ok(Err(reason)),
+                    // Lỗi nơi lưu không được nhớ: lần sau đọc lại.
+                    Err(Stop::Failed(error)) => Err(error),
                 }
-                Err(Stop::Refused(reason)) => Ok(Err(reason)),
-                // Lỗi nơi lưu không được nhớ: lần sau đọc lại.
-                Err(Stop::Failed(error)) => Err(error),
             }
         });
-        match outcome.await? {
-            Ok(plan) => Ok(plan.clone()),
-            Err(reason) => Err(not_removable(file, reason)),
-        }
+        outcome.await?.map_err(|reason| not_removable(file, reason))
     }
 
     /// SHA-256 (hex) của bản sạch `plan` của `file`.
@@ -345,6 +366,9 @@ mod door_tests;
 
 #[cfg(test)]
 mod embedded_tests;
+
+#[cfg(test)]
+mod limits_tests;
 
 #[cfg(test)]
 mod tests;

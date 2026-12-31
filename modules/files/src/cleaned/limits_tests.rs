@@ -1,0 +1,397 @@
+//! File hợp lệ nhưng lớn hay nhiều trang vẫn phát được từ một nơi lưu ở xa, file dựng để phá thì bị chặn sớm, và chỗ nào không
+//! chắc thì từ chối thay vì phát ảnh mất hình hay còn nơi chụp. Số lần đọc đo bằng bộ đếm, không đo giờ.
+
+use std::ops::Range;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::stream::ByteStream;
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::storage::{Storage, StoredFile, TenantStorage};
+use autoxide_testkit::{MemoryStorage, TestDatabase};
+use bytes::Bytes;
+use futures_util::StreamExt as _;
+use tokio::sync::{Notify, Semaphore};
+use uuid::Uuid;
+
+use super::plan::InPlace;
+use super::reader::{Reader, Stop};
+use super::tests::{
+    SECRET, XMP_TYPE, clean, codestream, heif_of, holds, jpeg, segment, tells, tiff, webp,
+};
+use super::{Plan, plan_of};
+use crate::testing::{no_limits, service_on, upload};
+
+/// Nơi lưu giữ một nội dung, đếm số lần mở (với S3 mỗi lần là một request) và chặn được lần mở kế.
+struct Far {
+    inner: MemoryStorage,
+    /// Có thì mọi khoá trả nội dung này (ghép từ các mảnh, để có file rất lớn mà không tốn bộ nhớ).
+    content: Mutex<Vec<Bytes>>,
+    opened: AtomicUsize,
+    /// Mỗi lần mở lấy một lượt.
+    gate: Semaphore,
+    waiting: Notify,
+}
+
+impl Far {
+    fn new() -> Arc<Self> {
+        Arc::new(Far {
+            inner: MemoryStorage::default(),
+            content: Mutex::default(),
+            opened: AtomicUsize::new(0),
+            gate: Semaphore::new(Semaphore::MAX_PERMITS),
+            waiting: Notify::new(),
+        })
+    }
+
+    /// Từ nay mọi khoá có nội dung `parts`; trả cỡ của nó.
+    fn hold(&self, parts: Vec<Bytes>) -> u64 {
+        let size = parts.iter().map(|part| part.len() as u64).sum();
+        *self.content.lock().unwrap() = parts;
+        size
+    }
+
+    fn opened(&self) -> usize {
+        self.opened.load(Ordering::SeqCst)
+    }
+}
+
+#[autoxide_kernel::async_trait]
+impl Storage for Far {
+    async fn put(&self, key: &str, content: ByteStream) -> Result<u64, Error> {
+        self.inner.put(key, content).await
+    }
+
+    async fn get(&self, key: &str) -> Result<Option<StoredFile>, Error> {
+        self.inner.get(key).await
+    }
+
+    async fn delete(&self, key: &str) -> Result<(), Error> {
+        self.inner.delete(key).await
+    }
+
+    async fn keys(&self) -> Result<Vec<String>, Error> {
+        self.inner.keys().await
+    }
+
+    async fn get_range(&self, _: &str, range: Range<u64>) -> Result<Option<StoredFile>, Error> {
+        self.opened.fetch_add(1, Ordering::SeqCst);
+        self.waiting.notify_one();
+        self.gate.acquire().await.unwrap().forget();
+        let mut at = 0;
+        let mut chunks = Vec::new();
+        for part in &*self.content.lock().unwrap() {
+            let end = at + part.len() as u64;
+            let (from, to) = (range.start.max(at), range.end.min(end));
+            if from < to {
+                let part = part.slice((from - at) as usize..(to - at) as usize);
+                chunks.extend((0..part.len()).step_by(64 * 1024).map(|start| {
+                    Ok::<_, Error>(part.slice(start..part.len().min(start + 64 * 1024)))
+                }));
+            }
+            at = end;
+        }
+        let content = futures_util::stream::iter(chunks).boxed();
+        Ok(Some(StoredFile::new(range.end - range.start, content)))
+    }
+}
+
+/// Chỗ đặt mảng vị trí của một trang TIFF so với thư mục của trang.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Arrays {
+    Before,
+    After,
+}
+
+/// TIFF nhiều trang như máy quét ghi: mỗi trang là hai khối ảnh `strip`, rồi thư mục kèm chữ và mảng vị trí của nó.
+fn pages(count: usize, strip: &[u8], compression: u32, arrays: Arrays) -> Vec<u8> {
+    let four = |value: usize| (value as u32).to_le_bytes();
+    let mut file = b"II*\0\0\0\0\0".to_vec();
+    // Chỗ ghi vị trí của thư mục kế.
+    let mut link = 4;
+    for _ in 0..count {
+        let strips = file.len();
+        file.extend(strip);
+        file.extend(strip);
+        let values = [
+            &four(strips)[..],
+            &four(strips + strip.len()),
+            &four(strip.len()),
+            &four(strip.len()),
+            SECRET,
+        ]
+        .concat();
+        let table = 2 + 6 * 12 + 4;
+        let (directory, place) = match arrays {
+            Arrays::Before => (file.len() + values.len(), file.len()),
+            Arrays::After => (file.len(), file.len() + table),
+        };
+        if arrays == Arrays::Before {
+            file.extend(&values);
+        }
+        file[link..link + 4].copy_from_slice(&four(directory));
+        file.extend(6u16.to_le_bytes());
+        for (tag, kind, count, value) in [
+            (256u16, 4u16, 1usize, 8usize),
+            (257, 4, 1, 2),
+            (259, 4, 1, compression as usize),
+            (270, 2, SECRET.len(), place + 16),
+            (273, 4, 2, place),
+            (279, 4, 2, place + 8),
+        ] {
+            file.extend([&tag.to_le_bytes()[..], &kind.to_le_bytes()].concat());
+            file.extend([four(count), four(value)].concat());
+        }
+        link = file.len();
+        file.extend([0; 4]);
+        if arrays == Arrays::After {
+            file.extend(&values);
+        }
+    }
+    file
+}
+
+/// Tài liệu quét nhiều trang nằm ở S3: số request không tăng theo số trang khi trang nhỏ, và có trần khi trang lớn.
+#[tokio::test]
+async fn tiff_nhieu_trang_khong_mo_lai_noi_luu_moi_trang() {
+    TestDatabase::run(async |test| {
+        let (_, database) = crate::testing::service(test, no_limits()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let picture = {
+            let whole = jpeg(1);
+            let end = whole.windows(2).position(|pair| pair == b"\xFF\xD9").unwrap() + 2;
+            whole[..end].to_vec()
+        };
+        let small = vec![7; 10_000];
+        let large = vec![7; 300_000];
+        for (name, count, strip, compression, most) in [
+            ("trang nhỏ", 1000, &small, 5, 2),
+            ("trang JPEG", 300, &picture, 7, 3),
+            ("trang lớn", 100, &large, 5, 70),
+        ] {
+            for arrays in [Arrays::Before, Arrays::After] {
+                let source = pages(count, strip, compression, arrays);
+                let far = Far::new();
+                let size = far.hold(vec![Bytes::from(source.clone())]);
+                let store = TenantStorage::new(far.clone(), &tenant);
+                let mut reader = Reader::stored(store, "x".to_owned(), size);
+                let plan = plan_of(&mut reader, "image/tiff", 0).await.unwrap().unwrap();
+                assert!(far.opened() <= most, "{name} {arrays:?}: {}", far.opened());
+                let made = plan.apply(&source);
+                assert!(tells(&source) && !tells(&made) && made.len() == source.len(), "{name}");
+                assert!(
+                    made.windows(strip.len()).any(|part| part == strip.as_slice())
+                        || compression == 7
+                );
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Request bị cắt giữa chừng (quá hạn, người gọi bỏ đi) không làm mất phần đã làm: lần gọi sau dùng tiếp kết quả của chính lần
+/// đọc đó, nên ảnh nào cuối cùng cũng phát được. Cả danh sách mảnh lẫn SHA-256.
+#[tokio::test]
+async fn request_bi_cat_khong_phai_lam_lai_tu_dau() {
+    TestDatabase::run(async |test| {
+        let far = Far::new();
+        let (files, database) = service_on(test, no_limits(), far.clone()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = Principal::with_all_permissions(Uuid::now_v7());
+        let source = jpeg(6);
+        let mut file = upload(&files, &tenant, &ada, "a.jpg", "image/jpeg", &source).await;
+        file.size = far.hold(vec![Bytes::from(source)]) as i64;
+        let before = far.opened();
+        // Nơi lưu chưa trả lời thì request bị bỏ.
+        far.gate.forget_permits(Semaphore::MAX_PERMITS);
+        tokio::select! {
+            biased;
+            () = far.waiting.notified() => {}
+            _ = files.cleaned(&tenant, &file) => panic!("nơi lưu chưa trả lời"),
+        }
+        far.gate.add_permits(1000);
+        let plan = files.cleaned(&tenant, &file).await.unwrap().unwrap();
+        assert_eq!(far.opened() - before, 1);
+
+        let before = far.opened();
+        far.gate.forget_permits(1000);
+        tokio::select! {
+            biased;
+            () = far.waiting.notified() => {}
+            _ = files.cleaned_sha256(&tenant, &file, &plan) => panic!("nơi lưu chưa trả lời"),
+        }
+        far.gate.add_permits(1000);
+        let hash = files.cleaned_sha256(&tenant, &file, &plan).await.unwrap();
+        assert_eq!((far.opened() - before, hash.len()), (1, 64));
+    })
+    .await
+    .unwrap();
+}
+
+/// Ảnh phải đọc hết mà dài hơn phần công việc dành cho file nhỏ vẫn làm sạch được.
+#[tokio::test]
+async fn anh_rat_lon_van_lam_sach_duoc() {
+    TestDatabase::run(async |test| {
+        let far = Far::new();
+        let (files, database) = service_on(test, no_limits(), far.clone()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = Principal::with_all_permissions(Uuid::now_v7());
+        let source = jpeg(6);
+        let mut file = upload(&files, &tenant, &ada, "a.jpg", "image/jpeg", &source).await;
+        let part = Bytes::from(segment(0xEB, &vec![7; 65_533]));
+        let count = (super::READ_MAX / part.len() as u64) as usize + 100;
+        let source = Bytes::from(source);
+        let mut parts = vec![source.slice(..2)];
+        parts.extend(std::iter::repeat_n(part, count));
+        parts.push(source.slice(2..));
+        file.size = far.hold(parts) as i64;
+        let plan = files.cleaned(&tenant, &file).await.unwrap().unwrap();
+        assert!(plan.size() < source.len() as u64);
+        // Hàng nghìn đoạn, một lần mở: đọc tới dấu kế không được lùi lại.
+        assert!(far.opened() <= 2, "{}", far.opened());
+    })
+    .await
+    .unwrap();
+}
+
+/// Ảnh HEIC / AVIF không bao giờ đi ra mà mất hình: mục loại lạ, mục chính không phải ảnh hay không có thật, metadata chồng lên
+/// ảnh đều bị từ chối. Ảnh của điện thoại (lưới khối, ảnh thu nhỏ, EXIF, XMP) và loại ảnh mới đã biết vẫn qua.
+#[tokio::test]
+async fn heif_khong_phat_anh_mat_hinh() {
+    let exif = [&[0; 4][..], &super::tests::exif_block(6)].concat();
+    let thumbnail: (&[u8; 4], &str, &[u8]) = (b"hvc1", "", b"THUMB");
+    let refused = [
+        ("mục lạ", 1, vec![(b"zzzz", "", &b"PIXEL"[..]), thumbnail]),
+        ("mục lạ không phải mục chính", 2, vec![(b"zzzz", "", b"PIXEL"), thumbnail]),
+        ("ảnh khai bằng kiểu MIME", 2, vec![(b"mime", "image/jpeg", b"PIXEL"), thumbnail]),
+        ("mục chính là metadata", 1, vec![(b"Exif", "", &exif), thumbnail]),
+        ("mục chính không có", 9, vec![thumbnail]),
+        ("không nêu mục chính", 0, vec![thumbnail]),
+        ("mục lạ rỗng", 2, vec![(b"zzzz", "", b""), thumbnail]),
+    ];
+    for (name, primary, items) in refused {
+        let source = heif_of(primary, &items);
+        for kind in ["image/heif", "application/octet-stream"] {
+            assert!(clean(kind, &source).await.is_err(), "{name}");
+        }
+    }
+    // Mục metadata khai độ dài 0, tức là cả file: xoá nó là xoá luôn ảnh.
+    let source = heif_of(2, &[(b"Exif", "", b""), thumbnail]);
+    assert!(clean("image/heif", &source).await.is_err());
+
+    for kind in [b"hvc1", b"av01", b"unci", b"hvt1", b"sato"] {
+        let xmp = [b"<rdf:RDF exif:GPSLatitude=\"1\">", SECRET].concat();
+        let items: [(&[u8; 4], &str, &[u8]); 7] = [
+            (kind, "", b"TILE-1"),
+            (kind, "", b"TILE-2"),
+            (b"grid", "", b"\0\0\0\x01\0\x08\0\x08"),
+            (b"hvc1", "", b"THUMB"),
+            (b"Exif", "", &exif),
+            (b"mime", XMP_TYPE, &xmp),
+            (b"it35", "", b"\xB5\0\x3C"),
+        ];
+        let source = heif_of(3, &items);
+        let made = clean("image/heif", &source).await;
+        let made = made.unwrap_or_else(|reason| panic!("{kind:?}: {reason}")).apply(&source);
+        assert!(!tells(&made));
+        for part in [&b"TILE-1TILE-2\0\0\0\x01\0\x08\0\x08THUMB"[..], b"irot"] {
+            assert!(holds(&made, part), "{kind:?}");
+        }
+    }
+    // Dòng mã JPEG 2000 trong HEIF: chú thích của nó cũng bị xoá.
+    let source = heif_of(1, &[(b"j2k1", "", &codestream())]);
+    let made = clean("image/heif", &source).await.unwrap().apply(&source);
+    assert!(!tells(&made) && holds(&made, b"\xFF\x93pixels\xFF\xD9"));
+}
+
+/// File nhỏ có hàng nghìn thư mục chồng nhau: chặn ngay khi phần phải viết lại quá trần, trước khi giữ hết trong bộ nhớ.
+#[tokio::test]
+async fn phan_viet_lai_bi_chan_ngay_luc_them() {
+    let mut edit = InPlace::default();
+    let block = Bytes::from(vec![0; 10 * 1024 * 1024]);
+    let mut add = |at: u64| edit.write(at, block.clone());
+    assert!(add(0).is_ok() && add(1).is_ok());
+    assert!(matches!(add(2), Err(Stop::Refused(_))));
+
+    // BigTIFF: một mảng 400 thư mục con, cái nào cũng bắt đầu trong cùng một vùng byte và tự khai 4096 mục; thư mục kế của mỗi
+    // cái ở vị trí 4096, cũng trong vùng đó.
+    let count = 400u64;
+    let mut source = b"II+\0\x08\0\0\0".to_vec();
+    source.extend(16u64.to_le_bytes());
+    let entry = |tag: u16, kind: u16, count: u64, value: u64| {
+        [&tag.to_le_bytes()[..], &kind.to_le_bytes(), &count.to_le_bytes(), &value.to_le_bytes()]
+            .concat()
+    };
+    let list = 16 + 8 + 3 * 20 + 8;
+    source.extend(3u64.to_le_bytes());
+    source.extend(entry(273, 16, 1, 0));
+    source.extend(entry(279, 16, 1, 8));
+    source.extend(entry(330, 16, count, list));
+    source.extend(0u64.to_le_bytes());
+    let area = (list + count * 8).next_multiple_of(8);
+    source.extend((0..count).flat_map(|index| (area + index * 8).to_le_bytes()));
+    source.resize(area as usize, 0);
+    source.extend(4096u64.to_le_bytes().repeat(count as usize + 4096 * 20 / 8 + 2));
+    assert!(source.len() < 100_000);
+    let refused = clean("image/tiff", &source).await.unwrap_err();
+    assert!(refused.contains("rewritten"), "{refused}");
+}
+
+/// Dòng mã JPEG XL trần không nói ảnh hết ở đâu nên không biết có gì nối sau: từ chối, kể cả khi không khai loại.
+#[tokio::test]
+async fn jpeg_xl_tran_bi_tu_choi() {
+    let source = [b"\xFF\x0Apixels", SECRET].concat();
+    let refused = clean("image/jxl", &source).await.unwrap_err();
+    assert!(refused.contains("container"), "{refused}");
+}
+
+/// Giới hạn thật thì lời từ chối nêu đúng nó.
+#[tokio::test]
+async fn loi_tu_choi_neu_dung_gioi_han() {
+    let refused = clean("image/svg+xml", &vec![b' '; 20 * 1024 * 1024 + 1]).await.unwrap_err();
+    assert!(refused.contains("20 MiB"), "{refused}");
+    let refused = clean("image/tiff", &pages(1001, b"x", 1, Arrays::After)).await.unwrap_err();
+    assert!(refused.contains("1000 pages"), "{refused}");
+}
+
+/// Khối ảnh nén WebP, JPEG 2000 trong TIFF mang metadata riêng: bị xoá tại chỗ, ảnh trong khối vẫn mở được. Kiểu nén không biết
+/// chắc thì từ chối.
+#[tokio::test]
+async fn khoi_anh_trong_tiff_cung_duoc_lam_sach() {
+    let tile = webp(6);
+    let source = tiff(true, 50001, &tile);
+    let made = clean("image/tiff", &source).await.unwrap().apply(&source);
+    assert!(!tells(&made));
+    let read = |bytes: &[u8]| image::load_from_memory(bytes).unwrap().to_rgb8();
+    assert_eq!(read(&made[8..8 + tile.len()]), read(&tile));
+
+    let tile = codestream();
+    for compression in [33003, 33005, 34712] {
+        let source = tiff(false, compression, &tile);
+        let made = clean("image/tiff", &source).await.unwrap().apply(&source);
+        assert!(!tells(&made) && holds(&made, b"\xFF\x93pixels\xFF\xD9"), "{compression}");
+    }
+    for compression in [1, 4, 5, 8, 32773, 32946, 50000] {
+        assert!(clean("image/tiff", &tiff(true, compression, b"PIXELS!!")).await.is_ok());
+    }
+    // JPEG XL, JBIG, JPEG XR, và số không ai dùng.
+    for compression in [50002, 52546, 34661, 34934, 22610, 61234] {
+        let source = tiff(true, compression, b"PIXELS!!");
+        assert!(clean("image/tiff", &source).await.is_err(), "{compression}");
+    }
+    // Khối bị cắt ở mọi chỗ, đổi từng byte: không panic, cỡ không đổi.
+    for (compression, tile) in [(50001, webp(6)), (33005, codestream())] {
+        for at in 0..tile.len() {
+            let mut broken = tile.clone();
+            broken[at] ^= 0xFF;
+            for tile in [&tile[..at], &broken] {
+                let source = tiff(true, compression, tile);
+                let plan: Result<Plan, _> = clean("image/tiff", &source).await;
+                assert!(plan.is_err() || plan.is_ok_and(|plan| plan.size() == source.len() as u64));
+            }
+        }
+    }
+}

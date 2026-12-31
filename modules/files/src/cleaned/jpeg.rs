@@ -177,7 +177,7 @@ async fn marker(
         if start >= end {
             break;
         }
-        let chunk = reader.next(end - start).await?;
+        let chunk = reader.peek(end - start).await?;
         if chunk.is_empty() {
             break;
         }
@@ -211,6 +211,7 @@ async fn marker(
                 }
             }
         }
+        reader.seek(start + chunk.len() as u64).await?;
     }
     // Ảnh bị cụt giữa dữ liệu quét: phần đã có vẫn hiện được.
     if scanning {

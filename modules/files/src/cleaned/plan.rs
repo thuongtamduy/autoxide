@@ -9,8 +9,8 @@ use autoxide_kernel::stream::ByteStream;
 use bytes::Bytes;
 use futures_util::StreamExt as _;
 use sha2::{Digest as _, Sha256};
-use tokio::sync::OnceCell;
 
+use super::lasting::Lasting;
 use super::reader::{Reader, Step, Stop, refuse};
 
 /// Số mảnh tối đa: file dựng để có hàng triệu mảnh vụn thì từ chối thay vì giữ chúng trong bộ nhớ.
@@ -18,6 +18,7 @@ const PIECES_MAX: usize = 50_000;
 /// Tổng byte thay thế tối đa của một bản sạch: chúng nằm trong bộ nhớ suốt lúc phát, và phải vừa chỗ nhớ (`REMEMBERED_WEIGHT`)
 /// để mọi lượt phát của một ảnh dùng chung một bản.
 const INSERTED_MAX: u64 = 24 * 1024 * 1024;
+const REWRITTEN: &str = "too much of it would have to be rewritten";
 /// Mảnh gửi đi lớn nhất.
 const CHUNK: u64 = 64 * 1024;
 static ZEROS: [u8; CHUNK as usize] = [0; CHUNK as usize];
@@ -47,7 +48,7 @@ pub(crate) struct Plan {
     pieces: Vec<Piece>,
     size: u64,
     inserted: u64,
-    sha256: OnceCell<String>,
+    sha256: Arc<Lasting<String>>,
 }
 
 impl Plan {
@@ -74,7 +75,7 @@ impl Plan {
         self.size += bytes.len() as u64;
         self.inserted += bytes.len() as u64;
         if self.inserted > INSERTED_MAX {
-            return refuse("too much of it would have to be rewritten");
+            return refuse(REWRITTEN);
         }
         self.push(Piece::Bytes(bytes))
     }
@@ -148,15 +149,17 @@ impl Plan {
 
     /// SHA-256 (hex) của bản sạch; đọc hết nội dung lần đầu được hỏi.
     pub(crate) async fn sha256(self: &Arc<Self>, reader: Reader) -> Result<String, Error> {
-        let digest = self.sha256.get_or_try_init(|| async {
+        let plan = self.clone();
+        let digest = self.sha256.get(|| async move {
             let mut hasher = Sha256::new();
-            let mut content = self.clone().stream(reader, 0..self.size);
+            let whole = 0..plan.size;
+            let mut content = plan.stream(reader, whole);
             while let Some(chunk) = content.next().await {
                 hasher.update(&chunk?);
             }
-            Ok::<_, Error>(crate::uploads::hex(&hasher.finalize()))
+            Ok(crate::uploads::hex(&hasher.finalize()))
         });
-        digest.await.cloned()
+        digest.await
     }
 
     /// Cả bản sạch của một nội dung nằm trong bộ nhớ.
@@ -237,6 +240,8 @@ pub(crate) struct InPlace {
     keeps: Vec<Range<u64>>,
     drops: Vec<Range<u64>>,
     writes: Vec<(u64, Bytes)>,
+    /// Tổng byte của `writes`.
+    written: u64,
 }
 
 /// Số khoảng tối đa mỗi loại.
@@ -275,6 +280,11 @@ impl InPlace {
         let bytes = bytes.into();
         if self.writes.len() >= PIECES_MAX {
             return refuse("it is made of too many fragments");
+        }
+        // Kiểm ngay lúc thêm: file nhỏ có hàng nghìn thư mục chồng nhau không được giữ lại hàng chục MiB trước khi bị từ chối.
+        self.written += bytes.len() as u64;
+        if self.written > INSERTED_MAX {
+            return refuse(REWRITTEN);
         }
         if !bytes.is_empty() {
             self.writes.push((at, bytes));
@@ -336,7 +346,7 @@ impl InPlace {
 }
 
 /// `ranges` theo thứ tự, không chồng nhau; hai khoảng cách nhau không quá `slack` byte thì nối liền.
-fn merged(mut ranges: Vec<Range<u64>>, slack: u64) -> Vec<Range<u64>> {
+pub(super) fn merged(mut ranges: Vec<Range<u64>>, slack: u64) -> Vec<Range<u64>> {
     ranges.sort_unstable_by_key(|range| range.start);
     let mut out: Vec<Range<u64>> = Vec::new();
     for range in ranges {

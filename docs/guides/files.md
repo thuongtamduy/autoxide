@@ -126,8 +126,9 @@ curl -sS "$API$DOWNLOAD"
 A photo often records its location, date and camera. Whatever someone can open without signing in — a public address, a share link, an address from `download-url` — sends an image **without its metadata** (EXIF, XMP, IPTC, comments, data appended to the picture). Always on, no setting; also for images made public before. Pixels are not re-encoded; rotation and colour profile stay. `Content-Length`, `ETag` and `Range` are those of the copy sent, so its SHA-256 is not the file's `sha256`.
 
 - The original stays as uploaded: `GET /api/v1/files/{id}/content` gives whoever may download the file the exact bytes.
-- Handled: JPEG, PNG, WebP, GIF, TIFF, HEIC, AVIF, JPEG XL, JPEG 2000, ICO, BMP, SVG up to 20 MiB (pictures embedded in it too).
-- Any other image type (camera raw, Photoshop…) and a damaged image: `409 files.location_not_removable` when you make it public, share it or ask for an address; one already public answers `404`. Save it as JPEG, PNG, WebP or AVIF.
+- Handled: JPEG, PNG, WebP, GIF, TIFF (up to 1000 pages), HEIC, AVIF, JPEG XL in its container, JPEG 2000, ICO, BMP, SVG up to 20 MiB (pictures embedded in it too). Other than SVG, no limit on the size of the file.
+- The server reads an image once before it first sends it. For a very large one that can take longer than a request may: `503 request_timeout`. The reading goes on meanwhile; repeat the request a little later and it is picked up where it is, not started over.
+- Any other image type (camera raw, Photoshop, a bare JPEG XL codestream…), an image with a part the server does not know, and a damaged image: `409 files.location_not_removable` when you make it public, share it or ask for an address; one already public answers `404`. The message says why. Save it as JPEG, PNG, WebP or AVIF.
 - An image attached to an e-mail is sent without its metadata too; one it cannot be removed from is refused ([mail.md](mail.md)).
 - **Not** handled: videos, PDF and office documents, web pages (HTML), drawings (DWG, DXF, DjVu). They are sent as uploaded and may hold a location: check before you publish one.
 
