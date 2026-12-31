@@ -467,10 +467,15 @@ mod tests {
             assert!(!broken.contains("would refuse"), "{broken}");
             assert!(broken.contains("could not check") && broken.contains("gone"), "{broken}");
 
-            // Không đọc được bảng lịch sử của một module: cũng là không kiểm được.
+            // Không đọc được bảng lịch sử của một module (tên migration là số, không phải chữ): cũng là không kiểm được.
             again().await;
-            let rename = "ALTER TABLE tags_migrations RENAME COLUMN version TO moved";
-            sea_orm::ConnectionTrait::execute_unprepared(db.write(), rename).await.unwrap();
+            for sql in [
+                "DROP TABLE tags_migrations",
+                "CREATE TABLE tags_migrations (version INTEGER NOT NULL)",
+                "INSERT INTO tags_migrations (version) VALUES (7)",
+            ] {
+                sea_orm::ConnectionTrait::execute_unprepared(db.write(), sql).await.unwrap();
+            }
             let unread = execute(&down, &migrator, &db).await.unwrap();
             assert!(unread.starts_with("Reverted 1 migration:"), "{unread}");
             assert!(!unread.contains("would refuse"), "{unread}");
