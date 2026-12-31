@@ -893,6 +893,17 @@ class ChangeEmailRequest(TypedDict):
     reauth_token: NotRequired[str | None]
 
 
+class ChangeLabelsRequest(TypedDict):
+    """Labels to put on a file and to take off it."""
+
+    #: Labels to add, each 1 to 50 characters without line breaks. Kept in lower case with spaces around them removed, so
+    #: `Logo` and `logo` are one label. One the file already has changes nothing.
+    add: NotRequired[list[str]]
+
+    #: Labels to remove, compared the same way. One the file does not have changes nothing.
+    remove: NotRequired[list[str]]
+
+
 class ChangePasswordRequest(TypedDict):
     """The current password and the new one."""
 
@@ -1928,6 +1939,13 @@ class Data_FileResponse(TypedDict):
     #: An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
     #: `POST /api/v1/files/uploads`.
     data: FileResponse
+
+
+class Data_FileResults(TypedDict):
+    """Envelope of a single result."""
+
+    #: One result per file, in the order asked.
+    data: FileResults
 
 
 class Data_FindView(TypedDict):
@@ -3344,10 +3362,24 @@ class FigureView(TypedDict):
     screen: NotRequired[str | None]
 
 
+class FileIds(TypedDict):
+    """Files to act on."""
+
+    #: Ids of the files, 1 to 100. One given twice counts once.
+    ids: list[str]
+
+
+# What happened to one file.
+FileOutcome: TypeAlias = 'Literal["changed", "unchanged", "refused"]'
+
+
 class FileResponse(TypedDict):
     """An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
     `POST /api/v1/files/uploads`.
     """
+
+    #: Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.
+    alt_text: NotRequired[str | None]
 
     #: Media type, read from the content when the upload completed (the declared one when the content has no
     #: recognizable signature, e.g. text).
@@ -3359,7 +3391,13 @@ class FileResponse(TypedDict):
     #: such as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.
     expires_at: NotRequired[str | None]
 
+    #: Height of the image in pixels, as shown. See `width`.
+    height: NotRequired[int | None]
+
     id: str
+
+    #: Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).
+    labels: list[str]
 
     #: File name given at upload.
     name: str
@@ -3391,18 +3429,72 @@ class FileResponse(TypedDict):
     #: Size in bytes.
     size: int
 
-    #: When the file last changed: renamed, made public or not, or its scan result changed (its creation time if
-    #: never). The `ETag` of the file is this version.
+    #: When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became
+    #: known (its creation time if never). The `ETag` of the file is this version.
     updated_at: str
 
     #: Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`
-    #: to the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.
+    #: to the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.
     version: str
+
+    #: Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps
+    #: for it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an
+    #: unreadable image, or one stored before the server read sizes, until an hourly job has reached it.
+    width: NotRequired[int | None]
 
     #: Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden
     #: (for example after a complaint): its public address and share links answer `404` and no new ones can be made,
     #: until that record is shown again. `null`: not withheld.
     withheld_at: NotRequired[str | None]
+
+
+class FileResult(TypedDict):
+    """The result of a request for one of its files."""
+
+    #: Why it was refused: the code the request for that file alone would answer, e.g. `files.file_not_found`. `null` unless
+    #: `refused`.
+    code: NotRequired[str | None]
+
+    id: str
+
+    #: The reason in words, in the language of `Accept-Language`. `null` unless `refused`.
+    message: NotRequired[str | None]
+
+    #: `changed`; `unchanged`: it was already so; `refused`: not done, see `code`.
+    outcome: FileOutcome
+
+
+class FileResults(TypedDict):
+    """One result per file, in the order asked."""
+
+    #: How many files were refused: `0` when everything is as asked.
+    refused: int
+
+    results: list[FileResult]
+
+
+class FileUsageResponse(TypedDict):
+    """A record a file is attached to. `record`, `kind`, `title` and `url` are all `null` for a record you may not see: the file
+    is used, and that is all you are told.
+    """
+
+    #: When the file was attached to it.
+    attached_at: str
+
+    #: The kind of the record, `<module>.<kind>`.
+    kind: NotRequired[str | None]
+
+    #: Whether the record must keep the file: nobody can delete the file until it no longer does (`files.file_kept`).
+    must_keep: bool
+
+    #: The record, `<module>.<kind>:<id>`: what `attached_to` of `GET /api/v1/files` takes.
+    record: NotRequired[str | None]
+
+    #: The name its module gives the record; `null` also when it gives none.
+    title: NotRequired[str | None]
+
+    #: The public path of the record, without the domain; `null` also when it has none.
+    url: NotRequired[str | None]
 
 
 class FindView(TypedDict):
@@ -3782,6 +3874,16 @@ class JobRunView(TypedDict):
 
     #: `queued`, `running`, `succeeded` or `failed`.
     status: str
+
+
+class LabelResponse(TypedDict):
+    """A label in use."""
+
+    #: How many of the files you may see carry it, the trash left out.
+    files: int
+
+    #: The label, as files carry it: give it as `label` to `GET /api/v1/files`.
+    label: str
 
 
 class LastDelivery(TypedDict):
@@ -5793,6 +5895,10 @@ Page_FileResponse: TypeAlias = 'Page[FileResponse]'
 
 
 # One page of a list.
+Page_FileUsageResponse: TypeAlias = 'Page[FileUsageResponse]'
+
+
+# One page of a list.
 Page_GroupMemberResponse: TypeAlias = 'Page[GroupMemberResponse]'
 
 
@@ -5822,6 +5928,10 @@ Page_InvitationResponse: TypeAlias = 'Page[InvitationResponse]'
 
 # One page of a list.
 Page_JobRunView: TypeAlias = 'Page[JobRunView]'
+
+
+# One page of a list.
+Page_LabelResponse: TypeAlias = 'Page[LabelResponse]'
 
 
 # One page of a list.
@@ -8321,12 +8431,17 @@ class UpdateEndpointRequest(TypedDict):
 
 
 class UpdateFileRequest(TypedDict):
-    """Changes to a file."""
+    """Changes to a file; what is left out stays as it is."""
+
+    #: Words that stand for the picture where it cannot be seen (`alt` of an `<img>`), at most 1000 characters on one line. One
+    #: text, in the language of the site: a page in several languages keeps its own words with the record that shows the
+    #: picture. `null`, or an empty text, removes it.
+    alt_text: NotRequired[str | None]
 
     #: New file name, 1 to 255 characters, not `.` or `..`, without `/`, `\\`, control or invisible formatting characters (the same
     #: rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
     #: file is downloaded. The content and its type do not change.
-    name: str
+    name: NotRequired[str | None]
 
 
 class UpdateGroupRequest(TypedDict):

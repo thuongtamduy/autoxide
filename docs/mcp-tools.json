@@ -12860,16 +12860,32 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Complete an upload once its bytes were sent: the server checks the size, the SHA-256 (if declared) and the real type read from the content, then creates the file. A one-part upload answers with `status` `completed` and the `file`; a larger one with `completing` — call `files.get_upload` until it is `completed` or `failed`. Calling it again does not do it twice. Same access as `files.get_upload`.",
+      "description": "Add labels to a file, or remove some; the others stay. At most 20 labels per file (`files.too_many_labels`). Answers with the file. Same access as `get_file`.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "An upload to act on.",
+        "description": "A file, and the labels to put on it and take off it.",
         "maxProperties": 1000,
         "properties": {
+          "add": {
+            "description": "Labels to add, each 1 to 50 characters; kept in lower case.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          },
           "id": {
-            "description": "Id of the upload, from `files.start_upload`.",
+            "description": "Id of the file.",
             "format": "uuid",
             "type": "string"
+          },
+          "remove": {
+            "description": "Labels to remove.",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array"
           }
         },
         "required": [
@@ -12877,12 +12893,20 @@
         ],
         "type": "object"
       },
-      "name": "files.complete_upload",
+      "name": "files.change_file_labels",
       "output_schema": {
-        "$defs": {
-          "FileResponse": {
+        "properties": {
+          "data": {
             "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
+              "alt_text": {
+                "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.",
+                "example": "A blue teapot on a wooden table",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "content_type": {
                 "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
@@ -12900,9 +12924,29 @@
                   "null"
                 ]
               },
+              "height": {
+                "description": "Height of the image in pixels, as shown. See `width`.",
+                "example": 900,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "labels": {
+                "description": "Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).",
+                "example": [
+                  "product photo"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "name": {
                 "description": "File name given at upload.",
@@ -12958,14 +13002,24 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became\nknown (its creation time if never). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               },
               "version": {
-                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.",
                 "example": "1795132800000000",
                 "type": "string"
+              },
+              "width": {
+                "description": "Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps\nfor it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an\nunreadable image, or one stored before the server read sizes, until an hourly job has reached it.",
+                "example": 1600,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
@@ -12981,6 +13035,199 @@
               "name",
               "content_type",
               "size",
+              "labels",
+              "sha256",
+              "scan_status",
+              "created_at",
+              "updated_at",
+              "version"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Change file labels"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Complete an upload once its bytes were sent: the server checks the size, the SHA-256 (if declared) and the real type read from the content, then creates the file. A one-part upload answers with `status` `completed` and the `file`; a larger one with `completing` — call `files.get_upload` until it is `completed` or `failed`. Calling it again does not do it twice. Same access as `files.get_upload`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "An upload to act on.",
+        "maxProperties": 1000,
+        "properties": {
+          "id": {
+            "description": "Id of the upload, from `files.start_upload`.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.complete_upload",
+      "output_schema": {
+        "$defs": {
+          "FileResponse": {
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
+            "properties": {
+              "alt_text": {
+                "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.",
+                "example": "A blue teapot on a wooden table",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "content_type": {
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
+                "example": "application/pdf",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "expires_at": {
+                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "height": {
+                "description": "Height of the image in pixels, as shown. See `width`.",
+                "example": 900,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "labels": {
+                "description": "Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).",
+                "example": [
+                  "product photo"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "description": "File name given at upload.",
+                "example": "report.pdf",
+                "type": "string"
+              },
+              "owner_id": {
+                "description": "The user who uploaded the file; `null` when the system stored it for a record of another module, or their account was\ndeleted and the file was kept because such a record holds it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "published_at": {
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and\n`withheld_at` is `null`.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "scan_status": {
+                "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
+                "example": "clean",
+                "type": "string"
+              },
+              "scan_threat": {
+                "description": "What the scanner found (`infected`), or why the scan failed (`scan_failed`).",
+                "example": "Eicar-Test-Signature",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "scanned_at": {
+                "description": "When the last scan ended.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sha256": {
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
+                "type": "string"
+              },
+              "size": {
+                "description": "Size in bytes.",
+                "example": 48213,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became\nknown (its creation time if never). The `ETag` of the file is this version.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
+              "width": {
+                "description": "Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps\nfor it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an\nunreadable image, or one stored before the server read sizes, until an hourly job has reached it.",
+                "example": 1600,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "withheld_at": {
+                "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "content_type",
+              "size",
+              "labels",
               "sha256",
               "scan_status",
               "created_at",
@@ -13363,6 +13610,120 @@
         "destructive": false,
         "idempotent": true,
         "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Move up to 100 files to the trash at once, each under the rules of `delete_file`. Answers one result per file (`changed`, `unchanged` when it was there already, or `refused` with a `code`); one refused does not stop the others. Undo with `restore_files`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Files to act on.",
+        "maxProperties": 1000,
+        "properties": {
+          "ids": {
+            "description": "Ids of the files, 1 to 100. One given twice counts once.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "name": "files.delete_files",
+      "output_schema": {
+        "$defs": {
+          "FileOutcome": {
+            "description": "What happened to one file.",
+            "enum": [
+              "changed",
+              "unchanged",
+              "refused"
+            ],
+            "type": "string"
+          },
+          "FileResult": {
+            "description": "The result of a request for one of its files.",
+            "properties": {
+              "code": {
+                "description": "Why it was refused: the code the request for that file alone would answer, e.g. `files.file_not_found`. `null` unless\n`refused`.",
+                "example": "files.file_kept",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "message": {
+                "description": "The reason in words, in the language of `Accept-Language`. `null` unless `refused`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "outcome": {
+                "$ref": "#/$defs/FileOutcome",
+                "description": "`changed`; `unchanged`: it was already so; `refused`: not done, see `code`."
+              }
+            },
+            "required": [
+              "id",
+              "outcome"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "One result per file, in the order asked.",
+            "properties": {
+              "refused": {
+                "description": "How many files were refused: `0` when everything is as asked.",
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "results": {
+                "items": {
+                  "$ref": "#/$defs/FileResult"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "results",
+              "refused"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Delete files"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
         "read_only": true,
         "requires_approval_for_agent": false,
         "returns_secret": true
@@ -13441,7 +13802,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Get the details of a file (name, type, size, SHA-256). Your own files need `files.upload`; anyone's need `files.manage`.",
+      "description": "Get the details of a file (name, type, size, width and height of an image, alternative text, labels, SHA-256). Your own files need `files.upload`; anyone's need `files.manage`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A file to act on.",
@@ -13464,6 +13825,14 @@
           "data": {
             "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
+              "alt_text": {
+                "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.",
+                "example": "A blue teapot on a wooden table",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "content_type": {
                 "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
@@ -13481,9 +13850,29 @@
                   "null"
                 ]
               },
+              "height": {
+                "description": "Height of the image in pixels, as shown. See `width`.",
+                "example": 900,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "labels": {
+                "description": "Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).",
+                "example": [
+                  "product photo"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "name": {
                 "description": "File name given at upload.",
@@ -13539,14 +13928,24 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became\nknown (its creation time if never). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               },
               "version": {
-                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.",
                 "example": "1795132800000000",
                 "type": "string"
+              },
+              "width": {
+                "description": "Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps\nfor it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an\nunreadable image, or one stored before the server read sizes, until an hourly job has reached it.",
+                "example": 1600,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
@@ -13562,6 +13961,7 @@
               "name",
               "content_type",
               "size",
+              "labels",
               "sha256",
               "scan_status",
               "created_at",
@@ -13617,6 +14017,14 @@
           "FileResponse": {
             "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
+              "alt_text": {
+                "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.",
+                "example": "A blue teapot on a wooden table",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "content_type": {
                 "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
@@ -13634,9 +14042,29 @@
                   "null"
                 ]
               },
+              "height": {
+                "description": "Height of the image in pixels, as shown. See `width`.",
+                "example": 900,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "labels": {
+                "description": "Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).",
+                "example": [
+                  "product photo"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "name": {
                 "description": "File name given at upload.",
@@ -13692,14 +14120,24 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became\nknown (its creation time if never). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               },
               "version": {
-                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.",
                 "example": "1795132800000000",
                 "type": "string"
+              },
+              "width": {
+                "description": "Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps\nfor it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an\nunreadable image, or one stored before the server read sizes, until an hourly job has reached it.",
+                "example": 1600,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
@@ -13715,6 +14153,7 @@
               "name",
               "content_type",
               "size",
+              "labels",
               "sha256",
               "scan_status",
               "created_at",
@@ -13880,6 +14319,186 @@
       ],
       "stability": "official",
       "title": "Get upload"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "List the records of other modules a file is attached to, last attached first: look here before deleting or replacing it. A record you may not see is listed without saying which it is. Same access as `get_file`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which file, and which page of the records that use it.",
+        "maxProperties": 1000,
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of records) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (last attached first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "files.list_file_usages",
+      "output_schema": {
+        "$defs": {
+          "FileUsageResponse": {
+            "description": "A record a file is attached to. `record`, `kind`, `title` and `url` are all `null` for a record you may not see: the file\nis used, and that is all you are told.",
+            "properties": {
+              "attached_at": {
+                "description": "When the file was attached to it.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "kind": {
+                "description": "The kind of the record, `<module>.<kind>`.",
+                "example": "shop.item",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "must_keep": {
+                "description": "Whether the record must keep the file: nobody can delete the file until it no longer does (`files.file_kept`).",
+                "type": "boolean"
+              },
+              "record": {
+                "description": "The record, `<module>.<kind>:<id>`: what `attached_to` of `GET /api/v1/files` takes.",
+                "example": "shop.item:0190a5b2-0000-7000-8000-000000000001",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "description": "The name its module gives the record; `null` also when it gives none.",
+                "example": "Blue teapot",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "url": {
+                "description": "The public path of the record, without the domain; `null` also when it has none.",
+                "example": "/items/blue-teapot",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "attached_at",
+              "must_keep"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/FileUsageResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "List file usages"
     },
     {
       "annotations": {
@@ -14074,7 +14693,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List files, newest first (with `q`, best name matches first); follow `pagination.next_cursor` for more. Your own files; with `files.manage`, every file of the tenant, and `owner_id` narrows them to one uploader (another user's id needs `files.manage`). Narrow further by name (`q`), media type, creation time, scan state and the record a file is attached to (`attached_to`).",
+      "description": "List files, newest first (with `q`, best name matches first); follow `pagination.next_cursor` for more. Your own files; with `files.manage`, every file of the tenant, and `owner_id` narrows them to one uploader (another user's id needs `files.manage`). Narrow further by name (`q`), media type, creation time, scan state, label and the record a file is attached to (`attached_to`).",
       "input_schema": {
         "additionalProperties": false,
         "description": "Paging and filter of `list_files`.",
@@ -14119,6 +14738,13 @@
           },
           "cursor": {
             "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "description": "Only files that carry this label (`files.list_labels`), ignoring case.",
             "type": [
               "string",
               "null"
@@ -14172,6 +14798,14 @@
           "FileResponse": {
             "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
+              "alt_text": {
+                "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.",
+                "example": "A blue teapot on a wooden table",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "content_type": {
                 "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
@@ -14189,9 +14823,29 @@
                   "null"
                 ]
               },
+              "height": {
+                "description": "Height of the image in pixels, as shown. See `width`.",
+                "example": 900,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "labels": {
+                "description": "Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).",
+                "example": [
+                  "product photo"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "name": {
                 "description": "File name given at upload.",
@@ -14247,14 +14901,24 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became\nknown (its creation time if never). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               },
               "version": {
-                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.",
                 "example": "1795132800000000",
                 "type": "string"
+              },
+              "width": {
+                "description": "Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps\nfor it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an\nunreadable image, or one stored before the server read sizes, until an hourly job has reached it.",
+                "example": 1600,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
@@ -14270,6 +14934,7 @@
               "name",
               "content_type",
               "size",
+              "labels",
               "sha256",
               "scan_status",
               "created_at",
@@ -14356,6 +15021,149 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the labels in use on the files you may see, with how many files carry each, the most used first; follow `pagination.next_cursor` for more. Give one as `label` to `files.list_files`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Which page of the labels.",
+        "maxProperties": 1000,
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of labels) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "maximum": 200,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`asc` (the most used first, the default) or `desc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "files.list_labels",
+      "output_schema": {
+        "$defs": {
+          "LabelResponse": {
+            "description": "A label in use.",
+            "properties": {
+              "files": {
+                "description": "How many of the files you may see carry it, the trash left out.",
+                "example": 12,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "label": {
+                "description": "The label, as files carry it: give it as `label` to `GET /api/v1/files`.",
+                "example": "product photo",
+                "type": "string"
+              }
+            },
+            "required": [
+              "label",
+              "files"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "resume_cursor": {
+                "description": "Change feeds of offline sync only: where this page ends. Keep it and pass it as `cursor` on the next sync to\ncontinue after everything read so far; set on every page, also an empty one. Left out on other lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/LabelResponse"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "List labels"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the files of every user in which the virus scanner found a threat (nobody can download them); follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
@@ -14402,6 +15210,14 @@
           "FileResponse": {
             "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
+              "alt_text": {
+                "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.",
+                "example": "A blue teapot on a wooden table",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "content_type": {
                 "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
@@ -14419,9 +15235,29 @@
                   "null"
                 ]
               },
+              "height": {
+                "description": "Height of the image in pixels, as shown. See `width`.",
+                "example": 900,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "labels": {
+                "description": "Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).",
+                "example": [
+                  "product photo"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "name": {
                 "description": "File name given at upload.",
@@ -14477,14 +15313,24 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became\nknown (its creation time if never). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               },
               "version": {
-                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.",
                 "example": "1795132800000000",
                 "type": "string"
+              },
+              "width": {
+                "description": "Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps\nfor it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an\nunreadable image, or one stored before the server read sizes, until an hourly job has reached it.",
+                "example": 1600,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
@@ -14500,6 +15346,7 @@
               "name",
               "content_type",
               "size",
+              "labels",
               "sha256",
               "scan_status",
               "created_at",
@@ -14845,6 +15692,14 @@
           "FileResponse": {
             "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
+              "alt_text": {
+                "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.",
+                "example": "A blue teapot on a wooden table",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "content_type": {
                 "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
@@ -14862,9 +15717,29 @@
                   "null"
                 ]
               },
+              "height": {
+                "description": "Height of the image in pixels, as shown. See `width`.",
+                "example": 900,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "labels": {
+                "description": "Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).",
+                "example": [
+                  "product photo"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "name": {
                 "description": "File name given at upload.",
@@ -14920,14 +15795,24 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became\nknown (its creation time if never). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               },
               "version": {
-                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.",
                 "example": "1795132800000000",
                 "type": "string"
+              },
+              "width": {
+                "description": "Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps\nfor it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an\nunreadable image, or one stored before the server read sizes, until an hourly job has reached it.",
+                "example": 1600,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
@@ -14943,6 +15828,7 @@
               "name",
               "content_type",
               "size",
+              "labels",
               "sha256",
               "scan_status",
               "created_at",
@@ -15444,6 +16330,14 @@
           "FileResponse": {
             "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
+              "alt_text": {
+                "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.",
+                "example": "A blue teapot on a wooden table",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "content_type": {
                 "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
@@ -15461,9 +16355,29 @@
                   "null"
                 ]
               },
+              "height": {
+                "description": "Height of the image in pixels, as shown. See `width`.",
+                "example": 900,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "labels": {
+                "description": "Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).",
+                "example": [
+                  "product photo"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "name": {
                 "description": "File name given at upload.",
@@ -15519,14 +16433,24 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became\nknown (its creation time if never). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               },
               "version": {
-                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.",
                 "example": "1795132800000000",
                 "type": "string"
+              },
+              "width": {
+                "description": "Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps\nfor it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an\nunreadable image, or one stored before the server read sizes, until an hourly job has reached it.",
+                "example": 1600,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
@@ -15542,6 +16466,7 @@
               "name",
               "content_type",
               "size",
+              "labels",
               "sha256",
               "scan_status",
               "created_at",
@@ -15669,6 +16594,14 @@
           "data": {
             "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
+              "alt_text": {
+                "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.",
+                "example": "A blue teapot on a wooden table",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "content_type": {
                 "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
@@ -15686,9 +16619,29 @@
                   "null"
                 ]
               },
+              "height": {
+                "description": "Height of the image in pixels, as shown. See `width`.",
+                "example": 900,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "labels": {
+                "description": "Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).",
+                "example": [
+                  "product photo"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "name": {
                 "description": "File name given at upload.",
@@ -15744,14 +16697,24 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became\nknown (its creation time if never). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               },
               "version": {
-                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.",
                 "example": "1795132800000000",
                 "type": "string"
+              },
+              "width": {
+                "description": "Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps\nfor it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an\nunreadable image, or one stored before the server read sizes, until an hourly job has reached it.",
+                "example": 1600,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
@@ -15767,6 +16730,7 @@
               "name",
               "content_type",
               "size",
+              "labels",
               "sha256",
               "scan_status",
               "created_at",
@@ -15892,6 +16856,14 @@
           "data": {
             "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
+              "alt_text": {
+                "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.",
+                "example": "A blue teapot on a wooden table",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "content_type": {
                 "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
@@ -15909,9 +16881,29 @@
                   "null"
                 ]
               },
+              "height": {
+                "description": "Height of the image in pixels, as shown. See `width`.",
+                "example": 900,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "labels": {
+                "description": "Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).",
+                "example": [
+                  "product photo"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "name": {
                 "description": "File name given at upload.",
@@ -15967,14 +16959,24 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became\nknown (its creation time if never). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               },
               "version": {
-                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.",
                 "example": "1795132800000000",
                 "type": "string"
+              },
+              "width": {
+                "description": "Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps\nfor it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an\nunreadable image, or one stored before the server read sizes, until an hourly job has reached it.",
+                "example": 1600,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
@@ -15990,6 +16992,7 @@
               "name",
               "content_type",
               "size",
+              "labels",
               "sha256",
               "scan_status",
               "created_at",
@@ -16010,6 +17013,120 @@
       ],
       "stability": "official",
       "title": "Restore file"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Restore up to 100 files from the trash at once, each under the rules of `restore_file`. Answers one result per file, like `delete_files`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "Files to act on.",
+        "maxProperties": 1000,
+        "properties": {
+          "ids": {
+            "description": "Ids of the files, 1 to 100. One given twice counts once.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 1000,
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "name": "files.restore_files",
+      "output_schema": {
+        "$defs": {
+          "FileOutcome": {
+            "description": "What happened to one file.",
+            "enum": [
+              "changed",
+              "unchanged",
+              "refused"
+            ],
+            "type": "string"
+          },
+          "FileResult": {
+            "description": "The result of a request for one of its files.",
+            "properties": {
+              "code": {
+                "description": "Why it was refused: the code the request for that file alone would answer, e.g. `files.file_not_found`. `null` unless\n`refused`.",
+                "example": "files.file_kept",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "message": {
+                "description": "The reason in words, in the language of `Accept-Language`. `null` unless `refused`.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "outcome": {
+                "$ref": "#/$defs/FileOutcome",
+                "description": "`changed`; `unchanged`: it was already so; `refused`: not done, see `code`."
+              }
+            },
+            "required": [
+              "id",
+              "outcome"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "One result per file, in the order asked.",
+            "properties": {
+              "refused": {
+                "description": "How many files were refused: `0` when everything is as asked.",
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "results": {
+                "items": {
+                  "$ref": "#/$defs/FileResult"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "results",
+              "refused"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Restore files"
     },
     {
       "annotations": {
@@ -16109,6 +17226,14 @@
           "data": {
             "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
+              "alt_text": {
+                "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.",
+                "example": "A blue teapot on a wooden table",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "content_type": {
                 "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
@@ -16126,9 +17251,29 @@
                   "null"
                 ]
               },
+              "height": {
+                "description": "Height of the image in pixels, as shown. See `width`.",
+                "example": 900,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "labels": {
+                "description": "Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).",
+                "example": [
+                  "product photo"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "name": {
                 "description": "File name given at upload.",
@@ -16184,14 +17329,24 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became\nknown (its creation time if never). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               },
               "version": {
-                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.",
                 "example": "1795132800000000",
                 "type": "string"
+              },
+              "width": {
+                "description": "Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps\nfor it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an\nunreadable image, or one stored before the server read sizes, until an hourly job has reached it.",
+                "example": 1600,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
@@ -16207,6 +17362,7 @@
               "name",
               "content_type",
               "size",
+              "labels",
               "sha256",
               "scan_status",
               "created_at",
@@ -16282,6 +17438,14 @@
           "FileResponse": {
             "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
+              "alt_text": {
+                "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.",
+                "example": "A blue teapot on a wooden table",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "content_type": {
                 "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
@@ -16299,9 +17463,29 @@
                   "null"
                 ]
               },
+              "height": {
+                "description": "Height of the image in pixels, as shown. See `width`.",
+                "example": 900,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "labels": {
+                "description": "Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).",
+                "example": [
+                  "product photo"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "name": {
                 "description": "File name given at upload.",
@@ -16357,14 +17541,24 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became\nknown (its creation time if never). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               },
               "version": {
-                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.",
                 "example": "1795132800000000",
                 "type": "string"
+              },
+              "width": {
+                "description": "Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps\nfor it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an\nunreadable image, or one stored before the server read sizes, until an hourly job has reached it.",
+                "example": 1600,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
@@ -16380,6 +17574,7 @@
               "name",
               "content_type",
               "size",
+              "labels",
               "sha256",
               "scan_status",
               "created_at",
@@ -16625,7 +17820,7 @@
     {
       "annotations": {
         "destructive": false,
-        "idempotent": false,
+        "idempotent": true,
         "open_world": false,
         "read_only": false,
         "requires_approval_for_agent": false,
@@ -16633,26 +17828,33 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Add a small file (up to 512 KiB) in one call: give its name, media type and content as base64. Checked, scanned and counted against the quota exactly like an upload started with `files.start_upload`; larger files need `files.start_upload`. Answers like `files.complete_upload`: `status` `completed` with the `file` (a server set to cut uploads into small parts answers `completing`: poll `files.get_upload`). Needs `files.upload`.",
+      "description": "Change the name or the alternative text of a file; what you leave out stays. Send the `version` you read so that you do not overwrite a change someone else made since (`precondition_failed`). Labels: `files.change_file_labels`. Same access as `get_file`.",
       "input_schema": {
         "additionalProperties": false,
-        "description": "A small file to add with its content.",
+        "description": "Changes to a file; what is left out stays as it is.",
         "maxProperties": 1000,
         "properties": {
-          "content_base64": {
-            "description": "The content, base64-encoded: at most 512 KiB once decoded.",
-            "type": "string"
+          "alt_text": {
+            "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`), at most 1000 characters on one line:\nsay what it shows, not that it is a picture. `null` removes it.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
-          "content_type": {
-            "description": "Media type of the file. The server reads the real type from the content: it must be in the same group\n(`image/…`, `application/…`) and allowed here, or the upload fails.",
+          "id": {
+            "description": "Id of the file.",
+            "format": "uuid",
             "type": "string"
           },
           "name": {
-            "description": "File name, 1 to 255 characters, without `/` or `\\\\`. Given back on download.",
-            "type": "string"
+            "description": "New file name, 1 to 255 characters, without `/`, `\\\\`, control or invisible formatting characters.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
-          "sha256": {
-            "description": "SHA-256 of the content as 64 hex digits; when given, it is checked.",
+          "version": {
+            "description": "The `version` of the file you read. When given, the change is made only if nobody changed the file since; otherwise\nthe error `precondition_failed` carries the file as it is now. `*` or leaving it out: without checking.",
             "type": [
               "string",
               "null"
@@ -16660,18 +17862,24 @@
           }
         },
         "required": [
-          "name",
-          "content_type",
-          "content_base64"
+          "id"
         ],
         "type": "object"
       },
-      "name": "files.upload_file",
+      "name": "files.update_file",
       "output_schema": {
-        "$defs": {
-          "FileResponse": {
+        "properties": {
+          "data": {
             "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
+              "alt_text": {
+                "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.",
+                "example": "A blue teapot on a wooden table",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "content_type": {
                 "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
@@ -16689,9 +17897,29 @@
                   "null"
                 ]
               },
+              "height": {
+                "description": "Height of the image in pixels, as shown. See `width`.",
+                "example": 900,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "labels": {
+                "description": "Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).",
+                "example": [
+                  "product photo"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
               },
               "name": {
                 "description": "File name given at upload.",
@@ -16747,14 +17975,24 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became\nknown (its creation time if never). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               },
               "version": {
-                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.",
                 "example": "1795132800000000",
                 "type": "string"
+              },
+              "width": {
+                "description": "Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps\nfor it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an\nunreadable image, or one stored before the server read sizes, until an hourly job has reached it.",
+                "example": 1600,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
@@ -16770,6 +18008,215 @@
               "name",
               "content_type",
               "size",
+              "labels",
+              "sha256",
+              "scan_status",
+              "created_at",
+              "updated_at",
+              "version"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "files.upload",
+        "files.manage"
+      ],
+      "stability": "official",
+      "title": "Update file"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": false,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Add a small file (up to 512 KiB) in one call: give its name, media type and content as base64. Checked, scanned and counted against the quota exactly like an upload started with `files.start_upload`; larger files need `files.start_upload`. Answers like `files.complete_upload`: `status` `completed` with the `file` (a server set to cut uploads into small parts answers `completing`: poll `files.get_upload`). Needs `files.upload`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A small file to add with its content.",
+        "maxProperties": 1000,
+        "properties": {
+          "content_base64": {
+            "description": "The content, base64-encoded: at most 512 KiB once decoded.",
+            "type": "string"
+          },
+          "content_type": {
+            "description": "Media type of the file. The server reads the real type from the content: it must be in the same group\n(`image/…`, `application/…`) and allowed here, or the upload fails.",
+            "type": "string"
+          },
+          "name": {
+            "description": "File name, 1 to 255 characters, without `/` or `\\\\`. Given back on download.",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "SHA-256 of the content as 64 hex digits; when given, it is checked.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "content_type",
+          "content_base64"
+        ],
+        "type": "object"
+      },
+      "name": "files.upload_file",
+      "output_schema": {
+        "$defs": {
+          "FileResponse": {
+            "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
+            "properties": {
+              "alt_text": {
+                "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.",
+                "example": "A blue teapot on a wooden table",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "content_type": {
+                "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
+                "example": "application/pdf",
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "expires_at": {
+                "description": "When the file is deleted for good on its own, content included (by an hourly job): set on some files the system made,\nsuch as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "height": {
+                "description": "Height of the image in pixels, as shown. See `width`.",
+                "example": 900,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "labels": {
+                "description": "Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).",
+                "example": [
+                  "product photo"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "name": {
+                "description": "File name given at upload.",
+                "example": "report.pdf",
+                "type": "string"
+              },
+              "owner_id": {
+                "description": "The user who uploaded the file; `null` when the system stored it for a record of another module, or their account was\ndeleted and the file was kept because such a record holds it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "published_at": {
+                "description": "When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`\nwhen it is not public. Its public address serves it only while `scan_status` is `clean` or `unscanned` and\n`withheld_at` is `null`.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "scan_status": {
+                "description": "Virus scan: `unscanned` (no scanner was set up at upload; downloadable), `pending_scan`\n(not downloadable yet), `clean`, `infected` (quarantined, never downloadable) or\n`scan_failed` (not downloadable; `files.manage` can scan it again).",
+                "example": "clean",
+                "type": "string"
+              },
+              "scan_threat": {
+                "description": "What the scanner found (`infected`), or why the scan failed (`scan_failed`).",
+                "example": "Eicar-Test-Signature",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "scanned_at": {
+                "description": "When the last scan ended.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sha256": {
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
+                "type": "string"
+              },
+              "size": {
+                "description": "Size in bytes.",
+                "example": 48213,
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "updated_at": {
+                "description": "When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became\nknown (its creation time if never). The `ETag` of the file is this version.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "version": {
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.",
+                "example": "1795132800000000",
+                "type": "string"
+              },
+              "width": {
+                "description": "Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps\nfor it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an\nunreadable image, or one stored before the server read sizes, until an hourly job has reached it.",
+                "example": 1600,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "withheld_at": {
+                "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "content_type",
+              "size",
+              "labels",
               "sha256",
               "scan_status",
               "created_at",

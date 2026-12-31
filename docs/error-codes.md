@@ -432,7 +432,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | --- | --- | --- |
 | <a id="files.download_link_expired"></a>`files.download_link_expired` | [403](#status-403) | This download address has expired. Get a fresh one with `GET /api/v1/files/{id}/download-url`. |
 | <a id="files.download_link_invalid"></a>`files.download_link_invalid` | [403](#status-403) | This download address is not valid. Get a fresh one with `GET /api/v1/files/{id}/download-url`. |
-| <a id="files.file_kept"></a>`files.file_kept` | [409](#status-409) | File `{id}` cannot be deleted: it is needed by a record of kind {kinds}. It can be deleted once that record no longer needs it. |
+| <a id="files.file_kept"></a>`files.file_kept` | [409](#status-409) | File `{id}` cannot be deleted: a record needs it. It can be deleted once that record no longer needs it. The usages of the file (`GET /api/v1/files/{id}/usages`) name the record if you may see it. |
 | <a id="files.file_not_found"></a>`files.file_not_found` | [404](#status-404) | File `{id}` does not exist. |
 | <a id="files.file_unowned"></a>`files.file_unowned` | [409](#status-409) | File `{id}` cannot be restored: its uploader's account was deleted and no record holds it any more. It stays in the trash until it is deleted for good. |
 | <a id="files.file_withheld"></a>`files.file_withheld` | [409](#status-409) | File `{id}` cannot be made public or shared by link now: a record it is attached to is hidden (for example after a complaint). It can be again once that record is shown. |
@@ -452,6 +452,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="files.share_link_revoked"></a>`files.share_link_revoked` | [410](#status-410) | This share link was revoked; ask whoever shared it for a new one. |
 | <a id="files.share_link_used_up"></a>`files.share_link_used_up` | [410](#status-410) | This share link has been used as many times as it allows; ask whoever shared it for a new one. |
 | <a id="files.too_large_for_tool"></a>`files.too_large_for_tool` | [413](#status-413) | This file is larger than {max} bytes, the most a tool returns. Download it with `GET /api/v1/files/{id}/content`. |
+| <a id="files.too_many_labels"></a>`files.too_many_labels` | [409](#status-409) | File `{id}` would have more than {max} labels, the most a file can have. Remove some in the same request. |
 | <a id="files.type_mismatch"></a>`files.type_mismatch` | [422](#status-422) | The content is `{real}`, not the `{declared}` declared. The upload failed and its content was removed; start a new upload with the right type. |
 | <a id="files.type_not_allowed"></a>`files.type_not_allowed` | [415](#status-415) | Files of type `{type}` cannot be uploaded here (read from the content). The upload failed and its content was removed. |
 | <a id="files.upload_completed"></a>`files.upload_completed` | [409](#status-409) | Upload `{id}` is already completed: it takes no more content and cannot be cancelled. Delete its file instead. |
