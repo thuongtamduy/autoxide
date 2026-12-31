@@ -288,6 +288,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="auth.access_changed"></a>`auth.access_changed` | [409](#status-409) | Your own access was reduced while this command ran, so nothing was changed. Send it again: it is then judged by the access you have now. |
 | <a id="auth.account_not_found"></a>`auth.account_not_found` | [404](#status-404) | There is no account with the email {email}. |
 | <a id="auth.admin_needs_second_factor"></a>`auth.admin_needs_second_factor` | [409](#status-409) | The `admin` role would require two-step sign-in while no active administrator has it (one whose `admin` membership has conditions does not count), so every administrator would lose their permissions. First turn on two-step sign-in for another administrator, or add a second method to the same account (`POST /api/v1/auth/me/mfa/totp`, or a passkey with `POST /api/v1/auth/me/passkeys/registration`), then try again. An administrator who lost their device needs the server operator: `{program} user reset-mfa` or `{program} user remove-passkeys`. |
 | <a id="auth.api_key_cannot_approve_keys"></a>`auth.api_key_cannot_approve_keys` | [403](#status-403) | An API key cannot approve API keys. Sign in to approve keys. |
@@ -358,7 +359,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.oidc_email_unverified"></a>`auth.oidc_email_unverified` | [403](#status-403) | The sign-in provider has not verified your email, so it cannot be used to sign in. |
 | <a id="auth.oidc_link_required"></a>`auth.oidc_link_required` | [409](#status-409) | This sign-in cannot open the account with this email by itself. Sign in another way, then link this provider from your account settings; if you have no other way, ask an administrator to confirm the provider. |
 | <a id="auth.oidc_provider_not_found"></a>`auth.oidc_provider_not_found` | [404](#status-404) | There is no sign-in provider `{slug}`. See the list at `GET /api/v1/auth/oidc/providers`. |
-| <a id="auth.oidc_provider_unavailable"></a>`auth.oidc_provider_unavailable` | [503](#status-503) | The sign-in provider could not be reached. Try again later. |
+| <a id="auth.oidc_provider_unavailable"></a>`auth.oidc_provider_unavailable` | [503](#status-503) | Busy.<br>The sign-in provider could not be reached. Try again later. |
 | <a id="auth.oidc_redirect_not_allowed"></a>`auth.oidc_redirect_not_allowed` | [422](#status-422) | The return address `{redirect_uri}` is not in the list of this provider. |
 | <a id="auth.oidc_signup_closed"></a>`auth.oidc_signup_closed` | [403](#status-403) | There is no account for this sign-in, and creating one yourself is not allowed. |
 | <a id="auth.oidc_slug_taken"></a>`auth.oidc_slug_taken` | [409](#status-409) | There is already a sign-in provider named `{slug}`. |
