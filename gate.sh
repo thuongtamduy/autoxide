@@ -128,6 +128,9 @@
 #   GATE_TARGET_MAX_GB   trần dung lượng của target/ (mặc định 40): vượt thì gate dọn trước khi build
 #                        (cache incremental trước, vẫn vượt thì `cargo clean`). 0: không dọn.
 #
+# RAM: kernel đổi thì đỉnh khoảng 7,4 GB cả máy (đo trên máy 4 nhân), vì `stable-signatures` chạy cùng lúc với clippy. Máy
+# 8 GB: `CARGO_BUILD_JOBS=2 ./gate.sh --quick` (đo 5,5 GB, chậm hơn). Hết RAM thì bước nền chết, gate đỏ và nêu tên bước.
+#
 # Gate build không incremental (CARGO_INCREMENTAL=0, như CI): cache incremental chỉ giúp sửa rồi
 # build lại một crate trong lúc làm, còn gate build lại nhiều crate và cache đó phình theo mỗi nhánh.
 # Lệnh cargo gõ tay ở phiên cloud thì bật (scripts/cloud-setup.sh): hai bản nằm cạnh nhau trong target/, không đè nhau.
@@ -232,6 +235,8 @@ descendants() {
 }
 
 cleanup() {
+  # Tín hiệu tới giữa lúc dọn thì bash chết ngay trong trap, bước nền (nhóm riêng, không nhận Ctrl-C) sẽ sót lại.
+  trap '' INT TERM HUP
   local container foreground stable_group=""
   # Chỉ dừng nhóm khi bước nền còn chạy: xong rồi thì số pid có thể đã cấp cho tiến trình khác. Hỏi trước khi dừng gì.
   if [ -n "$STABLE_PID" ] && jobs -pr | grep -qx "$STABLE_PID"; then stable_group="$STABLE_PID"; fi
@@ -256,6 +261,14 @@ cleanup() {
 }
 # Chạy cleanup dù gate xanh, đỏ hay bị Ctrl-C.
 trap cleanup EXIT
+# Bấm Ctrl-C hai lần: lần hai có thể tới trước dòng đầu của cleanup. Bắt SIGINT thì lần hai chỉ xếp hàng; dọn xong gate vẫn
+# kết thúc bằng chính SIGINT. SIGTERM / SIGHUP không bắt: bash sẽ chờ lệnh đang chạy (cargo) xong mới chạy trap.
+interrupted() {
+  cleanup
+  trap - EXIT INT
+  kill -INT $$
+}
+trap interrupted INT
 
 require() {
   command -v "$1" >/dev/null 2>&1 || fail "'$1' not found. $2"
