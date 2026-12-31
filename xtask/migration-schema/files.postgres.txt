@@ -669,7 +669,7 @@
     UNIQUE index (auto) (id)
     index files_file_created_idx (tenant_id, created_at, id)
     index files_file_expiry_sweep_idx (expires_at, id)
-    index files_file_measure_again_idx (measure_again_at, id)
+    index files_file_measure_again_sweep_idx (measure_again_at, id)
     index files_file_owner_created_idx (tenant_id, owner_id, created_at, id)
     index files_file_owner_idx (tenant_id, owner_id, id)
     index files_file_owner_scan_idx (tenant_id, owner_id, scan_status, id)
@@ -681,7 +681,7 @@
     index files_file_tenant_trash_idx (tenant_id, id)
     index files_file_trash_idx (tenant_id, owner_id, id, deleted_at)
     index files_file_type_idx (tenant_id, content_type, id)
-    index files_file_unmeasured_idx (id)
+    index files_file_unmeasured_sweep_idx (id)
 + table files_labels
     column tenant_id uuid NOT NULL
     column file_id uuid NOT NULL

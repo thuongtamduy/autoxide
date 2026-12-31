@@ -13437,6 +13437,9 @@
         "properties": {
           "ids": {
             "description": "Ids of the files, 1 to 100. One given twice counts once.",
+            "example": [
+              "0190b6c1-7d1e-7c6a-9a51-3a3f7c1e9b20"
+            ],
             "items": {
               "format": "uuid",
               "type": "string"
