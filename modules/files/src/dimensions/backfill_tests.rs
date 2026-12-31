@@ -176,6 +176,19 @@ async fn khach_khong_mo_duoc_khong_chan_khach_khac() {
         assert_eq!(sweep_at(&files, &database, now, none).await, Swept::default());
         assert_eq!(sweep_at(&files, &database, now, limits).await, Swept { done: 2, failed: 1 });
         assert_eq!(sweep_at(&files, &database, now, limits).await, Swept { done: 1, failed: 1 });
+        for id in &ours {
+            assert_eq!(row(&tenant, *id).await.width, Some(60));
+        }
+        // Hàng thử lại: ảnh của khách không mở được chờ lâu hơn nên đứng trước.
+        for (tenant, at) in [(&gone, now - AGAIN), (&tenant, now)] {
+            forget(tenant).await;
+            let transaction = tenant.db().begin_write().await.unwrap();
+            let update = transaction.update::<FileRow>().set(FileRow::MEASURED, Some(false));
+            update.set(FileRow::MEASURE_AGAIN_AT, Some(at)).exec().await.unwrap();
+            transaction.commit().await.unwrap();
+        }
+        assert_eq!(sweep_at(&files, &database, now, limits).await, Swept { done: 2, failed: 1 });
+        assert_eq!(sweep_at(&files, &database, now, limits).await, Swept { done: 1, failed: 1 });
         for id in ours {
             assert_eq!(row(&tenant, id).await.width, Some(60));
         }

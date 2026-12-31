@@ -9,6 +9,8 @@
 mod backfill;
 mod heif;
 
+use std::time::Duration;
+
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 
@@ -24,13 +26,16 @@ const EXIF_MAX: u64 = 1024 * 1024;
 /// Số byte đầu đủ để nhận ra định dạng.
 const HEAD: u64 = 64;
 
+/// Thời gian tối đa cho một ảnh: nơi lưu treo thì không giữ lượt tải lên hay job lại vì một con số không bắt buộc.
+const READ_MAX: Duration = Duration::from_secs(15);
+
 /// Rộng, cao theo pixel.
 pub(crate) type Size = (u32, u32);
 
 impl FileService {
     /// Điền kích thước vào `file` sắp lưu, nội dung đã nằm ở nơi lưu. Nơi lưu lỗi thì để job mỗi giờ đọc lại: file vẫn được lưu.
     pub(crate) async fn measure_new(&self, tenant: &TenantContext, file: &mut FileRow) {
-        match self.measured(tenant, file).await {
+        match self.measured(tenant, file, READ_MAX).await {
             Ok(size) => record(file, size),
             Err(error) => {
                 tracing::warn!(file_id = %file.id, error = %error, "cannot read the size of an image yet");
@@ -38,16 +43,21 @@ impl FileService {
         }
     }
 
-    /// Kích thước của `file` đọc từ nơi lưu; `None`: không có gì để đọc. `Err`: nơi lưu lỗi, thử lại được.
+    /// Kích thước của `file` đọc từ nơi lưu, chờ tối đa `limit`; `None`: không có gì để đọc. `Err`: nơi lưu lỗi, thử lại được.
     async fn measured(
         &self,
         tenant: &TenantContext,
         file: &FileRow,
+        limit: Duration,
     ) -> Result<Option<Size>, Error> {
         if !is_image(&file.content_type) {
             return Ok(None);
         }
-        read(self.reader(tenant, file)?, &file.content_type).await
+        let size = read(self.reader(tenant, file)?, &file.content_type);
+        match tokio::time::timeout(limit, size).await {
+            Ok(size) => size,
+            Err(_) => Err(Error::internal("the storage did not answer in time")),
+        }
     }
 }
 

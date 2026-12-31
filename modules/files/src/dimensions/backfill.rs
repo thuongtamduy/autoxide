@@ -16,7 +16,7 @@ use autoxide_kernel::tenancy::{TenantContext, TenantDirectory, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 use uuid::Uuid;
 
-use super::{Size, is_image, record};
+use super::{READ_MAX, is_image, record};
 use crate::entity::FileRow;
 use crate::service::FileService;
 use crate::uploads::cleanup::{Swept, open_to_sweep};
@@ -37,7 +37,7 @@ struct Limits {
     failures: u64,
     /// Tính từ lúc job bắt đầu, gồm các phần dọn trước. Cộng một lần đọc vẫn ngắn hơn hạn chạy của job (chưa tới 5 phút).
     time: std::time::Duration,
-    /// Một lần đọc: nơi lưu treo thì mỗi lần đọc có thể chờ nhiều phút.
+    /// Một lần đọc.
     one: std::time::Duration,
 }
 
@@ -46,7 +46,7 @@ const LIMITS: Limits = Limits {
     images: 2_000,
     failures: 200,
     time: std::time::Duration::from_secs(150),
-    one: std::time::Duration::from_secs(15),
+    one: READ_MAX,
 };
 
 /// Một dòng của hàng: khách, file, loại nội dung, chiều rộng đã biết, giờ thử lại.
@@ -262,7 +262,7 @@ impl FileService {
             return Ok(());
         };
         let mut sized = false;
-        match self.measured_soon(tenant, &file, run.limits.one).await {
+        match self.measured(tenant, &file, run.limits.one).await {
             Ok(size) => {
                 record(&mut file, size);
                 sized = size.is_some();
@@ -295,19 +295,6 @@ impl FileService {
         transaction.commit().await?;
         run.swept.done += u64::from(changed > 0 && file.measured == Some(true));
         Ok(())
-    }
-
-    /// Như `measured`, chờ tối đa `limit`.
-    async fn measured_soon(
-        &self,
-        tenant: &TenantContext,
-        file: &FileRow,
-        limit: std::time::Duration,
-    ) -> Result<Option<Size>, Error> {
-        match tokio::time::timeout(limit, self.measured(tenant, file)).await {
-            Ok(size) => size,
-            Err(_) => Err(Error::internal("the storage did not answer in time")),
-        }
     }
 }
 
