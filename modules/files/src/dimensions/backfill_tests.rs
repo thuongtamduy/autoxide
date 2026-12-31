@@ -1,8 +1,7 @@
 //! Ảnh lưu từ trước được đo dần (cả hai database): mọi khách, cả trong thùng rác; mỗi file một lần; ảnh không đọc được không bị
 //! đọc lại mãi; nơi lưu lỗi thì lượt sau làm lại.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
@@ -16,7 +15,7 @@ use autoxide_testkit::{MemoryStorage, TestDatabase};
 use futures_util::StreamExt as _;
 use uuid::Uuid;
 
-use super::Limits;
+use super::{LIMITS, Limits};
 use crate::entity::FileRow;
 use crate::service::FileService;
 use crate::testing::{no_limits, service_on, upload};
@@ -150,7 +149,9 @@ async fn thu_hong_dau_hang_khong_chan_anh_phia_sau() {
         }
         forget(&gone).await;
         forget(&tenant).await;
-        let limits = Limits { batch: 2, images: 4, failures: 2, time: Duration::from_secs(60) };
+        // Ảnh tải lên sau khi nâng cấp: mẫu để biết nơi lưu còn trả lời.
+        upload(&files, &tenant, &ada, "new.png", "image/png", &image).await;
+        let limits = Limits { batch: 2, images: 4, failures: 2, ..LIMITS };
         let run = async |limits| {
             let tenants = crate::testing::tenants(&database);
             let all = autoxide_testkit::all_tenants(&database);
@@ -173,56 +174,120 @@ async fn thu_hong_dau_hang_khong_chan_anh_phia_sau() {
     .unwrap();
 }
 
-/// Nơi lưu không trả lời: lượt dừng sau vài lỗi liền nhau, không đánh dấu ảnh nào; có lại thì lượt sau đọc được.
+/// Nơi lưu báo lỗi, báo "không có file" (ổ đĩa chưa gắn), hay treo: lượt dừng sớm, không đánh dấu ảnh nào; có lại thì đọc được hết.
 #[tokio::test]
-async fn noi_luu_hong_thi_dung_som() {
+async fn noi_luu_hong_thi_khong_danh_dau_anh_nao() {
     TestDatabase::run(async |test| {
-        let memory = Arc::new(MemoryStorage::new());
-        let place = Arc::new(Down { inner: memory, down: AtomicBool::new(false) });
+        let place = Arc::new(Faulty::default());
         let (files, database) = service_on(test, no_limits(), place.clone()).await;
         let tenant = TenantContext::default_on(database.clone());
         let ada = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
-        let mut ids = Vec::new();
+        let image = png(60, 40, false);
+        let mut old = Vec::new();
         for _ in 0..4 {
-            let image = png(60, 40, false);
-            ids.push(upload(&files, &tenant, &ada, "a.png", "image/png", &image).await.id);
+            old.push(upload(&files, &tenant, &ada, "a.png", "image/png", &image).await.id);
         }
         forget(&tenant).await;
-        place.down.store(true, Ordering::SeqCst);
-        let limits = Limits { batch: 10, images: 10, failures: 2, time: Duration::from_secs(60) };
+        let limits = Limits { failures: 2, one: Duration::from_millis(100), ..LIMITS };
         let run = async || {
             let tenants = crate::testing::tenants(&database);
             let all = autoxide_testkit::all_tenants(&database);
             files.sweep_unmeasured_within(&tenants, &all, limits).await.unwrap()
         };
-        assert_eq!(run().await, Swept { done: 0, failed: 2 });
-        for id in &ids {
-            assert_eq!(row(&tenant, *id).await.measured, None);
+        // Chưa biết ảnh nào tốt: dừng ở trần. Đã biết một ảnh (tải lên sau): đọc thử nó không được thì dừng ngay.
+        for failed in [2, 1] {
+            for fault in [Fault::Error, Fault::Missing, Fault::Hangs] {
+                *place.all.lock().unwrap() = Some(fault);
+                assert_eq!(run().await, Swept { done: 0, failed }, "{fault:?}");
+                for id in &old {
+                    assert_eq!(row(&tenant, *id).await.measured, None, "{fault:?}");
+                }
+            }
+            *place.all.lock().unwrap() = None;
+            if failed == 2 {
+                upload(&files, &tenant, &ada, "new.png", "image/png", &image).await;
+            }
         }
-        place.down.store(false, Ordering::SeqCst);
         assert_eq!(run().await, Swept { done: 4, failed: 0 });
+        assert_eq!(run().await, Swept::default());
     })
     .await
     .unwrap();
 }
 
-/// Nơi lưu tắt được.
-struct Down {
-    inner: Arc<MemoryStorage>,
-    down: AtomicBool,
+/// Ảnh không đọc được đứng đầu hàng, nhiều hơn trần lỗi, nơi lưu vẫn tốt: xét xong chúng một lần, ảnh phía sau có kích thước.
+#[tokio::test]
+async fn anh_hong_rieng_no_khong_giu_cho_dau_hang() {
+    TestDatabase::run(async |test| {
+        let place = Arc::new(Faulty::default());
+        let (files, database) = service_on(test, no_limits(), place.clone()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
+        let image = png(60, 40, false);
+        let mut old = Vec::new();
+        for _ in 0..5 {
+            old.push(upload(&files, &tenant, &ada, "a.png", "image/png", &image).await);
+        }
+        forget(&tenant).await;
+        *place.some.lock().unwrap() =
+            old[..3].iter().map(|file| file.storage_key().to_string()).collect();
+        let limits = Limits { failures: 2, ..LIMITS };
+        let run = async || {
+            let tenants = crate::testing::tenants(&database);
+            let all = autoxide_testkit::all_tenants(&database);
+            files.sweep_unmeasured_within(&tenants, &all, limits).await.unwrap()
+        };
+        // Chưa có ảnh nào để so thì chưa kết luận.
+        assert_eq!(run().await, Swept { done: 0, failed: 2 });
+        // Hai ảnh mới nhất cũng hỏng riêng chúng: vẫn tìm ra ảnh mẫu thứ ba.
+        for name in ["good.png", "bad.png", "bad.png"] {
+            let new = upload(&files, &tenant, &ada, name, "image/png", &image).await;
+            if name == "bad.png" {
+                place.some.lock().unwrap().push(new.storage_key().to_string());
+            }
+        }
+        assert_eq!(run().await, Swept { done: 5, failed: 0 });
+        for (index, file) in old.iter().enumerate() {
+            let side = (index >= 3).then_some(60);
+            let after = row(&tenant, file.id).await;
+            assert_eq!((after.width, after.measured), (side, Some(true)), "{index}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Fault {
+    Error,
+    Missing,
+    Hangs,
+}
+
+/// Nơi lưu hỏng được: cả nơi lưu (`all`), hay chỉ vài khoá không đọc được (`some`).
+#[derive(Default)]
+struct Faulty {
+    inner: MemoryStorage,
+    all: Mutex<Option<Fault>>,
+    some: Mutex<Vec<String>>,
 }
 
 #[autoxide_kernel::async_trait]
-impl Storage for Down {
+impl Storage for Faulty {
     async fn put(&self, key: &str, content: ByteStream) -> Result<u64, Error> {
         self.inner.put(key, content).await
     }
 
     async fn get(&self, key: &str) -> Result<Option<StoredFile>, Error> {
-        if self.down.load(Ordering::SeqCst) {
-            return Err(Error::internal("the storage is down"));
+        // Khoá ở nơi lưu mang thêm phần đầu của khách.
+        let broken = self.some.lock().unwrap().iter().any(|one| key.ends_with(one.as_str()));
+        let fault = if broken { Some(Fault::Error) } else { *self.all.lock().unwrap() };
+        match fault {
+            None => self.inner.get(key).await,
+            Some(Fault::Error) => Err(Error::internal("the storage is down")),
+            Some(Fault::Missing) => Ok(None),
+            Some(Fault::Hangs) => std::future::pending().await,
         }
-        self.inner.get(key).await
     }
 
     async fn delete(&self, key: &str) -> Result<(), Error> {

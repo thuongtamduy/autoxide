@@ -154,20 +154,30 @@ async fn png(reader: &mut Reader) -> Step<Size> {
     else {
         return refuse("its structure is damaged");
     };
-    let mut orientation = None;
-    while let Ok(head) = reader.exact(8).await {
+    Ok(turned((width, height), if_told(png_orientation(reader).await)?))
+}
+
+async fn png_orientation(reader: &mut Reader) -> Step<Option<u8>> {
+    loop {
+        let head = reader.exact(8).await?;
         let read = Slice::big(&head);
         let length = u64::from(read.u32(0).unwrap_or_default());
         match read.tag(4).unwrap_or_default().as_ref() {
-            b"IDAT" | b"IEND" => break,
+            b"IDAT" | b"IEND" => return Ok(None),
             b"eXIf" if length <= EXIF_MAX => {
-                orientation = exif::orientation(&reader.exact(length).await?);
-                break;
+                return Ok(exif::orientation(&reader.exact(length).await?));
             }
             _ => reader.seek(reader.position() + length + 4).await?,
         }
     }
-    Ok(turned((width, height), orientation))
+}
+
+/// Hướng xoay tìm được sau khi đã biết hai cạnh: file cụt hay quá dài thì coi như không xoay; nơi lưu lỗi thì vẫn là lỗi.
+fn if_told(orientation: Step<Option<u8>>) -> Step<Option<u8>> {
+    match orientation {
+        Err(Stop::Refused(_)) => Ok(None),
+        other => other,
+    }
 }
 
 async fn webp(reader: &mut Reader) -> Step<Size> {
@@ -193,18 +203,23 @@ async fn webp(reader: &mut Reader) -> Step<Size> {
     let (Some(width), Some(height)) = size else { return refuse("its structure is damaged") };
     // Khối EXIF đứng SAU dữ liệu ảnh, và chỉ có khi cờ ở `VP8X` nói vậy.
     let described = &head[12..16] == b"VP8X" && head[20] & 0x08 != 0;
+    let orientation = if described { if_told(webp_orientation(reader).await)? } else { None };
+    Ok(turned((width, height), orientation))
+}
+
+async fn webp_orientation(reader: &mut Reader) -> Step<Option<u8>> {
+    // Sau `RIFF` và khối `VP8X` dài 10 byte.
     let mut at = 30;
-    while described && at + 8 <= reader.size() {
+    while at + 8 <= reader.size() {
         reader.seek(at).await?;
         let head = reader.exact(8).await?;
         let length = u64::from(Slice::little(&head).u32(4).unwrap_or_default());
         if &head[..4] == b"EXIF" && length <= EXIF_MAX {
-            let orientation = exif::orientation(&reader.exact(length).await?);
-            return Ok(turned((width, height), orientation));
+            return Ok(exif::orientation(&reader.exact(length).await?));
         }
         at += 8 + length + length % 2;
     }
-    Ok((width, height))
+    Ok(None)
 }
 
 fn bitmap(head: &[u8]) -> Step<Size> {

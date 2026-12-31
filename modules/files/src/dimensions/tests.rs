@@ -104,6 +104,21 @@ async fn webp_khong_mat_mat_be_nhat() {
     assert_eq!(size("image/webp", &content[..20]).await, None);
 }
 
+/// Hai cạnh đã biết, phần tìm hướng xoay không đọc được: file cụt thì vẫn trả hai cạnh, nơi lưu đứt giữa chừng thì là lỗi, không ghi
+/// một kích thước có thể chưa xoay.
+#[tokio::test]
+async fn cut_sau_khi_biet_hai_canh() {
+    for (kind, whole) in [("image/png", png(6)), ("image/webp", webp(6))] {
+        // Giữa khối mang hướng xoay.
+        let at = whole.windows(4).position(|name| name.eq_ignore_ascii_case(b"exif")).unwrap();
+        let cut = &whole[..at + 12];
+        assert_eq!(size(kind, cut).await, Some((20, 10)), "{kind}");
+        let first = bytes::Bytes::copy_from_slice(cut);
+        let broken = Reader::broken(first, whole.len() as u64);
+        assert!(read(broken, kind).await.is_err(), "{kind}");
+    }
+}
+
 /// Ảnh thật mang metadata trước và sau dữ liệu: số trả ra theo hướng xoay ở cả tám hướng.
 #[tokio::test]
 async fn theo_huong_xoay() {
