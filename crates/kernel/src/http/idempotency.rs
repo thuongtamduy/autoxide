@@ -543,9 +543,9 @@ impl Refusal {
             ),
             Refusal::Unknown => Error::conflict(
                 "idempotency_result_unknown",
-                "The first request with this `Idempotency-Key` did not finish in time (or its result \
-                 could not be saved), so the server cannot tell whether it took effect. Look the result up before \
-                 repeating it, then use a new key.",
+                "The first request with this `Idempotency-Key` may have taken effect: it did not finish in \
+                 time, failed on the server after it had saved something, or its result could not be saved. \
+                 Look the result up before repeating it, then use a new key.",
             ),
             Refusal::TooLarge => Error::conflict(
                 "idempotency_result_too_large",

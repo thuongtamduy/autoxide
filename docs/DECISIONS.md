@@ -999,9 +999,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 
 ### Idempotency và chống ghi đè
 - **`Idempotency-Key` cho `POST/PUT/PATCH/DELETE` mọi endpoint, ở lớp HTTP, chỉ request đã xác thực;** phạm vi = khách +
-  người gọi (user, API key) + key; giữ 24 giờ qua trait `IdempotencyStore` của module `idempotency`. 5xx, 429 / 408, lệnh agent đang chờ duyệt, response
+  người gọi (user, API key) + key; giữ 24 giờ qua trait `IdempotencyStore` của module `idempotency`. Lỗi máy chủ (5xx) khi lệnh chưa commit gì, 429 / 408, lệnh agent đang chờ duyệt, response
   `no-store` và lời từ chối vì trạng thái khách sẽ qua (`tenant_read_only`) hay
-  vì chuyện xảy ra đúng lúc đó (`kernel.share_busy`, `kernel.share_access_ended`) không lưu; lỗi 4xx được lưu và phát lại 24 giờ (sửa nguyên nhân thì dùng key mới). Chi tiết: `http/idempotency.rs`, `docs/guides/web-app.md#saving-errors-retries`.
+  vì chuyện xảy ra đúng lúc đó (`kernel.share_busy`, `kernel.share_access_ended`) không lưu; lỗi 4xx được lưu và phát lại 24 giờ (sửa nguyên nhân thì dùng key mới).
+  Lệnh đã commit rồi mới lỗi máy chủ, hay không rõ commit xong chưa: giữ `idempotency_result_unknown`, gửi lại không chạy lại
+  (đếm ở `Tx::commit`, `database/commits.rs`; 31/12/2026, do AI chọn). Chi tiết: `http/idempotency.rs`, `docs/guides/web-app.md#saving-errors-retries`.
 - **Key bắt buộc với `POST` của người đã đăng nhập** (`400 idempotency_key_required`) ở thao tác có `x-permissions`;
   endpoint công khai (OAuth, webhook…) giữ key tuỳ chọn. SDK tự sinh key cho mỗi `POST`.
   Vì: `POST` là method duy nhất không idempotent (RFC 9110 §9.2.2); `PATCH` ở đây đặt giá trị và nhận `If-Match`.
@@ -1545,8 +1547,12 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   mật khẩu ở cả hai nhánh.
 - **Khoá thay vì xoá; xoá là xoá hẳn:** module khác nhận `auth.user_deleted` (chỉ id) và tự xoá phần mình; audit bỏ
   before / after / details của người đó.
-- **Không mất quản trị viên cuối cùng** (`auth.last_admin`); đếm dưới khoá role toàn quyền để hai lệnh đồng thời không cùng
-  lọt. Module `auth` có MỘT thứ tự khoá dòng (tránh deadlock Postgres), ghi ở `lock_admin_roles` (`role/service/admins.rs`).
+- **Không mất quản trị viên cuối cùng** (`auth.last_admin`), và khi role `admin` đòi MFA (`requires_mfa` của nó hay
+  `auth.require_mfa`) thì không mất người cuối cùng có MFA, membership không điều kiện (`auth.admin_needs_second_factor`).
+  Một chỗ quyết cho mọi đường (`AdminsBefore`, `role/service/admins.rs`), đếm dưới khoá role toàn quyền để hai lệnh đồng
+  thời, hay lệnh bật `requires_mfa`, không cùng lọt. Người vận hành qua CLI không bị chặn: đó là đường cứu hộ khi mất
+  thiết bị. Vì: người cuối cùng mất yếu tố thứ hai thì mọi quản trị viên mất quyền cùng lúc. Module `auth` có MỘT thứ tự
+  khoá dòng (tránh deadlock Postgres), ghi ở `lock_admin_roles`.
 - **Ghi mật khẩu (mọi đường) kết thúc mọi cửa mở bằng mật khẩu cũ** trong cùng transaction: phiên khác, mọi grant OAuth /
   MCP, mọi thứ đang chờ (`user::revoke_pending_in`: token đặt lại / link đăng nhập / xác nhận lại / xác minh email, lượt
   chờ MFA, nghi thức passkey, mã đồng ý "xem như"); đặt lại qua mail gỡ thêm passkey, API key, liên kết OIDC. Khoá tài
@@ -1557,7 +1563,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Đường chỉ cần hộp thư không gỡ yếu tố thứ hai:** đặt lại mật khẩu, báo "không phải tôi" sau đổi email, link đăng nhập
   giữ TOTP, và giữ passkey khi nó là yếu tố thứ hai duy nhất của role đòi MFA (`role::passkey_required_on`).
   Vì: gỡ thì người giữ hộp thư (kẻ chiếm, hay người giữ hộp thư cũ) vào thẳng không cần mã — đường vượt MFA.
-  Giới hạn (giữ có chủ ý): TOTP của kẻ chiếm còn lại thì chủ nhờ quản trị viên tắt MFA; passkey của kẻ chiếm (trên tài
+  Giới hạn (giữ có chủ ý): TOTP của kẻ chiếm còn lại thì chủ nhờ quản trị viên tắt MFA (người đó là quản trị viên
+  cuối cùng có MFA thì nhờ người vận hành, qua CLI); passkey của kẻ chiếm (trên tài
   khoản giữ role đòi MFA) còn lại và kẻ chiếm VẪN đăng nhập được, tới khi chủ đăng nhập bằng passkey của mình rồi gỡ, hay
   nhờ quản trị viên gỡ (`auth.passkeys.manage`, `autoxide user reset-mfa`). Vì: hộp thư không phải yếu tố thứ hai —
   đường chỉ cần hộp thư mà gỡ được TOTP / passkey thì kẻ chiếm hộp thư vào thẳng tài khoản đòi MFA; máy chủ không phân
@@ -1876,8 +1883,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **API key gắn đơn vị chỉ tới tài khoản mà MỌI membership nằm trong nhánh của key** (`role/service/branch.rs`), kể cả
   membership có điều kiện, chỉ đủ điều kiện, role chỉ cấm hay không có permission. Một luật cho cả bốn loại đường: danh
   sách và số đếm lọc theo nó; đọc một tài khoản → `org_out_of_scope`; tác động, kể cả gán role →
-  `auth.target_has_more_permissions` (gán role xét cả dưới khoá dòng tài khoản), đứng trước mọi câu trả lời khác nên ID
-  không có thật cũng nhận đúng mã đó; nhãn tên trong yêu cầu duyệt cũng lọc theo nó; thứ của cả khách (người dùng cuối,
+  `auth.target_has_more_permissions` (mọi lệnh ghi xét lại dưới khoá dòng tài khoản,
+  `By::recheck`), đứng trước mọi câu trả lời khác nên ID
+  không có thật cũng nhận đúng mã đó; nhãn tên trong yêu cầu duyệt cũng lọc theo nó; tên người làm
+  trong nhật ký cũng lọc theo nó (`ResourceResolver::resolve_many_for`): ngoài nhánh thì như không tìm thấy, ID vẫn còn; thứ của cả khách (người dùng cuối,
   tài khoản mới, tạo / sửa / xoá role và luật kích hoạt của nó, tài khoản khẩn cấp, xoá nhà cung cấp OIDC, mọi lệnh và
   danh sách về quyền hỗ trợ) → `org_out_of_scope`. Người chưa ở đơn vị nào là của cả khách: đưa họ vào nhánh bằng lời
   mời. Vì: permission quản lý tài khoản không theo nút, role không có permission nào thì không có gì để so, và gán được
@@ -3071,6 +3080,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Tự viết bộ đọc khối (~1500 dòng) thay vì thêm thư viện: ở đây cần đọc dần theo vị trí ở nơi lưu, không nạp cả file, và chỉ
   giữ phần biết là cần; crate `image` thì phải mã hoá lại điểm ảnh. Các crate gỡ metadata trên crates.io ngày 30/12/2026
   (`img-parts`, `little_exif`, `exifkit`, `cybermeta`) còn ở 0.x, chưa xem mã.
+  Việc đọc ảnh chạy ở task sống lâu hơn request, làm nốt tối đa 6 việc mỗi tiến trình và 2 việc mỗi chủ file; hết chỗ thì
+  dừng cùng request. Không trần cỡ file trừ SVG 20 MiB; công việc tối đa 512 MiB cộng 2 lần cỡ. JPEG XL trần, HEIF có mục
+  loại lạ, TIFF có kiểu nén không biết: từ chối thay vì đoán (31/12/2026, do AI chọn).
   Giới hạn: trên S3, ảnh còn metadata đi qua máy chủ thay vì thẳng từ bucket; video, PDF, tài liệu văn phòng, bản vẽ (DWG,
   DXF, DjVu) phát nguyên dù có thể mang vị trí, và sơ đồ draw.io dạng nén cất trong SVG cũng vậy; mô tả bằng chữ (tên nơi chụp) của SVG nhúng trong
   `<style>` / `<script>` viết bằng ký hiệu XML không được gỡ; GeoTIFF công khai mất toạ độ bản đồ; ảnh HDR (gain map) của JPEG và ảnh
@@ -3084,6 +3096,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   không thử lại; cùng mã `mail.attachment_location_not_removable` (do AI chọn). Vì: bỏ file ra hay gửi bản gốc đều là làm
   khác điều người gửi tưởng.
   Giới hạn dung lượng tính theo bản gửi đi; bản sạch dài hơn bản gốc vài byte thì thư vừa giới hạn theo bản gốc vẫn đi.
+  Lúc xếp hàng mà kho file lỗi hay không trả lời trong 10 giây thì vẫn nhận, giới hạn tính theo cỡ file gốc; lúc gửi kiểm
+  lại đủ (31/12/2026; chủ dự án duyệt sửa, cách làm do AI chọn). Vì: kho lỗi tạm không phải lỗi của người gửi.
   Giới hạn: thư `send_in` (kiểm sau commit) có ảnh như vậy chỉ lộ ở nhật ký thư; ảnh nằm trong PDF, văn phòng, zip không đụng tới.
 - **Phần tải lên về máy chủ không theo hạn chung của request** (30/12/2026, do AI chọn): kernel có `Routes::slow_body`, thân
   đang tới từ 1 KiB/giây trở lên và không im quá hạn chung thì chưa cắt, trần là hạn của địa chỉ gửi (`AUTOXIDE_FILES_UPLOAD_LINK_SECONDS`), không quá
