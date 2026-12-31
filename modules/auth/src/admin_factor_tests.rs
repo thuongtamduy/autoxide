@@ -231,6 +231,16 @@ impl Office {
         self.services.roles.update(&self.tenant, actor, self.plain, input, None).await.unwrap();
     }
 
+    /// Transaction còn mở đã gỡ TOTP của `id`, với khoá như mọi đường gỡ yếu tố thứ hai.
+    async fn losing(&self, id: Uuid) -> autoxide_kernel::db::TenantTx {
+        use crate::mfa::entity::TotpRow;
+        let write = self.tenant.db().begin_write().await.unwrap();
+        crate::user::lock_row_in(&write, id).await.unwrap();
+        crate::role::lock_admin_roles(&write).await.unwrap();
+        write.delete::<TotpRow>().filter(TotpRow::USER_ID.eq(id)).exec().await.unwrap();
+        write
+    }
+
     /// Có quản trị viên hợp lệ không.
     async fn guarded(&self) -> bool {
         let read = self.tenant.db().begin_write().await.unwrap();
@@ -378,6 +388,30 @@ async fn cai_dat_moi_nhan_su_va_loi_moi_cung_luat() {
             call(&app, "POST", "/me/mfa/totp/disable", Some(&session), off).await;
         assert_eq!((status, answer["code"].as_str()), (StatusCode::CONFLICT, Some(NEEDED)));
 
+        // Recovery code: bị từ chối TRƯỚC khi tiêu, nên thử lại không làm mất code nào.
+        let write = tenant.db().begin_write().await.unwrap();
+        let (key, now) = (TenantKey::new(tenant.id()), Timestamp::now());
+        let codes = crate::mfa::replace_recovery_codes(&write, key, boss, now).await.unwrap();
+        write.commit().await.unwrap();
+        for _ in 0..2 {
+            let refused = services.mfa.status(&tenant, boss).await.unwrap();
+            assert_eq!(refused.recovery_codes_remaining, codes.len() as u64);
+            let body = Some(json!({"code": codes[0]}));
+            let (status, _, answer) =
+                call(&app, "POST", "/me/mfa/totp/disable", Some(&session), body).await;
+            assert_eq!((status, answer["code"].as_str()), (StatusCode::CONFLICT, Some(NEEDED)));
+        }
+        // Quản trị viên gỡ qua REST, khoá qua MCP: cùng lời từ chối.
+        let path = format!("/users/{boss}/mfa");
+        let (status, _, answer) = call(&app, "DELETE", &path, Some(&session), None).await;
+        assert_eq!((status, answer["code"].as_str()), (StatusCode::CONFLICT, Some(NEEDED)));
+        let client = app.mcp(session.trim_start_matches("Bearer ")).await.unwrap();
+        let input = json!({"id": boss, "disabled": true});
+        let refused = client.call_tool(autoxide_testkit::tool("auth.update_user", input)).await;
+        let refused = refused.unwrap().structured_content.unwrap();
+        assert_eq!(refused["code"], NEEDED, "{refused}");
+        client.cancel().await.unwrap();
+
         // Lời mời mang role cấm, gửi cho chính tài khoản đó.
         let barred = role_input("barred", &["notes.write"]);
         let barred = services.roles.create(&tenant, system, barred).await.unwrap().id;
@@ -482,6 +516,52 @@ async fn bat_doi_mfa_dong_thoi_voi_mat_yeu_to_khong_khoa_moi_quan_tri_vien() {
             );
             crate::user::entity_for_tests::disable(&office.tenant, boss).await;
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Tất định: một transaction đã gỡ yếu tố của người hợp lệ khác nhưng CHƯA commit (giữ khoá như mọi đường) khi lệnh kia bắt
+/// đầu. Lệnh kia phải chờ rồi mới đếm; đếm trên bản đã commit thì vẫn thấy người đó và cho qua, để lại không ai hợp lệ.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lenh_sau_cho_lenh_truoc_roi_moi_dem() {
+    TestDatabase::run(async |test| {
+        let office = Office::open(test, true).await;
+        for way in WAYS {
+            let name = format!("{way:?}").to_lowercase();
+            let (first, _) = office.strong_admin(&format!("first-{name}"), Way::AdminTotp).await;
+            let (second, key) = office.strong_admin(&format!("second-{name}"), way).await;
+            if way == Way::BanInHeldRole {
+                let (roles, actor) = (vec![office.admin.id], Actor::system());
+                let given =
+                    office.services.roles.set_user_roles(&office.tenant, actor, first, roles);
+                given.await.unwrap();
+            }
+            let held = office.losing(first).await;
+            let commit = async {
+                // Đủ lâu để lệnh kia tới chỗ khoá; chậm hơn thì nó đếm sau khi commit, kết quả vẫn đúng.
+                tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+                held.commit().await.unwrap();
+            };
+            let ((), answer) = tokio::join!(commit, office.weaken(way, second, key));
+            assert_eq!(answer.as_ref().err().map(Error::code), Some(NEEDED), "{way:?}");
+            assert!(office.guarded().await, "{way:?}");
+            for id in [first, second] {
+                crate::user::entity_for_tests::disable(&office.tenant, id).await;
+            }
+        }
+
+        // Bật `requires_mfa` khi yếu tố duy nhất đang bị gỡ: cũng chờ, rồi từ chối.
+        require_mfa(&office.tenant, false).await;
+        let (boss, _) = office.strong_admin("boss", Way::AdminTotp).await;
+        let held = office.losing(boss).await;
+        let commit = async {
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            held.commit().await.unwrap();
+        };
+        let ((), answer) = tokio::join!(commit, office.turn_on());
+        assert_eq!(answer.as_ref().err().map(Error::code), Some(NEEDED));
+        assert!(!office.requires().await);
     })
     .await
     .unwrap();

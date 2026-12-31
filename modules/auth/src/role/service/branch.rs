@@ -115,7 +115,8 @@ impl By<'_> {
 
 /// [`require_own_branch`] dưới khoá: với key gắn đơn vị, khoá dòng người dùng `target` rồi role toàn quyền (thứ tự khoá
 /// chung, `lock_admin_roles`) — mọi lần đổi membership và lần xoá role (gỡ membership theo) lấy một trong hai — rồi mới xét
-/// nhánh, nên tài khoản không rời nhánh được cho tới khi lệnh ghi commit. Không có rào thì không khoá, không đọc gì.
+/// nhánh, nên membership của tài khoản không đổi cho tới khi lệnh ghi commit. Dời cả đơn vị ra khỏi nhánh thì không chờ (nó khoá cây,
+/// không khoá người dùng): lệnh đã xét xong coi như chạy trước lần dời. Không có rào thì không khoá, không đọc gì.
 pub(super) async fn recheck_own_branch(
     transaction: &TenantTx,
     tenant: &TenantContext,

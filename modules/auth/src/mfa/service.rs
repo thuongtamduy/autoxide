@@ -456,8 +456,15 @@ impl MfaService {
         if !self.status(tenant, user_id).await?.totp_enabled {
             return Err(not_enabled());
         }
+        // Thử gỡ rồi huỷ, TRƯỚC khi kiểm mã: kiểm là tiêu mã (recovery code mất hẳn), nên lệnh sẽ bị từ chối vì người này là
+        // quản trị viên cuối cùng có MFA thì báo ngay, không mất gì. Lần gỡ thật dưới đây vẫn xét lại.
+        let by = Actor::user(user_id).into();
+        let all_staff = self.mfa_policy.all_staff(tenant).await?;
+        let trial = tenant.db().begin_write().await?;
+        self.remove_in(&trial, tenant, by, user_id, Remover::Owner, all_staff).await?;
+        trial.rollback().await?;
         self.check_code_limited(tenant, user_id, code, true).await?;
-        self.remove(tenant, Actor::user(user_id).into(), user_id, Remover::Owner).await
+        self.remove(tenant, by, user_id, Remover::Owner).await
     }
 
     /// Xoá MFA của người dùng mà không cần mã — cho quản trị viên khi người dùng mất
@@ -488,28 +495,44 @@ impl MfaService {
         user_id: Uuid,
         remover: Remover,
     ) -> Result<(), Error> {
-        let actor = by.actor();
         let all_staff = self.mfa_policy.all_staff(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
-        by.recheck(&transaction, tenant, user_id).await?;
+        self.remove_in(&transaction, tenant, by, user_id, remover, all_staff).await?;
+        transaction.commit().await?;
+        tracing::info!(user_id = %user_id, "two-step sign-in turned off");
+        Ok(())
+    }
+
+    /// Phần ghi của [`remove`](Self::remove) trong `transaction`; lỗi thì bên gọi huỷ transaction.
+    async fn remove_in(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        by: By<'_>,
+        user_id: Uuid,
+        remover: Remover,
+        all_staff: bool,
+    ) -> Result<(), Error> {
+        let actor = by.actor();
+        by.recheck(transaction, tenant, user_id).await?;
         // Khoá dòng người dùng trước, như `start_totp` / `confirm_totp` / khoá tài khoản: mọi lần ghi TOTP của một người
         // chạy lần lượt, nên "có TOTP đã xác nhận bị gỡ" không lệch vì một lần cài / xác nhận chen giữa hai câu xoá.
-        crate::user::lock_row_in(&transaction, user_id).await?;
-        let admins = AdminsBefore::before_losing_factor(&transaction, user_id, all_staff).await?;
+        crate::user::lock_row_in(transaction, user_id).await?;
+        let admins = AdminsBefore::before_losing_factor(transaction, user_id, all_staff).await?;
         // Chỉ TOTP đã xác nhận mới là "đã bật": gỡ bản đang bật dở không ghi event (không sinh thư cảnh báo).
-        let enabled = super::cascade::delete_all(&transaction, user_id).await?;
-        recovery::remove(&transaction, user_id).await?;
+        let enabled = super::cascade::delete_all(transaction, user_id).await?;
+        recovery::remove(transaction, user_id).await?;
         if remover != Remover::Operator {
-            admins.ensure_kept(&transaction).await?;
+            admins.ensure_kept(transaction).await?;
         }
         if enabled {
             let event = super::cascade::disabled(remover != Remover::Owner, false);
             let subject = events::user_subject(user_id);
-            self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
+            self.outbox.record(transaction, tenant, actor, subject, &event).await?;
             // Không còn yếu tố thứ hai nào (không passkey): quyền tạm kết thúc, chia sẻ làm bằng nó bị rút.
             let shares = self.shares.as_deref();
             crate::role::activation::end_if_second_factor_lost(
-                &transaction,
+                transaction,
                 tenant,
                 &self.outbox,
                 shares,
@@ -518,8 +541,6 @@ impl MfaService {
             )
             .await?;
         }
-        transaction.commit().await?;
-        tracing::info!(user_id = %user_id, "two-step sign-in turned off");
         Ok(())
     }
 
