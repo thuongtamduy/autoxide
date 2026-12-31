@@ -20,7 +20,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::trash::{Purge, Trash};
-use autoxide_kernel::db::{Queries as _, sum};
+use autoxide_kernel::db::{Cond, Queries as _, sum};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
 use autoxide_kernel::i18n::Translations;
@@ -146,7 +146,8 @@ impl FileService {
 
     /// Một trang file, mới tải trước (mặc định): của người gọi; với `files.manage`: của mọi người trong khách, thu
     /// hẹp được về một người bằng `filter.owner_id`, và theo tên, loại, ngày tạo, trạng thái quét (`filter.rs`).
-    /// Không có `files.manage` mà đòi `owner_id` của người khác thì 403. Có `q` thì tầng khớp tên tốt nhất trước.
+    /// Không có `files.manage` mà đòi `owner_id` của người khác thì 403. Lọc theo một bản ghi thì phải xem được bản ghi đó
+    /// (`usages.rs`), không thì như bản ghi không có file nào. Có `q` thì tầng khớp tên tốt nhất trước.
     pub(crate) async fn list(
         &self,
         tenant: &TenantContext,
@@ -162,10 +163,16 @@ impl FileService {
             find = find.filter(FileRow::OWNER_ID.eq(owner));
         }
         if let Some(record) = checked.attached_to() {
-            let linked = read
-                .sub(AttachmentRow::FILE_ID)
-                .filter(AttachmentRow::RECORD.eq(record.as_str().to_owned()));
-            find = find.filter(FileRow::ID.in_sub(linked));
+            // Bản ghi người gọi không xem được: vẫn hỏi database như thường, với điều kiện không dòng nào khớp, nên câu trả lời (số
+            // đếm, con trỏ, lỗi con trỏ sai) đúng là câu trả lời của một bản ghi không có file nào.
+            let held = if self.sees_record(tenant, principal, record).await? {
+                let linked = read.sub(AttachmentRow::FILE_ID);
+                FileRow::ID
+                    .in_sub(linked.filter(AttachmentRow::RECORD.eq(record.as_str().to_owned())))
+            } else {
+                Cond::any()
+            };
+            find = find.filter(held);
         }
         if let Some(label) = checked.label() {
             let labelled = read.sub(LabelRow::FILE_ID).filter(LabelRow::LABEL.eq(label.to_owned()));

@@ -3579,7 +3579,8 @@ class Operations:
         A person holding every one of the command's permissions the agent holds, at least as widely as the agent that
         asked, signed in recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.
         The agent may then send the command again, once, before `expires_at`, while you could still approve it (your account
-        active, with the permissions above). Emits `kernel.approval_decided`.
+        active, with the permissions above). While the tenant is read-only, only a command whose
+        endpoint or tool works in that state can be approved. Emits `kernel.approval_decided`.
         """
         return cast(
             'ApprovalRequest',
@@ -4693,8 +4694,7 @@ class Operations:
         """`POST /api/v1/kernel/approvals/{id}/reject`: Reject an agent's command.
 
         A person holding every one of the command's permissions the agent holds, at least as widely as the agent that
-        asked; `reason` is shown to the agent. Emits
-        `kernel.approval_decided`.
+        asked; `reason` is shown to the agent. Works while the tenant is read-only. Emits `kernel.approval_decided`.
         """
         return cast(
             'ApprovalRequest',

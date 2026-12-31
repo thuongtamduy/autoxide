@@ -81,7 +81,7 @@ pub(crate) use over_mcp::{OverMcp, pending_body};
 pub(crate) use people::ApprovalSubjects;
 pub(crate) use personal::{CLEAN_APPROVALS, CleanApprovals, WithApprovals, retention_policy};
 pub use raise::{NewApproval, decider, raise, withdraw};
-pub(crate) use rest::{ApprovalsState, routes, tools};
+pub(crate) use rest::{ApprovalsState, decisions, routes, tools};
 use store::*;
 use who::*;
 pub(crate) use work::ApprovalsWork;
@@ -499,6 +499,8 @@ async fn checked(
         permissions: &permissions,
         requester: requester_snapshot(&principal)?,
         hash: &hash,
+        // Dấu của route (`route_marks`), đúng thứ `tenancy::ensure_writable` hỏi khi lệnh chạy.
+        while_read_only: parts.extensions.get::<crate::tenancy::AllowedWhileReadOnly>().is_some(),
     };
     let id = command::ask(&tenant, &principal, asked).await?;
     // Vừa ghi: đọc qua kết nối ghi, bản sao đọc có thể chưa có dòng này.

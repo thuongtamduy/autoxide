@@ -22,6 +22,7 @@ mod approvals_over_mcp;
 mod approvals_over_mcp_edges;
 mod approvals_people;
 mod approvals_race;
+mod approvals_read_only;
 mod approvals_root;
 mod approvals_scope;
 mod approvals_version;

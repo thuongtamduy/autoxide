@@ -10,8 +10,12 @@ impl KernelModule {
     /// added then (`StartContext::when_storage_known`), at the same place in the lists as the other parts.
     pub(super) fn register(&self, context: &mut StartContext<'_>) -> Result<(), Error> {
         // File nhập hàng loạt nằm thẳng trong thân request: route đó có trần thân riêng.
-        let routes = crate::http::Routes::from_router(self.routes());
-        context.routes(routes.merge(self.imports.upload_routes()))?;
+        let mut routes =
+            crate::http::Routes::from_router(self.routes()).merge(self.imports.upload_routes());
+        if let Some(state) = self.approvals_state() {
+            routes = routes.merge(crate::ops::approvals::decisions(state));
+        }
+        context.routes(routes)?;
         let (tools, tools_at) = self.tools();
         context.tools(tools)?;
         let (jobs, jobs_at) = self.jobs();
@@ -84,14 +88,8 @@ impl KernelModule {
                 .merge(crate::job::runs::routes(crate::job::runs::JobRuns::new(outbox.clone())));
             routes = routes.merge(crate::job::dead_letter::routes(self.dead_letter(outbox)));
         }
-        if let Some(outbox) = &self.outbox {
-            routes = routes.merge(crate::ops::approvals::routes(
-                crate::ops::approvals::ApprovalsState {
-                    outbox: outbox.clone(),
-                    permissions: self.resources.as_ref().map(|(_, catalog)| catalog.clone()),
-                    resources: self.resources.as_ref().map(|(directory, _)| directory.clone()),
-                },
-            ));
+        if let Some(state) = self.approvals_state() {
+            routes = routes.merge(crate::ops::approvals::routes(state));
         }
         routes = routes.merge(crate::ops::request_log::routes());
         if let Some(shares) = &self.shares {
@@ -183,12 +181,8 @@ impl KernelModule {
             tools.extend(crate::job::runs::tools(crate::job::runs::JobRuns::new(outbox.clone())));
             tools.extend(crate::job::dead_letter::tools(self.dead_letter(outbox)));
         }
-        if let Some(outbox) = &self.outbox {
-            tools.extend(crate::ops::approvals::tools(crate::ops::approvals::ApprovalsState {
-                outbox: outbox.clone(),
-                permissions: self.resources.as_ref().map(|(_, catalog)| catalog.clone()),
-                resources: self.resources.as_ref().map(|(directory, _)| directory.clone()),
-            }));
+        if let Some(state) = self.approvals_state() {
+            tools.extend(crate::ops::approvals::tools(state));
         }
         // Tool chia sẻ đi cùng route chia sẻ (cùng điều kiện), kể cả khi chưa module nào khai loại chia sẻ được: hợp
         // đồng tool không đổi theo module đang bật, như OpenAPI.
@@ -231,6 +225,13 @@ impl KernelModule {
             Gathered { work, find, figures }
         });
         Some(built.clone())
+    }
+
+    /// What the approval requests service needs (REST and MCP share it).
+    fn approvals_state(&self) -> Option<crate::ops::approvals::ApprovalsState> {
+        let outbox = self.outbox.clone()?;
+        let (resources, permissions) = self.resources.clone().unzip();
+        Some(crate::ops::approvals::ApprovalsState { outbox, permissions, resources })
     }
 
     /// The dead-letter service of the tenant API (REST and MCP share it).

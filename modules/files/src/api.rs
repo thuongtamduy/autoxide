@@ -21,17 +21,18 @@
 //! unstable tier.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::module::Later;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
+
+mod running;
+pub(super) use running::{EvidenceStore, ModuleFiles, RunningFiles};
 
 /// Information about an uploaded file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -135,7 +136,7 @@ pub trait Files: Send + Sync {
     /// id (missing, of another tenant, not public, …) is simply absent from the answer, with no reason given.
     ///
     /// An image also tells its width and height and the thumbnails it has, enough to write a `srcset`: see
-    /// [`PublicFile`]. Any other type of file has its address only.
+    /// [`PublicFile`], which also holds the alternative text people gave the file.
     ///
     /// Needs no permission on the files, because the address is public: a module may call it for a reviewer who only
     /// holds that module's permissions, or from a public endpoint. At most two queries for the whole batch, whatever its
@@ -197,12 +198,22 @@ pub struct PublicFile {
     /// The thumbnails that exist now, narrowest first, all smaller than the image. Empty for a small or animated image,
     /// when the storage quota was full, and for a file that is not an image.
     pub thumbnails: Vec<PublicThumbnail>,
+    /// Words that stand for the picture where it cannot be seen (`alt` of an `<img>`), at most 1000 characters on one line, in
+    /// the one language they were written in. `None`: nobody wrote any. **Plain text typed by a user, not HTML**: escape it
+    /// when you put it in a page. Like the rest of the answer it may lag a moment behind a change or the end of the publication.
+    pub alt_text: Option<String>,
 }
 
 impl PublicFile {
     /// A public file with its address only (for fakes in other modules' tests).
     pub fn new(url: impl Into<String>) -> Self {
-        PublicFile { url: url.into(), width: None, height: None, thumbnails: Vec::new() }
+        PublicFile {
+            url: url.into(),
+            width: None,
+            height: None,
+            thumbnails: Vec::new(),
+            alt_text: None,
+        }
     }
 
     /// Sets the width and height of the image.
@@ -218,6 +229,13 @@ impl PublicFile {
         // Ảnh rất hẹp: hai cỡ có thể cùng chiều rộng sau khi làm tròn, xếp tiếp theo chiều cao.
         thumbnails.sort_by_key(|one| (one.width, one.height));
         self.thumbnails = thumbnails;
+        self
+    }
+
+    /// Sets the alternative text.
+    #[must_use]
+    pub fn with_alt_text(mut self, alt_text: impl Into<String>) -> Self {
+        self.alt_text = Some(alt_text.into());
         self
     }
 }
@@ -343,14 +361,17 @@ impl std::fmt::Display for RecordKey {
 ///
 /// Who may see what:
 ///
-/// - **The owning module decides access to its record.** Before [`list`](Self::list) or [`open`](Self::open),
-///   check that the caller may view the record; before [`attach`](Self::attach) or [`detach`](Self::detach), that
-///   they may change it. `files` trusts that check: these calls read files of other uploaders.
+/// - **The owning module decides access to its record.** Before [`list`](Self::list), [`open`](Self::open) or
+///   [`open_cleaned`](Self::open_cleaned), check that the caller may view the record; before [`attach`](Self::attach) or
+///   [`detach`](Self::detach), that they may change it. `files` trusts that check: these calls read files of other uploaders.
 /// - [`attach`](Self::attach) also requires that `principal` may view the file under the rule of `files` (its
 ///   uploader with `files.upload`, or `files.manage`), so nobody can reach someone else's file by attaching it. A file that
 ///   is public right now needs no such permission: anyone already downloads it. The record then only **borrows** it, below.
-/// - The routes of `files` keep their own rule: `GET /api/v1/files?attached_to=…` lists only the files the caller
-///   could see anyway. Knowing a record key never grants access to a file.
+/// - Knowing a record key grants nothing. `GET /api/v1/files?attached_to=…` lists only files the caller could see anyway, and
+///   only for a record they may see, by the rule of `GET /api/v1/files/{id}/usages`: they hold `<module>.read` across the tenant
+///   and the kind of record, registered with `StartContext::resource_type`, names the record to them. For any other record it
+///   answers as for one without files. A module whose records need another rule lists their files itself, with
+///   [`list`](Self::list).
 ///
 /// A borrowed file stays its uploader's:
 ///
@@ -424,6 +445,17 @@ pub trait Attachments: Send + Sync {
     /// `files.file_not_found`. Not yet cleared by the virus scanner: `files.scan_pending`, `files.infected` or
     /// `files.scan_failed`.
     async fn open(
+        &self,
+        tenant: &TenantContext,
+        record: &RecordKey,
+        file_id: Uuid,
+    ) -> Result<OpenedFile, Error>;
+
+    /// Like [`open`](Self::open), for content that leaves the system, from a job that acts for no user (a picture sent to a
+    /// moderation service): an image comes **without its metadata**, as from [`Files::open_cleaned`], with the same
+    /// `files.location_not_removable`. `size` and `sha256` of the answer are those of the content given. The first call for an
+    /// image reads through it: do not call it while holding a write transaction.
+    async fn open_cleaned(
         &self,
         tenant: &TenantContext,
         record: &RecordKey,
@@ -671,68 +703,6 @@ pub struct RecordFiles {
     pub(super) module: &'static str,
     // Điền khi mọi module đã khởi động; rỗng: chính `files` đang tắt.
     pub(super) files: Later<RunningFiles>,
-}
-
-// Phần đang chạy của `files`, `files` công bố cho `RecordFiles` dựng ở module khác. Kiểu riêng tư: ngoài crate không gọi tên
-// được, nên không ai ghi event hay lấy chứng cứ của `files` bằng đường này.
-pub(super) struct RunningFiles {
-    pub(super) outbox: Outbox,
-    pub(super) evidence: Arc<dyn EvidenceStore>,
-    pub(super) module_files: Arc<dyn ModuleFiles>,
-}
-
-impl std::fmt::Debug for RunningFiles {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("RunningFiles")
-    }
-}
-
-// Lưu file module tự làm ra (`stored.rs`), sau khi `RecordFiles` đã kiểm bản ghi thuộc module gọi.
-#[autoxide_kernel::async_trait]
-pub(super) trait ModuleFiles: Send + Sync {
-    async fn store(
-        &self,
-        tenant: &TenantContext,
-        actor: Actor,
-        record: &RecordKey,
-        file: NewFile,
-    ) -> Result<FileInfo, Error>;
-}
-
-// Việc của `files` với chứng cứ (`evidence.rs`), sau khi `RecordFiles` đã kiểm bản ghi thuộc module gọi. Trait chứ không phải
-// kiểu service: `api` không trỏ vào phần bên trong của crate.
-#[autoxide_kernel::async_trait]
-pub(super) trait EvidenceStore: Send + Sync {
-    async fn hold(
-        &self,
-        tenant: &TenantContext,
-        actor: Actor,
-        (record, files): (&RecordKey, Which<'_>),
-        case: &RecordKey,
-        until: Option<Timestamp>,
-    ) -> Result<Held, Error>;
-
-    async fn list(
-        &self,
-        tenant: &TenantContext,
-        case: &RecordKey,
-        page: &PageRequest,
-    ) -> Result<Page<Evidence>, Error>;
-
-    async fn open(
-        &self,
-        tenant: &TenantContext,
-        case: &RecordKey,
-        file_id: Uuid,
-    ) -> Result<OpenedFile, Error>;
-
-    async fn release(
-        &self,
-        tenant: &TenantContext,
-        actor: Actor,
-        case: &RecordKey,
-        files: Which<'_>,
-    ) -> Result<(), Error>;
 }
 
 /// A virus scanner that another module plugs into `files`.

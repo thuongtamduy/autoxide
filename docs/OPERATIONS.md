@@ -532,7 +532,8 @@ Tenant settings replace server settings for one tenant:
   reset, data export and mail links work, and so does what the law grants at any time: unsubscribing, withdrawing consent,
   deleting one's account or, for staff, an account of someone else, suppressing an address, requests on personal data and handling them,
   the breach register. Other changes get `403 tenant_read_only`, and so do MCP tools that write, except those of the
-  breach register and `auth.delete_user` / `auth.delete_end_user`. Approving an AI agent's call is refused too: make the tenant writable for it.
+  breach register and `auth.delete_user` / `auth.delete_end_user`. A person can approve an AI agent's call only when its endpoint or tool is one of those that work;
+  another request keeps waiting until the tenant is writable. Rejecting one always works.
 - Both keep jobs, events and retention deletions running. The platform tenant can be neither.
 - `GET /api/v1/kernel/tenants` filters: `status`, `read_only`, `near_limit` (≥ 80% of a limit); `expand=usage`.
 

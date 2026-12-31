@@ -62,8 +62,8 @@ pub(crate) struct ListFilesInput {
     created_to: Option<autoxide_kernel::time::Timestamp>,
     /// Only files with this virus scan state: `unscanned`, `pending_scan`, `clean`, `infected` or `scan_failed`.
     scan_status: Option<String>,
-    /// Only the files attached to this record of another module, `<module>.<kind>:<id>`, among the files you may
-    /// see anyway.
+    /// Only the files attached to this record of another module, `<module>.<kind>:<id>`, among the files you may see anyway.
+    /// A record you may not see (the rule of `files.list_file_usages`) answers like one without files.
     attached_to: Option<String>,
     /// Only files that carry this label (`files.list_labels`), ignoring case.
     label: Option<String>,

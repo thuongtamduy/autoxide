@@ -17,6 +17,8 @@ pub(super) struct Asked<'a> {
     pub requester: String,
     /// HMAC of the whole command ([`hashed`](super::hashed)).
     pub hash: &'a str,
+    /// The command runs while the tenant is read-only (its route or tool is marked), so it can be approved then too.
+    pub while_read_only: bool,
 }
 
 /// Which command is asked.
@@ -106,7 +108,7 @@ pub(super) async fn waiting_for(
     let now = Timestamp::now();
     let (summary, details) = asked.what.shown(asked.schema, asked.body)?;
     let details = serde_json::to_string(&details).map_err(Error::internal)?;
-    let values: [sea_orm::Value; 12] = [
+    let values: [sea_orm::Value; 13] = [
         id.into(),
         tenant.id().as_uuid().into(),
         principal.user_id().into(),
@@ -119,6 +121,7 @@ pub(super) async fn waiting_for(
         "pending".into(),
         (now + SignedDuration::from_hours(LIFETIME_HOURS)).into(),
         now.into(),
+        asked.while_read_only.into(),
     ];
     let mut row = SqlQuery::select();
     row.exprs(values.map(Expr::val));
@@ -154,6 +157,7 @@ pub(super) async fn waiting_for(
             "status",
             "expires_at",
             "created_at",
+            "while_read_only",
         ])
         .select_from(row)
         .map_err(Error::internal)?

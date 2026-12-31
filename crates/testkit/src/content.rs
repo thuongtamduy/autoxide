@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use autoxide_kernel::content::{EVERY_OTHER_INPUT, Reading, Want};
+use autoxide_kernel::content::{Contents, EVERY_OTHER_INPUT, Reading, Want};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use serde_json::Value;
@@ -36,6 +36,27 @@ enum Holds {
 }
 
 impl TestApp {
+    /// What the app's modules declare as content and load, exactly as a scanner gets it (`context.kernel::<Contents>()`):
+    /// a test loads a record it saved, asks which part of it may be sent outside, and who may be shown it. No scanner
+    /// module is needed.
+    ///
+    /// ```no_run
+    /// # async fn example(app: autoxide_testkit::TestApp, id: uuid::Uuid, clerk: autoxide_kernel::access::Principal) {
+    /// use autoxide_kernel::content::Want;
+    ///
+    /// let (contents, tenant) = (app.contents(), app.default_tenant());
+    /// let records = contents.load(&tenant, "shop.item", &[id], Want::Texts).await.unwrap();
+    /// // Only the public text of a field declared `outside`:
+    /// let sent = contents.outside_part("shop.item", &records[0]).unwrap();
+    /// assert!(sent.texts.iter().all(|text| text.field == "name"));
+    /// // Whoever may not read it in the module does not read it through a scanner either:
+    /// assert!(!contents.may_read(&tenant, &clerk, "shop.item", &records[0]).await.unwrap());
+    /// # }
+    /// ```
+    pub fn contents(&self) -> Contents {
+        self.modules.contents()
+    }
+
     /// What is wrong between the content declaration of `module` and the request bodies of its endpoints: inputs
     /// nobody declared, declared ones that no longer exist, secrets declared to be read (also by the name of a field or
     /// type around them: `card` in `payment.card.holder`), and fields declared `outside` that the module's own answers
@@ -48,7 +69,7 @@ impl TestApp {
         let Ok(document) = serde_json::to_value(self.openapi()) else {
             return vec!["the OpenAPI document cannot be read".to_owned()];
         };
-        let contents = self.modules.contents();
+        let contents = self.contents();
         let Some(fields) = contents.fields_of(module) else {
             return vec![format!(
                 "module `{module}` declares nothing: call `Manifest::content` in its manifest"
@@ -116,7 +137,7 @@ impl TestApp {
         tenant: &TenantContext,
         module: &str,
     ) -> Result<Vec<String>, Error> {
-        let contents = self.modules.contents();
+        let contents = self.contents();
         let fields = contents.fields_of(module).unwrap_or_default();
         let mut missing: BTreeSet<(&str, &str)> = fields
             .iter()

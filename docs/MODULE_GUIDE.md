@@ -624,8 +624,8 @@ override `resolve_many_for` when not every caller may know the titles, such as p
 
 **Files on your records** (`autoxide_files::api`, stable). `Attachments` links uploaded files to a record
 (`<module>.<kind>:<id>`). `Files::public_files` gives the addresses of public ones, up to 200 per call; for an image also
-its width and height and the thumbnails that exist, narrowest first, enough for a `srcset` (do not guess `?variant=`
-addresses: a small or animated image has none). When the record goes, or its content
+its width and height, the thumbnails that exist, narrowest first, enough for a `srcset` (do not guess `?variant=`
+addresses: a small or animated image has none), and `alt_text`, plain text a user typed: escape it in HTML. When the record goes, or its content
 must come down, detaching is not enough: a public file stays open at its address. Keep a `RecordFiles` in the service
 (`RecordFiles::new(context)` in `start`, `RecordFiles::dormant(context)` in `dormant`):
 
@@ -677,10 +677,16 @@ must come down, detaching is not enough: a public file stays open at its address
   job (it copies the content), with a date whenever the law or your terms give one; `None` means until you release it, and
   neither `withdraw` nor `Removed` does. `Held::not_held` names what could not be held. It counts against the storage quota but is held even over it. When a person asks for
   erasure, tell them what you keep and why.
+- **A file that leaves the system** (sent to a partner, a moderation service): `Attachments::open_cleaned` in a job, for a file
+  attached to your record; `Files::open_cleaned` for a user who may view the file. An image comes without its metadata, which
+  may tell where it was taken; `Attachments::open` gives the original.
 - Attach every file a record shows, at every write: a record that only stores a file's id does not keep it public.
 - `GET /api/v1/files/{id}/usages` tells people which records use a file. It names yours only if you register the kind
   (`resource_type`, above), to callers who hold `<module>.read` across the tenant and whom `resolve_many_for` answers;
-  otherwise it says "a record you may not see". So answer there for a confidential kind (a complaint) by caller.
+  otherwise it says "a record you may not see". `GET /api/v1/files?attached_to=…` follows the same rule, and lists nothing for a
+  record the caller may not see. So for a confidential kind (a complaint) override `resolve_many_for` to answer by caller. The
+  ids it gets may be typed by the caller: leave out the malformed, the missing and the forbidden alike, never answer an error.
+  For callers whose right is narrower than the tenant, list the files in your own route with `Attachments::list`.
 - Mark the route or tool that takes content down `allowed_while_read_only()` ([below](#work-that-must-run-while-a-tenant-is-read-only)),
   not the one that shows it again.
 - This server refuses the file at once; a CDN and signed download addresses take a little longer. Limits and the rest of
@@ -878,6 +884,10 @@ them `allowed_while_read_only()`:
   that also does ordinary work (give **or** withdraw) calls `TenantDirectory::ensure_writable` for the rest.
 - A route that takes the tenant from a token does not call `ensure_writable`; still mark it, because the request may name
   the tenant too.
+- An AI agent's call of a marked command that waits for approval can be asked, approved and run in that state; without the
+  mark, approving it answers `403 tenant_read_only` and the request keeps waiting. What the handler itself refuses
+  (`ensure_writable`) is refused only as the approved command runs, and the approval is used up. The marks combine on one tool
+  (`.allowed_while_read_only().requires_approval_over_mcp()`), in any order.
 - It lifts read-only alone: sign-in, permissions, limits, and a suspended tenant still refuse.
 - Mark a tool only when its REST endpoint is marked and it calls the same service with the same permission.
 
@@ -1124,6 +1134,8 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 - Events and jobs run only when the test asks: `app.deliver_events()` is one delivery round, `app.run_jobs()` one round
   of due jobs (schedules queued first), **at most one job per module**. To finish everything, call
   both until they return 0.
+- Content for a scanner: `app.contents()` is the handle a scanner gets, without a scanner module: load a saved record, ask
+  what may be sent outside and who may read it ([guide](guides/content-scanning.md#test)).
 - Personal data: `app.personal_data_modules()` / `app.subject_data_modules()` name the modules that registered
   `PersonalData` / `SubjectData`. Assert yours is there, also with `.module_turned_off(…)`.
   `app.people_with_data(&tenant)` lists whom the modules say they hold data about (`PersonalData::people`): assert the
@@ -1133,7 +1145,8 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
   `app.export_subject_data(…)` / `app.erase_subject_data(…)` do it for a person without an account.
 - Re-confirmation: `signed_in_long_ago(principal, &["shop.read"])` gives a caller whose next destructive, money or
   tenant-marked action answers `step_up_required`; hand it to `.principal(token, …)` on the builder.
-- Migrations on real data: `app.migrate_down("shop", 2)` then `app.migrate_up()`, as `autoxide migrate down` / `up` do.
+- Migrations on real data: `app.migrate_down("shop", 2)` then `app.migrate_up()`, as `autoxide migrate down` / `up` do;
+  `app.migrate_up_steps("shop", 1)` applies only the next one of your module, to write or check rows between two.
   Example of this and the two bullets above: `crates/testkit/tests/integration/person.rs`.
 - Time: each test has its own clock, `test.clock()` / `app.clock()` (`TestClock`). `set(at)` stops it, `advance(d)`
   moves it; `Timestamp::now()` in services, handlers and jobs reads it, and `app.run_jobs()` runs a job once its

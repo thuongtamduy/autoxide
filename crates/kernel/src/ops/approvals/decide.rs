@@ -63,7 +63,7 @@ async fn decide(
         .with_param("id", id));
     }
     // Quyết định dựa trên dòng này (kể cả phạm vi của agent): đọc bản vừa commit, một câu.
-    let Stored { approval, requester } = find(tenant, id, true).await?;
+    let Stored { approval, requester, while_read_only } = find(tenant, id, true).await?;
     if !may_see(principal, &approval) {
         return Err(not_found(id));
     }
@@ -100,6 +100,19 @@ async fn decide(
              with, at least as widely, decides.",
         )
         .with_param("permission", permission));
+    }
+    // Route và tool duyệt chạy cả khi khách chỉ đọc (đánh dấu `allowed_while_read_only`), nên luật nằm ở đây, chung cho mọi
+    // đường: chỉ duyệt được lệnh mà khách chỉ đọc vẫn chạy. Lệnh khác, và yêu cầu do module tạo (quyết định làm module đổi dữ
+    // liệu), thì từ chối TRƯỚC khi ghi: yêu cầu vẫn chờ, khách ghi lại được là duyệt được. Từ chối thì luôn được: nó không mở gì,
+    // và là cách duy nhất chặn một lệnh không mong muốn trước khi khách ghi lại được. Không cấp quyền chạy: lúc gửi lại, lệnh vẫn
+    // qua đúng lớp kiểm chỉ đọc như gọi thẳng. Yêu cầu không còn chờ thì để câu ghi dưới đây nói (409).
+    // Sau mọi kiểm quyền: người không được quyết không biết gì thêm. Trước step-up: không bắt xác nhận lại cho một việc chưa làm được.
+    if status == "approved"
+        && approval.status == "pending"
+        && !while_read_only
+        && tenant.read_only()
+    {
+        return Err(crate::tenancy::errors::tenant_read_only());
     }
     // Yêu cầu do module tạo trao quyền hay cho lệnh rủi ro chạy: người duyệt xác nhận lại danh tính (step-up).
     if approval.kind.is_some()

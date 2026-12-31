@@ -277,6 +277,21 @@ async fn ban_ghi_muon_anh_khong_doc_duoc_ban_goc() {
             parts.concat()
         };
         assert_eq!(read().await, borrowed);
+        // Bản sạch lấy qua bản ghi mượn là đúng bản mà `open` đưa.
+        let sent = Attachments::open_cleaned(&*files, &tenant, &record("inherits"), lent.id).await;
+        let sent: Vec<Bytes> = sent.unwrap().content.try_collect().await.unwrap();
+        assert_eq!(sent.concat(), borrowed);
+        // Chủ thôi công khai: bản ghi mượn không lấy được cả bản sạch.
+        let keeper = Principal::with_all_permissions(Uuid::now_v7());
+        let taken = upload(&files, &tenant, &keeper, "c.jpg", "image/jpeg", &source).await;
+        files.publish(&tenant, &keeper, taken.id).await.unwrap();
+        files.attach(&tenant, &writer, &record("borrows"), taken.id).await.unwrap();
+        let ask = async || {
+            Attachments::open_cleaned(&*files, &tenant, &record("borrows"), taken.id).await
+        };
+        assert!(ask().await.is_ok());
+        files.unpublish(&tenant, &keeper, taken.id).await.unwrap();
+        assert_eq!(ask().await.err().unwrap().code(), "files.file_not_found");
         let manager = Principal::with_all_permissions(Uuid::now_v7());
         files.attach(&tenant, &manager, &record("inherits"), lent.id).await.unwrap();
         assert_eq!(read().await, source);
@@ -332,6 +347,88 @@ async fn module_khac_lay_ban_di_ra_ngoai() {
         assert!(files.cleaned_size(&tenant, &ada, photo.id).await.is_ok());
         let waiting = files.open_cleaned(&tenant, &ada, photo.id).await.err().unwrap();
         assert_eq!(waiting.code(), "files.scan_pending");
+    })
+    .await
+    .unwrap();
+}
+
+/// Job của module chủ bản ghi, không có người gọi (`Attachments::open_cleaned`): cùng bản như `Files::open_cleaned`, chỉ cho file
+/// đang gắn vào đúng bản ghi đó, ở đúng khách đó.
+#[tokio::test]
+async fn module_lay_ban_di_ra_ngoai_theo_ban_ghi() {
+    TestDatabase::run(async |test| {
+        let (service, database) = crate::testing::service(test, no_limits()).await;
+        let files: &dyn Attachments = &*service;
+        let tenant = TenantContext::default_on(database.clone());
+        let other = crate::testing::other_tenant(&database);
+        let ada = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
+        let cat = Principal::new(Uuid::now_v7(), ["files.upload".to_owned()]);
+        let (record, elsewhere) =
+            (RecordKey::new("shop.item", 1).unwrap(), RecordKey::new("shop.item", 2).unwrap());
+        let pdf = [b"%PDF-1.7 ", SECRET].concat();
+        let photo = upload(&service, &tenant, &ada, "a.jpg", "image/jpeg", &jpeg(6)).await;
+        let paper = upload(&service, &tenant, &ada, "a.pdf", "application/pdf", &pdf).await;
+        let raw = upload(&service, &tenant, &ada, "a", "image/vnd.adobe.photoshop", PSD).await;
+        let theirs = upload(&service, &other, &cat, "b.jpg", "image/jpeg", &jpeg(6)).await;
+        files.attach(&other, &cat, &record, theirs.id).await.unwrap();
+        let refused = async |tenant: &TenantContext, record: &RecordKey, id: Uuid| {
+            let error = files.open_cleaned(tenant, record, id).await.err().unwrap();
+            // Không gắn, không có: cùng một lỗi như `open`, cho cùng câu hỏi.
+            if error.code() == "files.file_not_found" {
+                let opened = files.open(tenant, record, id).await.err().unwrap();
+                assert_eq!(opened.to_string(), error.to_string());
+            }
+            error.code().to_owned()
+        };
+        for id in [photo.id, paper.id, raw.id, theirs.id, Uuid::now_v7()] {
+            assert_eq!(refused(&tenant, &record, id).await, "files.file_not_found");
+        }
+        for file in [&photo, &paper, &raw] {
+            files.attach(&tenant, &ada, &record, file.id).await.unwrap();
+        }
+        for (id, clean) in [(photo.id, true), (paper.id, false)] {
+            let opened = files.open_cleaned(&tenant, &record, id).await.unwrap();
+            let by_person = Files::open_cleaned(&*service, &tenant, &ada, id).await.unwrap();
+            assert_eq!(opened.info, by_person.info);
+            let content: Vec<Bytes> = opened.content.try_collect().await.unwrap();
+            let content = content.concat();
+            assert_eq!(!tells(&content), clean);
+            assert!(clean || content == pdf);
+            use sha2::Digest as _;
+            assert_eq!(opened.info.sha256, crate::uploads::hex(&sha2::Sha256::digest(&content)));
+            assert_eq!(opened.info.size, content.len() as u64);
+            assert_eq!(refused(&tenant, &elsewhere, id).await, "files.file_not_found");
+            assert_eq!(refused(&other, &record, id).await, "files.file_not_found");
+        }
+        assert_eq!(refused(&tenant, &record, raw.id).await, "files.location_not_removable");
+        // `open` vẫn đưa bản gốc cho bản ghi được giao file.
+        let original = files.open(&tenant, &record, photo.id).await.unwrap();
+        let original: Vec<Bytes> = original.content.try_collect().await.unwrap();
+        assert_eq!(original.concat(), jpeg(6));
+
+        for (status, code) in [
+            (crate::entity::SCAN_PENDING, "files.scan_pending"),
+            (crate::entity::SCAN_INFECTED, "files.infected"),
+            (crate::entity::SCAN_FAILED, "files.scan_failed"),
+            (crate::entity::SCAN_CLEAN, ""),
+        ] {
+            let transaction = tenant.db().begin_write().await.unwrap();
+            let update =
+                transaction.update::<FileRow>().set(FileRow::SCAN_STATUS, status.to_owned());
+            update.filter(FileRow::ID.eq(photo.id)).exec().await.unwrap();
+            transaction.commit().await.unwrap();
+            if code.is_empty() {
+                assert!(files.open_cleaned(&tenant, &record, photo.id).await.is_ok());
+            } else {
+                assert_eq!(refused(&tenant, &record, photo.id).await, code);
+            }
+        }
+        // Gỡ khỏi bản ghi, hay vào thùng rác, có hiệu lực ngay cả khi bản sao đọc còn cũ.
+        test.freeze_reads(&database).await.unwrap();
+        files.detach(&tenant, &ada, &record, photo.id).await.unwrap();
+        assert_eq!(refused(&tenant, &record, photo.id).await, "files.file_not_found");
+        service.delete(&tenant, &ada, paper.id).await.unwrap();
+        assert_eq!(refused(&tenant, &record, paper.id).await, "files.file_not_found");
     })
     .await
     .unwrap();

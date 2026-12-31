@@ -293,6 +293,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `erase_personal_data` giao thẳng `auth.user_deleted` cho mọi bên nhận (kernel: `Dispatcher::hand_over`, chỉ có với
   feature `testing`), đúng như một lượt giao của server, không cần module tài khoản hay bảng event nào; không thử lại.
   `signed_in_long_ago` nhận `Principal` có sẵn thay vì thêm hàm dựng trên builder, nên dùng được cả ở test service.
+- **`TestApp::migrate_up_steps` và `TestApp::contents` là ổn định** (31/12/2026, chủ dự án): module ở repo riêng dừng được giữa hai
+  migration, và hỏi thẳng phần khai nội dung (`Contents`) của app, mà không bật `unstable` hay dựng module quét giả.
+  `migrate_up_steps` là hàm riêng, không thêm tham số vào `migrate_up`, để mỗi hàm khớp một lệnh: `migrate_up` là `autoxide migrate up`.
 - **`version::{text, expected, require}` là ổn định** (26/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng); đường
   `unstable::version` cũ của ba hàm đã gỡ, `Precondition` ở lại thử nghiệm (tool MCP chưa có cách nói "tôi thấy chưa có gì").
   Vì: luật `mcp-parity` buộc tool của mọi lệnh sửa có `If-Match` nhận `version`, nên module nào cũng cần; sáu module của repo
@@ -1318,6 +1321,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Không ai duyệt qua MCP** (`kernel.approval_outside_mcp`), áp cho mọi yêu cầu, cả lệnh key agent xin qua REST lẫn yêu cầu do module tạo; từ
   chối qua MCP vẫn được vì không mở gì. Vì: duyệt ở đó là AI tự duyệt lệnh của AI. Giới hạn: kernel không phân biệt được người với
   chương trình cầm token phiên của họ gọi thẳng REST; chỗ chặn là step-up lúc duyệt.
+- **Khách chỉ đọc: chỉ duyệt được lệnh mang dấu `allowed_while_read_only`, từ chối thì luôn được** (chủ dự án, 31/12/2026). Yêu cầu
+  khác, kể cả yêu cầu do module tạo, trả 403 `tenant_read_only` trước khi ghi gì: vẫn chờ, khách ghi lại được là duyệt tiếp. Dấu lưu cùng yêu
+  cầu lúc xin (`kernel_approval_requests.while_read_only`); luật ở `approvals::decide`, chung cho REST và MCP. Duyệt không cấp quyền
+  chạy: lệnh gửi lại vẫn qua lớp kiểm chỉ đọc như gọi thẳng. Khách tạm khoá vẫn chặn cả duyệt lẫn từ chối.
+  Vì: lệnh có dấu là việc luật đặt hạn, agent xin được mà không ai duyệt được thì dấu vô nghĩa. Từ chối không mở gì, và là cách duy nhất
+  chặn một lệnh không mong muốn trước khi khách ghi lại được (lúc đó người khác có thể duyệt nó).
+  Giới hạn: route có dấu mà tự chặn một phần (cho đồng ý) thì duyệt được, nhưng lệnh vẫn nhận `tenant_read_only` lúc chạy và lượt
+  duyệt đã dùng, phải xin lại. Yêu cầu xin trước khi nâng lên bản có cột này coi như không dấu:
+  chờ khách ghi lại được, hay từ chối để agent xin lại.
 - **Agent không tự duyệt;** lệnh không cần permission do chính chủ agent duyệt.
 - **Người duyệt phải với tới ít nhất bằng agent lúc xin:** giữ MỌI permission của lệnh mà agent giữ, mỗi cái phủ mọi
   grant của agent (`access::covered`, `ops/approvals/who.rs`); thiếu → 403 `kernel.approval_out_of_scope`.
@@ -2805,9 +2817,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (rút đồng ý, xoá, phản đối), khoản 4 (không cản trở việc thực hiện quyền),
   Điều 23 khoản 1, 3 (báo vi phạm trong 72 giờ); NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng gửi). Do
   AI rà, nguồn ở mục "Căn cứ và phạm vi" (chương Dữ liệu cá nhân) và "Căn cứ chống thư rác" (`mail`).
-  Giới hạn: vẫn chặn, người vận hành phải mở ghi để làm: tool MCP ghi khác (dùng REST), duyệt lệnh của AI agent,
-  xoá bản ghi dội (cũng là gỡ chặn), ghi ngày sinh của chủ thể, hồ sơ của `privacy`. Lệnh của agent cần
-  duyệt vẫn được nhận (202) nhưng hết hạn nếu khách không được mở ghi kịp. Kernel không biết nhân sự xoá tài khoản vì lý do
+  Giới hạn: vẫn chặn, người vận hành phải mở ghi để làm: tool MCP ghi khác (dùng REST),
+  xoá bản ghi dội (cũng là gỡ chặn), ghi ngày sinh của chủ thể, hồ sơ của `privacy`. Duyệt lệnh có
+  dấu thì được (mục "Duyệt lệnh rủi ro khi agent gọi"). Kernel không biết nhân sự xoá tài khoản vì lý do
   gì, nên lệnh xoá nào cũng chạy (vẫn đòi permission và xác nhận lại).
 - **Tạm khoá tách khỏi chỉ đọc**: khách chỉ đọc vẫn cho đăng nhập, đặt lại mật khẩu, link trong thư, rút đồng ý.
 - **Thứ tự từ chối như nhau ở REST và MCP**, lỗi không tự hết trước `quota_exhausted`, vì 429 + `Retry-After` hứa "chờ
@@ -3112,8 +3124,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   DXF, DjVu) phát nguyên dù có thể mang vị trí, và sơ đồ draw.io dạng nén cất trong SVG cũng vậy; mô tả bằng chữ (tên nơi chụp) của SVG nhúng trong
   `<style>` / `<script>` viết bằng ký hiệu XML không được gỡ; GeoTIFF công khai mất toạ độ bản đồ; ảnh HDR (gain map) của JPEG và ảnh
   động của điện thoại còn ảnh tĩnh thường; chứng cứ (`hold_evidence`) và `Attachments::open` của bản ghi được giao file là
-  bản gốc (chỉ mượn thì là bản sạch), module đưa nó cho người lạ thì tự chịu
-  (người gọi xem được file thì có `Files::open_cleaned`).
+  bản gốc (chỉ mượn thì là bản sạch). Module đưa file ra ngoài thì lấy bản sạch: `Files::open_cleaned` khi có người gọi xem được
+  file, `Attachments::open_cleaned` khi không có người gọi (job), theo bản ghi đang gắn file.
 - **Ảnh đính kèm email là bản đã bỏ metadata** (chủ dự án, 30/12/2026), mọi đường gửi, không có công tắc; file khác đi nguyên.
   `mail` lấy qua `Files::open_cleaned` / `cleaned_size`, quyền như `open`. Vì: thư ra khỏi hệ thống, người nhận không có
   quyền tải file.
@@ -3157,9 +3169,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Gắn file vào bản ghi của module khác** (`api::Attachments`, bảng `files_attachments`, khoá bản ghi
   `<module>.<loại>:<id>` như sổ đối tượng): module chủ bản ghi kiểm quyền của người gọi trên bản ghi rồi mới gọi
   `list` / `open` / `detach`; `attach` còn đòi người gọi xem được file theo luật của `files` (hay file đang công khai, xem
-  "Mượn file đang công khai" dưới), để không ai lấy file của người khác bằng cách gắn vào bản ghi mình sửa được. Route của `files` giữ luật cũ (`?attached_to=` chỉ lọc trong file
-  người gọi vốn xem được): biết khoá bản ghi không mở quyền nào.
-  Vì sao không để `files` gọi ngược "người này xem được bản ghi không": `contributions` chỉ thấy module đăng ký TRƯỚC
+  "Mượn file đang công khai" dưới), để không ai lấy file của người khác bằng cách gắn vào bản ghi mình sửa được. Biết khoá bản ghi
+  không mở quyền nào: `?attached_to=` của `files` chỉ lọc trong file người gọi vốn xem được, và chỉ cho bản ghi họ xem được (mục "File
+  đang dùng ở đâu" dưới).
+  Vì sao `Attachments` không gọi ngược "người này xem được bản ghi không": `contributions` chỉ thấy module đăng ký TRƯỚC
   (`files` đăng ký trước module nghiệp vụ), còn kiểm quyền bản ghi của kernel (`records`) chỉ xét `<module>.read` toàn
   khách — rộng hơn luật thật của bản ghi. Module chủ tự kiểm là cách đơn giản nhất không mở rộng quyền, không sửa kernel.
   Giới hạn: `Attachments` không biết module nào gọi, nên một module (cùng binary, mã tin cậy) gọi được với khoá của module
@@ -3214,7 +3227,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: SVG (không có cỡ theo pixel), ảnh thô, JPEG XL, BigTIFF để trống.
 - **Chữ thay ảnh (`alt_text`) là một chuỗi, không phải một chuỗi mỗi ngôn ngữ** (31/12/2026, do AI chọn).
   Vì: core không có dữ liệu nhiều ngôn ngữ nào (bản dịch chỉ cho câu chữ của core), và cùng một ảnh ở hai trang thường cần hai câu
-  khác nhau. Trang nhiều ngôn ngữ giữ câu của từng ngôn ngữ ở bản ghi hiện ảnh.
+  khác nhau. Trang nhiều ngôn ngữ giữ câu của từng ngôn ngữ ở bản ghi hiện ảnh. `Files::public_files` trả nó cùng địa chỉ; câu trả lời
+  của `PUT /files/{id}/public` thì không: người gọi lệnh đó đọc được cả file ở `GET /files/{id}`.
 - **Nhãn của file** (31/12/2026; chủ dự án duyệt tính năng, cách làm do AI chọn): chữ tự do, chữ thường + NFC (`search::normalize`), tối
   đa 20 nhãn mỗi file, 50 ký tự. Không có danh mục nhãn riêng: nhãn tồn tại khi còn file mang nó. Lệnh nói thêm gì, bớt gì, không gửi cả
   danh sách, để hai người gắn cùng lúc không đè nhau. Lưu ở cột `labels` (trả cùng file, không hỏi thêm bảng) và bảng `files_labels`
@@ -3224,7 +3238,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **"File đang dùng ở đâu" nêu bản ghi theo quyền trên bản ghi, không theo quyền trên file** (31/12/2026, do AI chọn): cần
   `<module>.read` trên cả khách VÀ sổ đối tượng trả bản ghi cho đúng người gọi (`resolve_many_for`), như trang hoạt động của kernel. Bản
   ghi không xem được vẫn là một dòng, không loại, không khoá, không tên; loại không ai đăng ký thì không ai thấy chi tiết.
-  Vì: giấu cả dòng thì người xoá tưởng ảnh không ai dùng; nêu loại thì người tải ảnh biết mình bị khiếu nại. Con trỏ trang đi theo giờ gắn vì
+  Lọc file theo bản ghi (`GET /files?attached_to=`, tool `list_files`) theo đúng luật đó, cả với `files.manage`: bản ghi không xem được
+  thì trả y hệt bản ghi không có file nào, không phải 403 hay 404 (chủ dự án, 31/12/2026).
+  Vì: giấu cả dòng thì người xoá tưởng ảnh không ai dùng; nêu loại thì người tải ảnh biết mình bị khiếu nại, đoán khoá rồi lọc cũng
+  vậy. Giới hạn: module không đăng ký loại bản ghi, hay người gọi chỉ có quyền ở một nhánh, thì bộ lọc luôn rỗng; module tự liệt kê bằng
+  `Attachments::list`. Con trỏ trang đi theo giờ gắn vì
   client giải mã được nó.
 - **Lệnh trên nhiều file: 100 ID, mỗi file một transaction qua đúng hàm của lệnh đơn** (31/12/2026, do AI chọn), chỉ cho vào thùng rác và
   khôi phục; xoá hẳn thì không có. Agent không chờ duyệt, như lệnh đơn. Gọi lại an toàn nhờ kết quả `unchanged`; lỗi của người gọi (thiếu
@@ -4483,6 +4501,16 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   không thấy, như các bài test so file sinh — hiện không có (so bảy output hai bản giống từng byte, 14/12/2026). Chỉ
   xtask / cli đổi trên `target/` lạnh thì bước này dựng cả bộ test workspace.
   Không thu hẹp clippy theo crate: có thể sót lỗi ở crate phụ thuộc vào crate vừa sửa.
+- **`stable-signatures` chạy nền song song với clippy** (target dir riêng `target/rustdoc-json`, nhóm tiến trình riêng); gate chờ
+  và in kết quả trước bước file sinh, đỏ thì gate đỏ ở đó. **Bước link tài liệu dùng lại metadata của clippy**: gate đặt
+  `RUSTC_WORKSPACE_WRAPPER=clippy-driver` và `CLIPPY_ARGS` đúng như `cargo clippy` đặt. Không bỏ hay thu hẹp phép kiểm nào.
+  Vì (máy 4 nhân, `GATE_LOCAL=off`, mỗi ca một lần, 31/12/2026): sửa kernel 1.202 → 763 giây (đo lúc sáng, mã cũ hơn:
+  926 → 532); dựng sạch 1.410 → 859 giây; chỉ sửa `notes` hay tài liệu: không đổi (~100 và ~60 giây). Clippy tự nó
+  chậm hơn (286 → 419 giây) vì chia CPU với bước nền, nhưng tổng vẫn giảm.
+  Giới hạn: RAM đỉnh cả máy khi sửa kernel 6,0 → 7,8 GB; máy 8 GB thì chạy với `CARGO_BUILD_JOBS=2` (đo 5,5 GB, 920
+  giây). Cargo đổi cách clippy truyền cờ thì bước link chậm lại như trước (và kiểm lại bằng clippy với `-D warnings`,
+  chặt hơn). Gate bị SIGTERM thì tự dừng tiến trình con bằng `pgrep`; máy thiếu `pgrep` có thể sót lệnh đang chạy.
+  SIGKILL cả nhóm, hay hai SIGTERM / SIGHUP sát nhau, thì bước nền có thể chạy nốt rồi tự hết.
 - **Chỉ sửa mô tả PR** thì sửa qua API, không push (chủ dự án).
 - **Tài nguyên:** gate chạy `renice -n 10`, `CARGO_INCREMENTAL=0`; `target/` vượt `GATE_TARGET_MAX_GB` (40) thì dọn.
   Vì 40: bản của gate và bản incremental cùng tồn tại đo 25 GB sau một vòng (tới ~31 GB); nâng cao hơn thì phần gate

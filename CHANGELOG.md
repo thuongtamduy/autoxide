@@ -8,6 +8,88 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-31
+
+### Breaking (Rust)
+
+- `autoxide-files` — pub trait method added (`trait_method_added`): `Attachments::open_cleaned`; only another implementation of
+  the trait has to add it.
+
+### Added
+
+- Module `files`: `Attachments::open_cleaned` gives a file attached to a record as it may leave the system (an image without its
+  metadata), with no user behind the call: for a job of the module that owns the record. Only another implementation of the trait
+  has to add it.
+- Module `files`: `PublicFile::alt_text`, the alternative text of a public file, comes with `Files::public_files` at no extra query
+  (`PublicFile::with_alt_text` for fakes). Plain text typed by a user: escape it in HTML.
+- Module `files`, for picture libraries. A file now tells its `width` and `height` (JPEG, PNG, GIF, WebP, BMP, TIFF, HEIC, AVIF; as
+  shown, after rotation) as soon as its upload completes, whether thumbnails are on or not; an hourly job reads those of images
+  stored before. `alt_text`: `PATCH /api/v1/files/{id}`, tool `files.update_file`.
+- Module `files`: labels. `PATCH /api/v1/files/{id}/labels` adds and removes some (at most 20 per file), `GET /api/v1/files?label=…`
+  finds their files, `GET /api/v1/files/labels` lists the labels in use. Tools `files.change_file_labels`, `files.list_labels`.
+- Module `files`: `GET /api/v1/files/{id}/usages` (tool `files.list_file_usages`) lists the records a file is attached to; a record
+  the caller may not see is counted without saying which it is.
+- Module `files`: `POST /api/v1/files/trash` and `POST /api/v1/files/trash/restore` (tools `files.delete_files`,
+  `files.restore_files`) move up to 100 files to the trash or back, with one result per file.
+- Kernel: `TenantSettings::get_locked` reads a tenant setting inside a write transaction and holds it until the
+  transaction ends, for a module that must not miss a save of that setting made at the same moment.
+- Kernel: an error that says when to send the request again (`Error::with_retry_after`) is not kept as the result of
+  its `Idempotency-Key`. `JobContext::release_unique_key` and `JobContext::is_first_run` let a runner that did not do
+  its work free the unique key of the job.
+- Test kit, stable: `TestApp::migrate_up_steps(module, steps)` applies only the next pending migrations of one module, the
+  counterpart of `migrate_down`; `TestApp::contents` gives what the app's modules declare as content as a scanner gets
+  it, to load a record, ask which part may be sent outside and who may read it.
+
+### Changed
+
+- Module `files`: `409 files.file_kept`, the answer when a record must keep a file, no longer names the kind of that record. The
+  uploader may not be allowed to know it exists; `GET /api/v1/files/{id}/usages` names it to those who may see it.
+
+### Fixed
+
+- While a tenant is read-only, a person can approve an AI agent's command (or an MCP call that waits for approval) that is
+  marked `allowed_while_read_only`; before, it could be asked but `POST /api/v1/kernel/approvals/{id}/approve` answered 403
+  `tenant_read_only`. Any other request still answers that, and now says so in the API document: it keeps waiting and can
+  be approved once the tenant is writable again. Rejecting a request always works, over REST and MCP. New column
+  `kernel_approval_requests.while_read_only` (migration `kernel/m0016_approval_while_read_only`); requests asked before the
+  upgrade wait until the tenant is writable, or can be rejected so that the agent asks again.
+- Module `files`: text that people or programs wrote into the structure of a HEIC / AVIF image or image sequence (item and handler
+  names, data references, unknown boxes among the references and edit lists) no longer leaves with the copy sent to people who are not
+  signed in. A damaged image whose metadata points into the structure of the file itself is refused (`files.location_not_removable`)
+  instead of being sent as a file no program opens.
+- Module `files`: an SVG image with a `srcset` whose density is fractional (`1.5x`) keeps its pictures readable once their metadata is
+  removed.
+- Module `auth`: turning the tenant setting `auth.require_mfa` on while no active administrator has two-step sign-in
+  is refused (409 `auth.admin_needs_second_factor`), as for `requires_mfa` of the role `admin`.
+- Module `auth`: a command on another person's account checks again, when it writes, that the caller covers that
+  account's permissions (403 `auth.target_has_more_permissions`); a command on another account or API key, or one that
+  gives, changes or deletes a role, whose caller lost access while it ran changes nothing and answers 409
+  `auth.access_changed`. Moving a unit out of the branch of an API key and a command of that key now wait for each
+  other.
+- Module `auth`: `POST /oauth/token` and `POST /oauth/revoke` answer 503 `temporarily_unavailable` (with
+  `Retry-After`) when the tenant cannot be looked up, so the client keeps its token and tries again; the cause is
+  logged. An OAuth access token gets 503 then too, not 401. A code or refresh token is spent only together with the new
+  tokens being saved, so a server error in between leaves it usable.
+- Module `auth`: the hourly clean-up finds old invitations and token-exchange approvals through indexes (migration
+  `m0023_sweep_indexes`) instead of reading the whole tables.
+- A tenant just suspended, or otherwise changed, is no longer served from an older copy for up to
+  `AUTOXIDE_TENANCY_CACHE_SECONDS` on the server that changed it.
+- SQLite: a read with a time limit (`Sql::within`) that gets no database connection in time answers 503
+  `database_busy` instead of 500.
+- Module `mail`: a mail that ends without being sent at its first try (`failed`, `bounced`, `skipped`) gives its
+  `dedupe_key` back, so it can be sent again once the cause is put right.
+- Modules `mail`, `notifications`: errors on `attachments[i]` number the files as the caller listed them, also when a
+  file is listed twice, and name every place.
+- Module `auth`: two commands that revoke the same API key at once record one `auth.api_key_revoked`; the second answers
+  404 `auth.api_key_not_found`.
+
+### Security
+
+- Module `files`: `GET /api/v1/files?attached_to=…` (tool `files.list_files`) no longer tells an uploader whether a record they may
+  not see uses their file. It now follows the rule of `GET /api/v1/files/{id}/usages`, for `files.manage` too: `<module>.read` across
+  the tenant, and a kind of record its module registers (`StartContext::resource_type`) and names to the caller. For any other record
+  it answers as for one without files. A module whose records need another rule lists their files with `Attachments::list`.
+
 ## [0.11.0] - 2026-12-31
 
 ### Breaking (Rust)
@@ -3776,7 +3858,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/thuongtamduy/autoxide/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/thuongtamduy/autoxide/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/thuongtamduy/autoxide/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/thuongtamduy/autoxide/compare/v0.9.0...v0.9.1

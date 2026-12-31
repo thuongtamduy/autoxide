@@ -32702,7 +32702,7 @@
       "name": "MIT OR Apache-2.0"
     },
     "title": "Autoxide API",
-    "version": "0.11.0"
+    "version": "0.12.0"
   },
   "openapi": "3.2.0",
   "paths": {
@@ -52478,7 +52478,7 @@
             }
           },
           {
-            "description": "Only the files attached to this record of another module, `<module>.<kind>:<id>`. Among the files you may\nsee anyway: the record gives no access.",
+            "description": "Only the files attached to this record of another module, `<module>.<kind>:<id>`, among the files you may see anyway.\nA record you may not see (the rule of `GET /api/v1/files/{id}/usages`) answers like one without files.",
             "example": "orders.order:0190a5b2-0000-7000-8000-000000000001",
             "in": "query",
             "name": "attached_to",
@@ -56727,7 +56727,7 @@
     },
     "/api/v1/kernel/approvals/{id}/approve": {
       "post": {
-        "description": "A person holding every one of the command's permissions the agent holds, at least as widely as the agent that\nasked, signed in recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.\nThe agent may then send the command again, once, before `expires_at`, while you could still approve it (your account\nactive, with the permissions above). Emits `kernel.approval_decided`.",
+        "description": "A person holding every one of the command's permissions the agent holds, at least as widely as the agent that\nasked, signed in recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.\nThe agent may then send the command again, once, before `expires_at`, while you could still approve it (your account\nactive, with the permissions above). While the tenant is read-only, only a command whose\nendpoint or tool works in that state can be approved. Emits `kernel.approval_decided`.",
         "operationId": "kernel_approve_request",
         "parameters": [
           {
@@ -56795,7 +56795,7 @@
                 }
               }
             },
-            "description": "Not a person signed in with a session (an API key, an agent or an automation rule; code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you lack one the agent holds or hold it over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`)."
+            "description": "Not a person signed in with a session (an API key, an agent or an automation rule; code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you lack one the agent holds or hold it over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`). Or the tenant is read-only and the command does not run then (code `tenant_read_only`): the request keeps waiting, approve it once the tenant can be written again."
           },
           "404": {
             "content": {
@@ -56839,7 +56839,7 @@
     },
     "/api/v1/kernel/approvals/{id}/reject": {
       "post": {
-        "description": "A person holding every one of the command's permissions the agent holds, at least as widely as the agent that\nasked; `reason` is shown to the agent. Emits\n`kernel.approval_decided`.",
+        "description": "A person holding every one of the command's permissions the agent holds, at least as widely as the agent that\nasked; `reason` is shown to the agent. Works while the tenant is read-only. Emits `kernel.approval_decided`.",
         "operationId": "kernel_reject_request",
         "parameters": [
           {
