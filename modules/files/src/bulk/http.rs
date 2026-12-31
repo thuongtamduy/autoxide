@@ -27,6 +27,7 @@ pub(crate) fn routes(service: Arc<FileService>) -> Routes {
 pub(crate) struct FileIds {
     /// Ids of the files, 1 to 100. One given twice counts once.
     #[validate(length(min = 1, max = 100))]
+    #[schema(example = json!(["0190b6c1-7d1e-7c6a-9a51-3a3f7c1e9b20"]))]
     ids: Vec<Uuid>,
 }
 

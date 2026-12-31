@@ -21,14 +21,14 @@ impl autoxide_kernel::migration::Migration for Migration {
         plan.alter_table(Alter::table("files_file").add_column(schema::text_null("labels")));
         plan.alter_table(Alter::table("files_file").add_column(schema::boolean_null("measured")));
         plan.create_index(
-            Index::new("files_file_unmeasured_idx")
+            Index::new("files_file_unmeasured_sweep_idx")
                 .on("files_file", ["id"])
                 .filter("\"measured\" IS NULL"),
         );
         let again = schema::timestamp_with_time_zone_null("measure_again_at");
         plan.alter_table(Alter::table("files_file").add_column(again));
         plan.create_index(
-            Index::new("files_file_measure_again_idx")
+            Index::new("files_file_measure_again_sweep_idx")
                 .on("files_file", ["measure_again_at", "id"])
                 .filter("\"measure_again_at\" IS NOT NULL"),
         );
@@ -54,9 +54,9 @@ impl autoxide_kernel::migration::Migration for Migration {
     fn down(&self, plan: &mut Plan) {
         plan.drop_index("files_attachments_file_time_idx", "files_attachments");
         plan.drop_table("files_labels");
-        plan.drop_index("files_file_measure_again_idx", "files_file");
+        plan.drop_index("files_file_measure_again_sweep_idx", "files_file");
         plan.alter_table(Alter::table("files_file").drop_column("measure_again_at"));
-        plan.drop_index("files_file_unmeasured_idx", "files_file");
+        plan.drop_index("files_file_unmeasured_sweep_idx", "files_file");
         plan.alter_table(Alter::table("files_file").drop_column("measured"));
         plan.alter_table(Alter::table("files_file").drop_column("labels"));
         plan.alter_table(Alter::table("files_file").drop_column("alt_text"));
