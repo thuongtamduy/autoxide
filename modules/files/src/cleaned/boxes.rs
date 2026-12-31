@@ -13,7 +13,7 @@ use bytes::Bytes;
 use super::bytes::Slice;
 use super::exif;
 use super::jpeg;
-use super::plan::{InPlace, Plan, crossed};
+use super::plan::{InPlace, Plan, crossed, merged};
 use super::reader::{Reader, Step, refuse};
 
 const BOXES_MAX: usize = 10_000;
@@ -300,7 +300,7 @@ pub(crate) async fn heif(reader: &mut Reader) -> Step<Plan> {
     let mut end = 0;
     let mut meta = None;
     let mut strange = Vec::new();
-    let mut frames = Vec::new();
+    let (mut filmed, mut frames) = (false, Vec::new());
     for found in &boxes {
         match &found.kind {
             b"ftyp" => edit.keep(found.start..found.data.end)?,
@@ -311,11 +311,13 @@ pub(crate) async fn heif(reader: &mut Reader) -> Step<Plan> {
             b"meta" => return refuse("its structure is damaged"),
             // Phim cắt thành nhiều đoạn, mỗi đoạn có mục lục khung riêng.
             b"moof" => return refuse("it is a film in fragments"),
+            b"moov" if filmed => return refuse("its structure is damaged"),
             b"moov" => {
+                filmed = true;
                 edit.keep(found.start..found.data.end)?;
                 reader.seek(found.data.start).await?;
                 let bytes = reader.exact(found.data.end - found.data.start).await?;
-                frames.extend(movie(&bytes, found.data.start, reader.size(), &mut edit)?);
+                frames = movie(&bytes, found.data.start, reader.size(), &mut edit)?;
             }
             // Chỉ giữ chỗ mà ảnh hay khung hình dùng.
             b"mdat" => edit.keep(found.start..found.data.start)?,
@@ -382,7 +384,7 @@ async fn items(reader: &mut Reader, meta: &Boxed, end: u64, edit: &mut InPlace) 
         }
     }
     let Some(places) = places else { return refuse("it holds no picture") };
-    if locations(&children[places], store, reader.size(), &mut found).is_none() {
+    if locations(&children[places], store.clone(), reader.size(), &mut found).is_none() {
         return refuse("its structure is damaged");
     }
     // `iden` là bản xoay, lật của ảnh khác, không có dữ liệu riêng.
@@ -415,6 +417,17 @@ async fn items(reader: &mut Reader, meta: &Boxed, end: u64, edit: &mut InPlace) 
     let whole = |item: &&Item| matches!(&item.kind, b"jpeg" | b"j2k1");
     if found.iter().any(|item| whole(&item)) && crossed(&pictures) {
         return refuse("its structure overlaps itself");
+    }
+    // Byte trong `idat` mà không ảnh nào dùng, như trong `mdat`.
+    if let Some(store) = store {
+        let mut from = store.start;
+        for picture in merged(pictures.clone(), 0) {
+            if picture.end > from && picture.start < store.end {
+                edit.drop(from..picture.start)?;
+                from = picture.end;
+            }
+        }
+        edit.drop(from..store.end)?;
     }
     // Hai kiểu nén mà dữ liệu là một file ảnh riêng, có thể mang metadata của chính nó.
     for item in found.iter().filter(whole) {
@@ -557,15 +570,28 @@ fn properties(data: &[u8], base: u64, edit: &mut InPlace) -> Step<()> {
 /// Kiểu nén của khung hình trong ảnh động: dữ liệu khung không phải là một file ảnh riêng mang metadata của chính nó.
 const FRAMES: [&[u8; 4]; 7] = [b"hvc1", b"hev1", b"av01", b"avc1", b"avc3", b"vvc1", b"vvi1"];
 
-/// Phần `moov` của ảnh động: chỉ nhận track hình; hộp mô tả (`udta`, `meta`, `uuid`) thành hộp trống. Trả chỗ của mọi khung hình:
+/// Hộp cần để chiếu ảnh động: giờ của khung, cỡ, quan hệ giữa các track, mục lục khung. Hộp khác trong `moov` thành hộp trống.
+const FILM_KEPT: [&[u8; 4]; 29] = [
+    b"mvhd", b"trak", b"tkhd", b"tref", b"trgr", b"edts", b"mdia", b"mdhd", b"hdlr", b"elng",
+    b"minf", b"vmhd", b"nmhd", b"dinf", b"stbl", b"stsd", b"stts", b"ctts", b"cslg", b"stsc",
+    b"stsz", b"stco", b"co64", b"stss", b"stsh", b"sdtp", b"sbgp", b"sgpd", b"subs",
+];
+/// Phần đầu cố định của mô tả một kiểu khung, rồi tới các hộp con; và hộp con cần để giải nén, hiện đúng màu.
+const FRAME_HEADER: usize = 78;
+const FRAME_KEPT: [&[u8; 4]; 15] = [
+    b"hvcC", b"lhvC", b"av1C", b"avcC", b"vvcC", b"colr", b"pasp", b"clap", b"btrt", b"ccst",
+    b"auxi", b"clli", b"mdcv", b"cclv", b"amve",
+];
+
+/// Phần `moov` của ảnh động: chỉ nhận track hình; hộp không cần để chiếu thành hộp trống. Trả chỗ của mọi khung hình:
 /// byte khác trong `mdat` (EXIF, XMP mà `meta` của track khai, phần không ai khai) không được giữ.
 fn movie(bytes: &[u8], base: u64, size: u64, edit: &mut InPlace) -> Step<Vec<Range<u64>>> {
     let mut frames = Vec::new();
     for (found, at) in inside(bytes, base)? {
-        match &found.kind {
-            b"udta" | b"meta" | b"uuid" | b"free" | b"skip" => empty(edit, &found)?,
-            b"trak" => track(&bytes[at], found.data.start, size, edit, &mut frames)?,
-            _ => {}
+        if !FILM_KEPT.contains(&&found.kind) {
+            empty(edit, &found)?;
+        } else if &found.kind == b"trak" {
+            track(&bytes[at], found.data.start, size, edit, &mut frames)?;
         }
     }
     Ok(frames)
@@ -574,7 +600,7 @@ fn movie(bytes: &[u8], base: u64, size: u64, edit: &mut InPlace) -> Step<Vec<Ran
 /// Mục lục khung hình của một track: các bảng, mỗi bảng có đúng một.
 #[derive(Default)]
 struct Samples<'a> {
-    kinds: Option<&'a [u8]>,
+    kinds: Option<(&'a [u8], u64)>,
     /// Cỡ của từng khung.
     sizes: Option<&'a [u8]>,
     /// Số khung trong từng cụm.
@@ -595,12 +621,15 @@ fn track(
     let mut pending = vec![(bytes, base)];
     while let Some((bytes, base)) = pending.pop() {
         for (found, at) in inside(bytes, base)? {
+            if !FILM_KEPT.contains(&&found.kind) {
+                if &found.kind == b"stz2" {
+                    return refuse("its structure is not supported");
+                }
+                empty(edit, &found)?;
+                continue;
+            }
             let data = &bytes[at];
             let twice = match &found.kind {
-                b"udta" | b"meta" | b"uuid" | b"free" | b"skip" => {
-                    empty(edit, &found)?;
-                    false
-                }
                 b"mdia" | b"minf" | b"stbl" => {
                     pending.push((data, found.data.start));
                     false
@@ -612,12 +641,11 @@ fn track(
                     }
                     false
                 }
-                b"stsd" => samples.kinds.replace(data).is_some(),
+                b"stsd" => samples.kinds.replace((data, found.data.start)).is_some(),
                 b"stsz" => samples.sizes.replace(data).is_some(),
                 b"stsc" => samples.runs.replace(data).is_some(),
                 b"stco" => samples.places.replace((data, 4)).is_some(),
                 b"co64" => samples.places.replace((data, 8)).is_some(),
-                b"stz2" => return refuse("its structure is not supported"),
                 _ => false,
             };
             if twice {
@@ -625,9 +653,20 @@ fn track(
             }
         }
     }
-    for (entry, _) in inside(samples.kinds.and_then(|data| data.get(8..)).unwrap_or_default(), 0)? {
+    let Some((Some(kinds), base)) = samples.kinds.map(|(data, base)| (data.get(8..), base)) else {
+        return refuse("its structure is damaged");
+    };
+    for (entry, at) in inside(kinds, base + 8)? {
         if !FRAMES.contains(&&entry.kind) {
             return refuse("its frames are of a type that is not supported");
+        }
+        let Some(parts) = kinds[at].get(FRAME_HEADER..) else {
+            return refuse("its structure is damaged");
+        };
+        for (part, _) in inside(parts, entry.data.start + FRAME_HEADER as u64)? {
+            if !FRAME_KEPT.contains(&&part.kind) {
+                empty(edit, &part)?;
+            }
         }
     }
     match chunks(&samples, size, frames)? {
@@ -646,9 +685,13 @@ fn chunks(samples: &Samples<'_>, size: u64, frames: &mut Vec<Range<u64>>) -> Ste
     let (sizes, runs, places) = (Slice::big(sizes), Slice::big(runs), Slice::big(places));
     // Mọi khung cùng cỡ thì cỡ ghi một lần, không có bảng.
     let (same, count) = (sizes.number(4, 4), sizes.number(8, 4));
-    let (Some(same), Some(mut left), Some(total)) = (same, count, places.number(4, 4)) else {
+    let (Some(same), Some(mut left), Some(total), Some(rows)) =
+        (same, count, places.number(4, 4), runs.number(4, 4))
+    else {
         return Ok(None);
     };
+    // Vị trí ngay sau hàng cuối của `runs`.
+    let rows = rows.saturating_mul(12).saturating_add(8);
     let mut next_size = 12;
     // Số khung mỗi cụm, và hàng của bảng áp dụng từ cụm kế.
     let (mut each, mut run) = (0, 8);
@@ -656,9 +699,14 @@ fn chunks(samples: &Samples<'_>, size: u64, frames: &mut Vec<Range<u64>>) -> Ste
         if left == 0 {
             break;
         }
-        if runs.number(run, 4) == Some(chunk + 1) {
-            each = runs.number(run + 4, 4).unwrap_or_default();
-            run += 12;
+        match runs.number(run, 4).filter(|_| (run as u64) < rows) {
+            Some(first) if first == chunk + 1 => {
+                each = runs.number(run + 4, 4).unwrap_or_default();
+                run += 12;
+            }
+            // Hàng không theo thứ tự: không biết cụm này có mấy khung.
+            Some(first) if first <= chunk => return Ok(None),
+            _ => {}
         }
         let held = left.min(each);
         left -= held;

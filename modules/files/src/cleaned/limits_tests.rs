@@ -439,27 +439,39 @@ async fn heif_khong_phat_anh_mat_hinh() {
             boxed(name, &numbers.iter().flat_map(|n| n.to_be_bytes()).collect::<Vec<u8>>())
         };
         let places = [&[0, places.len() as u32], places].concat();
+        // Hộp không cần để chiếu, ở mọi tầng: `loci` là nơi quay.
+        let place_box = boxed(b"loci", SECRET);
+        let frame = [&[0; 78][..], &boxed(b"av1C", b"SETTINGS"), &place_box].concat();
         let index = [
-            boxed(b"stsd", &[&[0, 0, 0, 0, 0, 0, 0, 1][..], &boxed(kind, &[0; 8])].concat()),
+            place_box.clone(),
+            boxed(b"stsd", &[&[0, 0, 0, 0, 0, 0, 0, 1][..], &boxed(kind, &frame)].concat()),
             table(b"stsz", sizes),
             table(b"stsc", &[0, 2, 1, 2, 1, 2, 1, 1]),
             table(b"stco", &places),
         ];
-        let index = boxed(b"minf", &boxed(b"stbl", &index.concat()));
+        let index = boxed(b"minf", &[&place_box[..], &boxed(b"stbl", &index.concat())].concat());
         let media = boxed(b"mdia", &[boxed(b"hdlr", b"\0\0\0\0\0\0\0\0pict"), index].concat());
-        let track = boxed(b"trak", &[&source[meta..data], &media].concat());
-        let film = [&source[..], &boxed(b"moov", &track)].concat();
+        let track = boxed(b"trak", &[&source[meta..data], &media, &place_box].concat());
+        let film = [&source[..], &boxed(b"moov", &[track, place_box].concat())].concat();
         [&film[..meta + 4], b"free", &film[meta + 8..]].concat()
     };
     let sizes = [0, 0, 3, 3, 4, 5];
     let good = film(b"av01", &sizes, &[place, place + 7]);
     let made = clean("image/avif", &good).await.unwrap().apply(&good);
     assert!(tells(&good) && !tells(&made) && holds(&made, b"FRAMES-HERE!"));
+    assert!(holds(&made, b"av1CSETTINGS"));
     // Khung cùng cỡ: ghi cỡ một lần. Khung cuối không được khai thì byte của nó không đi ra.
     let same = film(b"av01", &[0, 3, 2], &[place]);
     let made = clean("image/avif", &same).await.unwrap().apply(&same);
     assert!(holds(&made, b"FRAMES\0\0\0\0\0\0"));
+    let again = good.windows(4).position(|name| name == b"moov").unwrap() - 4;
+    let twice = [&good[..], &good[again..]].concat();
+    let mut disordered = good.clone();
+    let row = good.windows(4).position(|name| name == b"stsc").unwrap() + 4 + 8 + 12;
+    disordered[row..row + 4].copy_from_slice(&1u32.to_be_bytes());
     for (name, broken) in [
+        ("hai phim", twice),
+        ("bảng cụm không theo thứ tự", disordered),
         ("khung là file JPEG", film(b"jpeg", &sizes, &[place, place + 7])),
         ("cụm ngoài file", film(b"av01", &sizes, &[place, u32::MAX])),
         ("thiếu cụm", film(b"av01", &sizes, &[place])),
@@ -478,6 +490,21 @@ async fn heif_khong_phat_anh_mat_hinh() {
     let longer = (end - data - 8 - thumbnail.2.len()) as u32;
     both[length..length + 4].copy_from_slice(&longer.to_be_bytes());
     assert!(clean("image/avif", &both).await.unwrap_err().contains("overlaps"));
+    // Ảnh nằm trong `idat`: byte thừa quanh nó không đi ra.
+    let mut stored = heif_of(1, &[thumbnail]);
+    let store = boxed(b"idat", &[SECRET, b"PIXELS", SECRET].concat());
+    let places = find(&stored, b"iloc") + 4;
+    // `iloc` bản 1: thêm cách tìm (1: trong `idat`) vào sau số của mục.
+    let entry = [&[0, 1, 0, 1, 0, 0, 0, 1][..], &12u32.to_be_bytes(), &6u32.to_be_bytes()].concat();
+    let new = boxed(b"iloc", &[&[1, 0, 0, 0, 0x44, 0, 0, 1][..], &entry].concat());
+    let old = u32::from_be_bytes(stored[places - 8..places - 4].try_into().unwrap()) as usize;
+    let grown = (new.len() + store.len() - old) as u32;
+    stored.splice(places - 8..places - 8 + old, [new, store].concat());
+    let meta = find(&stored, b"meta") - 4;
+    let length = u32::from_be_bytes(stored[meta..meta + 4].try_into().unwrap()) + grown;
+    stored[meta..meta + 4].copy_from_slice(&length.to_be_bytes());
+    let made = clean("image/heif", &stored).await.unwrap().apply(&stored);
+    assert!(!tells(&made) && holds(&made, b"PIXELS"));
     // Dòng mã JPEG 2000 trong HEIF: chú thích của nó cũng bị xoá.
     let source = heif_of(1, &[(b"j2k1", "", &codestream())]);
     let made = clean("image/heif", &source).await.unwrap().apply(&source);

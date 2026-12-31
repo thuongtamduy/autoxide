@@ -381,7 +381,7 @@ pub(super) fn crossed(ranges: &[Range<u64>]) -> bool {
 }
 
 /// `ranges` theo thứ tự, không chồng nhau; hai khoảng cách nhau không quá `slack` byte thì nối liền.
-fn merged(mut ranges: Vec<Range<u64>>, slack: u64) -> Vec<Range<u64>> {
+pub(super) fn merged(mut ranges: Vec<Range<u64>>, slack: u64) -> Vec<Range<u64>> {
     ranges.sort_unstable_by_key(|range| range.start);
     let mut out: Vec<Range<u64>> = Vec::new();
     for range in ranges {
