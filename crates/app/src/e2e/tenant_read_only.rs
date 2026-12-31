@@ -113,3 +113,105 @@ async fn khach_chi_doc_bi_chan_ghi_qua_rest_va_mcp() {
     .await
     .unwrap();
 }
+
+/// Lệnh thật của agent chờ duyệt: đóng yêu cầu về dữ liệu cá nhân (`privacy`, luật đặt hạn nên có dấu) duyệt và chạy được khi
+/// khách chỉ đọc; xoá kiểu đơn vị (`organizations`, không dấu) thì chưa, và còn nguyên để duyệt sau.
+#[tokio::test]
+async fn duyet_lenh_cua_agent_khi_khach_chi_doc() {
+    use autoxide_kernel::access::{ActorKind, Principal};
+
+    const HOLDS: [&str; 6] = [
+        "privacy.consents.record",
+        "privacy.requests.read",
+        "privacy.requests.manage",
+        "privacy.requests.export",
+        "organizations.units.read",
+        "organizations.types.manage",
+    ];
+    TestDatabase::run(async |test| {
+        let person = |id| Principal::new(uuid::Uuid::from_u128(id), HOLDS.map(str::to_owned));
+        let agent =
+            person(5).via_api_key(uuid::Uuid::from_u128(50)).with_actor_kind(ActorKind::Agent);
+        let mut builder = TestApp::builder(test)
+            .tenant("acme")
+            .principal_in("acme", "boss", person(4))
+            .principal_in("acme", "agent", agent);
+        for module in crate::modules::all() {
+            builder = builder.boxed_module(module);
+        }
+        let app = builder.build().await.unwrap();
+        let guest = json!({"kind": "email", "value": "walk.in@example.com"});
+        let resolve = "/api/v1/privacy/subjects/resolve";
+        let (status, guest) = call(&app, Method::POST, resolve, "boss", Some(guest)).await;
+        assert_eq!(status, StatusCode::OK, "{guest}");
+        let asked = json!({"user_id": guest["data"]["id"], "kind": "access", "channel": "paper"});
+        let requests = "/api/v1/privacy/requests";
+        let (status, asked) = call(&app, Method::POST, requests, "boss", Some(asked)).await;
+        assert_eq!(status, StatusCode::CREATED, "{asked}");
+        let request = format!("{requests}/{}", asked["data"]["id"].as_str().unwrap());
+        let types = "/api/v1/organizations/unit-types";
+        let (status, made) =
+            call(&app, Method::POST, types, "boss", Some(unit_type("store"))).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let store = format!("{types}/store");
+        let version = async |uri: &str| {
+            let answer = app.get(uri).token("agent").send().await.unwrap();
+            assert!(answer.has_header("etag"), "{}", answer.text());
+            answer.header("etag").to_owned()
+        };
+        let (request_version, store_version) = (version(&request).await, version(&store).await);
+
+        // Lệnh của agent: đóng yêu cầu, và xoá kiểu đơn vị.
+        let close = async |approval: Option<&str>| {
+            let command = app.post(&format!("{request}/close")).token("agent");
+            let command = command.header("if-match", &request_version);
+            let command = command.json(json!({"outcome": "completed", "resolution": "Sent."}));
+            answered(command, approval).await
+        };
+        let remove = async |approval: Option<&str>| {
+            let command = app.delete(&store).token("agent").header("if-match", &store_version);
+            answered(command, approval).await
+        };
+        let mut ids = Vec::new();
+        for (status, waits) in [close(None).await, remove(None).await] {
+            assert_eq!(status, StatusCode::ACCEPTED, "{waits}");
+            ids.push(waits["data"]["id"].as_str().unwrap().to_owned());
+        }
+        let [marked, ordinary] = ids.as_slice() else { panic!("{ids:?}") };
+
+        app.set_read_only("acme", true).await.unwrap();
+        let approve = async |id: &str| {
+            let path = format!("/api/v1/kernel/approvals/{id}/approve");
+            call(&app, Method::POST, &path, "boss", None).await
+        };
+        let (status, answer) = approve(ordinary).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+        assert_eq!(answer["code"], "tenant_read_only");
+        let (status, answer) = approve(marked).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let (status, closed) = close(Some(marked)).await;
+        assert_eq!(status, StatusCode::OK, "{closed}");
+
+        app.set_read_only("acme", false).await.unwrap();
+        let (status, answer) = approve(ordinary).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        let (status, removed) = remove(Some(ordinary)).await;
+        assert!(status.is_success(), "{status} {removed}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Gửi `command`, kèm lượt đã duyệt `approval` nếu có.
+async fn answered(
+    command: autoxide_testkit::TestRequest<'_>,
+    approval: Option<&str>,
+) -> (StatusCode, Value) {
+    let command = match approval {
+        Some(id) => command.header("Autoxide-Approval", id),
+        None => command,
+    };
+    let answer = command.send().await.unwrap();
+    let body = if answer.body().is_empty() { Value::Null } else { answer.json() };
+    (answer.status_code(), body)
+}

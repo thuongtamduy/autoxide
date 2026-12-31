@@ -4,6 +4,7 @@
 //! Tables live next to each other by plane: [`control`] (describe the tenants) and [`tenant`] (tenant level). The helper tables (`kernel_events`,
 //! `kernel_jobs`, `kernel_throttle`) come from the same functions modules use.
 
+mod approvals;
 mod bulk;
 mod control;
 mod dropped;
@@ -19,6 +20,7 @@ use crate::time::Timestamp;
 
 use super::NAME;
 
+pub(crate) use approvals::ApprovalWhileReadOnly;
 pub(crate) use bulk::{ImportErrorParams, RowExportFilters, RowExports};
 pub(crate) use dropped::FlatTenants;
 pub(crate) use limits::TenantLimits;

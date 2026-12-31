@@ -116,6 +116,15 @@ assert_eq!(app.unloaded_content(&tenant, "shop").await.unwrap(), Vec::<String>::
 
 A new input field then fails the test until someone decides how it may be read.
 
+`app.contents()` is the handle a scanner gets. Check what leaves the server and who may be shown the record:
+
+```rust
+let contents = app.contents();
+let records = contents.load(&tenant, "shop.item", &[id], Want::TextsAndPictures).await.unwrap();
+let sent = contents.outside_part("shop.item", &records[0]);   // `None`: nothing may be sent
+assert!(!contents.may_read(&tenant, &clerk, "shop.item", &records[0]).await.unwrap());
+```
+
 For a scanner, after it stored a result about a record of `person`, the account was deleted and all events and jobs ran:
 
 ```rust

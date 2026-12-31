@@ -126,6 +126,8 @@ pub(super) fn brief(row: &sea_orm::QueryResult) -> Result<ApprovalView, Error> {
 pub(super) struct Stored {
     pub approval: ApprovalView,
     pub requester: Option<String>,
+    /// The command runs while the tenant is read-only. Never for a module's request.
+    pub while_read_only: bool,
 }
 
 /// Request `id` as `principal` may read it: `None` when they may not see it ([`may_see`]); `details` only when they
@@ -136,7 +138,7 @@ pub(super) async fn view_for(
     principal: &Principal,
     id: Uuid,
 ) -> Result<Option<ApprovalView>, Error> {
-    let Stored { mut approval, requester } = find(tenant, id, false).await?;
+    let Stored { mut approval, requester, .. } = find(tenant, id, false).await?;
     if !may_see(principal, &approval) {
         return Ok(None);
     }
@@ -170,13 +172,17 @@ pub(super) async fn find_on<C: ConnectionTrait>(
 ) -> Result<Stored, Error> {
     let select = SqlQuery::select()
         .columns(DETAILED)
-        .column("requester")
+        .columns(["requester", "while_read_only"])
         .from(Alias::new(TABLE))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .and_where(Expr::col(Alias::new("id")).eq(id))
         .to_owned();
     let row = connection.query_one(&select).await?.ok_or_else(|| not_found(id))?;
-    Ok(Stored { approval: view(&row)?, requester: row.try_get("", "requester")? })
+    Ok(Stored {
+        approval: view(&row)?,
+        requester: row.try_get("", "requester")?,
+        while_read_only: row.try_get("", "while_read_only")?,
+    })
 }
 
 pub(super) fn not_found(id: Uuid) -> Error {
