@@ -441,7 +441,9 @@ async fn heif_khong_phat_anh_mat_hinh() {
         let places = [&[0, places.len() as u32], places].concat();
         // Hộp không cần để chiếu, ở mọi tầng: `loci` là nơi quay.
         let place_box = boxed(b"loci", SECRET);
-        let frame = [&[0; 78][..], &boxed(b"av1C", b"SETTINGS"), &place_box].concat();
+        let frame =
+            [&[0; 78][..], &boxed(b"av1C", b"SETTINGS"), &boxed(b"irot", b"\x03"), &place_box]
+                .concat();
         let index = [
             place_box.clone(),
             boxed(b"stsd", &[&[0, 0, 0, 0, 0, 0, 0, 1][..], &boxed(kind, &frame)].concat()),
@@ -450,16 +452,25 @@ async fn heif_khong_phat_anh_mat_hinh() {
             table(b"stco", &places),
         ];
         let index = boxed(b"minf", &[&place_box[..], &boxed(b"stbl", &index.concat())].concat());
-        let media = boxed(b"mdia", &[boxed(b"hdlr", b"\0\0\0\0\0\0\0\0pict"), index].concat());
-        let track = boxed(b"trak", &[&source[meta..data], &media, &place_box].concat());
-        let film = [&source[..], &boxed(b"moov", &[track, place_box].concat())].concat();
+        // Giờ tạo, giờ sửa, rồi số khác.
+        let dated = |name: &[u8; 4]| boxed(name, b"\0\0\0\0TIMETIMEREST");
+        let media = boxed(
+            b"mdia",
+            &[dated(b"mdhd"), boxed(b"hdlr", b"\0\0\0\0\0\0\0\0pict"), index].concat(),
+        );
+        let track =
+            boxed(b"trak", &[&source[meta..data], &dated(b"tkhd"), &media, &place_box].concat());
+        let film =
+            [&source[..], &boxed(b"moov", &[dated(b"mvhd"), track, place_box].concat())].concat();
         [&film[..meta + 4], b"free", &film[meta + 8..]].concat()
     };
     let sizes = [0, 0, 3, 3, 4, 5];
     let good = film(b"av01", &sizes, &[place, place + 7]);
     let made = clean("image/avif", &good).await.unwrap().apply(&good);
     assert!(tells(&good) && !tells(&made) && holds(&made, b"FRAMES-HERE!"));
-    assert!(holds(&made, b"av1CSETTINGS"));
+    assert!(!holds(&made, b"TIME") && made.windows(4).filter(|part| part == b"REST").count() == 3);
+    // Bộ giải mã lấy hướng xoay của ảnh động ở mô tả khung, không ở `meta`.
+    assert!(holds(&made, b"av1CSETTINGS\0\0\0\x09irot\x03"));
     // Khung cùng cỡ: ghi cỡ một lần. Khung cuối không được khai thì byte của nó không đi ra.
     let same = film(b"av01", &[0, 3, 2], &[place]);
     let made = clean("image/avif", &same).await.unwrap().apply(&same);
@@ -490,6 +501,43 @@ async fn heif_khong_phat_anh_mat_hinh() {
     let longer = (end - data - 8 - thumbnail.2.len()) as u32;
     both[length..length + 4].copy_from_slice(&longer.to_be_bytes());
     assert!(clean("image/avif", &both).await.unwrap_err().contains("overlaps"));
+    // Hộp lạ trong danh sách mục; hai hộp cùng loại thì không biết hộp nào đúng.
+    let source = heif_of(1, &[thumbnail]);
+    let meta = find(&source, b"meta") - 4;
+    let grow = |inner: usize, at: usize, more: &[u8]| {
+        let mut grown = source.clone();
+        for place in [meta, inner] {
+            let length = u32::from_be_bytes(grown[place..place + 4].try_into().unwrap());
+            grown[place..place + 4].copy_from_slice(&(length + more.len() as u32).to_be_bytes());
+        }
+        // Mọi hộp phía sau lùi lại: chỗ của ảnh cũng vậy.
+        let offset = find(&grown, b"iloc") + 4 + 8 + 6;
+        let place = u32::from_be_bytes(grown[offset..offset + 4].try_into().unwrap());
+        grown[offset..offset + 4].copy_from_slice(&(place + more.len() as u32).to_be_bytes());
+        grown.splice(at..at, more.iter().copied());
+        grown
+    };
+    let names = find(&source, b"iinf") - 4;
+    let length = u32::from_be_bytes(source[names..names + 4].try_into().unwrap()) as usize;
+    let strange = grow(names, names + length, &boxed(b"uuid", SECRET));
+    let made = clean("image/heif", &strange).await.unwrap().apply(&strange);
+    assert!(!tells(&made) && holds(&made, b"THUMB"));
+    // Cũng vậy trong danh sách nhóm; nhóm biết được giữ. Đặt vào chỗ của hộp `uuid` cùng độ dài.
+    let place = find(&source, b"uuid") - 4;
+    for (kind, kept) in [(b"text", false), (b"altr", true)] {
+        let groups = boxed(b"grpl", &boxed(kind, b"GPS!"));
+        let mut grouped = source.clone();
+        grouped[place..place + groups.len()].copy_from_slice(&groups);
+        let made = clean("image/heif", &grouped).await.unwrap().apply(&grouped);
+        assert_eq!(holds(&made, b"GPS!"), kept, "{kind:?}");
+    }
+    let list = find(&source, b"iloc") - 4;
+    let length = u32::from_be_bytes(source[list..list + 4].try_into().unwrap()) as usize;
+    let mut twice = source.clone();
+    twice.splice(list..list, source[list..list + length].iter().copied());
+    let total = u32::from_be_bytes(source[meta..meta + 4].try_into().unwrap()) + length as u32;
+    twice[meta..meta + 4].copy_from_slice(&total.to_be_bytes());
+    assert!(clean("image/heif", &twice).await.is_err());
     // Ảnh nằm trong `idat`: byte thừa quanh nó không đi ra.
     let mut stored = heif_of(1, &[thumbnail]);
     let store = boxed(b"idat", &[SECRET, b"PIXELS", SECRET].concat());

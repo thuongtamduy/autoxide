@@ -5,7 +5,7 @@
 //! `free`, hộp lạ ở cuối (đoạn phim của "ảnh động" điện thoại) bị cắt. Hướng xoay và màu nằm ở thuộc tính của ảnh, không ở
 //! EXIF, nên giữ được. JPEG XL và JPEG 2000 không trỏ bằng vị trí: hộp thừa bị cắt.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use bytes::Bytes;
@@ -40,6 +40,9 @@ const PROPERTIES: [&[u8; 4]; 38] = [
     b"evcC", b"j2kH", b"jpgC", b"uncC", b"cmpd", b"cmpC", b"icef", b"cpat", b"splz", b"a1op",
     b"a1lx", b"lsel", b"tols", b"oinf", b"auxC", b"cmin", b"cmex", b"rref",
 ];
+
+/// Nhóm mục đổi cách hiện: bản thay thế của nhau (HDR), cặp ảnh nổi, ảnh nhiều cỡ, ảnh tương đương, ảnh chụp liên tiếp.
+const GROUPS: [&[u8; 4]; 5] = [b"altr", b"ster", b"pymd", b"eqiv", b"brst"];
 
 /// Hộp con của đầu ảnh JPEG 2000 cần để dựng ảnh.
 const JP2_HEADER: [&[u8; 4]; 7] = [b"ihdr", b"bpcc", b"colr", b"pclr", b"cmap", b"cdef", b"res "];
@@ -365,14 +368,20 @@ async fn items(reader: &mut Reader, meta: &Boxed, end: u64, edit: &mut InPlace) 
     let mut store = None;
     let mut places = None;
     let mut primary = None;
+    let mut seen = Vec::new();
     for (child, at) in inside(children, meta.data.start + 4)? {
         if !META_KEPT.contains(&&child.kind) {
             empty(edit, &child)?;
             continue;
         }
+        // Mỗi bộ đọc lấy một hộp khác nhau trong hai hộp cùng loại.
+        if seen.contains(&child.kind) {
+            return refuse("its structure is damaged");
+        }
+        seen.push(child.kind);
         let data = &children[at.clone()];
         match &child.kind {
-            b"iinf" => kinds(data, &mut found)?,
+            b"iinf" => kinds(data, child.data.start, &mut found, edit)?,
             b"iloc" => places = Some(at),
             b"pitm" => {
                 let width = if data.first() == Some(&0) { 2 } else { 4 };
@@ -380,6 +389,13 @@ async fn items(reader: &mut Reader, meta: &Boxed, end: u64, edit: &mut InPlace) 
             }
             b"idat" => store = Some(child.data.clone()),
             b"iprp" => properties(data, child.data.start, edit)?,
+            b"grpl" => {
+                for (group, _) in inside(data, child.data.start)? {
+                    if !GROUPS.contains(&&group.kind) {
+                        empty(edit, &group)?;
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -430,10 +446,15 @@ async fn items(reader: &mut Reader, meta: &Boxed, end: u64, edit: &mut InPlace) 
         edit.drop(from..store.end)?;
     }
     // Hai kiểu nén mà dữ liệu là một file ảnh riêng, có thể mang metadata của chính nó.
+    let mut read = HashSet::new();
     for item in found.iter().filter(whole) {
         let [range] = &item.extents[..] else {
             return refuse("its structure is not supported");
         };
+        // Nhiều mục trỏ cùng một ảnh: đọc một lần.
+        if !read.insert((item.kind, range.start, range.end)) {
+            continue;
+        }
         let payloads = match &item.kind {
             b"jpeg" => jpeg::scan(reader, range.clone()).await?.payloads,
             _ => codestream(reader, range.clone()).await?,
@@ -461,12 +482,13 @@ fn describes(item: &Item, edit: &mut InPlace) -> Step<()> {
 }
 
 /// Loại của từng mục (hộp `iinf`).
-fn kinds(data: &[u8], found: &mut HashMap<u64, Item>) -> Step<()> {
+fn kinds(data: &[u8], base: u64, found: &mut HashMap<u64, Item>, edit: &mut InPlace) -> Step<()> {
     let version = data.first().copied().unwrap_or_default();
     let skip = if version == 0 { 6 } else { 8 };
     let Some(entries) = data.get(skip..) else { return refuse("its structure is damaged") };
-    for (entry, at) in inside(entries, 0)? {
+    for (entry, at) in inside(entries, base + skip as u64)? {
         if &entry.kind != b"infe" {
+            empty(edit, &entry)?;
             continue;
         }
         let entry = &entries[at];
@@ -516,7 +538,8 @@ fn locations(
         value
     };
     let wide = if version < 2 { 2 } else { 4 };
-    let count = take(wide)?;
+    // Mỗi mục có tên ở `iinf`, mà hộp đó cũng không quá chừng này mục.
+    let count = take(wide).filter(|count| *count <= BOXES_MAX as u64)?;
     let mut total = 0;
     for _ in 0..count {
         let id = take(wide)?;
@@ -556,6 +579,10 @@ fn locations(
 fn properties(data: &[u8], base: u64, edit: &mut InPlace) -> Step<()> {
     for (container, at) in inside(data, base)? {
         if &container.kind != b"ipco" {
+            // `ipma`: thuộc tính nào của mục nào.
+            if &container.kind != b"ipma" {
+                empty(edit, &container)?;
+            }
             continue;
         }
         for (property, _) in inside(&data[at], container.data.start)? {
@@ -576,11 +603,11 @@ const FILM_KEPT: [&[u8; 4]; 29] = [
     b"minf", b"vmhd", b"nmhd", b"dinf", b"stbl", b"stsd", b"stts", b"ctts", b"cslg", b"stsc",
     b"stsz", b"stco", b"co64", b"stss", b"stsh", b"sdtp", b"sbgp", b"sgpd", b"subs",
 ];
-/// Phần đầu cố định của mô tả một kiểu khung, rồi tới các hộp con; và hộp con cần để giải nén, hiện đúng màu.
+/// Phần đầu cố định của mô tả một kiểu khung, rồi tới các hộp con; và hộp con cần để giải nén, hiện đúng màu và hướng.
 const FRAME_HEADER: usize = 78;
-const FRAME_KEPT: [&[u8; 4]; 15] = [
+const FRAME_KEPT: [&[u8; 4]; 17] = [
     b"hvcC", b"lhvC", b"av1C", b"avcC", b"vvcC", b"colr", b"pasp", b"clap", b"btrt", b"ccst",
-    b"auxi", b"clli", b"mdcv", b"cclv", b"amve",
+    b"auxi", b"clli", b"mdcv", b"cclv", b"amve", b"irot", b"imir",
 ];
 
 /// Phần `moov` của ảnh động: chỉ nhận track hình; hộp không cần để chiếu thành hộp trống. Trả chỗ của mọi khung hình:
@@ -592,9 +619,21 @@ fn movie(bytes: &[u8], base: u64, size: u64, edit: &mut InPlace) -> Step<Vec<Ran
             empty(edit, &found)?;
         } else if &found.kind == b"trak" {
             track(&bytes[at], found.data.start, size, edit, &mut frames)?;
+        } else if &found.kind == b"mvhd" {
+            undated(&found, &bytes[at], edit)?;
         }
     }
     Ok(frames)
+}
+
+/// Xoá giờ tạo và giờ sửa ở đầu hộp `found` (`mvhd`, `tkhd`, `mdhd`) có nội dung `data`: với máy ảnh đó là giờ chụp.
+fn undated(found: &Boxed, data: &[u8], edit: &mut InPlace) -> Step<()> {
+    // Bản 0 ghi mỗi giờ bằng 4 byte, bản sau bằng 8 byte.
+    let end = if data.first() == Some(&0) { 12 } else { 20 };
+    if data.len() < end {
+        return refuse("its structure is damaged");
+    }
+    edit.drop(found.data.start + 4..found.data.start + end as u64)
 }
 
 /// Mục lục khung hình của một track: các bảng, mỗi bảng có đúng một.
@@ -639,6 +678,10 @@ fn track(
                     if !handler.is_some_and(|kind| matches!(&kind, b"pict" | b"vide" | b"auxv")) {
                         return refuse("it holds more than pictures");
                     }
+                    false
+                }
+                b"tkhd" | b"mdhd" => {
+                    undated(&found, data, edit)?;
                     false
                 }
                 b"stsd" => samples.kinds.replace((data, found.data.start)).is_some(),
