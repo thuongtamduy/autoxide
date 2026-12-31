@@ -232,19 +232,22 @@ descendants() {
 }
 
 cleanup() {
-  local container foreground
+  local container foreground stable_group=""
+  # Chỉ dừng nhóm khi bước nền còn chạy: xong rồi thì số pid có thể đã cấp cho tiến trình khác. Hỏi trước khi dừng gì.
+  if [ -n "$STABLE_PID" ] && jobs -pr | grep -qx "$STABLE_PID"; then stable_group="$STABLE_PID"; fi
   # Gate nhận SIGTERM / SIGHUP giữa một bước: bash thoát ngay mà không dừng lệnh đang chạy (Ctrl-C thì terminal gửi cho cả
-  # nhóm). Để nguyên thì cargo và rustc chạy tiếp, giữ khoá `target/`. Lúc thoát thường danh sách này rỗng.
+  # nhóm). Để nguyên thì cargo và rustc chạy tiếp, giữ khoá `target/`. Lúc thoát thường danh sách chỉ có
+  # subshell của chính `$(…)` này, đã xong.
   foreground="$(descendants $$ || true)"
   # shellcheck disable=SC2086
   [ -z "$foreground" ] || kill -TERM $foreground 2>/dev/null || true
   # Gate dừng giữa chừng (bước khác đỏ, Ctrl-C): dừng cả nhóm tiến trình của bước chạy nền (xtask, cargo, rustdoc), không
   # để nó giữ khoá `target/rustdoc-json` sau khi gate đã thoát.
-  if [ -n "$STABLE_PID" ]; then
-    kill -TERM -- "-$STABLE_PID" 2>/dev/null || true
-    wait "$STABLE_PID" 2>/dev/null || true
+  if [ -n "$stable_group" ]; then
+    kill -TERM -- "-$stable_group" 2>/dev/null || true
+    wait "$stable_group" 2>/dev/null || true
   fi
-  [ -z "$STABLE_LOG" ] || rm -f "$STABLE_LOG"
+  [ -z "$STABLE_LOG" ] || rm -f "$STABLE_LOG" || true
   for container in "$CONTAINER" "$S3_CONTAINER"; do
     if [ -n "$container" ]; then
       docker rm --force --volumes "$container" >/dev/null 2>&1 || true
@@ -576,7 +579,7 @@ if [ "$RUST_CHANGED" = true ]; then
   # Hai biến dưới là đúng thứ `cargo clippy` đặt cho cargo: nhờ chúng `cargo doc` nhận metadata của kernel và module mà
   # clippy cả workspace vừa dựng, thay vì check lại từng crate (~100 giây khi kernel đổi). rustdoc không đi qua wrapper nên
   # phép kiểm link không đổi. Cargo tự so feature, cờ và mã nguồn: không khớp (clippy đổi cách truyền cờ) thì nó check
-  # lại như trước, chỉ chậm hơn. Clippy cài tách khỏi toolchain (không qua rustup) thì không đặt biến, cũng chỉ chậm hơn.
+  # lại bằng clippy với `-D warnings`: chậm như trước, và chặt hơn chứ không lỏng hơn. Clippy cài tách khỏi toolchain (không qua rustup) thì không đặt biến, cũng chỉ chậm hơn.
   step "API documentation: links (scripts/build-docs-site.py --check-api)"
   clippy_driver="$(rustc --print sysroot)/bin/clippy-driver"
   CLIPPY_METADATA=()

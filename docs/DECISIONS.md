@@ -4441,8 +4441,9 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   Vì (máy 4 nhân, `GATE_LOCAL=off`, mỗi ca một lần, 31/12/2026): sửa kernel 926 → 532 giây; dựng sạch 1.410 → 859 giây; chỉ sửa `notes`
   hay tài liệu: không đổi (~100 và ~60 giây).
   Bước link tài liệu 133 → 12 giây; clippy tự nó chậm hơn (204 → 255 giây) vì chia CPU với bước nền.
-  Giới hạn: RAM đỉnh cao hơn (5,7 → ~7 GB). Cargo đổi cách clippy truyền cờ thì bước link chỉ chậm lại như trước. Gate bị
-  SIGTERM thì tự dừng tiến trình con bằng `pgrep`; máy thiếu `pgrep` có thể sót lệnh đang chạy.
+  Giới hạn: RAM đỉnh cao hơn (5,7 → ~7 GB). Cargo đổi cách clippy truyền cờ thì bước link chậm lại như trước. Gate bị
+  SIGTERM thì tự dừng tiến trình con bằng `pgrep`; máy thiếu `pgrep` có thể sót lệnh đang chạy. SIGKILL cả nhóm thì bước
+  nền chạy nốt (nó ở nhóm riêng, SIGKILL không bẫy được).
 - **Chỉ sửa mô tả PR** thì sửa qua API, không push (chủ dự án).
 - **Tài nguyên:** gate chạy `renice -n 10`, `CARGO_INCREMENTAL=0`; `target/` vượt `GATE_TARGET_MAX_GB` (40) thì dọn.
   Vì 40: bản của gate và bản incremental cùng tồn tại đo 25 GB sau một vòng (tới ~31 GB); nâng cao hơn thì phần gate
