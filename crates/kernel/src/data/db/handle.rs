@@ -243,6 +243,10 @@ impl<A: Access> Snapshot<A> {
 
 impl<A: Access> Tx<A> {
     /// Commits the transaction.
+    ///
+    /// When the request carries an `Idempotency-Key`, a command that committed and then fails with a server error does not
+    /// run again when it is sent again with the same key. A transaction opened in a task of its own (`tokio::spawn`) counts
+    /// for that only through the `TenantContext` the handler received, not through a `ControlPlane` or a tenant opened there.
     pub async fn commit(self) -> Result<(), Error> {
         Ok(crate::database::commit(self.transaction, self.commits).await?)
     }

@@ -76,6 +76,25 @@ async fn rows(tenant: &TenantContext) -> i64 {
     tenant.db().read_latest().find::<LogRow>().count().await.unwrap()
 }
 
+// Nhật ký ghi ở nền bằng khách của chính request (tool MCP): không phải là thứ lệnh đã ghi, không thì tool hỏng trước khi ghi gì
+// lại không gửi lại được với cùng key.
+#[tokio::test]
+async fn ghi_nhat_ky_khong_tinh_la_lenh_da_ghi() {
+    TestDatabase::run(async |test| {
+        let tenant = TenantContext::default_on(log_database(test).await);
+        let command = crate::database::Commits::default();
+        let tenant = command.watch(async { tenant.counting() }).await;
+        write(&tenant, vec![entry(&tenant)], SignedDuration::from_hours(24)).await.unwrap();
+        assert_eq!(rows(&tenant).await, 1);
+        assert!(!command.any());
+        // Cùng khách đó, một lần ghi thường thì tính, dù ngoài phạm vi của lệnh.
+        tenant.db().begin_write().await.unwrap().commit().await.unwrap();
+        assert!(command.any());
+    })
+    .await
+    .unwrap();
+}
+
 // Database không nhận dòng mới vẫn được dọn: lượt dọn chạy lúc khởi động (rồi mỗi giờ), không chờ lần ghi kế.
 #[tokio::test]
 async fn don_luc_khoi_dong_ca_database_khong_ghi_them() {
