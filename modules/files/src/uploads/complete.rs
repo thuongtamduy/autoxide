@@ -248,7 +248,7 @@ impl FileService {
         };
 
         let created = Timestamp::now();
-        let file = FileRow {
+        let mut file = FileRow {
             deleted_at: None,
             deleted_by: None,
             published_at: None,
@@ -256,6 +256,9 @@ impl FileService {
             width: None,
             height: None,
             expires_at: None,
+            measured: None,
+            alt_text: None,
+            labels: None,
             id,
             tenant_id: TenantKey::new(tenant.id()),
             owner_id: upload.owner_id,
@@ -271,6 +274,7 @@ impl FileService {
             scanned_at: None,
             scan_id: self.initial_scan_id(),
         };
+        self.measure_new(tenant, &mut file).await;
         if !self.save_file(tenant, &upload, &file, via_mcp).await? {
             // Lượt đã đổi (bị xoá cùng tài khoản): không để lại nội dung không ai trỏ tới.
             self.forget_unsaved(tenant, &store, id).await;

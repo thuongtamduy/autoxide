@@ -136,7 +136,11 @@ A photo often records its location, date and camera. Whatever someone can open w
 
 `DELETE /api/v1/files/{id}` moves a file to the trash (`POST …/restore` brings it back), `DELETE /api/v1/files/trash/{id}` deletes it for good. `409 files.file_kept`: a record of another module needs the file (a sold download, an accounting document) and nobody can delete it, `files.manage` included, until that record lets it go; the message names the kind of the record. A module may hold its own copy of a file as evidence (a reported picture): the file is deleted as usual, and only that module reads the copy until its date. A file a module stored itself may have `expires_at`: it is deleted for good then, by an hourly job, unless a record still keeps it.
 
-## List, filter and rename
+Several at once: `POST /api/v1/files/trash` and `POST /api/v1/files/trash/restore` take `{"ids": […]}`, up to 100. Each file is judged as if it came alone, and one refused does not stop the others, so the status is `200` even then: read `refused` and, per file, `outcome` (`changed`, `unchanged`, `refused` with a `code`). Send the same request again after a cut: what is done answers `unchanged`. `403` changed nothing.
+
+**Look before deleting**: `GET /api/v1/files/{id}/usages` lists the records of other modules the file is attached to, last attached first. A record you may not see is still counted, as an item whose `record`, `kind`, `title` and `url` are `null`; `must_keep` tells the ones that block deletion. A record is named only to someone who holds `<module>.read` across the tenant, when its module registers that kind of record. A page that only copied the address of a public file is not known here.
+
+## List, filter, name, describe and label
 
 `GET /api/v1/files` lists your files (with `files.manage`, everyone's in the tenant), newest first, paged by cursor. Every filter given must match:
 
@@ -147,6 +151,8 @@ A photo often records its location, date and camera. Whatever someone can open w
 | `content_type` | A full type (`application/pdf`) or a prefix ending in `/` or `/*` (`image/`) |
 | `created_from`, `created_to` | Created at or after / at or before an RFC 3339 time |
 | `scan_status` | `unscanned`, `pending_scan`, `clean`, `infected` or `scan_failed` |
+| `label` | Files that carry this label, ignoring case |
+| `attached_to` | Files attached to this record, `<module>.<kind>:<id>` |
 
 An invalid value is `422` naming every bad parameter. The MCP tool `files.list_files` takes the same arguments.
 
@@ -155,7 +161,13 @@ curl -sS "$API/api/v1/files?q=report&content_type=image/&created_from=2026-12-01
   -H "Authorization: Bearer $TOKEN"
 ```
 
-`PATCH /api/v1/files/{id}` renames a file (`{"name": "report-final.pdf"}`); the content and its type never change. The name is cleaned like at upload (surrounding spaces removed, 1 to 255 characters, not `.` or `..`, no `/`, `\`, control or invisible characters, else `422`) and becomes the name in `Content-Disposition` on download. Access is the same as for deleting: your own files with `files.upload`, anyone's with `files.manage`; a file you may not see is `404`. `GET /api/v1/files/{id}` returns an `ETag`; send it back in `If-Match` and a rename made meanwhile by someone else answers `412 precondition_failed` instead of being overwritten. Every rename emits `files.file_updated` (`before` and `after` details). The MCP tool is `files.rename_file`.
+`PATCH /api/v1/files/{id}` renames a file (`{"name": "report-final.pdf"}`); the content and its type never change. The name is cleaned like at upload (surrounding spaces removed, 1 to 255 characters, not `.` or `..`, no `/`, `\`, control or invisible characters, else `422`) and becomes the name in `Content-Disposition` on download. Access is the same as for deleting: your own files with `files.upload`, anyone's with `files.manage`; a file you may not see is `404`. `GET /api/v1/files/{id}` returns an `ETag`; send it back in `If-Match` and a rename made meanwhile by someone else answers `412 precondition_failed` instead of being overwritten. Every change emits `files.file_updated` (`before` and `after` details). The MCP tool is `files.update_file` (`files.rename_file` only renames).
+
+A picture library also gets:
+
+- **`width`, `height`**: pixels as shown, after the rotation the camera asked for, known as soon as the upload completes. Set them on the `<img>` so the page does not jump. Read from JPEG, PNG, GIF, WebP, BMP, TIFF, HEIC and AVIF; `null` for other types (SVG, camera raw, JPEG XL) and unreadable images. Images stored by an earlier version of the server get theirs from an hourly job, up to 2,000 per hour; the `ETag` of the file changes then.
+- **`alt_text`**: `PATCH /api/v1/files/{id}` with `{"alt_text": "A blue teapot"}`, at most 1000 characters; `null` removes it. One text per file: a site in several languages keeps its own words with the record that shows the picture.
+- **`labels`**: `PATCH /api/v1/files/{id}/labels` with `{"add": ["product photo"], "remove": ["draft"]}`; what you do not name stays, so two people can label at once. At most 20 per file, 50 characters each, kept in lower case. `GET /api/v1/files/labels` lists the labels in use with how many of your files carry each (`files.manage`: of everyone's), the most used first.
 
 ## Public share links
 
@@ -187,6 +199,7 @@ Made in the background for downloadable JPEG, PNG, WebP and still GIF images, si
 | 409 | `files.location_not_removable` | Save the image as JPEG, PNG, WebP or AVIF and upload that |
 | 409 | `files.file_withheld` | Wait until the record holding the file is shown again |
 | 409 | `files.file_kept` | Do not retry: a record needs the file; end that need first, in the module the message names |
+| 409 | `files.too_many_labels` | Remove labels in the same request |
 | 409 | `files.upload_incomplete` | Send the missing part(s), complete again |
 | 409 | `files.upload_expired`, `files.upload_failed` | Start a new upload |
 | 409 | `files.upload_completing`, `files.upload_completed` | Poll the upload, or use its file |
@@ -197,7 +210,7 @@ Made in the background for downloadable JPEG, PNG, WebP and still GIF images, si
 
 ## MCP
 
-Tools `files.rename_file`, `files.start_upload`, `files.list_upload_parts`, `files.complete_upload`, `files.get_upload`, `files.cancel_upload`, `files.get_download_url`, share-link and variant tools mirror REST with the same permissions. Bytes never travel through MCP: the agent `PUT`s them to `target` itself.
+Tools `files.update_file`, `files.rename_file`, `files.change_file_labels`, `files.list_labels`, `files.list_file_usages`, `files.delete_files`, `files.restore_files`, `files.start_upload`, `files.list_upload_parts`, `files.complete_upload`, `files.get_upload`, `files.cancel_upload`, `files.get_download_url`, share-link and variant tools mirror REST with the same permissions. Bytes never travel through MCP: the agent `PUT`s them to `target` itself.
 
 ## Bucket setup (S3, R2)
 

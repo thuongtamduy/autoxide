@@ -23,19 +23,21 @@ use autoxide_kernel::db::trash::{Purge, Trash};
 use autoxide_kernel::db::{Queries as _, sum};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
+use autoxide_kernel::i18n::Translations;
 use autoxide_kernel::module::Later;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
-use autoxide_kernel::search::word_key;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::access::PermissionCatalog;
 use autoxide_kernel::unstable::accounts::AccountPresence;
+use autoxide_kernel::unstable::resource::ResourceDirectory;
 use autoxide_kernel::unstable::storage::{Storage, TenantStorage};
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::config::{Limits, normalize_type};
 use crate::downloads::Copy;
-use crate::entity::{AttachmentRow, FileRow, NO_OWNER};
+use crate::entity::{AttachmentRow, FileRow, LabelRow, NO_OWNER};
 use crate::events;
 use crate::filter::{FileFilter, NAME_SEARCH};
 use crate::permissions::{FILES_MANAGE, FILES_UPLOAD};
@@ -74,6 +76,11 @@ pub(crate) struct FileService {
     pub(crate) accounts: Option<Later<dyn AccountPresence>>,
     /// Bản sạch của các ảnh phát ra gần đây (`cleaned.rs`).
     pub(crate) plans: crate::cleaned::Plans,
+    /// Sổ đối tượng và permission của mọi module: bản ghi nào người gọi xem được (`usages.rs`).
+    pub(crate) resources: ResourceDirectory,
+    pub(crate) permissions: PermissionCatalog,
+    /// Câu lỗi của từng file trong một lệnh trên nhiều file, theo ngôn ngữ người gọi (`bulk.rs`).
+    pub(crate) translations: Translations,
 }
 
 /// Hạn mức dung lượng lưu file của một khách, theo byte.
@@ -106,6 +113,9 @@ impl FileService {
             settings: None,
             accounts: None,
             plans: Default::default(),
+            resources: Default::default(),
+            permissions: Default::default(),
+            translations: Default::default(),
         }
     }
 
@@ -144,6 +154,33 @@ impl FileService {
         filter: &FileFilter,
         page: &PageRequest,
     ) -> Result<Page<FileRecord>, Error> {
+        let owner = self.listed_owner(principal, filter.owner_id)?;
+        let checked = filter.check()?;
+        let read = tenant.db().read();
+        let mut find = read.find::<FileRow>();
+        if let Some(owner) = owner {
+            find = find.filter(FileRow::OWNER_ID.eq(owner));
+        }
+        if let Some(record) = checked.attached_to() {
+            let linked = read
+                .sub(AttachmentRow::FILE_ID)
+                .filter(AttachmentRow::RECORD.eq(record.as_str().to_owned()));
+            find = find.filter(FileRow::ID.in_sub(linked));
+        }
+        if let Some(label) = checked.label() {
+            let labelled = read.sub(LabelRow::FILE_ID).filter(LabelRow::LABEL.eq(label.to_owned()));
+            find = find.filter(FileRow::ID.in_sub(labelled));
+        }
+        NAME_SEARCH.page(checked.apply(find), checked.q(), page).await
+    }
+
+    /// Chủ của các file mà một danh sách trả: `asked` nếu người gọi nêu, không thì mọi người (`None`, chỉ người quản lý) hay chính
+    /// họ. Không có quyền thì lỗi.
+    pub(crate) fn listed_owner(
+        &self,
+        principal: &Principal,
+        asked: Option<Uuid>,
+    ) -> Result<Option<Uuid>, Error> {
         let manager = principal.has(&FILES_MANAGE);
         if !manager {
             principal.require(&FILES_UPLOAD)?;
@@ -151,7 +188,7 @@ impl FileService {
         // `None` = mọi người trong khách (chỉ người quản lý); còn lại lọc theo một chủ. Xem rộng hơn file của mình thì
         // `require` (không phải `has`): khách đánh dấu `files.manage` là nhạy cảm thì phiên cũ bị hỏi xác nhận lại, kể cả
         // khi người gọi qua cổng REST nhờ `files.upload`.
-        let owner = match filter.owner_id {
+        let owner = match asked {
             Some(owner) if owner != principal.user_id() => {
                 principal.require(&FILES_MANAGE)?;
                 Some(owner)
@@ -167,66 +204,7 @@ impl FileService {
         if owner == Some(NO_OWNER) {
             principal.require(&FILES_MANAGE)?;
         }
-        let checked = filter.check()?;
-        let read = tenant.db().read();
-        let mut find = read.find::<FileRow>();
-        if let Some(owner) = owner {
-            find = find.filter(FileRow::OWNER_ID.eq(owner));
-        }
-        if let Some(record) = checked.attached_to() {
-            let linked = read
-                .sub(AttachmentRow::FILE_ID)
-                .filter(AttachmentRow::RECORD.eq(record.as_str().to_owned()));
-            find = find.filter(FileRow::ID.in_sub(linked));
-        }
-        NAME_SEARCH.page(checked.apply(find), checked.q(), page).await
-    }
-
-    /// Đổi tên file `id` (làm sạch như lúc tải lên). `expected`: `updated_at` người gọi đã đọc (`If-Match`); lệch thì
-    /// 412. Cùng tên thì không đổi gì (không event). Ai xem được file (`visible`) thì đổi tên được.
-    pub(crate) async fn rename(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        id: Uuid,
-        name: &str,
-        expected: Option<Timestamp>,
-    ) -> Result<FileRecord, Error> {
-        let name = check_name(name)?;
-        let actor = Actor::from(principal);
-        let transaction = tenant.db().begin_write().await?;
-        // Khoá dòng: hai lần đổi tên không `If-Match` chạy đồng thời xếp hàng, nên `before` của event luôn là tên thật
-        // trước lần đổi đó (Postgres read committed không tự bảo đảm).
-        let before =
-            transaction.find::<FileRow>().filter(FileRow::ID.eq(id)).for_update().one().await?;
-        let before = visible(principal, before, id)?;
-        // 412 kèm bản hiện tại (đã khoá, nên đúng là bản vừa đọc) để client tự gộp.
-        let stale = |current: &FileRecord| {
-            autoxide_kernel::version::changed_with(
-                &crate::http::FileResponse::from(current.clone()),
-                current.updated_at,
-            )
-        };
-        if expected.is_some_and(|version| version != before.updated_at) {
-            return Err(stale(&before));
-        }
-        if before.name == name {
-            return Ok(before);
-        }
-        let update = transaction
-            .update::<FileRow>()
-            .set(FileRow::NAME, name.clone())
-            .set(FileRow::SEARCH_TEXT, word_key(&name))
-            .set(FileRow::UPDATED_AT, Timestamp::now())
-            .filter(FileRow::ID.eq(id))
-            .filter(FileRow::UPDATED_AT.eq(before.updated_at));
-        let after = update.returning().await?.into_iter().next();
-        let after = after.ok_or_else(|| stale(&before))?;
-        let event = events::FileUpdated(Change::updated(details(&before), details(&after)));
-        self.outbox.record(&transaction, tenant, actor, events::file_subject(id), &event).await?;
-        transaction.commit().await?;
-        tracing::info!(file_id = %id, "file renamed");
-        Ok(after)
+        Ok(owner)
     }
 
     /// Đưa file `id` vào thùng rác: không còn tải xuống hay liệt kê được, khôi phục được tới khi xoá vĩnh viễn.
@@ -573,7 +551,7 @@ pub(crate) fn check_name(name: &str) -> Result<String, Error> {
 
 /// Ký tự định dạng vô hình đổi cách tên hiện ra: đảo chiều chữ (`invoice\u{202E}fdp.exe` hiện
 /// thành `invoiceexe.pdf`), chữ rộng 0, gạch nối mềm.
-fn is_invisible(c: char) -> bool {
+pub(crate) fn is_invisible(c: char) -> bool {
     matches!(
         c,
         '\u{00AD}'
@@ -594,6 +572,8 @@ pub(crate) fn details(file: &FileRecord) -> crate::events::FileSnapshot {
         size: file.size,
         sha256: file.sha256.clone(),
         owner_id: owner_of(file),
+        alt_text: file.alt_text.clone(),
+        labels: crate::labels::labels_of(file),
     }
 }
 

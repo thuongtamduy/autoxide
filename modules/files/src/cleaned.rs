@@ -11,10 +11,10 @@
 //! - Video, PDF, tài liệu văn phòng, bản vẽ (DWG, DXF, DjVu) đi nguyên: chúng cũng có thể mang vị trí, nhưng không thuộc việc
 //!   này.
 
-mod boxes;
-mod bytes;
+pub(crate) mod boxes;
+pub(crate) mod bytes;
 mod embedded;
-mod exif;
+pub(crate) mod exif;
 mod gif;
 mod icon;
 mod jpeg;
@@ -37,8 +37,7 @@ use uuid::Uuid;
 
 use self::lasting::{Lasting, Leftover};
 pub(crate) use self::plan::Plan;
-pub(crate) use self::reader::Reader;
-use self::reader::{Step, Stop, refuse};
+pub(crate) use self::reader::{Reader, Step, Stop, refuse};
 use crate::entity::FileRow;
 use crate::service::FileService;
 
@@ -99,7 +98,7 @@ pub(crate) fn etag(file: &FileRow) -> String {
 
 /// Định dạng ảnh nhận ra từ các byte đầu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Format {
+pub(crate) enum Format {
     Jpeg,
     Png,
     Webp,
@@ -119,7 +118,7 @@ enum Format {
 }
 
 /// `image`: đã khai là ảnh, nên chữ ký chỉ có vài byte cũng đủ tin.
-fn format(head: &[u8], image: bool) -> Option<Format> {
+pub(crate) fn format(head: &[u8], image: bool) -> Option<Format> {
     /// Nhãn của HEIC, HEIF, AVIF trong hộp `ftyp`.
     const BRANDS: [&[u8; 4]; 14] = [
         b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"hevm", b"hevs", b"mif1", b"mif2",
@@ -388,4 +387,4 @@ mod embedded_tests;
 mod limits_tests;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

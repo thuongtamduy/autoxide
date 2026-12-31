@@ -241,7 +241,7 @@ impl FileService {
         sniffer.feed(&new.content);
         let content_type =
             sniffer.judge(&declared, &limits).map_err(crate::uploads::type_refused)?;
-        let file = FileRow {
+        let mut file = FileRow {
             id: Uuid::now_v7(),
             tenant_id: TenantKey::new(tenant.id()),
             owner_id: new.uploaded_by.unwrap_or(NO_OWNER),
@@ -263,7 +263,13 @@ impl FileService {
             width: None,
             height: None,
             expires_at: new.expires_at,
+            measured: None,
+            alt_text: None,
+            labels: None,
         };
+        let reader = crate::cleaned::Reader::memory(new.content.clone());
+        let size = crate::dimensions::read(reader, &file.content_type).await?;
+        crate::dimensions::record(&mut file, size);
         Ok((file, new.content))
     }
 

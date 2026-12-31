@@ -45,14 +45,21 @@ pub(crate) struct FileRow {
     /// giữ nó đang bị ẩn (`takedown.rs`). `None`: không bị giữ lại. Tính sẵn từ liên kết, dưới khoá dòng file, nên tải
     /// công khai không phải hỏi thêm bảng liên kết.
     pub withheld_at: Option<Timestamp>,
-    /// Rộng / cao của ảnh theo pixel, đã xoay theo EXIF (đúng chiều người xem thấy). Job dựng ảnh thu nhỏ ghi
-    /// (`variants.rs`), cùng lúc cả hai; `None`: không phải ảnh, hay chưa biết (ảnh lưu trước khi có cột, ảnh hỏng, tắt
-    /// ảnh thu nhỏ). Không trả ở API của file nên ghi cột này không đổi `updated_at`.
+    /// Rộng / cao của ảnh theo pixel, đúng chiều người xem thấy (`dimensions.rs`), có cùng lúc cả hai; `None`: không phải ảnh,
+    /// ảnh loại máy chủ không đọc được, hay chưa đọc (`measured`). Đọc lúc file được lưu; ảnh lưu trước khi có `measured` thì do
+    /// job mỗi giờ điền, đặt lại `updated_at` vì API của file trả hai số này.
     pub width: Option<i64>,
     pub height: Option<i64>,
     /// Lúc file tự bị xoá hẳn (`stored.rs`); `None`: không tự xoá. Đặt lúc lưu; chỉ đổi khi file
     /// phải mất cùng tài khoản một người (`stored::erased_with_account`).
     pub expires_at: Option<Timestamp>,
+    /// Máy chủ đã tìm kích thước của file (`Some(true)`, kể cả khi không có gì để đọc); `None`: chưa.
+    pub measured: Option<bool>,
+    /// Chữ thay cho ảnh (`alt`), người ta viết.
+    pub alt_text: Option<String>,
+    /// Nhãn, mỗi dòng một nhãn, đã sắp (`labels.rs`); `None`: không nhãn nào. Để mọi câu trả lời về file có nhãn mà không
+    /// hỏi thêm bảng; [`LabelRow`] là cùng các nhãn đó để tìm. Đổi hai chỗ trong cùng transaction, dưới khoá dòng file.
+    pub labels: Option<String>,
 }
 
 impl FileRow {
@@ -273,6 +280,15 @@ impl AttachmentRow {
     pub(crate) fn still_lent(&self, file: &FileRow) -> bool {
         !self.is_borrowed() || file.published_at.is_some()
     }
+}
+
+/// Một nhãn của một file (`labels.rs`). Khoá chính (`tenant_id`, `file_id`, `label`). File trong thùng rác giữ nhãn.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "files_labels", scope = tenant)]
+pub(crate) struct LabelRow {
+    pub tenant_id: TenantKey,
+    pub file_id: Uuid,
+    pub label: String,
 }
 
 /// Bản giữ làm chứng cứ của một file, cho bản ghi `record` của module khác (`evidence.rs`), nội dung riêng ở

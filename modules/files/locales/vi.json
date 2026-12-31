@@ -23,6 +23,11 @@
   "field:must list media types like `image/*,application/pdf`": "phải liệt kê loại nội dung như `image/*,application/pdf`",
   "field:must not be before `created_from`": "không được sớm hơn `created_from`",
   "field:must not be empty": "không được để trống",
+  "field:must be 1 to {max} characters, without line breaks, control or invisible formatting characters": "phải dài 1 đến {max} ký tự, không xuống dòng, không có ký tự điều khiển hay ký tự định dạng vô hình",
+  "field:must be at most {max} characters, without line breaks or control characters": "dài tối đa {max} ký tự, không xuống dòng, không có ký tự điều khiển",
+  "field:must list 1 to {max} files": "phải nêu 1 đến {max} file",
+  "field:must list a label, or `remove` must": "phải nêu ít nhất một nhãn, ở đây hay ở `remove`",
+  "field:must not list a label that `add` lists": "không được nêu nhãn đã có ở `add`",
   "files.download_link_expired": "Địa chỉ tải xuống này đã hết hạn. Lấy địa chỉ mới bằng `GET /api/v1/files/{id}/download-url`.",
   "files.download_link_invalid": "Địa chỉ tải xuống này không hợp lệ. Lấy địa chỉ mới bằng `GET /api/v1/files/{id}/download-url`.",
   "files.not_running": "Việc này cần module `files`, hiện không chạy trên máy chủ này.",
@@ -46,6 +51,7 @@
   "files.share_link_revoked": "Link chia sẻ này đã bị thu hồi; hãy xin người chia sẻ một link mới.",
   "files.share_link_used_up": "Link chia sẻ này đã dùng hết số lượt cho phép; hãy xin người chia sẻ một link mới.",
   "files.too_large_for_tool": "File này lớn hơn {max} byte, mức lớn nhất tool trả được. Hãy tải nó qua `GET /api/v1/files/{id}/content`.",
+  "files.too_many_labels": "File `{id}` sẽ có hơn {max} nhãn, mức nhiều nhất của một file. Hãy gỡ bớt nhãn trong cùng yêu cầu.",
   "files.type_mismatch": "Nội dung là `{real}`, không phải `{declared}` như đã khai. Lượt tải lên đã hỏng và nội dung đã bị xoá; hãy bắt đầu lượt mới với đúng loại.",
   "files.type_not_allowed": "Không tải lên được file loại `{type}` ở đây (đọc từ nội dung). Lượt tải lên đã hỏng và nội dung đã bị xoá.",
   "files.upload_completed": "Lượt tải lên `{id}` đã hoàn tất: không nhận thêm nội dung và không huỷ được. Hãy xoá file của nó nếu cần.",
@@ -71,7 +77,7 @@
   "text:A file was attached to a record of another module (`record`, `<module>.<kind>:<id>`).": "Một file được gắn vào bản ghi của module khác (`record`, `<module>.<kind>:<id>`).",
   "text:A file was detached from a record of another module (by a person, or because the record was removed).": "Một file được gỡ khỏi bản ghi của module khác (do một người, hay vì bản ghi đã bị xoá).",
   "text:A file was moved to the trash; `before` holds its details.": "Một tệp được đưa vào thùng rác; `before` chứa thông tin của nó.",
-  "text:A file was renamed; `before` and `after` hold its details.": "Một file được đổi tên; `before` và `after` mang thông tin của file.",
+  "text:The name, alternative text or labels of a file changed; `before` and `after` hold its details.": "Tên, chữ thay ảnh hay nhãn của một file đổi; `before` và `after` mang thông tin của file.",
   "text:A file was restored from the trash; `after` holds its details.": "Một tệp được khôi phục từ thùng rác; `after` chứa thông tin của nó.",
   "text:A file was uploaded; `after` holds its details.": "Một tệp được tải lên; `after` chứa thông tin của nó.",
   "text:A public share link of a file was created (the link itself is never in the event).": "Một link chia sẻ công khai của file được tạo (bản thân link không bao giờ nằm trong event).",
@@ -87,5 +93,6 @@
   "text:The virus scan of a file failed for good (every attempt failed, the scanner refused the file, or the scan did not finish in time); nobody can download the file until someone with `files.manage` scans it again or deletes it.": "Quét virus một file hỏng hẳn (mọi lần thử đều lỗi, máy quét từ chối file, hoặc quét không xong đúng hạn); không ai tải được file tới khi người có `files.manage` quét lại hay xoá nó.",
   "text:file": "file",
   "text:The content of a file: a picture is read with the record that shows it, declared by the module of that record.": "Nội dung của file: ảnh được đọc cùng bản ghi hiện nó, do module giữ bản ghi đó khai.",
-  "text:A type, a checksum or a fixed choice: not text people write.": "Loại file, mã kiểm hay lựa chọn cố định: không phải chữ người dùng viết."
+  "text:A type, a checksum or a fixed choice: not text people write.": "Loại file, mã kiểm hay lựa chọn cố định: không phải chữ người dùng viết.",
+  "text:Labels to take off a file: they were read when they were put on.": "Nhãn cần gỡ khỏi file: đã được đọc lúc gắn vào."
 }

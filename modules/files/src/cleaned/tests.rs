@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use futures_util::TryStreamExt as _;
-use image::{ImageBuffer, ImageFormat, Rgb};
+use image::{ImageBuffer, ImageDecoder as _, ImageFormat, Rgb};
 
 use super::reader::{Reader, Stop};
 use super::{Plan, exif, plan_of};
@@ -374,22 +374,19 @@ async fn giu_diem_anh_huong_xoay_va_mau() {
         let (before, after) =
             (image::load_from_memory(&source).unwrap(), image::load_from_memory(&made).unwrap());
         assert_eq!(before.to_rgb8(), after.to_rgb8(), "{kind}");
-        let shown =
-            |bytes: &[u8]| crate::variants::render::render(bytes, &[], 1_000_000).dimensions;
-        assert_eq!(shown(&source), shown(&made), "{kind}: hướng xoay");
-        assert_ne!(shown(&made), Some((before.width(), before.height())), "{kind}: có xoay");
+        let turn = |bytes: &[u8]| {
+            let reader = image::ImageReader::new(std::io::Cursor::new(bytes.to_vec()));
+            reader.with_guessed_format().unwrap().into_decoder().unwrap().orientation().unwrap()
+        };
+        assert_eq!(turn(&source), turn(&made), "{kind}: hướng xoay");
+        assert_ne!(turn(&made), image::metadata::Orientation::NoTransforms, "{kind}: có xoay");
     }
     let source = jpeg(1);
     let made = clean("image/jpeg", &source).await.unwrap().apply(&source);
     assert!(holds(&made, b"ICC_PROFILE\0\x01\x01colour") && !holds(&made, b"Exif"));
     let source = gif();
     let made = clean("image/gif", &source).await.unwrap().apply(&source);
-    assert!(
-        crate::variants::render::render(&made, &[4], 1_000)
-            .thumbnails
-            .unwrap_err()
-            .contains("animated")
-    );
+    assert!(crate::variants::render::render(&made, &[4], 1_000).unwrap_err().contains("animated"));
     let source = tiff(true, 1, b"PIXELS!!");
     let made = clean("image/tiff", &source).await.unwrap().apply(&source);
     assert!(holds(&made, b"PIXELS!!") && holds(&made, b"colour-profile"));

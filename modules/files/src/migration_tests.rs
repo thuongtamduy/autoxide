@@ -382,3 +382,56 @@ async fn chung_cu_co_san_chua_cho_lan_quet_nao() {
     .await
     .unwrap();
 }
+
+/// Migration `m0015`: file, ảnh và liên kết có sẵn còn nguyên, chưa có chữ thay ảnh hay nhãn, và nằm trong danh sách chờ đo kích thước;
+/// file cũ đọc, gắn nhãn, đo được ngay bằng code hiện tại. `down` trả đúng schema bản trước, `up` lại chạy được (cả hai database).
+#[tokio::test]
+async fn thu_vien_anh_nang_tu_ban_co_file_cu() {
+    use autoxide_kernel::access::Principal;
+    use autoxide_kernel::db::Queries as _;
+    use autoxide_kernel::tenancy::TenantContext;
+
+    use crate::entity::{AttachmentRow, FileRow, LabelRow};
+
+    let all: Vec<&str> = crate::migration::all().iter().map(|one| one.name()).collect();
+    let before = all.iter().position(|one| *one == "m0015_media_library").unwrap();
+    let seed = async |database: &Database| {
+        let tenant = TenantContext::default_on(database.clone());
+        let file = insert_for(database, tenant.id().as_uuid(), "logo.png", false).await;
+        let transaction = autoxide_testkit::all_tenants(database).begin_write().await.unwrap();
+        for sql in [
+            "UPDATE files_file SET content_type = 'image/png', search_text = ' logo png ' WHERE id = :id",
+            "INSERT INTO files_attachments (tenant_id, record, file_id, created_at) \
+             SELECT tenant_id, 'shop.order:1', id, created_at FROM files_file WHERE id = :id",
+        ] {
+            transaction.sql(sql).bind("id", file).execute().await.unwrap();
+        }
+        transaction.commit().await.unwrap();
+        file
+    };
+    let check = async |database: &Database, file: &Uuid| {
+        let tenant = TenantContext::default_on(database.clone());
+        let read = tenant.db().read_latest();
+        let row =
+            read.find::<FileRow>().filter(FileRow::ID.eq(*file)).one().await.unwrap().unwrap();
+        assert_eq!((row.name.as_str(), row.measured, row.width), ("logo.png", None, None));
+        assert!(row.alt_text.is_none() && crate::labels::labels_of(&row).is_empty());
+        assert_eq!(read.find::<LabelRow>().count().await.unwrap(), 0);
+        assert_eq!(read.find::<AttachmentRow>().count().await.unwrap(), 1);
+        let dir = std::env::temp_dir().join(format!("autoxide-files-{}", Uuid::now_v7()));
+        let place = crate::store::ObjectStorage::open(&crate::config::Backend::Local { dir });
+        let outbox = autoxide_kernel::event::Outbox::standalone("files", crate::events::all());
+        let limits = crate::testing::no_limits();
+        let place = std::sync::Arc::new(place.unwrap());
+        let files = crate::service::FileService::new(place, outbox, limits);
+        let boss = Principal::new(Uuid::now_v7(), ["files.manage".to_owned()]);
+        let label = ["logo".to_owned()];
+        files.change_labels(&tenant, &boss, *file, &label, &[]).await.unwrap();
+        // Nội dung của file không có ở nơi lưu này: vẫn ra khỏi danh sách chờ, không bị đọc lại mãi.
+        let tenants = crate::testing::tenants(database);
+        let every = autoxide_testkit::all_tenants(database);
+        assert_eq!(files.sweep_unmeasured(&tenants, &every).await.unwrap().done, 1);
+        assert_eq!(files.sweep_unmeasured(&tenants, &every).await.unwrap().done, 0);
+    };
+    TestDatabase::run_upgrade(crate::module(), &all[..before], seed, check).await.unwrap();
+}

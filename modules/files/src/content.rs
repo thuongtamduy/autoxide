@@ -32,9 +32,16 @@ pub(crate) const KINDS: &[ContentKind] =
 pub(crate) const FIELDS: &[ContentField] = &[
     // Tên người ta đặt cho file của mình hay mang tên người, số hợp đồng: chỉ đọc trên máy chủ này.
     ContentField::personal(FILE, "name", &["StartUploadRequest.name", "UpdateFileRequest.name"]),
+    // Mô tả và nhãn do cùng những người đó viết, có thể nhắc tới người trong ảnh.
+    ContentField::personal(FILE, "alt_text", &["UpdateFileRequest.alt_text"]),
+    ContentField::personal(FILE, "labels", &["ChangeLabelsRequest.add"]),
     ContentField::never(
         "The content of a file: a picture is read with the record that shows it, declared by the module of that record.",
         &["PUT /files/uploads/{id}/parts/{number}"],
+    ),
+    ContentField::never(
+        "Labels to take off a file: they were read when they were put on.",
+        &["ChangeLabelsRequest.remove"],
     ),
     ContentField::never(
         "A type, a checksum or a fixed choice: not text people write.",
@@ -65,7 +72,14 @@ impl ContentSource for FileContent {
             let public = file.published_at.is_some() && file.withheld_at.is_none();
             let mut record = ContentRecord::new(file.id, root, file.name.as_str(), public)
                 .owned_by(Some(file.owner_id).filter(|owner| *owner != NO_OWNER));
+            let labels = crate::labels::labels_of(&file).join(", ");
             record.text("name", None, file.name);
+            if let Some(text) = file.alt_text {
+                record.text("alt_text", None, text);
+            }
+            if !labels.is_empty() {
+                record.text("labels", None, labels);
+            }
             record
         });
         Ok(records.collect())

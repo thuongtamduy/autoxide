@@ -8,6 +8,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_testkit::{TestApp, TestDatabase};
+use serde_json::json;
 use uuid::Uuid;
 
 use crate::testing::upload_http;
@@ -67,6 +68,13 @@ async fn khai_du_va_nap_dung_file() {
             .unwrap();
         assert_eq!(app.undeclared_content("files"), Vec::<String>::new());
         let mine = uploaded(&app, "ada", "Hợp đồng của Ada.txt").await;
+        for (path, body) in [
+            (format!("/api/v1/files/{mine}"), json!({"alt_text": "Chữ ký của Ada"})),
+            (format!("/api/v1/files/{mine}/labels"), json!({"add": ["hợp đồng", "Ada"]})),
+        ] {
+            let answer = app.patch(&path).token("ada").json(body).send().await.unwrap();
+            assert_eq!(answer.status_code().as_u16(), 200, "{}", answer.text());
+        }
         let gone = uploaded(&app, "ada", "Bỏ.txt").await;
         app.delete(&format!("/api/v1/files/{gone}")).token("ada").send().await.unwrap();
         let theirs = uploaded(&app, "cat", "Khách khác.txt").await;
@@ -79,7 +87,8 @@ async fn khai_du_va_nap_dung_file() {
         let ids = [mine, gone, theirs];
         let files = contents.load(&tenant, "files.file", &ids, Want::Texts).await.unwrap();
         assert_eq!(files.len(), 1);
-        assert_eq!(files[0].texts[0].text, "Hợp đồng của Ada.txt");
+        let texts: Vec<&str> = files[0].texts.iter().map(|one| one.text.as_str()).collect();
+        assert_eq!(texts, ["Hợp đồng của Ada.txt", "Chữ ký của Ada", "ada, hợp đồng"]);
         assert_eq!((files[0].owner_id, files[0].public), (Some(Uuid::from_u128(1)), false));
         assert_eq!(contents.outside_part("files.file", &files[0]), None);
         // Chỉ người quản lý file của mọi người mới xem được tên file của người khác qua bộ quét.
@@ -96,7 +105,8 @@ async fn khai_du_va_nap_dung_file() {
         let mut told = std::mem::take(&mut *heard.0.lock().unwrap());
         told.retain(|(id, _)| [mine, gone].contains(id));
         told.sort();
-        let mut expected = [(mine, false), (gone, false), (gone, false)];
+        let mut expected =
+            [(mine, false), (mine, false), (mine, false), (gone, false), (gone, false)];
         expected.sort();
         assert_eq!(told, expected);
         let _ = std::fs::remove_dir_all(&dir);

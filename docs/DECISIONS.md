@@ -3179,9 +3179,30 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Một hàm hỏi file công khai, `Files::public_files`** (23/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng; hợp
   đồng ổn định): theo lô, trả địa chỉ, rộng / cao ảnh gốc và các ảnh thu nhỏ đang có. Không có hàm
   riêng chỉ trả địa chỉ: cùng câu hỏi, cùng luật ai được trả, mà bỏ được đúng một câu SQL theo index cho cả lô, nên sẽ
-  là hai đường cho một việc. Rộng / cao lưu ở `files_file` (đã xoay theo EXIF), job ảnh thu nhỏ ghi từ header ảnh; không đổi `updated_at`
-  vì API của file không trả hai số này. Giới hạn: ảnh lưu trước đó, ảnh trên 64 MiB và khi tắt ảnh thu nhỏ thì để trống,
-  không giải mã ảnh lúc trả lời hay lúc nâng cấp.
+  là hai đường cho một việc. Rộng / cao: mục "Kích thước ảnh đọc một lần" dưới.
+- **Kích thước ảnh đọc một lần, lúc lưu file** (31/12/2026; chủ dự án duyệt tính năng, cách làm do AI chọn): `width` / `height` ở
+  `files_file` (đã xoay theo EXIF / `irot`), đọc từ phần đầu của nội dung bằng bộ đọc của `cleaned` (`dimensions.rs`), không giải mã
+  điểm ảnh, không cần ảnh thu nhỏ. Cột `measured` nói đã tìm chưa; ảnh lưu từ trước do job `files.sweep_uploads` đọc dần, tối đa 2.000
+  ảnh mỗi giờ, đổi `updated_at` vì `ETag` của file che cả hai số này.
+  Vì: câu trả lời đầu tiên sau tải lên đã có số, không phải đợi job rồi đổi `ETag` dưới tay người đang sửa; nâng cấp không đọc nội dung nào.
+  Giới hạn: SVG (không có cỡ theo pixel), ảnh thô, JPEG XL, BigTIFF để trống.
+- **Chữ thay ảnh (`alt_text`) là một chuỗi, không phải một chuỗi mỗi ngôn ngữ** (31/12/2026, do AI chọn).
+  Vì: core không có dữ liệu nhiều ngôn ngữ nào (bản dịch chỉ cho câu chữ của core), và cùng một ảnh ở hai trang thường cần hai câu
+  khác nhau. Trang nhiều ngôn ngữ giữ câu của từng ngôn ngữ ở bản ghi hiện ảnh.
+- **Nhãn của file** (31/12/2026; chủ dự án duyệt tính năng, cách làm do AI chọn): chữ tự do, chữ thường + NFC (`search::normalize`), tối
+  đa 20 nhãn mỗi file, 50 ký tự. Không có danh mục nhãn riêng: nhãn tồn tại khi còn file mang nó. Lệnh nói thêm gì, bớt gì, không gửi cả
+  danh sách, để hai người gắn cùng lúc không đè nhau. Lưu ở cột `labels` (trả cùng file, không hỏi thêm bảng) và bảng `files_labels`
+  (lọc, đếm), đổi trong cùng transaction dưới khoá dòng file.
+  Giới hạn: danh sách nhãn đang dùng đếm trên mọi nhãn của khách ở mỗi trang.
+- **"File đang dùng ở đâu" nêu bản ghi theo quyền trên bản ghi, không theo quyền trên file** (31/12/2026, do AI chọn): cần
+  `<module>.read` trên cả khách VÀ sổ đối tượng trả bản ghi cho đúng người gọi (`resolve_many_for`), như trang hoạt động của kernel. Bản
+  ghi không xem được vẫn là một dòng, không loại, không khoá, không tên; loại không ai đăng ký thì không ai thấy chi tiết.
+  Vì: giấu cả dòng thì người xoá tưởng ảnh không ai dùng; nêu loại thì người tải ảnh biết mình bị khiếu nại. Con trỏ trang đi theo giờ gắn vì
+  client giải mã được nó.
+- **Lệnh trên nhiều file: 100 ID, mỗi file một transaction qua đúng hàm của lệnh đơn** (31/12/2026, do AI chọn), chỉ cho vào thùng rác và
+  khôi phục; xoá hẳn thì không có. Agent không chờ duyệt, như lệnh đơn. Gọi lại an toàn nhờ kết quả `unchanged`; lỗi của người gọi (thiếu
+  quyền, phải xác nhận lại) trả trước khi đụng file nào.
+  Vì: một transaction cho cả lô thì một file bị từ chối làm hỏng cả lô, và khoá nhiều dòng cùng lúc.
 - **Hỏi "đang công khai không" để quyết một việc: `Files::public_now`** (27/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng), đọc bản
   vừa commit. Hàm riêng, không phải tham số hay trường của `FileInfo`: `public_files` để hiện địa chỉ nên được đọc bản sao trễ, và `FileInfo` do
   `find` trả thì đòi người gọi có quyền trên file. Trait bắt buộc cài, không có mặc định "không": bản giả quên cài mà trả "không" thì test xanh sai.

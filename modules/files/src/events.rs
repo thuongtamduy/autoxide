@@ -9,7 +9,7 @@ use uuid::Uuid;
 pub(crate) const FILE_UPLOADED: EventInfo =
     EventInfo::of::<FileUploaded>("A file was uploaded; `after` holds its details.").about_tenant();
 pub(crate) const FILE_UPDATED: EventInfo =
-    EventInfo::of::<FileUpdated>("A file was renamed; `before` and `after` hold its details.")
+    EventInfo::of::<FileUpdated>("The name, alternative text or labels of a file changed; `before` and `after` hold its details.")
         .about_tenant();
 pub(crate) const FILE_DELETED: EventInfo =
     EventInfo::of::<FileDeleted>("A file was moved to the trash; `before` holds its details.")
@@ -143,6 +143,10 @@ pub(crate) struct FileSnapshot {
     /// The user who uploaded the file; absent when their account was deleted and the file was kept because a
     /// record holds it.
     pub owner_id: Option<Uuid>,
+    /// The words shown in place of the picture; absent when nobody wrote any.
+    pub alt_text: Option<String>,
+    /// The labels of the file, by name.
+    pub labels: Vec<String>,
 }
 
 /// Payload of `files.file_attached`, `files.file_detached`, `files.file_kept` and `files.file_unkept`.
@@ -394,9 +398,12 @@ mod tests {
             size: 12,
             sha256: "ab".into(),
             owner_id: Some(owner),
+            alt_text: Some("A map".into()),
+            labels: vec!["map".into()],
         };
         let old = json!({
             "name": "a.pdf", "content_type": "application/pdf", "size": 12, "sha256": "ab", "owner_id": owner,
+            "alt_text": "A map", "labels": ["map"],
         });
         assert_eq!(
             serde_json::to_value(FileUploaded(Change::created(file()))).unwrap(),

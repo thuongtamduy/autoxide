@@ -48,16 +48,16 @@ const GROUPS: [&[u8; 4]; 5] = [b"altr", b"ster", b"pymd", b"eqiv", b"brst"];
 const JP2_HEADER: [&[u8; 4]; 7] = [b"ihdr", b"bpcc", b"colr", b"pclr", b"cmap", b"cdef", b"res "];
 
 /// Một hộp: loại, đầu hộp, dữ liệu.
-struct Boxed {
-    kind: [u8; 4],
+pub(crate) struct Boxed {
+    pub(crate) kind: [u8; 4],
     start: u64,
-    data: Range<u64>,
+    pub(crate) data: Range<u64>,
     /// Không ghi độ dài: kéo tới hết phần chứa nó.
     open: bool,
 }
 
 /// Các hộp cùng tầng của cả nội dung.
-async fn top(reader: &mut Reader) -> Step<Vec<Boxed>> {
+pub(crate) async fn top(reader: &mut Reader) -> Step<Vec<Boxed>> {
     let size = reader.size();
     let mut found = Vec::new();
     let mut at = 0;
@@ -97,7 +97,7 @@ async fn top(reader: &mut Reader) -> Step<Vec<Boxed>> {
 }
 
 /// Các hộp trong `bytes` (đã ở bộ nhớ, bắt đầu ở vị trí `base` của file).
-fn inside(bytes: &[u8], base: u64) -> Step<Vec<(Boxed, Range<usize>)>> {
+pub(crate) fn inside(bytes: &[u8], base: u64) -> Step<Vec<(Boxed, Range<usize>)>> {
     let read = Slice::big(bytes);
     let mut found = Vec::new();
     let mut at = 0;

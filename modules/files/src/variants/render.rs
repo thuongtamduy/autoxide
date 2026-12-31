@@ -30,29 +30,12 @@ pub(crate) struct Rendered {
     pub bytes: Vec<u8>,
 }
 
-/// Kết quả đọc một ảnh.
-#[derive(Debug)]
-pub(crate) struct Rendering {
-    /// Rộng, cao của ảnh gốc, đã xoay theo EXIF như ảnh thu nhỏ. Lấy từ header nên có cả khi ảnh không có ảnh thu nhỏ
-    /// (ảnh động, quá lớn, nhỏ hơn mọi cỡ); `None`: header không đọc được.
-    pub dimensions: Option<(u32, u32)>,
-    /// `Err`: không dựng được (không phải ảnh nhận được, hỏng, quá lớn, ảnh động) — lý do để ghi log.
-    pub thumbnails: Result<Vec<Rendered>, String>,
-}
-
-/// Kích thước của `source` và ảnh thu nhỏ cho từng cỡ trong `sizes` NHỎ HƠN cạnh dài của ảnh (không phóng to).
-pub(crate) fn render(source: &[u8], sizes: &[u32], max_pixels: u64) -> Rendering {
-    let mut dimensions = None;
-    let thumbnails = thumbnails(source, sizes, max_pixels, &mut dimensions);
-    Rendering { dimensions, thumbnails }
-}
-
-/// Thân của [`render`]; điền `dimensions` ngay khi đọc được header, trước mọi lý do bỏ ảnh.
-fn thumbnails(
+/// Ảnh thu nhỏ của `source` cho từng cỡ trong `sizes` NHỎ HƠN cạnh dài của ảnh (không phóng to). `Err`: không dựng được (không
+/// phải ảnh nhận được, hỏng, quá lớn, ảnh động) — lý do để ghi log.
+pub(crate) fn render(
     source: &[u8],
     sizes: &[u32],
     max_pixels: u64,
-    dimensions: &mut Option<(u32, u32)>,
 ) -> Result<Vec<Rendered>, String> {
     let reader = ImageReader::new(Cursor::new(source))
         .with_guessed_format()
@@ -71,8 +54,6 @@ fn thumbnails(
     let (width, height) = decoder.dimensions();
     // Ảnh chụp mang hướng xoay trong EXIF: xoay trước để ảnh thu nhỏ đứng đúng chiều.
     let orientation = decoder.orientation().map_err(|error| error.to_string())?;
-    let shown = if turned(orientation) { (height, width) } else { (width, height) };
-    *dimensions = Some(shown);
     if animated(source, format, &limits)? {
         return Err("animated images get no thumbnails".to_owned());
     }
@@ -81,7 +62,7 @@ fn thumbnails(
     }
     let longest = width.max(height);
     let sizes: Vec<u32> = sizes.iter().copied().filter(|size| *size < longest).collect();
-    // Không có cỡ nào để dựng: kích thước đã có, khỏi giải mã.
+    // Không có cỡ nào để dựng: khỏi giải mã.
     if sizes.is_empty() {
         return Ok(Vec::new());
     }
@@ -99,17 +80,6 @@ fn thumbnails(
         made.push(encode(&thumbnail, size)?);
     }
     Ok(made)
-}
-
-/// Hướng EXIF có đổi chỗ rộng và cao không (xoay 90° hay 270°, kèm lật hay không).
-fn turned(orientation: Orientation) -> bool {
-    matches!(
-        orientation,
-        Orientation::Rotate90
-            | Orientation::Rotate270
-            | Orientation::Rotate90FlipH
-            | Orientation::Rotate270FlipH
-    )
 }
 
 /// Giới hạn của bộ giải mã: cạnh tối đa, bộ nhớ theo [`budget`].
@@ -185,9 +155,7 @@ pub(crate) mod tests {
 
     #[test]
     fn giu_ti_le_khong_phong_to() {
-        let made = render(&png(600, 300, false), &[64, 256, 1024], 1_000_000);
-        assert_eq!(made.dimensions, Some((600, 300)));
-        let made = made.thumbnails.unwrap();
+        let made = render(&png(600, 300, false), &[64, 256, 1024], 1_000_000).unwrap();
         let shapes: Vec<_> = made
             .iter()
             .map(|made| (made.size, made.width, made.height, made.content_type))
@@ -200,26 +168,23 @@ pub(crate) mod tests {
 
     #[test]
     fn anh_trong_suot_ra_webp() {
-        let made = render(&png(300, 600, true), &[100], 1_000_000).thumbnails.unwrap();
+        let made = render(&png(300, 600, true), &[100], 1_000_000).unwrap();
         assert_eq!((made[0].content_type, made[0].width, made[0].height), ("image/webp", 50, 100));
     }
 
     #[test]
     fn anh_qua_lon_hong_hay_khong_phai_anh_thi_bo() {
-        // Quá lớn để dựng ảnh thu nhỏ: header vẫn cho kích thước.
         let large = render(&png(2000, 2000, false), &[256], 1_000_000);
-        assert_eq!(large.dimensions, Some((2000, 2000)));
-        assert!(large.thumbnails.unwrap_err().contains("larger than"));
-        let text = render(b"not an image at all", &[256], 1_000_000);
-        assert!(text.dimensions.is_none() && text.thumbnails.is_err());
+        assert!(large.unwrap_err().contains("larger than"));
+        assert!(render(b"not an image at all", &[256], 1_000_000).is_err());
         let mut broken = png(300, 300, false);
         broken.truncate(broken.len() / 2);
-        assert!(render(&broken, &[64], 1_000_000).thumbnails.is_err());
+        assert!(render(&broken, &[64], 1_000_000).is_err());
         // Header khai ảnh khổng lồ (bom giải nén): bị chặn trước khi giải mã.
         let mut bomb = png(1, 1, false);
         bomb[16..20].copy_from_slice(&60000u32.to_be_bytes());
         bomb[20..24].copy_from_slice(&60000u32.to_be_bytes());
-        assert!(render(&bomb, &[64], 50_000_000).thumbnails.is_err());
+        assert!(render(&bomb, &[64], 50_000_000).is_err());
     }
 
     /// JPEG `width`×`height` mang hướng EXIF `orientation` (1–8).
@@ -252,26 +217,25 @@ pub(crate) mod tests {
         bytes
     }
 
-    /// Kích thước báo ra cùng chiều với ảnh thu nhỏ ở cả tám hướng EXIF.
-    #[test]
-    fn kich_thuoc_theo_huong_exif() {
+    /// Ảnh thu nhỏ đứng đúng chiều, cùng chiều với kích thước file báo ra (`dimensions.rs`), ở cả tám hướng EXIF.
+    #[tokio::test]
+    async fn kich_thuoc_theo_huong_exif() {
         for orientation in 1..=8 {
-            let made = render(&turned_jpeg(200, 100, orientation), &[50], 1_000_000);
+            let content = turned_jpeg(200, 100, orientation);
+            let made = render(&content, &[50], 1_000_000).unwrap();
             let (shape, small) =
                 if orientation < 5 { ((200, 100), (50, 25)) } else { ((100, 200), (25, 50)) };
-            assert_eq!(made.dimensions, Some(shape), "{orientation}");
-            let made = made.thumbnails.unwrap();
+            let reader = crate::cleaned::Reader::memory(content.into());
+            let told = crate::dimensions::read(reader, "image/jpeg").await.unwrap();
+            assert_eq!(told, Some(shape), "{orientation}");
             assert_eq!((made[0].width, made[0].height), small, "{orientation}");
         }
     }
 
     #[test]
-    fn anh_dong_va_anh_nho_van_co_kich_thuoc() {
+    fn anh_dong_va_anh_nho_khong_co_anh_thu_nho() {
         let moving = render(&animated_gif(300, 200), &[64], 1_000_000);
-        assert_eq!(moving.dimensions, Some((300, 200)));
-        assert!(moving.thumbnails.unwrap_err().contains("animated"));
-        let small = render(&png(32, 16, false), &[64], 1_000_000);
-        assert_eq!(small.dimensions, Some((32, 16)));
-        assert!(small.thumbnails.unwrap().is_empty());
+        assert!(moving.unwrap_err().contains("animated"));
+        assert!(render(&png(32, 16, false), &[64], 1_000_000).unwrap().is_empty());
     }
 }
