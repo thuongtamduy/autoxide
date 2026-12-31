@@ -251,8 +251,8 @@ pub(crate) struct FileListQuery {
     /// Only files with this virus scan state: `unscanned`, `pending_scan`, `clean`, `infected` or `scan_failed`.
     #[param(example = "clean")]
     scan_status: Option<String>,
-    /// Only the files attached to this record of another module, `<module>.<kind>:<id>`. Among the files you may
-    /// see anyway: the record gives no access.
+    /// Only the files attached to this record of another module, `<module>.<kind>:<id>`, among the files you may see anyway.
+    /// A record you may not see (the rule of `GET /api/v1/files/{id}/usages`) answers like one without files.
     #[param(example = "orders.order:0190a5b2-0000-7000-8000-000000000001")]
     attached_to: Option<String>,
     /// Only files that carry this label, ignoring case; the labels in use are at `GET /api/v1/files/labels`.

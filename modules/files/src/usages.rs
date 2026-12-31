@@ -7,6 +7,8 @@
 //! - "Xem được bản ghi": cùng luật với trang hoạt động của kernel (`GET /kernel/records/{kind}/{id}/activity`): có `<module>.read`
 //!   trên cả khách, và sổ đối tượng (`resource_type` module chủ đăng ký) trả bản ghi đó cho đúng người gọi. Module không đăng ký
 //!   loại bản ghi thì không ai xem được chi tiết ở đây: đóng khi không biết.
+//! - Cùng luật đó cho danh sách file lọc theo bản ghi (`GET /files?attached_to=…`, [`FileService::sees_record`]): người tải ảnh đoán đúng
+//!   khoá thì không được biết bản ghi có dùng ảnh của mình.
 //! - Thứ tự và con trỏ trang đi theo lúc gắn, không theo khoá bản ghi: con trỏ là chữ client giải mã được.
 
 use std::collections::HashMap;
@@ -60,7 +62,9 @@ impl FileService {
                 page,
             )
             .await?;
-        let mut seen = self.seen_records(tenant, principal, &links.data, language).await?;
+        let keys = links.data.iter().map(|link| RecordKey::parse(&link.record));
+        let keys = keys.collect::<Result<Vec<_>, _>>()?;
+        let mut seen = self.seen_records(tenant, principal, keys, language).await?;
         Ok(links.map(|link| Usage {
             attached_at: link.created_at,
             must_keep: link.kept == Some(true),
@@ -68,17 +72,29 @@ impl FileService {
         }))
     }
 
-    /// Những bản ghi của `links` mà người gọi xem được, theo khoá bản ghi: mỗi loại hỏi module chủ một lần.
+    /// Người gọi xem được bản ghi `record` không. Hỏi trước khi trả lời điều gì về bản ghi mà họ nêu khoá.
+    pub(crate) async fn sees_record(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        record: &RecordKey,
+    ) -> Result<bool, Error> {
+        // Chỉ hỏi có hay không: tên bản ghi bằng tiếng nào cũng được.
+        let keys = vec![record.clone()];
+        let seen = self.seen_records(tenant, principal, keys, Language::En).await?;
+        Ok(seen.contains_key(record.as_str()))
+    }
+
+    /// Những bản ghi trong `keys` mà người gọi xem được, theo khoá bản ghi: mỗi loại hỏi module chủ một lần.
     async fn seen_records(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        links: &[AttachmentRow],
+        keys: Vec<RecordKey>,
         language: Language,
     ) -> Result<HashMap<String, (RecordKey, Resource)>, Error> {
         let mut by_kind: HashMap<String, Vec<RecordKey>> = HashMap::new();
-        for link in links {
-            let key = RecordKey::parse(&link.record)?;
+        for key in keys {
             by_kind.entry(key.kind().to_owned()).or_default().push(key);
         }
         let mut seen = HashMap::new();
@@ -130,3 +146,6 @@ fn reads_whole_tenant(principal: &Principal, permission: &Permission) -> bool {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod filter_tests;

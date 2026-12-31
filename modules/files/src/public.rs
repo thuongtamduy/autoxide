@@ -180,8 +180,8 @@ impl FileService {
         Ok(file)
     }
 
-    /// Những file trong `ids` mà khách `tenant` đang phục vụ công khai: địa chỉ, kích thước, các ảnh thu nhỏ đang có; ID
-    /// khác vắng mặt, không nêu lý do. Không cần người gọi: ai có địa chỉ cũng tải được. Nhiều nhất hai truy vấn cho cả
+    /// Những file trong `ids` mà khách `tenant` đang phục vụ công khai: địa chỉ, kích thước, chữ thay ảnh, các ảnh thu nhỏ đang
+    /// có; ID khác vắng mặt, không nêu lý do. Không cần người gọi: ai có địa chỉ cũng tải được. Nhiều nhất hai truy vấn cho cả
     /// lô (file, rồi ảnh thu nhỏ của những file được trả).
     pub(crate) async fn public_files(
         &self,
@@ -189,7 +189,8 @@ impl FileService {
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, PublicFile>, Error> {
         let Some(ids) = distinct(ids)? else { return Ok(HashMap::new()) };
-        // `read()`: chỉ để trả về; địa chỉ tự kiểm bản mới nhất lúc tải (`download_public`).
+        // `read()`: chỉ để trả về; địa chỉ tự kiểm bản mới nhất lúc tải (`download_public`), còn chữ thay ảnh thì có thể trễ như
+        // hợp đồng nói.
         let read = tenant.db().read();
         let mut files = read.find::<FileRow>().filter(FileRow::ID.is_in(ids)).all().await?;
         files.retain(served_publicly);
@@ -217,6 +218,9 @@ impl FileService {
             let mut public = PublicFile::new(self.public_url_of(tenant, file.id));
             if let (Some(width), Some(height)) = (file.width, file.height) {
                 public = public.with_dimensions(pixels(width)?, pixels(height)?);
+            }
+            if let Some(text) = file.alt_text {
+                public = public.with_alt_text(text);
             }
             let thumbnails = thumbnails.remove(&file.id).unwrap_or_default();
             answer.insert(file.id, public.with_thumbnails(thumbnails));

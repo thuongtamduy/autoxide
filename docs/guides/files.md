@@ -129,6 +129,7 @@ A photo often records its location, date and camera. Whatever someone can open w
 - Handled: JPEG, PNG, WebP, GIF, TIFF (up to 1000 pages, smaller copies of a page counted), HEIC, AVIF, JPEG XL in its container, JPEG 2000, ICO, BMP, SVG up to 20 MiB (pictures embedded in it too). Other than SVG, no limit on the size of the file.
 - The server reads an image once before it first sends it. For a very large one that can take longer than a request may: `503 request_timeout`. The reading normally goes on meanwhile: repeat the request a little later (with a new `Idempotency-Key`, if it had one). Each server reads for itself, and leaves only a few such readings running per uploader.
 - Any other image type (camera raw, Photoshop, a bare JPEG XL codestream…), an image with a part the server does not know, and a damaged image: `409 files.location_not_removable` when you make it public, share it or ask for an address; one already public answers `404`. The message says why. Save it as JPEG, PNG, WebP or AVIF.
+- A module that sends a file of its record out of the system from a job takes this copy with `Attachments::open_cleaned`; `Attachments::open` gives it the original.
 - An image attached to an e-mail is sent without its metadata too; one it cannot be removed from is refused ([mail.md](mail.md)).
 - **Not** handled: videos, PDF and office documents, web pages (HTML), drawings (DWG, DXF, DjVu). They are sent as uploaded and may hold a location: check before you publish one.
 
@@ -152,7 +153,7 @@ Several at once: `POST /api/v1/files/trash` and `POST /api/v1/files/trash/restor
 | `created_from`, `created_to` | Created at or after / at or before an RFC 3339 time |
 | `scan_status` | `unscanned`, `pending_scan`, `clean`, `infected` or `scan_failed` |
 | `label` | Files that carry this label, ignoring case |
-| `attached_to` | Files attached to this record, `<module>.<kind>:<id>` |
+| `attached_to` | Files attached to this record, `<module>.<kind>:<id>`, among those you may see anyway. Only for a record you may see, by the rule of `GET /api/v1/files/{id}/usages` ([above](#delete)), `files.manage` included; for any other, the answer is that of a record without files |
 
 An invalid value is `422` naming every bad parameter. The MCP tool `files.list_files` takes the same arguments.
 
@@ -166,7 +167,7 @@ curl -sS "$API/api/v1/files?q=report&content_type=image/&created_from=2026-12-01
 A picture library also gets:
 
 - **`width`, `height`**: pixels as shown, after the rotation the camera asked for, known as soon as the upload completes. Set them on the `<img>` so the page does not jump. Read from JPEG, PNG, GIF, WebP, BMP, TIFF, HEIC and AVIF; `null` for other types (SVG, camera raw, JPEG XL) and unreadable images. Images stored by an earlier version of the server get theirs from an hourly job, up to 2,000 per hour; the `ETag` of the file changes then. One the storage cannot return is tried again a day later.
-- **`alt_text`**: `PATCH /api/v1/files/{id}` with `{"alt_text": "A blue teapot"}`, at most 1000 characters; `null` removes it. One text per file: a site in several languages keeps its own words with the record that shows the picture.
+- **`alt_text`**: `PATCH /api/v1/files/{id}` with `{"alt_text": "A blue teapot"}`, at most 1000 characters; `null` removes it. One text per file: a site in several languages keeps its own words with the record that shows the picture. It is plain text, not HTML: escape it when you put it in a page. Modules get it with the public address of a public file (`Files::public_files`).
 - **`labels`**: `PATCH /api/v1/files/{id}/labels` with `{"add": ["product photo"], "remove": ["draft"]}`; what you do not name stays, so two people can label at once. At most 20 per file, 50 characters each, kept in lower case. `GET /api/v1/files/labels` lists the labels in use with how many of your files carry each (`files.manage`: of everyone's), the most used first.
 
 ## Public share links

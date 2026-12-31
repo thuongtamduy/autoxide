@@ -3112,8 +3112,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   DXF, DjVu) phát nguyên dù có thể mang vị trí, và sơ đồ draw.io dạng nén cất trong SVG cũng vậy; mô tả bằng chữ (tên nơi chụp) của SVG nhúng trong
   `<style>` / `<script>` viết bằng ký hiệu XML không được gỡ; GeoTIFF công khai mất toạ độ bản đồ; ảnh HDR (gain map) của JPEG và ảnh
   động của điện thoại còn ảnh tĩnh thường; chứng cứ (`hold_evidence`) và `Attachments::open` của bản ghi được giao file là
-  bản gốc (chỉ mượn thì là bản sạch), module đưa nó cho người lạ thì tự chịu
-  (người gọi xem được file thì có `Files::open_cleaned`).
+  bản gốc (chỉ mượn thì là bản sạch). Module đưa file ra ngoài thì lấy bản sạch: `Files::open_cleaned` khi có người gọi xem được
+  file, `Attachments::open_cleaned` khi không có người gọi (job), theo bản ghi đang gắn file.
 - **Ảnh đính kèm email là bản đã bỏ metadata** (chủ dự án, 30/12/2026), mọi đường gửi, không có công tắc; file khác đi nguyên.
   `mail` lấy qua `Files::open_cleaned` / `cleaned_size`, quyền như `open`. Vì: thư ra khỏi hệ thống, người nhận không có
   quyền tải file.
@@ -3157,9 +3157,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Gắn file vào bản ghi của module khác** (`api::Attachments`, bảng `files_attachments`, khoá bản ghi
   `<module>.<loại>:<id>` như sổ đối tượng): module chủ bản ghi kiểm quyền của người gọi trên bản ghi rồi mới gọi
   `list` / `open` / `detach`; `attach` còn đòi người gọi xem được file theo luật của `files` (hay file đang công khai, xem
-  "Mượn file đang công khai" dưới), để không ai lấy file của người khác bằng cách gắn vào bản ghi mình sửa được. Route của `files` giữ luật cũ (`?attached_to=` chỉ lọc trong file
-  người gọi vốn xem được): biết khoá bản ghi không mở quyền nào.
-  Vì sao không để `files` gọi ngược "người này xem được bản ghi không": `contributions` chỉ thấy module đăng ký TRƯỚC
+  "Mượn file đang công khai" dưới), để không ai lấy file của người khác bằng cách gắn vào bản ghi mình sửa được. Biết khoá bản ghi
+  không mở quyền nào: `?attached_to=` của `files` chỉ lọc trong file người gọi vốn xem được, và chỉ cho bản ghi họ xem được (mục "File
+  đang dùng ở đâu" dưới).
+  Vì sao `Attachments` không gọi ngược "người này xem được bản ghi không": `contributions` chỉ thấy module đăng ký TRƯỚC
   (`files` đăng ký trước module nghiệp vụ), còn kiểm quyền bản ghi của kernel (`records`) chỉ xét `<module>.read` toàn
   khách — rộng hơn luật thật của bản ghi. Module chủ tự kiểm là cách đơn giản nhất không mở rộng quyền, không sửa kernel.
   Giới hạn: `Attachments` không biết module nào gọi, nên một module (cùng binary, mã tin cậy) gọi được với khoá của module
@@ -3214,7 +3215,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: SVG (không có cỡ theo pixel), ảnh thô, JPEG XL, BigTIFF để trống.
 - **Chữ thay ảnh (`alt_text`) là một chuỗi, không phải một chuỗi mỗi ngôn ngữ** (31/12/2026, do AI chọn).
   Vì: core không có dữ liệu nhiều ngôn ngữ nào (bản dịch chỉ cho câu chữ của core), và cùng một ảnh ở hai trang thường cần hai câu
-  khác nhau. Trang nhiều ngôn ngữ giữ câu của từng ngôn ngữ ở bản ghi hiện ảnh.
+  khác nhau. Trang nhiều ngôn ngữ giữ câu của từng ngôn ngữ ở bản ghi hiện ảnh. `Files::public_files` trả nó cùng địa chỉ; câu trả lời
+  của `PUT /files/{id}/public` thì không: người gọi lệnh đó đọc được cả file ở `GET /files/{id}`.
 - **Nhãn của file** (31/12/2026; chủ dự án duyệt tính năng, cách làm do AI chọn): chữ tự do, chữ thường + NFC (`search::normalize`), tối
   đa 20 nhãn mỗi file, 50 ký tự. Không có danh mục nhãn riêng: nhãn tồn tại khi còn file mang nó. Lệnh nói thêm gì, bớt gì, không gửi cả
   danh sách, để hai người gắn cùng lúc không đè nhau. Lưu ở cột `labels` (trả cùng file, không hỏi thêm bảng) và bảng `files_labels`
@@ -3224,7 +3226,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **"File đang dùng ở đâu" nêu bản ghi theo quyền trên bản ghi, không theo quyền trên file** (31/12/2026, do AI chọn): cần
   `<module>.read` trên cả khách VÀ sổ đối tượng trả bản ghi cho đúng người gọi (`resolve_many_for`), như trang hoạt động của kernel. Bản
   ghi không xem được vẫn là một dòng, không loại, không khoá, không tên; loại không ai đăng ký thì không ai thấy chi tiết.
-  Vì: giấu cả dòng thì người xoá tưởng ảnh không ai dùng; nêu loại thì người tải ảnh biết mình bị khiếu nại. Con trỏ trang đi theo giờ gắn vì
+  Lọc file theo bản ghi (`GET /files?attached_to=`, tool `list_files`) theo đúng luật đó, cả với `files.manage`: bản ghi không xem được
+  thì trả y hệt bản ghi không có file nào, không phải 403 hay 404 (chủ dự án, 31/12/2026).
+  Vì: giấu cả dòng thì người xoá tưởng ảnh không ai dùng; nêu loại thì người tải ảnh biết mình bị khiếu nại, đoán khoá rồi lọc cũng
+  vậy. Giới hạn: module không đăng ký loại bản ghi, hay người gọi chỉ có quyền ở một nhánh, thì bộ lọc luôn rỗng; module tự liệt kê bằng
+  `Attachments::list`. Con trỏ trang đi theo giờ gắn vì
   client giải mã được nó.
 - **Lệnh trên nhiều file: 100 ID, mỗi file một transaction qua đúng hàm của lệnh đơn** (31/12/2026, do AI chọn), chỉ cho vào thùng rác và
   khôi phục; xoá hẳn thì không có. Agent không chờ duyệt, như lệnh đơn. Gọi lại an toàn nhờ kết quả `unchanged`; lỗi của người gọi (thiếu

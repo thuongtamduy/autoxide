@@ -3,10 +3,13 @@
 //! (bỏ dấu người tải) và xoá file cá nhân; bản ghi bị xoá thì gỡ liên kết.
 
 use super::*;
+use autoxide_kernel::access::Permission;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::pagination::Order;
 use autoxide_kernel::privacy::{PeoplePage, PersonalData as _};
+use autoxide_kernel::unstable::access::PermissionCatalog;
 use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::resource::{Resource, ResourceResolver};
 use autoxide_testkit::TestDatabase;
 use bytes::Bytes;
 use futures_util::TryStreamExt as _;
@@ -29,6 +32,29 @@ pub(crate) fn manager(id: Uuid) -> Principal {
 
 pub(crate) fn first_page() -> PageRequest {
     PageRequest::first(50, Order::Asc)
+}
+
+/// Module `shop` giả: đăng ký loại `shop.order`, đơn nào cũng nêu cho người có `shop.read`.
+struct Orders;
+
+#[autoxide_kernel::async_trait]
+impl ResourceResolver for Orders {
+    async fn resolve(&self, _: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
+        Ok(Some(Resource::new(format!("Order {id}"))))
+    }
+}
+
+/// Service vừa dựng, có module `shop` bên cạnh.
+fn with_shop(files: &mut Arc<FileService>) {
+    let files = Arc::get_mut(files).unwrap();
+    let read = Permission::new("shop.read", "Read notes.");
+    files.permissions = PermissionCatalog::new(vec![("shop", vec![read])]).unwrap();
+    files.resources.register("shop", "shop.order", Arc::new(Orders)).unwrap();
+}
+
+/// Người có quyền `permission` ở `files`, xem được đơn hàng.
+fn shopper(permission: &str) -> Principal {
+    Principal::new(Uuid::now_v7(), [permission.to_owned(), "shop.read".to_owned()])
 }
 
 pub(crate) fn order(id: &str) -> RecordKey {
@@ -151,9 +177,10 @@ async fn gan_go_va_liet_ke_theo_ban_ghi() {
 #[tokio::test]
 async fn khong_gan_duoc_file_khong_xem_duoc_va_route_khong_mo_quyen() {
     TestDatabase::run(async |test| {
-        let (files, database) = service(test, no_limits()).await;
+        let (mut files, database) = service(test, no_limits()).await;
+        with_shop(&mut files);
         let tenant = TenantContext::default_on(database.clone());
-        let (ada, eve) = (uploader(Uuid::now_v7()), uploader(Uuid::now_v7()));
+        let (ada, eve) = (shopper("files.upload"), shopper("files.upload"));
         let secret = upload(&files, &tenant, &ada, "secret.txt", "text/plain", b"s").await;
         let record = order("7");
 
@@ -162,7 +189,7 @@ async fn khong_gan_duoc_file_khong_xem_duoc_va_route_khong_mo_quyen() {
         assert_eq!(error.code(), "files.file_not_found");
         assert!(ids(&files, &tenant, &record).await.is_empty());
 
-        // Ada gắn; Eve biết khoá bản ghi nhưng danh sách của `files` (REST / MCP) chỉ có file Eve vốn xem được.
+        // Ada gắn; Eve xem được bản ghi nhưng danh sách của `files` (REST / MCP) chỉ có file Eve vốn xem được.
         att(&files).attach(&tenant, &ada, &record, secret.id).await.unwrap();
         let filter = FileFilter { attached_to: Some(record.to_string()), ..FileFilter::default() };
         let seen = FileService::list(&files, &tenant, &eve, &filter, &first_page()).await.unwrap();
@@ -170,7 +197,7 @@ async fn khong_gan_duoc_file_khong_xem_duoc_va_route_khong_mo_quyen() {
         assert!(files.get(&tenant, &eve, secret.id).await.is_err());
         let own = FileService::list(&files, &tenant, &ada, &filter, &first_page()).await.unwrap();
         assert_eq!(own.data.iter().map(|file| file.id).collect::<Vec<_>>(), [secret.id]);
-        let boss = manager(Uuid::now_v7());
+        let boss = shopper("files.manage");
         let all = FileService::list(&files, &tenant, &boss, &filter, &first_page()).await.unwrap();
         assert_eq!(all.data.len(), 1);
         // Khoá sai: 422 trên trường `attached_to`.
@@ -372,9 +399,10 @@ async fn ban_ghi_cua_chinh_nguoi_dung_khong_giu_file() {
 #[tokio::test]
 async fn loc_theo_ban_ghi_cung_tim_ten() {
     TestDatabase::run(async |test| {
-        let (files, database) = service(test, no_limits()).await;
+        let (mut files, database) = service(test, no_limits()).await;
+        with_shop(&mut files);
         let tenant = TenantContext::default_on(database.clone());
-        let ada = uploader(Uuid::now_v7());
+        let ada = shopper("files.upload");
         let inside = upload(&files, &tenant, &ada, "Hoá đơn 1.txt", "text/plain", b"1").await;
         upload(&files, &tenant, &ada, "Hoá đơn 2.txt", "text/plain", b"2").await;
         att(&files).attach(&tenant, &ada, &order("1"), inside.id).await.unwrap();

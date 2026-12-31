@@ -78,9 +78,17 @@ fn person(id: u128, tenant: &TenantContext, permissions: &[&str]) -> Principal {
         .in_tenant(tenant.id())
 }
 
-async fn app(test: &TestDatabase) -> TestApp {
+pub(super) async fn app(test: &TestDatabase) -> TestApp {
     let dir = std::env::temp_dir().join(format!("autoxide-files-{}", Uuid::now_v7()));
     let all = &["files.upload", "files.manage", "shop.read", "care.read"];
+    // Quyền ở `files` trên cả khách, quyền đọc hàng thì hẹp hơn.
+    let manage = Grant::new(OrgId::from_uuid(Uuid::now_v7()), Scope::Tenant);
+    let branch = Grant::new(OrgId::from_uuid(Uuid::now_v7()), Scope::Subtree);
+    let branch = [("files.manage".to_owned(), manage), ("shop.read".to_owned(), branch)];
+    let both = ["files.manage".to_owned(), "shop.read".to_owned()];
+    let fenced = Principal::new(Uuid::from_u128(0xfe), both)
+        .via_api_key(Uuid::now_v7())
+        .with_record_fence(["shop.read".to_owned()]);
     TestApp::builder(test)
         .setting("AUTOXIDE_FILES_DIR", dir.to_str().unwrap())
         .setting("AUTOXIDE_FILES_THUMBNAIL_SIZES", "off")
@@ -91,6 +99,8 @@ async fn app(test: &TestDatabase) -> TestApp {
         .user_in("a", "boss", 0xb055, all)
         .user_in("a", "founder", 0xf0, all)
         .user_in("a", "nobody", 0xb0d, &["shop.read"])
+        .principal_in("a", "branch", Principal::with_grants(Uuid::from_u128(0xb4), branch))
+        .principal_in("a", "fenced", fenced)
         .user_in("c", "cat", 0xca7, all)
         .module(crate::module())
         .module(Shop)
@@ -100,7 +110,7 @@ async fn app(test: &TestDatabase) -> TestApp {
         .unwrap()
 }
 
-async fn attach(app: &TestApp, tenant: &TenantContext, record: &str, file: &str) {
+pub(super) async fn attach(app: &TestApp, tenant: &TenantContext, record: &str, file: &str) {
     let boss = person(0xb055, tenant, &["files.manage"]);
     let record = RecordKey::parse(record).unwrap();
     let files = app.api::<dyn Attachments>().unwrap();

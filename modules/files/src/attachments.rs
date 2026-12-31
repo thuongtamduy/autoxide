@@ -1,15 +1,15 @@
 //! Gắn file vào bản ghi của module khác (`api::Attachments`, bảng `files_attachments`).
 //!
 //! - Module chủ bản ghi tự kiểm quyền của người gọi trên bản ghi của nó (xem / sửa) rồi mới gọi vào đây; `files` tin
-//!   bước kiểm đó cho `list` / `open` / `detach`. Riêng `attach` còn đòi người gọi được xem file theo luật của
+//!   bước kiểm đó cho `list` / `open` / `open_cleaned` / `detach`. Riêng `attach` còn đòi người gọi được xem file theo luật của
 //!   `files` (chủ file có `files.upload`, hay `files.manage`): không ai lấy được file của người khác bằng cách gắn nó
 //!   vào bản ghi mình sửa được rồi đọc qua bản ghi.
 //! - Không xem được file nhưng file ĐANG công khai: gắn được, liên kết là MƯỢN (`AttachmentRow::is_borrowed`) nên không
 //!   thêm quyền gì trên file của người khác: đọc qua bản ghi chỉ khi file còn công khai (`AttachmentRow::reads`); chủ vẫn
 //!   xoá, thôi công khai được; bản ghi bị ẩn hay xoá không đóng file (`takedown.rs`); không đánh dấu phải giữ được (`keep.rs`). Đổi lại, file còn
 //!   công khai lúc tài khoản người tải bị xoá thì ở lại với bản ghi. Người xem được file gắn lại thì hết mượn.
-//! - Route của `files` giữ luật cũ: `GET /files?attached_to=…` chỉ lọc trong số file người gọi vốn xem được. Biết
-//!   khoá bản ghi không mở thêm quyền nào.
+//! - Biết khoá bản ghi không mở thêm quyền nào: `GET /files?attached_to=…` chỉ lọc trong số file người gọi vốn xem được, và chỉ khi
+//!   họ xem được bản ghi, theo luật của `usages.rs`; không thì trả như bản ghi không có file nào.
 //! - File vào thùng rác: liên kết giữ nguyên nhưng file biến khỏi `list` / `open` (đọc mặc định bỏ dòng đã xoá);
 //!   khôi phục thì hiện lại. Xoá vĩnh viễn: xoá luôn liên kết (`drop_links`, cùng transaction).
 //! - Bản ghi bị xoá (module chủ gọi `RecordFiles::withdraw`, hay event vòng đời `Removed` mà module chủ khai): gỡ mọi
@@ -161,12 +161,14 @@ impl FileService {
         Ok(files.page(FileRow::ID, page).await?.map(|file| info(&file)))
     }
 
-    /// File `file_id` kèm nội dung, nếu gắn vào `record` (và tải được: quét sạch hay không quét).
+    /// File `file_id` kèm nội dung, nếu gắn vào `record` (và tải được: quét sạch hay không quét). `wanted`: bản gốc hay bản sạch;
+    /// bản ghi không được đọc bản gốc thì luôn nhận bản sạch.
     pub(crate) async fn open_attached(
         &self,
         tenant: &TenantContext,
         record: &RecordKey,
         file_id: Uuid,
+        wanted: Copy,
     ) -> Result<OpenedFile, Error> {
         // `read_latest()`: vừa gỡ liên kết (hay vừa cách ly file) thì không còn mở được, kể cả khi bản sao đọc trễ.
         let read = tenant.db().read_latest();
@@ -180,7 +182,7 @@ impl FileService {
         // Người gắn chưa từng được xem file: đọc được đúng thứ ai cũng tải được, không phải bản gốc.
         let copy = match &link {
             Some(link) if !link.sees_original() => Copy::Cleaned,
-            _ => Copy::Original,
+            _ => wanted,
         };
         let file = file
             .filter(|file| link.is_some_and(|link| link.reads(file)))
@@ -395,7 +397,16 @@ impl crate::api::Attachments for FileService {
         record: &RecordKey,
         file_id: Uuid,
     ) -> Result<OpenedFile, Error> {
-        self.open_attached(tenant, record, file_id).await
+        self.open_attached(tenant, record, file_id, Copy::Original).await
+    }
+
+    async fn open_cleaned(
+        &self,
+        tenant: &TenantContext,
+        record: &RecordKey,
+        file_id: Uuid,
+    ) -> Result<OpenedFile, Error> {
+        self.open_attached(tenant, record, file_id, Copy::Cleaned).await
     }
 }
 
