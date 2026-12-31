@@ -36,7 +36,7 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 
 | Việc | Thư viện | Bản | Vì sao / ghi chú |
 | --- | --- | --- | --- |
-| Async runtime | `tokio` | 1.54 | Chuẩn thực tế |
+| Async runtime | `tokio` | 1.55 | Chuẩn thực tế |
 | HTTP | `axum` | 0.8 | Của nhóm tokio |
 | Khớp route | `matchit` | 0.8 | Cùng bản với axum (luật `single-copy`, test `matchit_khop_voi_axum`); kernel hỏi trước khi ghép router để báo route xung đột bằng lỗi rõ thay vì axum dừng tiến trình |
 | Middleware HTTP | `tower-http` | 0.7 | Trace, CORS, timeout, giới hạn body, request id, nén |
@@ -55,7 +55,7 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | Validate | `validator` | 0.21 | Chỉ dev-dependency kernel: test so luật `#[derive(Validate)]` tự viết với luật cũ |
 | Tên miền Unicode | `idna` | 1.1 | Kiểm email (UTS 46); đã có qua `url` |
 | Hệ chữ Unicode | `icu_properties` | 2.4 | Email: mỗi nhãn một hệ chữ (UTS #39, `Script_Extensions`); đã có qua `idna` |
-| ID | `uuid` (v7) | 1.29 | |
+| ID | `uuid` (v7) | 1.30 | |
 | Thời gian, múi giờ | `jiff` qua `autoxide_kernel::time` | 1.0 | Múi giờ IANA nhúng trong binary; không `chrono` / `chrono-tz` (giá trị đối chiếu `crates/kernel/src/values/time/golden.json`) |
 | CLI | `clap` | 4.6 | `serve`, `migrate`, `user`, `copy`… |
 | `.env` | `dotenvy` | 0.15 | Chỉ đọc cặp tên / giá trị; biến môi trường thật thắng |
@@ -99,7 +99,7 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | Tra DNS TXT | `hickory-resolver` 0.26 (`tokio`, `system-config`; không DoT / DoH / QUIC / DNSSEC) | Xác minh tên miền riêng, sau trait `DnsTxtLookup`; thư viện chuẩn không tra được TXT; test dùng `FakeDns` |
 | Webhook | `hmac` + `sha2` + `base64` + `reqwest` sẵn có | Chuẩn Standard Webhooks; không thêm thư viện |
 | SDK TypeScript / Python | Sinh bằng `cargo xtask sdk`; Python chỉ thư viện chuẩn, ≥ 3.11 | Không dependency lúc chạy; client đồng bộ vì bản async cần `httpx` / `aiohttp`, chưa đáng; mypy 2.4.1, uv 0.11.32, `uv_build` 0.13 chỉ là công cụ |
-| Client MCP thật trong CI | `@modelcontextprotocol/sdk` 1.32.2 (npm, `scripts/mcp-oauth/`) | SDK TypeScript chính thức của MCP, chỉ cho `scripts/mcp-oauth-e2e.sh`; không vào binary hay SDK |
+| Client MCP thật trong CI | `@modelcontextprotocol/sdk` 1.32.3 (npm, `scripts/mcp-oauth/`) | SDK TypeScript chính thức của MCP, chỉ cho `scripts/mcp-oauth-e2e.sh`; không vào binary hay SDK |
 
 ### Observability
 
