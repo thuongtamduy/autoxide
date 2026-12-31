@@ -81,7 +81,9 @@ pub fn run(workspace: &Workspace) -> Result<Vec<Violation>, String> {
     let target_dir = root.join("target").join("rustdoc-json");
     let mut violations = Vec::new();
     for (package, krate) in CRATES {
-        let status = Command::new("cargo")
+        // Gate chạy thẳng binary, người gõ tay qua `cargo xtask`: bỏ biến `cargo run` đặt cho cùng một bản dựng, không thì
+        // đổi qua lại hai cách là dựng lại `ring` và mọi crate trên nó.
+        let status = crate::affected::without_cargo_run_env(&mut Command::new("cargo"))
             .args(["rustdoc", "-q", "--locked", "-p", package, "--lib"])
             .arg("--")
             .args(["-Z", "unstable-options", "--output-format", "json"])
