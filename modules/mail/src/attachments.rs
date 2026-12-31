@@ -12,6 +12,8 @@
 //! - Thư đi ra ngoài nên ảnh đi kèm là bản đã bỏ metadata, trong đó có nơi chụp (`Files::open_cleaned`). Ảnh không bỏ được
 //!   thì không bao giờ gửi bản gốc thay: từ chối lúc người gửi yêu cầu, thư đã nhận rồi thì thất bại, cùng mã
 //!   [`LOCATION_NOT_REMOVABLE`].
+//! - Nơi lưu file lỗi tạm đúng lúc xếp hàng thì thư vẫn được nhận (cỡ tính theo file gốc); lúc gửi kiểm lại đủ, và thử lại
+//!   tới khi đọc được hay hết lượt. Lỗi nào là tạm: một chỗ quyết, [`classify`].
 //! - Đọc nội dung file NGOÀI transaction ghi (luật: transaction ghi không làm IO dài).
 //! - Tên file đặt trong header đã làm sạch (không ký tự điều khiển, không xuống dòng, không dấu nháy); Content-Type
 //!   không đọc được thì `application/octet-stream`.
@@ -44,7 +46,8 @@ pub(crate) struct Loaded {
     pub(crate) bytes: Vec<u8>,
 }
 
-/// Lỗi lúc gửi: vĩnh viễn (thư thất bại, không thử lại) hay tạm thời (job thử lại).
+/// Lỗi khi đọc đính kèm: vĩnh viễn (lúc xếp hàng thì từ chối, lúc gửi thì thư thất bại, không thử lại) hay tạm thời (thư vẫn
+/// được nhận, job thử lại).
 pub(crate) enum LoadError {
     Permanent(Error),
     Temporary(Error),
@@ -117,7 +120,7 @@ impl Attachments {
 
     /// Lúc xếp hàng: mọi file tồn tại và người gửi xem được, tổng dung lượng gửi đi trong giới hạn. Trả lỗi đầu tiên gặp
     /// (không xem được → `mail.attachment_not_found`), hay một lỗi nêu mọi ảnh không bỏ được metadata
-    /// ([`LOCATION_NOT_REMOVABLE`]) và giới hạn bị vượt. `named`: danh sách như bên gọi viết (`ids` là bản đã bỏ trùng), để
+    /// ([`LOCATION_NOT_REMOVABLE`]) và giới hạn bị vượt. File xem được mà nơi lưu đang lỗi không phải lý do từ chối. `named`: danh sách như bên gọi viết (`ids` là bản đã bỏ trùng), để
     /// lỗi trỏ đúng ô của họ.
     pub(crate) async fn check(
         &self,
@@ -138,14 +141,28 @@ impl Attachments {
         let mut problems = Vec::new();
         let mut total: u64 = 0;
         for id in ids {
-            match files.cleaned_size(tenant, &caller, *id).await {
-                Ok(size) => total = total.saturating_add(size),
-                Err(error) if error.code() == FILES_NOT_REMOVABLE => {
+            let size = match files.cleaned_size(tenant, &caller, *id).await {
+                Ok(size) => size,
+                Err(error) => {
                     let index = named.iter().position(|one| one == id).unwrap_or_default();
-                    problems.push(not_removable(index, *id, &error));
+                    match classify(error, index, *id) {
+                        LoadError::Permanent(error) if error.code() == LOCATION_NOT_REMOVABLE => {
+                            problems.extend(error.fields().iter().cloned());
+                            continue;
+                        }
+                        LoadError::Permanent(error) => return Err(error),
+                        // Chưa tính được cỡ bản gửi đi: lấy cỡ file gốc. `find` kiểm lại quyền xem, và lỗi của chính database
+                        // thì vẫn là lỗi: thư cũng không xếp hàng được.
+                        LoadError::Temporary(error) => {
+                            let found = files.find(tenant, &caller, *id).await;
+                            let info = found.map_err(|error| hide(error, *id))?;
+                            tracing::warn!(file_id = %id, error = %error, "mail accepted before its attachment could be read");
+                            info.size
+                        }
+                    }
                 }
-                Err(error) => return Err(hide(error, *id)),
-            }
+            };
+            total = total.saturating_add(size);
         }
         if total > self.limits.attachment_bytes
             && !self.fits_as_uploaded(files.as_ref(), tenant, &caller, ids).await?

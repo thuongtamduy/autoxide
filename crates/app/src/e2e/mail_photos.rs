@@ -337,3 +337,115 @@ async fn mat_quyen_xem_anh_sau_khi_xep_hang() {
     .await
     .unwrap();
 }
+
+/// Mọi đường nhận thư: gửi ngay, kiểm trước cho module khác, và thư xếp trong transaction.
+async fn ask(app: &TestApp, files: &[Uuid]) -> Vec<Result<(), autoxide_kernel::error::Error>> {
+    let tenant = app.default_tenant();
+    let mailer = app.api::<dyn Mailer>().unwrap();
+    let check = app.api::<dyn MailCheck>().unwrap();
+    vec![mailer.send(&tenant, mail(files)).await, check.check(&tenant, &mail(files)).await]
+}
+
+/// Nơi lưu hỏng đúng lúc yêu cầu gửi: thư vẫn được nhận, nơi lưu chạy lại thì đi với ảnh đã sạch; ảnh hoá ra không bỏ được
+/// nơi chụp thì thất bại có mã. Lỗi không đổi khi thử lại vẫn bị từ chối ngay trong lúc nơi lưu hỏng.
+#[tokio::test]
+async fn noi_luu_hong_luc_yeu_cau_thi_van_nhan_thu() {
+    TestDatabase::run(async |test| {
+        test.clock().set(autoxide_kernel::time::Timestamp::now());
+        let dirs = Dirs::new();
+        let limit = [("AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES", "20000")];
+        let app = app(test, &dirs, &limit).await;
+        let tenant = app.default_tenant();
+        let (plain, tagged) = photo(200);
+        let file = upload(&app, "photo.jpg", "image/jpeg", &tagged).await;
+        let raw = upload(&app, "a.psd", "image/vnd.adobe.photoshop", PSD).await;
+        let known = upload(&app, "b.psd", "image/vnd.adobe.photoshop", PSD).await;
+        let large = upload(&app, "large.jpg", "image/jpeg", &photo(30_000).1).await;
+        // Đã biết từ trước là không bỏ được: không cần nơi lưu để từ chối.
+        for refused in ask(&app, &[known]).await {
+            assert_eq!(refused.unwrap_err().code(), LOCATION_NOT_REMOVABLE);
+        }
+        std::fs::rename(dirs.path("files"), dirs.path("away")).unwrap();
+        for (files, code) in [
+            (vec![file, Uuid::now_v7()], "mail.attachment_not_found"),
+            (vec![file, known], LOCATION_NOT_REMOVABLE),
+            (vec![file, large], "validation_failed"),
+        ] {
+            for refused in ask(&app, &files).await {
+                assert_eq!(refused.unwrap_err().code(), code);
+            }
+        }
+        // Người không xem được file nhận đúng câu trả lời của file không tồn tại.
+        let eve = Principal::new(Uuid::from_u128(0xe5e), ["files.upload".to_owned()]);
+        app.users().set("eve", eve.clone());
+        let theirs = Mail::new("bob@example.com", "x", "x").on_behalf_of(&eve).attach(file);
+        let refused = app.api::<dyn Mailer>().unwrap().send(&tenant, theirs).await.unwrap_err();
+        assert_eq!(refused.code(), "mail.attachment_not_found");
+        assert!(log(&app).await.is_empty());
+
+        for accepted in ask(&app, &[file]).await {
+            accepted.unwrap();
+        }
+        ask(&app, &[raw]).await.remove(0).unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let mailer = app.api::<dyn Mailer>().unwrap();
+        mailer.send_in(&transaction, &tenant, mail(&[file])).await.unwrap();
+        transaction.commit().await.unwrap();
+        drain(&app).await;
+        // Kể cả thư xếp trong transaction: có dòng nhật ký ngay, không đợi nơi lưu chạy lại.
+        assert_eq!(log(&app).await, vec![("queued".to_owned(), None); 3]);
+        assert!(dirs.written().is_empty());
+
+        let _ = std::fs::remove_dir_all(dirs.path("files"));
+        std::fs::rename(dirs.path("away"), dirs.path("files")).unwrap();
+        test.clock().advance(autoxide_kernel::time::Duration::from_mins(1));
+        drain(&app).await;
+        let mut ended = log(&app).await;
+        ended.sort();
+        let failed = ("failed".to_owned(), Some(LOCATION_NOT_REMOVABLE.to_owned()));
+        assert_eq!(ended, [failed, ("sent".to_owned(), None), ("sent".to_owned(), None)]);
+        let written = dirs.written();
+        assert_eq!(written.len(), 2);
+        for text in &written {
+            assert_eq!(attached(text, "photo.jpg"), plain);
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Nơi lưu không bao giờ chạy lại: thư nào cũng kết thúc `failed` trong nhật ký, job của nó ở hàng hỏng để người vận hành chạy
+/// lại được; không thư nào mất im lặng.
+#[tokio::test]
+async fn noi_luu_hong_mai_thi_thu_that_bai_ro_rang() {
+    TestDatabase::run(async |test| {
+        test.clock().set(autoxide_kernel::time::Timestamp::now());
+        let dirs = Dirs::new();
+        let app = app(test, &dirs, &[]).await;
+        let tenant = app.default_tenant();
+        let file = upload(&app, "photo.jpg", "image/jpeg", &photo(200).1).await;
+        std::fs::rename(dirs.path("files"), dirs.path("away")).unwrap();
+        let mailer = app.api::<dyn Mailer>().unwrap();
+        mailer.send(&tenant, mail(&[file])).await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        mailer.send_in(&transaction, &tenant, mail(&[file])).await.unwrap();
+        transaction.commit().await.unwrap();
+        // Đồng hồ của test nhảy quá lần chờ dài nhất (một giờ) mỗi vòng, tới khi hết số lần thử thật của thư.
+        for _ in 0..200 {
+            drain(&app).await;
+            if log(&app).await.iter().all(|(status, _)| status == "failed") {
+                break;
+            }
+            test.clock().advance(autoxide_kernel::time::Duration::from_mins(61));
+        }
+        assert_eq!(log(&app).await, vec![("failed".to_owned(), None); 2]);
+        assert!(dirs.written().is_empty());
+        use autoxide_kernel::unstable::db::SqlQueries as _;
+        let read = autoxide_testkit::all_tenants(app.database()).read_latest();
+        let sql = "SELECT kind FROM mail_jobs WHERE failed_at IS NOT NULL";
+        let given_up: Vec<(String,)> = read.sql(sql).all().await.unwrap();
+        assert_eq!(given_up, vec![("mail.send".to_owned(),); 2]);
+    })
+    .await
+    .unwrap();
+}

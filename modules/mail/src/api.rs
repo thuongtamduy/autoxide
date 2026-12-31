@@ -114,6 +114,9 @@ pub trait MailFeedback: Send + Sync {
 /// background job sends it) uses it to report these errors when the request comes in. Get it in `start` with
 /// `context.require::<dyn MailCheck>()`, registering your module after `mail`.
 ///
+/// File storage that cannot be read right now is no reason to refuse: the size limit then counts the files as uploaded, and
+/// the mail is sent, or fails, once they can be read.
+///
 /// Passing the check does not reserve anything: the mail is checked again when sent (rights revoked or files deleted
 /// meanwhile fail it), and a file not yet cleared by the virus scan is only refused when sent.
 #[autoxide_kernel::async_trait]

@@ -10,10 +10,11 @@ complaints back.
   `Auto-Submitted: auto-generated` (RFC 3834), so vacation replies and list servers do not answer it.
 - **Mail sent with a module's own write** (`Mailer::send_in`) first waits as a `mail.accept` job, written in the
   module's transaction; that job checks the mail and queues it like any other. A mail refused there (an attachment that
-  cannot be read) is not in the mail log: its `mail.accept` job is in the dead-letter queue.
+  does not exist or that the sender may not view) is not in the mail log: its `mail.accept` job is in the dead-letter queue.
 - **Retries:** a temporary error (SMTP `4xx`, server unreachable, any `5xx` that is not about the recipient) is retried
   for about 2 to 4.5 days (120 attempts: 2, 4, 8… seconds, then about once an hour), then the mail is `failed` and its
-  `mail.send` job is in the dead-letter queue. A refusal of the recipient (`5.1.x`, `5.2.x`) is not retried.
+  `mail.send` job is in the dead-letter queue. File storage that cannot be read is such an error too: a mail with
+  attachments is accepted meanwhile, its size counted by the files as uploaded. A refusal of the recipient (`5.1.x`, `5.2.x`) is not retried.
 - **Envelope sender (bounces):** mail through `AUTOXIDE_MAIL_SMTP_URL` uses `AUTOXIDE_MAIL_RETURN_PATH` as the SMTP
   `MAIL FROM` (the `Return-Path` the receiver records), or the address of `AUTOXIDE_MAIL_FROM` when unset. Point it at a
   mailbox your bounce connector reads: delivery reports (RFC 3464) quote the mail's `Message-ID`, which names the
