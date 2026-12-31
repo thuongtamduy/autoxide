@@ -8,7 +8,7 @@
 <a href=#8 id=8 data-nosnippet>8</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>ApprovalView {
 <a href=#9 id=9 data-nosnippet>9</a>    <span class="kw">pub </span>id: Uuid,
 <a href=#10 id=10 data-nosnippet>10</a>    <span class="doccomment">/// The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
-<a href=#11 id=11 data-nosnippet>11</a>    /// the full path is in `details`), or what a module asks.
+<a href=#11 id=11 data-nosnippet>11</a>    /// the full path is in `details`) or `MCP &lt;module&gt;.&lt;tool&gt;`, or what a module asks.
 <a href=#12 id=12 data-nosnippet>12</a>    </span><span class="kw">pub </span>summary: String,
 <a href=#13 id=13 data-nosnippet>13</a>    <span class="doccomment">/// What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it
 <a href=#14 id=14 data-nosnippet>14</a>    /// must send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,
@@ -22,7 +22,7 @@
 <a href=#22 id=22 data-nosnippet>22</a>    </span><span class="kw">pub </span>kind: <span class="prelude-ty">Option</span>&lt;String&gt;,
 <a href=#23 id=23 data-nosnippet>23</a>    <span class="doccomment">/// The module's record the request is about (e.g. the id of the role activation), with `kind`.
 <a href=#24 id=24 data-nosnippet>24</a>    </span><span class="kw">pub </span>reference: <span class="prelude-ty">Option</span>&lt;String&gt;,
-<a href=#25 id=25 data-nosnippet>25</a>    <span class="doccomment">/// The user whose agent key asked.
+<a href=#25 id=25 data-nosnippet>25</a>    <span class="doccomment">/// The user whose agent key asked, or who was signed in to the MCP client that did.
 <a href=#26 id=26 data-nosnippet>26</a>    </span><span class="kw">pub </span>requested_by: Uuid,
 <a href=#27 id=27 data-nosnippet>27</a>    <span class="kw">pub </span>api_key_id: <span class="prelude-ty">Option</span>&lt;Uuid&gt;,
 <a href=#28 id=28 data-nosnippet>28</a>    <span class="doccomment">/// `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
@@ -129,163 +129,166 @@
 <a href=#129 id=129 data-nosnippet>129</a>}
 <a href=#130 id=130 data-nosnippet>130</a>
 <a href=#131 id=131 data-nosnippet>131</a><span class="doccomment">/// Request `id` as `principal` may read it: `None` when they may not see it ([`may_see`]); `details` only when they
-<a href=#132 id=132 data-nosnippet>132</a>/// may read them ([`show_details`]), with the names of the records in them `principal` may see. `latest`: read what
-<a href=#133 id=133 data-nosnippet>133</a>/// was just committed (right after a decision).
-<a href=#134 id=134 data-nosnippet>134</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>view_for(
-<a href=#135 id=135 data-nosnippet>135</a>    state: <span class="kw-2">&amp;</span>ApprovalsState,
-<a href=#136 id=136 data-nosnippet>136</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#137 id=137 data-nosnippet>137</a>    principal: <span class="kw-2">&amp;</span>Principal,
-<a href=#138 id=138 data-nosnippet>138</a>    id: Uuid,
-<a href=#139 id=139 data-nosnippet>139</a>    latest: bool,
-<a href=#140 id=140 data-nosnippet>140</a>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;ApprovalView&gt;, Error&gt; {
-<a href=#141 id=141 data-nosnippet>141</a>    <span class="kw">let </span>Stored { <span class="kw-2">mut </span>approval, requester } = find(tenant, id, latest).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#142 id=142 data-nosnippet>142</a>    <span class="kw">if </span>!may_see(principal, <span class="kw-2">&amp;</span>approval) {
-<a href=#143 id=143 data-nosnippet>143</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>);
-<a href=#144 id=144 data-nosnippet>144</a>    }
-<a href=#145 id=145 data-nosnippet>145</a>    show_details(state, tenant, principal, <span class="kw-2">&amp;mut </span>approval, requester.as_deref()).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#146 id=146 data-nosnippet>146</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(details) = <span class="kw-2">&amp;mut </span>approval.details {
-<a href=#147 id=147 data-nosnippet>147</a>        <span class="kw">super</span>::labels::name_records(state, tenant, principal, details).<span class="kw">await</span>;
-<a href=#148 id=148 data-nosnippet>148</a>    }
-<a href=#149 id=149 data-nosnippet>149</a>    <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(approval))
-<a href=#150 id=150 data-nosnippet>150</a>}
-<a href=#151 id=151 data-nosnippet>151</a>
-<a href=#152 id=152 data-nosnippet>152</a><span class="doccomment">/// The view of request `id`, read through the write connection: right after recording it (a read replica may lag
-<a href=#153 id=153 data-nosnippet>153</a>/// behind).
-<a href=#154 id=154 data-nosnippet>154</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>find_view_latest(
-<a href=#155 id=155 data-nosnippet>155</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#156 id=156 data-nosnippet>156</a>    id: Uuid,
-<a href=#157 id=157 data-nosnippet>157</a>) -&gt; <span class="prelude-ty">Result</span>&lt;ApprovalView, Error&gt; {
-<a href=#158 id=158 data-nosnippet>158</a>    <span class="prelude-val">Ok</span>(find(tenant, id, <span class="bool-val">true</span>).<span class="kw">await</span><span class="question-mark">?</span>.approval)
-<a href=#159 id=159 data-nosnippet>159</a>}
-<a href=#160 id=160 data-nosnippet>160</a>
-<a href=#161 id=161 data-nosnippet>161</a><span class="doccomment">/// Request `id`; `latest`: through the write connection, for a decision or what was just written. No such request: 404.
-<a href=#162 id=162 data-nosnippet>162</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>find(tenant: <span class="kw-2">&amp;</span>TenantContext, id: Uuid, latest: bool) -&gt; <span class="prelude-ty">Result</span>&lt;Stored, Error&gt; {
-<a href=#163 id=163 data-nosnippet>163</a>    <span class="kw">let </span>select = SqlQuery::select()
-<a href=#164 id=164 data-nosnippet>164</a>        .columns(DETAILED)
-<a href=#165 id=165 data-nosnippet>165</a>        .column(<span class="string">"requester"</span>)
-<a href=#166 id=166 data-nosnippet>166</a>        .from(Alias::new(TABLE))
-<a href=#167 id=167 data-nosnippet>167</a>        .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.id().as_uuid()))
-<a href=#168 id=168 data-nosnippet>168</a>        .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).eq(id))
-<a href=#169 id=169 data-nosnippet>169</a>        .to_owned();
-<a href=#170 id=170 data-nosnippet>170</a>    <span class="kw">let </span>row = <span class="kw">if </span>latest {
-<a href=#171 id=171 data-nosnippet>171</a>        tenant.database().write().query_one(<span class="kw-2">&amp;</span>select).<span class="kw">await</span><span class="question-mark">?
-<a href=#172 id=172 data-nosnippet>172</a>    </span>} <span class="kw">else </span>{
-<a href=#173 id=173 data-nosnippet>173</a>        tenant.database().read().query_one(<span class="kw-2">&amp;</span>select).<span class="kw">await</span><span class="question-mark">?
-<a href=#174 id=174 data-nosnippet>174</a>    </span>};
-<a href=#175 id=175 data-nosnippet>175</a>    <span class="kw">let </span>row = row.ok_or_else(|| not_found(id))<span class="question-mark">?</span>;
-<a href=#176 id=176 data-nosnippet>176</a>    <span class="prelude-val">Ok</span>(Stored { approval: view(<span class="kw-2">&amp;</span>row)<span class="question-mark">?</span>, requester: row.try_get(<span class="string">""</span>, <span class="string">"requester"</span>)<span class="question-mark">? </span>})
-<a href=#177 id=177 data-nosnippet>177</a>}
-<a href=#178 id=178 data-nosnippet>178</a>
-<a href=#179 id=179 data-nosnippet>179</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>not_found(id: Uuid) -&gt; Error {
-<a href=#180 id=180 data-nosnippet>180</a>    Error::not_found(<span class="string">"kernel.approval_not_found"</span>, <span class="string">"There is no approval request `{id}` for you."</span>)
-<a href=#181 id=181 data-nosnippet>181</a>        .with_param(<span class="string">"id"</span>, id)
-<a href=#182 id=182 data-nosnippet>182</a>}
-<a href=#183 id=183 data-nosnippet>183</a>
-<a href=#184 id=184 data-nosnippet>184</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">const </span>STATUSES: [<span class="kw-2">&amp;</span>str; <span class="number">5</span>] = [<span class="string">"pending"</span>, <span class="string">"approved"</span>, <span class="string">"rejected"</span>, <span class="string">"expired"</span>, <span class="string">"used"</span>];
-<a href=#185 id=185 data-nosnippet>185</a>
-<a href=#186 id=186 data-nosnippet>186</a><span class="doccomment">/// One page of the requests the caller may see, by ID (newest first unless `order=asc`); `status` filters by
-<a href=#187 id=187 data-nosnippet>187</a>/// status. Status and paging problems come back in one 422. Who may see a request is filtered in SQL
-<a href=#188 id=188 data-nosnippet>188</a>/// ([`visible_to`], keyset on the indexes `(tenant_id, id)` / `(tenant_id, status, id)`) and checked again per
-<a href=#189 id=189 data-nosnippet>189</a>/// row; the scan per request is bounded, so a page may be shorter than `limit` (even empty) while
-<a href=#190 id=190 data-nosnippet>190</a>/// `next_cursor` is set (see `fetch_statement_page_filtered`).
-<a href=#191 id=191 data-nosnippet>191</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>page_for(
-<a href=#192 id=192 data-nosnippet>192</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#193 id=193 data-nosnippet>193</a>    principal: <span class="kw-2">&amp;</span>Principal,
-<a href=#194 id=194 data-nosnippet>194</a>    status: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;,
-<a href=#195 id=195 data-nosnippet>195</a>    page: <span class="prelude-ty">Result</span>&lt;<span class="kw">crate</span>::pagination::PageRequest, Error&gt;,
-<a href=#196 id=196 data-nosnippet>196</a>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="kw">crate</span>::pagination::Page&lt;ApprovalView&gt;, Error&gt; {
-<a href=#197 id=197 data-nosnippet>197</a>    <span class="kw">use </span><span class="kw">crate</span>::pagination::{fetch_statement_page_filtered, try_map_page, with_filter_problems};
-<a href=#198 id=198 data-nosnippet>198</a>    <span class="kw">use </span>sea_orm::sea_query::IntoColumnRef <span class="kw">as _</span>;
-<a href=#199 id=199 data-nosnippet>199</a>    <span class="kw">let </span><span class="kw-2">mut </span>problems = Vec::new();
-<a href=#200 id=200 data-nosnippet>200</a>    <span class="kw">if </span>status.is_some_and(|status| !STATUSES.contains(<span class="kw-2">&amp;</span>status)) {
-<a href=#201 id=201 data-nosnippet>201</a>        problems.push(FieldError::new(
-<a href=#202 id=202 data-nosnippet>202</a>            <span class="string">"status"</span>,
-<a href=#203 id=203 data-nosnippet>203</a>            <span class="string">"invalid"</span>,
-<a href=#204 id=204 data-nosnippet>204</a>            <span class="string">"must be `pending`, `approved`, `rejected`, `expired` or `used`"</span>,
-<a href=#205 id=205 data-nosnippet>205</a>        ));
-<a href=#206 id=206 data-nosnippet>206</a>    }
-<a href=#207 id=207 data-nosnippet>207</a>    <span class="kw">let </span>page = with_filter_problems(problems, page)<span class="question-mark">?</span>;
-<a href=#208 id=208 data-nosnippet>208</a>    <span class="comment">// Danh sách không mang `details` (tới 32 KiB mỗi dòng, và cần xét phạm vi người xem từng dòng): xem từng yêu cầu.
-<a href=#209 id=209 data-nosnippet>209</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>select = SqlQuery::select()
-<a href=#210 id=210 data-nosnippet>210</a>        .columns(COLUMNS)
-<a href=#211 id=211 data-nosnippet>211</a>        .from(Alias::new(TABLE))
-<a href=#212 id=212 data-nosnippet>212</a>        .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.id().as_uuid()))
-<a href=#213 id=213 data-nosnippet>213</a>        .to_owned();
-<a href=#214 id=214 data-nosnippet>214</a>    <span class="comment">// `expired`: `pending`, hay lệnh agent đã duyệt, mà quá hạn (cùng luật với `brief`), hay dòng lưu sẵn `expired` (yêu cầu
-<a href=#215 id=215 data-nosnippet>215</a>    // module đã rút, lượt duyệt mà người duyệt đã mất quyền…).
-<a href=#216 id=216 data-nosnippet>216</a>    </span><span class="kw">let </span>of_agent = || Expr::col(Alias::new(<span class="string">"kind"</span>)).is_null();
-<a href=#217 id=217 data-nosnippet>217</a>    <span class="kw">match </span>status {
-<a href=#218 id=218 data-nosnippet>218</a>        <span class="prelude-val">Some</span>(<span class="string">"pending"</span>) =&gt; {
-<a href=#219 id=219 data-nosnippet>219</a>            select
-<a href=#220 id=220 data-nosnippet>220</a>                .and_where(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"pending"</span>))
-<a href=#221 id=221 data-nosnippet>221</a>                .and_where(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).gt(Timestamp::now()));
-<a href=#222 id=222 data-nosnippet>222</a>        }
-<a href=#223 id=223 data-nosnippet>223</a>        <span class="prelude-val">Some</span>(<span class="string">"approved"</span>) =&gt; {
-<a href=#224 id=224 data-nosnippet>224</a>            select.and_where(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"approved"</span>)).cond_where(
-<a href=#225 id=225 data-nosnippet>225</a>                Condition::any()
-<a href=#226 id=226 data-nosnippet>226</a>                    .add(of_agent().not())
-<a href=#227 id=227 data-nosnippet>227</a>                    .add(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).gt(Timestamp::now())),
-<a href=#228 id=228 data-nosnippet>228</a>            );
-<a href=#229 id=229 data-nosnippet>229</a>        }
-<a href=#230 id=230 data-nosnippet>230</a>        <span class="prelude-val">Some</span>(<span class="string">"expired"</span>) =&gt; {
-<a href=#231 id=231 data-nosnippet>231</a>            <span class="kw">let </span>lapses = Condition::any().add(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"pending"</span>)).add(
-<a href=#232 id=232 data-nosnippet>232</a>                Condition::all()
-<a href=#233 id=233 data-nosnippet>233</a>                    .add(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"approved"</span>))
-<a href=#234 id=234 data-nosnippet>234</a>                    .add(of_agent()),
-<a href=#235 id=235 data-nosnippet>235</a>            );
-<a href=#236 id=236 data-nosnippet>236</a>            select.cond_where(
-<a href=#237 id=237 data-nosnippet>237</a>                Condition::any().add(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"expired"</span>)).add(
-<a href=#238 id=238 data-nosnippet>238</a>                    Condition::all()
-<a href=#239 id=239 data-nosnippet>239</a>                        .add(lapses)
-<a href=#240 id=240 data-nosnippet>240</a>                        .add(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).lte(Timestamp::now())),
-<a href=#241 id=241 data-nosnippet>241</a>                ),
-<a href=#242 id=242 data-nosnippet>242</a>            );
-<a href=#243 id=243 data-nosnippet>243</a>        }
-<a href=#244 id=244 data-nosnippet>244</a>        <span class="prelude-val">Some</span>(status) =&gt; {
-<a href=#245 id=245 data-nosnippet>245</a>            select.and_where(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(status));
+<a href=#132 id=132 data-nosnippet>132</a>/// may read them ([`show_details`]), with the names of the records in them `principal` may see.
+<a href=#133 id=133 data-nosnippet>133</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>view_for(
+<a href=#134 id=134 data-nosnippet>134</a>    state: <span class="kw-2">&amp;</span>ApprovalsState,
+<a href=#135 id=135 data-nosnippet>135</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#136 id=136 data-nosnippet>136</a>    principal: <span class="kw-2">&amp;</span>Principal,
+<a href=#137 id=137 data-nosnippet>137</a>    id: Uuid,
+<a href=#138 id=138 data-nosnippet>138</a>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;ApprovalView&gt;, Error&gt; {
+<a href=#139 id=139 data-nosnippet>139</a>    <span class="kw">let </span>Stored { <span class="kw-2">mut </span>approval, requester } = find(tenant, id, <span class="bool-val">false</span>).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#140 id=140 data-nosnippet>140</a>    <span class="kw">if </span>!may_see(principal, <span class="kw-2">&amp;</span>approval) {
+<a href=#141 id=141 data-nosnippet>141</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>);
+<a href=#142 id=142 data-nosnippet>142</a>    }
+<a href=#143 id=143 data-nosnippet>143</a>    show_details(state, tenant, principal, <span class="kw-2">&amp;mut </span>approval, requester.as_deref()).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#144 id=144 data-nosnippet>144</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(details) = <span class="kw-2">&amp;mut </span>approval.details {
+<a href=#145 id=145 data-nosnippet>145</a>        <span class="kw">super</span>::labels::name_records(state, tenant, principal, details).<span class="kw">await</span>;
+<a href=#146 id=146 data-nosnippet>146</a>    }
+<a href=#147 id=147 data-nosnippet>147</a>    <span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(approval))
+<a href=#148 id=148 data-nosnippet>148</a>}
+<a href=#149 id=149 data-nosnippet>149</a>
+<a href=#150 id=150 data-nosnippet>150</a><span class="doccomment">/// The view of request `id`, read through the write connection: right after recording it (a read replica may lag
+<a href=#151 id=151 data-nosnippet>151</a>/// behind).
+<a href=#152 id=152 data-nosnippet>152</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>find_view_latest(
+<a href=#153 id=153 data-nosnippet>153</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#154 id=154 data-nosnippet>154</a>    id: Uuid,
+<a href=#155 id=155 data-nosnippet>155</a>) -&gt; <span class="prelude-ty">Result</span>&lt;ApprovalView, Error&gt; {
+<a href=#156 id=156 data-nosnippet>156</a>    <span class="prelude-val">Ok</span>(find(tenant, id, <span class="bool-val">true</span>).<span class="kw">await</span><span class="question-mark">?</span>.approval)
+<a href=#157 id=157 data-nosnippet>157</a>}
+<a href=#158 id=158 data-nosnippet>158</a>
+<a href=#159 id=159 data-nosnippet>159</a><span class="doccomment">/// Request `id`; `latest`: through the write connection, for a decision or what was just written. No such request: 404.
+<a href=#160 id=160 data-nosnippet>160</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>find(tenant: <span class="kw-2">&amp;</span>TenantContext, id: Uuid, latest: bool) -&gt; <span class="prelude-ty">Result</span>&lt;Stored, Error&gt; {
+<a href=#161 id=161 data-nosnippet>161</a>    <span class="kw">let </span>database = tenant.database();
+<a href=#162 id=162 data-nosnippet>162</a>    find_on(<span class="kw">if </span>latest { database.write() } <span class="kw">else </span>{ database.read() }, tenant, id).<span class="kw">await
+<a href=#163 id=163 data-nosnippet>163</a></span>}
+<a href=#164 id=164 data-nosnippet>164</a>
+<a href=#165 id=165 data-nosnippet>165</a><span class="doccomment">/// [`find`] on `connection`: the transaction that just changed the request.
+<a href=#166 id=166 data-nosnippet>166</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>find_on&lt;C: ConnectionTrait&gt;(
+<a href=#167 id=167 data-nosnippet>167</a>    connection: <span class="kw-2">&amp;</span>C,
+<a href=#168 id=168 data-nosnippet>168</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#169 id=169 data-nosnippet>169</a>    id: Uuid,
+<a href=#170 id=170 data-nosnippet>170</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Stored, Error&gt; {
+<a href=#171 id=171 data-nosnippet>171</a>    <span class="kw">let </span>select = SqlQuery::select()
+<a href=#172 id=172 data-nosnippet>172</a>        .columns(DETAILED)
+<a href=#173 id=173 data-nosnippet>173</a>        .column(<span class="string">"requester"</span>)
+<a href=#174 id=174 data-nosnippet>174</a>        .from(Alias::new(TABLE))
+<a href=#175 id=175 data-nosnippet>175</a>        .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.id().as_uuid()))
+<a href=#176 id=176 data-nosnippet>176</a>        .and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).eq(id))
+<a href=#177 id=177 data-nosnippet>177</a>        .to_owned();
+<a href=#178 id=178 data-nosnippet>178</a>    <span class="kw">let </span>row = connection.query_one(<span class="kw-2">&amp;</span>select).<span class="kw">await</span><span class="question-mark">?</span>.ok_or_else(|| not_found(id))<span class="question-mark">?</span>;
+<a href=#179 id=179 data-nosnippet>179</a>    <span class="prelude-val">Ok</span>(Stored { approval: view(<span class="kw-2">&amp;</span>row)<span class="question-mark">?</span>, requester: row.try_get(<span class="string">""</span>, <span class="string">"requester"</span>)<span class="question-mark">? </span>})
+<a href=#180 id=180 data-nosnippet>180</a>}
+<a href=#181 id=181 data-nosnippet>181</a>
+<a href=#182 id=182 data-nosnippet>182</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>not_found(id: Uuid) -&gt; Error {
+<a href=#183 id=183 data-nosnippet>183</a>    Error::not_found(<span class="string">"kernel.approval_not_found"</span>, <span class="string">"There is no approval request `{id}` for you."</span>)
+<a href=#184 id=184 data-nosnippet>184</a>        .with_param(<span class="string">"id"</span>, id)
+<a href=#185 id=185 data-nosnippet>185</a>}
+<a href=#186 id=186 data-nosnippet>186</a>
+<a href=#187 id=187 data-nosnippet>187</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">const </span>STATUSES: [<span class="kw-2">&amp;</span>str; <span class="number">5</span>] = [<span class="string">"pending"</span>, <span class="string">"approved"</span>, <span class="string">"rejected"</span>, <span class="string">"expired"</span>, <span class="string">"used"</span>];
+<a href=#188 id=188 data-nosnippet>188</a>
+<a href=#189 id=189 data-nosnippet>189</a><span class="doccomment">/// One page of the requests the caller may see, by ID (newest first unless `order=asc`); `status` filters by
+<a href=#190 id=190 data-nosnippet>190</a>/// status. Status and paging problems come back in one 422. Who may see a request is filtered in SQL
+<a href=#191 id=191 data-nosnippet>191</a>/// ([`visible_to`], keyset on the indexes `(tenant_id, id)` / `(tenant_id, status, id)`) and checked again per
+<a href=#192 id=192 data-nosnippet>192</a>/// row; the scan per request is bounded, so a page may be shorter than `limit` (even empty) while
+<a href=#193 id=193 data-nosnippet>193</a>/// `next_cursor` is set (see `fetch_statement_page_filtered`).
+<a href=#194 id=194 data-nosnippet>194</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>page_for(
+<a href=#195 id=195 data-nosnippet>195</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#196 id=196 data-nosnippet>196</a>    principal: <span class="kw-2">&amp;</span>Principal,
+<a href=#197 id=197 data-nosnippet>197</a>    status: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;,
+<a href=#198 id=198 data-nosnippet>198</a>    page: <span class="prelude-ty">Result</span>&lt;<span class="kw">crate</span>::pagination::PageRequest, Error&gt;,
+<a href=#199 id=199 data-nosnippet>199</a>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="kw">crate</span>::pagination::Page&lt;ApprovalView&gt;, Error&gt; {
+<a href=#200 id=200 data-nosnippet>200</a>    <span class="kw">use </span><span class="kw">crate</span>::pagination::{fetch_statement_page_filtered, try_map_page, with_filter_problems};
+<a href=#201 id=201 data-nosnippet>201</a>    <span class="kw">use </span>sea_orm::sea_query::IntoColumnRef <span class="kw">as _</span>;
+<a href=#202 id=202 data-nosnippet>202</a>    <span class="kw">let </span><span class="kw-2">mut </span>problems = Vec::new();
+<a href=#203 id=203 data-nosnippet>203</a>    <span class="kw">if </span>status.is_some_and(|status| !STATUSES.contains(<span class="kw-2">&amp;</span>status)) {
+<a href=#204 id=204 data-nosnippet>204</a>        problems.push(FieldError::new(
+<a href=#205 id=205 data-nosnippet>205</a>            <span class="string">"status"</span>,
+<a href=#206 id=206 data-nosnippet>206</a>            <span class="string">"invalid"</span>,
+<a href=#207 id=207 data-nosnippet>207</a>            <span class="string">"must be `pending`, `approved`, `rejected`, `expired` or `used`"</span>,
+<a href=#208 id=208 data-nosnippet>208</a>        ));
+<a href=#209 id=209 data-nosnippet>209</a>    }
+<a href=#210 id=210 data-nosnippet>210</a>    <span class="kw">let </span>page = with_filter_problems(problems, page)<span class="question-mark">?</span>;
+<a href=#211 id=211 data-nosnippet>211</a>    <span class="comment">// Danh sách không mang `details` (tới 32 KiB mỗi dòng, và cần xét phạm vi người xem từng dòng): xem từng yêu cầu.
+<a href=#212 id=212 data-nosnippet>212</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>select = SqlQuery::select()
+<a href=#213 id=213 data-nosnippet>213</a>        .columns(COLUMNS)
+<a href=#214 id=214 data-nosnippet>214</a>        .from(Alias::new(TABLE))
+<a href=#215 id=215 data-nosnippet>215</a>        .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.id().as_uuid()))
+<a href=#216 id=216 data-nosnippet>216</a>        .to_owned();
+<a href=#217 id=217 data-nosnippet>217</a>    <span class="comment">// `expired`: `pending`, hay lệnh agent đã duyệt, mà quá hạn (cùng luật với `brief`), hay dòng lưu sẵn `expired` (yêu cầu
+<a href=#218 id=218 data-nosnippet>218</a>    // module đã rút, lượt duyệt mà người duyệt đã mất quyền…).
+<a href=#219 id=219 data-nosnippet>219</a>    </span><span class="kw">let </span>of_agent = || Expr::col(Alias::new(<span class="string">"kind"</span>)).is_null();
+<a href=#220 id=220 data-nosnippet>220</a>    <span class="kw">match </span>status {
+<a href=#221 id=221 data-nosnippet>221</a>        <span class="prelude-val">Some</span>(<span class="string">"pending"</span>) =&gt; {
+<a href=#222 id=222 data-nosnippet>222</a>            select
+<a href=#223 id=223 data-nosnippet>223</a>                .and_where(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"pending"</span>))
+<a href=#224 id=224 data-nosnippet>224</a>                .and_where(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).gt(Timestamp::now()));
+<a href=#225 id=225 data-nosnippet>225</a>        }
+<a href=#226 id=226 data-nosnippet>226</a>        <span class="prelude-val">Some</span>(<span class="string">"approved"</span>) =&gt; {
+<a href=#227 id=227 data-nosnippet>227</a>            select.and_where(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"approved"</span>)).cond_where(
+<a href=#228 id=228 data-nosnippet>228</a>                Condition::any()
+<a href=#229 id=229 data-nosnippet>229</a>                    .add(of_agent().not())
+<a href=#230 id=230 data-nosnippet>230</a>                    .add(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).gt(Timestamp::now())),
+<a href=#231 id=231 data-nosnippet>231</a>            );
+<a href=#232 id=232 data-nosnippet>232</a>        }
+<a href=#233 id=233 data-nosnippet>233</a>        <span class="prelude-val">Some</span>(<span class="string">"expired"</span>) =&gt; {
+<a href=#234 id=234 data-nosnippet>234</a>            <span class="kw">let </span>lapses = Condition::any().add(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"pending"</span>)).add(
+<a href=#235 id=235 data-nosnippet>235</a>                Condition::all()
+<a href=#236 id=236 data-nosnippet>236</a>                    .add(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"approved"</span>))
+<a href=#237 id=237 data-nosnippet>237</a>                    .add(of_agent()),
+<a href=#238 id=238 data-nosnippet>238</a>            );
+<a href=#239 id=239 data-nosnippet>239</a>            select.cond_where(
+<a href=#240 id=240 data-nosnippet>240</a>                Condition::any().add(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"expired"</span>)).add(
+<a href=#241 id=241 data-nosnippet>241</a>                    Condition::all()
+<a href=#242 id=242 data-nosnippet>242</a>                        .add(lapses)
+<a href=#243 id=243 data-nosnippet>243</a>                        .add(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).lte(Timestamp::now())),
+<a href=#244 id=244 data-nosnippet>244</a>                ),
+<a href=#245 id=245 data-nosnippet>245</a>            );
 <a href=#246 id=246 data-nosnippet>246</a>        }
-<a href=#247 id=247 data-nosnippet>247</a>        <span class="prelude-val">None </span>=&gt; {}
-<a href=#248 id=248 data-nosnippet>248</a>    }
-<a href=#249 id=249 data-nosnippet>249</a>    select.cond_where(visible_to(principal));
-<a href=#250 id=250 data-nosnippet>250</a>    <span class="kw">let </span>rows = fetch_statement_page_filtered(
-<a href=#251 id=251 data-nosnippet>251</a>        select,
-<a href=#252 id=252 data-nosnippet>252</a>        Alias::new(<span class="string">"id"</span>).into_column_ref(),
-<a href=#253 id=253 data-nosnippet>253</a>        |row| <span class="prelude-val">Ok</span>(row.try_get(<span class="string">""</span>, <span class="string">"id"</span>)<span class="question-mark">?</span>),
-<a href=#254 id=254 data-nosnippet>254</a>        |row| <span class="prelude-val">Ok</span>(may_see(principal, <span class="kw-2">&amp;</span>brief(row)<span class="question-mark">?</span>)),
-<a href=#255 id=255 data-nosnippet>255</a>        <span class="kw-2">&amp;</span>page,
-<a href=#256 id=256 data-nosnippet>256</a>        tenant.database().read(),
-<a href=#257 id=257 data-nosnippet>257</a>    )
-<a href=#258 id=258 data-nosnippet>258</a>    .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#259 id=259 data-nosnippet>259</a>    try_map_page(rows, brief)
-<a href=#260 id=260 data-nosnippet>260</a>}
-<a href=#261 id=261 data-nosnippet>261</a>
-<a href=#262 id=262 data-nosnippet>262</a><span class="doccomment">/// Up to [`PENDING_PAGE`] requests waiting now that the caller may see, newest first, with the reach of who asked
-<a href=#263 id=263 data-nosnippet>263</a>/// (`requester`); `before`: older than this request.
-<a href=#264 id=264 data-nosnippet>264</a></span><span class="comment">//
-<a href=#265 id=265 data-nosnippet>265</a>// Phạm vi của người xin đọc CÙNG câu: đọc riêng thì bản sao trễ có thể thiếu dòng, mà thiếu phạm vi nghĩa là "yêu cầu cũ, phủ".
-<a href=#266 id=266 data-nosnippet>266</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>pending_page(
-<a href=#267 id=267 data-nosnippet>267</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#268 id=268 data-nosnippet>268</a>    principal: <span class="kw-2">&amp;</span>Principal,
-<a href=#269 id=269 data-nosnippet>269</a>    before: <span class="prelude-ty">Option</span>&lt;Uuid&gt;,
-<a href=#270 id=270 data-nosnippet>270</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;(ApprovalView, <span class="prelude-ty">Option</span>&lt;String&gt;)&gt;, Error&gt; {
-<a href=#271 id=271 data-nosnippet>271</a>    <span class="kw">let </span><span class="kw-2">mut </span>select = SqlQuery::select()
-<a href=#272 id=272 data-nosnippet>272</a>        .columns(COLUMNS)
-<a href=#273 id=273 data-nosnippet>273</a>        .column(<span class="string">"requester"</span>)
-<a href=#274 id=274 data-nosnippet>274</a>        .from(Alias::new(TABLE))
-<a href=#275 id=275 data-nosnippet>275</a>        .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.id().as_uuid()))
-<a href=#276 id=276 data-nosnippet>276</a>        .and_where(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"pending"</span>))
-<a href=#277 id=277 data-nosnippet>277</a>        .and_where(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).gt(Timestamp::now()))
-<a href=#278 id=278 data-nosnippet>278</a>        .cond_where(visible_to(principal))
-<a href=#279 id=279 data-nosnippet>279</a>        .order_by(Alias::new(<span class="string">"id"</span>), Order::Desc)
-<a href=#280 id=280 data-nosnippet>280</a>        .limit(PENDING_PAGE)
-<a href=#281 id=281 data-nosnippet>281</a>        .to_owned();
-<a href=#282 id=282 data-nosnippet>282</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(before) = before {
-<a href=#283 id=283 data-nosnippet>283</a>        select.and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).lt(before));
-<a href=#284 id=284 data-nosnippet>284</a>    }
-<a href=#285 id=285 data-nosnippet>285</a>    <span class="kw">let </span>rows = tenant.database().read().query_all(<span class="kw-2">&amp;</span>select).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#286 id=286 data-nosnippet>286</a>    rows.iter().map(|row| <span class="prelude-val">Ok</span>((brief(row)<span class="question-mark">?</span>, row.try_get(<span class="string">""</span>, <span class="string">"requester"</span>)<span class="question-mark">?</span>))).collect()
-<a href=#287 id=287 data-nosnippet>287</a>}
-<a href=#288 id=288 data-nosnippet>288</a>
-<a href=#289 id=289 data-nosnippet>289</a><span class="doccomment">/// Rows of one [`pending_page`].
-<a href=#290 id=290 data-nosnippet>290</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">const </span>PENDING_PAGE: u64 = <span class="number">500</span>;
+<a href=#247 id=247 data-nosnippet>247</a>        <span class="prelude-val">Some</span>(status) =&gt; {
+<a href=#248 id=248 data-nosnippet>248</a>            select.and_where(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(status));
+<a href=#249 id=249 data-nosnippet>249</a>        }
+<a href=#250 id=250 data-nosnippet>250</a>        <span class="prelude-val">None </span>=&gt; {}
+<a href=#251 id=251 data-nosnippet>251</a>    }
+<a href=#252 id=252 data-nosnippet>252</a>    select.cond_where(visible_to(principal));
+<a href=#253 id=253 data-nosnippet>253</a>    <span class="kw">let </span>rows = fetch_statement_page_filtered(
+<a href=#254 id=254 data-nosnippet>254</a>        select,
+<a href=#255 id=255 data-nosnippet>255</a>        Alias::new(<span class="string">"id"</span>).into_column_ref(),
+<a href=#256 id=256 data-nosnippet>256</a>        |row| <span class="prelude-val">Ok</span>(row.try_get(<span class="string">""</span>, <span class="string">"id"</span>)<span class="question-mark">?</span>),
+<a href=#257 id=257 data-nosnippet>257</a>        |row| <span class="prelude-val">Ok</span>(may_see(principal, <span class="kw-2">&amp;</span>brief(row)<span class="question-mark">?</span>)),
+<a href=#258 id=258 data-nosnippet>258</a>        <span class="kw-2">&amp;</span>page,
+<a href=#259 id=259 data-nosnippet>259</a>        tenant.database().read(),
+<a href=#260 id=260 data-nosnippet>260</a>    )
+<a href=#261 id=261 data-nosnippet>261</a>    .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#262 id=262 data-nosnippet>262</a>    try_map_page(rows, brief)
+<a href=#263 id=263 data-nosnippet>263</a>}
+<a href=#264 id=264 data-nosnippet>264</a>
+<a href=#265 id=265 data-nosnippet>265</a><span class="doccomment">/// Up to [`PENDING_PAGE`] requests waiting now that the caller may see, newest first, with the reach of who asked
+<a href=#266 id=266 data-nosnippet>266</a>/// (`requester`); `before`: older than this request.
+<a href=#267 id=267 data-nosnippet>267</a></span><span class="comment">//
+<a href=#268 id=268 data-nosnippet>268</a>// Phạm vi của người xin đọc CÙNG câu: đọc riêng thì bản sao trễ có thể thiếu dòng, mà thiếu phạm vi nghĩa là "yêu cầu cũ, phủ".
+<a href=#269 id=269 data-nosnippet>269</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>pending_page(
+<a href=#270 id=270 data-nosnippet>270</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#271 id=271 data-nosnippet>271</a>    principal: <span class="kw-2">&amp;</span>Principal,
+<a href=#272 id=272 data-nosnippet>272</a>    before: <span class="prelude-ty">Option</span>&lt;Uuid&gt;,
+<a href=#273 id=273 data-nosnippet>273</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;(ApprovalView, <span class="prelude-ty">Option</span>&lt;String&gt;)&gt;, Error&gt; {
+<a href=#274 id=274 data-nosnippet>274</a>    <span class="kw">let </span><span class="kw-2">mut </span>select = SqlQuery::select()
+<a href=#275 id=275 data-nosnippet>275</a>        .columns(COLUMNS)
+<a href=#276 id=276 data-nosnippet>276</a>        .column(<span class="string">"requester"</span>)
+<a href=#277 id=277 data-nosnippet>277</a>        .from(Alias::new(TABLE))
+<a href=#278 id=278 data-nosnippet>278</a>        .and_where(Expr::col(Alias::new(<span class="string">"tenant_id"</span>)).eq(tenant.id().as_uuid()))
+<a href=#279 id=279 data-nosnippet>279</a>        .and_where(Expr::col(Alias::new(<span class="string">"status"</span>)).eq(<span class="string">"pending"</span>))
+<a href=#280 id=280 data-nosnippet>280</a>        .and_where(Expr::col(Alias::new(<span class="string">"expires_at"</span>)).gt(Timestamp::now()))
+<a href=#281 id=281 data-nosnippet>281</a>        .cond_where(visible_to(principal))
+<a href=#282 id=282 data-nosnippet>282</a>        .order_by(Alias::new(<span class="string">"id"</span>), Order::Desc)
+<a href=#283 id=283 data-nosnippet>283</a>        .limit(PENDING_PAGE)
+<a href=#284 id=284 data-nosnippet>284</a>        .to_owned();
+<a href=#285 id=285 data-nosnippet>285</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(before) = before {
+<a href=#286 id=286 data-nosnippet>286</a>        select.and_where(Expr::col(Alias::new(<span class="string">"id"</span>)).lt(before));
+<a href=#287 id=287 data-nosnippet>287</a>    }
+<a href=#288 id=288 data-nosnippet>288</a>    <span class="kw">let </span>rows = tenant.database().read().query_all(<span class="kw-2">&amp;</span>select).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#289 id=289 data-nosnippet>289</a>    rows.iter().map(|row| <span class="prelude-val">Ok</span>((brief(row)<span class="question-mark">?</span>, row.try_get(<span class="string">""</span>, <span class="string">"requester"</span>)<span class="question-mark">?</span>))).collect()
+<a href=#290 id=290 data-nosnippet>290</a>}
+<a href=#291 id=291 data-nosnippet>291</a>
+<a href=#292 id=292 data-nosnippet>292</a><span class="doccomment">/// Rows of one [`pending_page`].
+<a href=#293 id=293 data-nosnippet>293</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">const </span>PENDING_PAGE: u64 = <span class="number">500</span>;
 </code></pre></div></section></main></body></html>

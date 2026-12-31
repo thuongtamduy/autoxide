@@ -42,7 +42,7 @@
 <a href=#42 id=42 data-nosnippet>42</a>        });
 <a href=#43 id=43 data-nosnippet>43</a>        <span class="kw">if let </span>(<span class="prelude-val">Some</span>(exports), <span class="prelude-val">Some</span>(registry)) = (<span class="self">self</span>.exports.clone(), <span class="self">self</span>.registry.clone()) {
 <a href=#44 id=44 data-nosnippet>44</a>            context.when_storage_known(<span class="kw">move </span>|registered| {
-<a href=#45 id=45 data-nosnippet>45</a>                <span class="kw">if </span>registry.shared_storage().is_none() {
+<a href=#45 id=45 data-nosnippet>45</a>                <span class="kw">if </span>!registry.has_storage() {
 <a href=#46 id=46 data-nosnippet>46</a>                    <span class="kw">return</span>;
 <a href=#47 id=47 data-nosnippet>47</a>                }
 <a href=#48 id=48 data-nosnippet>48</a>                <span class="kw">let </span>routes = <span class="kw">crate</span>::http::Routes::from_router(<span class="kw">crate</span>::tenancy::exports::routes(
@@ -336,7 +336,7 @@
 <a href=#336 id=336 data-nosnippet>336</a>            schedules.push(<span class="kw">crate</span>::tenancy::exports::schedule());
 <a href=#337 id=337 data-nosnippet>337</a>        }
 <a href=#338 id=338 data-nosnippet>338</a>        <span class="comment">// Không có nơi lưu file (module `files`) thì không có chỗ ghi: `autoxide doctor` báo.
-<a href=#339 id=339 data-nosnippet>339</a>        </span><span class="kw">if </span><span class="self">self</span>.registry.as_ref().is_some_and(|registry| registry.shared_storage().is_some())
+<a href=#339 id=339 data-nosnippet>339</a>        </span><span class="kw">if </span><span class="self">self</span>.registry.as_ref().is_some_and(|registry| registry.has_storage())
 <a href=#340 id=340 data-nosnippet>340</a>            &amp;&amp; <span class="kw">let </span><span class="prelude-val">Some</span>(schedule) = <span class="self">self</span>.backup_config.schedule()
 <a href=#341 id=341 data-nosnippet>341</a>        {
 <a href=#342 id=342 data-nosnippet>342</a>            schedules.push(schedule);

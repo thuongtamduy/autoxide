@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Operating Autoxide - Autoxide documentation v0.10.0</title>
+        <title>Operating Autoxide - Autoxide documentation v0.11.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-b917b1fe.js";
+            window.path_to_searchindex_js = "../searchindex-14f0b3a4.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-12c3a150.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.11.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -179,7 +179,7 @@
                     <main>
                         <h1 id="operating-autoxide"><a class="header" href="#operating-autoxide">Operating Autoxide</a></h1>
 <p>Configuration and operations after <a href="DEPLOY.html">installing</a>. Incidents: <a href="RUNBOOK.html"><code>RUNBOOK.md</code></a>. Every setting, with
-its default: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/.env.example"><code>.env.example</code></a>; <code>autoxide config</code> shows the current values (secrets hidden) and every
+its default: <a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/.env.example"><code>.env.example</code></a>; <code>autoxide config</code> shows the current values (secrets hidden) and every
 problem at once; <code>autoxide doctor</code> checks the whole installation.</p>
 <ul>
 <li><a href="#settings-worth-knowing">Settings worth knowing</a></li>
@@ -196,7 +196,7 @@ problem at once; <code>autoxide doctor</code> checks the whole installation.</p>
 </ul>
 <h2 id="settings-worth-knowing"><a class="header" href="#settings-worth-knowing">Settings worth knowing</a></h2>
 <p>The stable settings (names, meaning and defaults covered by the <a href="COMPATIBILITY.html#configuration">compatibility policy</a>).
-Every other setting is advanced and may change in a minor release; all are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/docs/config.json"><code>docs/config.json</code></a> with
+Every other setting is advanced and may change in a minor release; all are in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/docs/config.json"><code>docs/config.json</code></a> with
 their tier.</p>
 <div class="table-wrapper">
 <table>
@@ -368,7 +368,7 @@ GRANT TEMPORARY ON DATABASE autoxide TO autoxide;
 <p>Keep <code>DATABASE_URL</code> on the owner role. <code>permission denied for table …</code> on a read: a table made by another role; rerun
 the <code>GRANT SELECT ON ALL TABLES</code> line.</p>
 <h3 id="kubernetes"><a class="header" href="#kubernetes">Kubernetes</a></h3>
-<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/deploy/kubernetes/autoxide.yaml"><code>deploy/kubernetes/autoxide.yaml</code></a>: an upgrade <code>Job</code>, a two-pod <code>Deployment</code>, a
+<p><a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/deploy/kubernetes/autoxide.yaml"><code>deploy/kubernetes/autoxide.yaml</code></a>: an upgrade <code>Job</code>, a two-pod <code>Deployment</code>, a
 <code>Service</code> and an HTTPS <code>Ingress</code>; commands to create the secret, apply and update are at its top.</p>
 <ul>
 <li>PostgreSQL outside the file; files on S3, mail on SMTP: pods keep nothing on disk.</li>
@@ -441,21 +441,21 @@ folders the report warns: an empty database after a PostgreSQL major version cha
 <tr><th>Option / output</th><th>Meaning</th></tr>
 </thead>
 <tbody>
-<tr><td><code>--dry-run</code></td><td>Prints the plan and whether the upgrade would refuse this database, only reads; current servers keep serving</td></tr>
+<tr><td><code>--dry-run</code></td><td>Prints the plan and whether the upgrade would refuse this database, only reads; current servers keep serving. Creates nothing, not even a missing SQLite file</td></tr>
 <tr><td><code>--json</code> <code>outcome</code></td><td><code>up_to_date</code>, <code>planned</code>, <code>done</code>, <code>failed</code>, <code>refused</code>; also <code>from</code>, <code>to</code>, <code>message</code> (why it refused or failed, or a warning), <code>pending</code> and <code>applied</code> (migrations), <code>backup</code>, <code>recent_backup</code> (<code>id</code>, <code>storage_prefix</code>, <code>finished_at</code>), <code>doctor_failed</code>, <code>rollback</code>, <code>pruned_backups</code> (<code>--keep</code>)</td></tr>
 <tr><td>exit 0 / 1 / 2</td><td>done or nothing to do / refused or failed / invalid configuration</td></tr>
 </tbody>
 </table>
 </div>
 <p>Rerunning continues where it stopped, with a new backup. That one holds a half-upgraded database: keep the backup of the first run
-until the upgrade is done. What to do per outcome:
+until the upgrade is done. When nothing wrote to the database since that first backup, rerun with <code>--no-backup</code>. What to do per outcome:
 <a href="RUNBOOK.html#an-upgrade-failed-or-went-wrong">RUNBOOK</a>.</p>
 <h3 id="two-versions-at-once"><a class="header" href="#two-versions-at-once">Two versions at once</a></h3>
 <p>During a rolling update old and new servers share the database, so schema changes go <strong>expand</strong> (add nullable or
 defaulted columns and new tables; write both shapes) then, in a later release, <strong>contract</strong> (drop the old shape).
 Run <code>autoxide migrate up</code> before starting new servers, then replace old ones
 as in <a href="#updating-without-dropping-requests">Updating without dropping requests</a>.</p>
-<p>A 0.x release may drop what the previous one still reads. Its upgrade notes in the <a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/CHANGELOG.md">changelog</a> then say so:
+<p>A 0.x release may drop what the previous one still reads. Its upgrade notes in the <a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/CHANGELOG.md">changelog</a> then say so:
 stop every old server and worker, upgrade, then start the new ones. 0.10.0 is one: no 0.9 server may run on an upgraded
 database.</p>
 <h3 id="migration-locks"><a class="header" href="#migration-locks">Migration locks</a></h3>
@@ -625,8 +625,8 @@ Browsers need bucket CORS, e.g. on S3:</p>
 background.</li>
 <li>An hourly job removes abandoned uploads; also add a bucket lifecycle rule aborting incomplete multipart uploads
 after a day.</li>
-<li>On disk, the same addresses point at the server (<code>PUT /api/v1/files/uploads/{id}/parts/{n}?token=…</code>); each part must
-arrive within <code>AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS</code>. Set <code>AUTOXIDE_HTTP_PUBLIC_URL</code> so addresses are absolute.</li>
+<li>On disk, the same addresses point at the server (<code>PUT /api/v1/files/uploads/{id}/parts/{n}?token=…</code>); a part may
+take up to <code>AUTOXIDE_FILES_UPLOAD_LINK_SECONDS</code> (12 hours at most) while it keeps arriving at 1 KiB per second or faster. Set <code>AUTOXIDE_HTTP_PUBLIC_URL</code> so addresses are absolute.</li>
 </ul>
 <h3 id="virus-scanning-of-uploads"><a class="header" href="#virus-scanning-of-uploads">Virus scanning of uploads</a></h3>
 <p><code>AUTOXIDE_FILES_SCAN_CLAMD_ADDRESS=host:port</code> of a <a href="https://www.clamav.net/">ClamAV</a> daemon (<code>TCPSocket</code> on) scans every
@@ -821,11 +821,11 @@ does not take every server out of rotation, and a hanging one cannot slow the pr
 5 seconds and sets the gauge <code>database_read_replica_up</code> (1 or 0) with one warning in the log when it changes; reads that go to the replica fail until it is back, and the alert <code>AutoxideReadReplicaDown</code> watches that gauge.</p>
 <p>Shipped files:</p>
 <ul>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>: alert rules, each with an <code>action</code>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a>: alert rules, each with an <code>action</code>
 annotation; what to do: <a href="RUNBOOK.html#alerts">RUNBOOK.md</a>. Add to <code>rule_files</code>, route with Alertmanager.
 <code>AutoxideDown</code> (<code>up{job="autoxide"} == 0</code>) needs the scrape job to be named <code>autoxide</code>; <code>AutoxideNoWorker</code>
 (<code>absent(jobs_pending)</code>) needs at least one scraped process with <code>AUTOXIDE_PROCESS_ROLE</code> <code>all</code> or <code>worker</code>.</li>
-<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a>: Grafana dashboard (Import).</li>
+<li><a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/deploy/grafana/autoxide-dashboard.json"><code>deploy/grafana/autoxide-dashboard.json</code></a>: Grafana dashboard (Import).</li>
 </ul>
 <p>Besides <code>http_requests_total</code> and <code>http_request_duration_seconds</code>, worker processes update backlog gauges every
 <code>AUTOXIDE_METRICS_BACKLOG_SECONDS</code> (30), labelled <code>database</code> (always <code>main</code>) and <code>module</code>. With several workers, take the maximum across instances, not the sum. Only processes that run
@@ -860,7 +860,7 @@ collector the lines have no such fields.</p>
 <code>process_start_time_seconds</code>, and on Linux <code>process_resident_memory_bytes</code>, <code>process_virtual_memory_bytes</code>,
 <code>process_cpu_seconds_total</code> (use <code>rate()</code>), <code>process_open_fds</code> and <code>process_max_fds</code> (the soft <code>LimitNOFILE</code>), refreshed
 every 5 seconds. A steadily rising resident memory, or <code>process_open_fds / process_max_fds</code> near 1, is the sign to look at.</p>
-<p><strong>Scraping.</strong> <a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/deploy/prometheus/scrape-config.example.yml"><code>deploy/prometheus/scrape-config.example.yml</code></a> has a scrape
+<p><strong>Scraping.</strong> <a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/deploy/prometheus/scrape-config.example.yml"><code>deploy/prometheus/scrape-config.example.yml</code></a> has a scrape
 job for Docker Compose (<code>app:9090</code>) and one for Kubernetes pods; <code>compose.yml</code> and <code>deploy/kubernetes/autoxide.yaml</code>
 already turn the metrics port on (not published outside the Compose network; the Kubernetes NetworkPolicy lets the
 <code>monitoring</code> namespace reach it).</p>

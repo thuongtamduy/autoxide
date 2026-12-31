@@ -526,7 +526,7 @@
 <a href=#526 id=526 data-nosnippet>526</a>    }
 <a href=#527 id=527 data-nosnippet>527</a>
 <a href=#528 id=528 data-nosnippet>528</a>    <span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>store(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: <span class="kw-2">&amp;</span>TenantContext) -&gt; <span class="prelude-ty">Result</span>&lt;TenantStorage, Error&gt; {
-<a href=#529 id=529 data-nosnippet>529</a>        <span class="kw">let </span>shared = <span class="self">self</span>.registry.shared_storage().ok_or_else(|| {
+<a href=#529 id=529 data-nosnippet>529</a>        <span class="kw">let </span>shared = <span class="self">self</span>.registry.shared_storage()<span class="question-mark">?</span>.ok_or_else(|| {
 <a href=#530 id=530 data-nosnippet>530</a>            Error::unavailable(
 <a href=#531 id=531 data-nosnippet>531</a>                <span class="string">"kernel.export_storage_unavailable"</span>,
 <a href=#532 id=532 data-nosnippet>532</a>                <span class="string">"Exports need file storage; the `files` module is not installed."</span>,

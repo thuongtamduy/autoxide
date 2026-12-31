@@ -5,7 +5,7 @@
 <a href=#5 id=5 data-nosnippet>5</a>//! **A module that takes text or pictures from people**
 <a href=#6 id=6 data-nosnippet>6</a>//!
 <a href=#7 id=7 data-nosnippet>7</a>//! 1. declares its records ([`ContentKind`]) and every input field ([`ContentField`]) in
-<a href=#8 id=8 data-nosnippet>8</a>//!    `Manifest::unstable(|unstable| unstable.content(KINDS, FIELDS))`. A field nobody declared is never read. A bad
+<a href=#8 id=8 data-nosnippet>8</a>//!    `Manifest::content(KINDS, FIELDS)`. A field nobody declared is never read. A bad
 <a href=#9 id=9 data-nosnippet>9</a>//!    declaration (a password declared to be read, personal data declared to leave the server) stops the server from
 <a href=#10 id=10 data-nosnippet>10</a>//!    starting; the declaration is shown at `GET /api/v1/kernel/modules`;
 <a href=#11 id=11 data-nosnippet>11</a>//! 2. contributes a [`ContentSource`] that loads its records:

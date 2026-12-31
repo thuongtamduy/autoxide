@@ -180,7 +180,7 @@
 <a href=#180 id=180 data-nosnippet>180</a>        <span class="kw">for </span>name <span class="kw">in </span>values.keys() {
 <a href=#181 id=181 data-nosnippet>181</a>            <span class="kw">if </span>!<span class="self">self</span>.arguments.iter().any(|argument| argument.name == name) {
 <a href=#182 id=182 data-nosnippet>182</a>                problems.push(FieldError::new(
-<a href=#183 id=183 data-nosnippet>183</a>                    name.clone(),
+<a href=#183 id=183 data-nosnippet>183</a>                    <span class="kw">crate</span>::http::shown_name(name),
 <a href=#184 id=184 data-nosnippet>184</a>                    <span class="string">"unknown"</span>,
 <a href=#185 id=185 data-nosnippet>185</a>                    <span class="string">"is not an argument of this prompt"</span>,
 <a href=#186 id=186 data-nosnippet>186</a>                ));

@@ -184,7 +184,7 @@
 <a href=#184 id=184 data-nosnippet>184</a>        };
 <a href=#185 id=185 data-nosnippet>185</a>        <span class="kw">let </span><span class="kw-2">mut </span>gate = Gate::new(tenant, principal, units, TenantWide::HeldAtRoot);
 <a href=#186 id=186 data-nosnippet>186</a>        <span class="kw">let </span><span class="kw-2">mut </span>allowed: Vec&lt;(Entry&lt;<span class="kw">dyn </span>FigureSource&gt;, Figure)&gt; = Vec::new();
-<a href=#187 id=187 data-nosnippet>187</a>        <span class="kw">for </span>entry <span class="kw">in </span><span class="self">self</span>.sources.all() {
+<a href=#187 id=187 data-nosnippet>187</a>        <span class="kw">for </span>entry <span class="kw">in </span><span class="self">self</span>.sources.all()<span class="question-mark">? </span>{
 <a href=#188 id=188 data-nosnippet>188</a>            <span class="kw">let </span>figure = entry.source.figure();
 <a href=#189 id=189 data-nosnippet>189</a>            <span class="comment">// Số của cả khách không phải số của đơn vị đang chọn: không hiện dưới tên đơn vị đó.
 <a href=#190 id=190 data-nosnippet>190</a>            </span><span class="kw">if </span>!figure.permission.is_scoped() &amp;&amp; !whole_tenant {

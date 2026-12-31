@@ -364,7 +364,7 @@
 <a href=#364 id=364 data-nosnippet>364</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;FindView, Error&gt; {
 <a href=#365 id=365 data-nosnippet>365</a>        <span class="kw">let </span><span class="kw-2">mut </span>gate = Gate::new(tenant, principal, units, TenantWide::HeldAnywhere);
 <a href=#366 id=366 data-nosnippet>366</a>        <span class="kw">let </span><span class="kw-2">mut </span>allowed = Vec::new();
-<a href=#367 id=367 data-nosnippet>367</a>        <span class="kw">for </span>entry <span class="kw">in </span><span class="self">self</span>.sources.all() {
+<a href=#367 id=367 data-nosnippet>367</a>        <span class="kw">for </span>entry <span class="kw">in </span><span class="self">self</span>.sources.all()<span class="question-mark">? </span>{
 <a href=#368 id=368 data-nosnippet>368</a>            <span class="kw">let </span>permission = entry.source.permission();
 <a href=#369 id=369 data-nosnippet>369</a>            <span class="kw">if </span>asked.wants(entry.id) &amp;&amp; gate.admits(permission).<span class="kw">await</span><span class="question-mark">? </span>{
 <a href=#370 id=370 data-nosnippet>370</a>                allowed.push((entry, permission));

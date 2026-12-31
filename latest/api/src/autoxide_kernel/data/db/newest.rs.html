@@ -22,7 +22,7 @@
 <a href=#22 id=22 data-nosnippet>22</a>    /// A `UNION ALL` with one branch per key that picks the newest primary key — `WHERE key = ? ORDER BY newest
 <a href=#23 id=23 data-nosnippet>23</a>    /// DESC, id DESC LIMIT 1` — and an outer fetch of those rows by primary key, so the cost is one index seek per
 <a href=#24 id=24 data-nosnippet>24</a>    /// key, however many rows each key has (a `MAX … GROUP BY` reads them all). Back it with an index on
-<a href=#25 id=25 data-nosnippet>25</a>    /// (`tenant_id`, `key`, `newest`). The record needs a primary key. The filters of this query (the handle's tenant
+<a href=#25 id=25 data-nosnippet>25</a>    /// (`tenant_id`, `key`, `newest`, primary key). The record needs a primary key. The filters of this query (the handle's tenant
 <a href=#26 id=26 data-nosnippet>26</a>    /// included) apply to every branch.
 <a href=#27 id=27 data-nosnippet>27</a>    ///
 <a href=#28 id=28 data-nosnippet>28</a>    /// On a handle of every tenant (`sweep_all_tenants`) there is no tenant filter: the row is the newest *across all

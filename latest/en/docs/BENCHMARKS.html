@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Benchmarks - Autoxide documentation v0.10.0</title>
+        <title>Benchmarks - Autoxide documentation v0.11.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-b917b1fe.js";
+            window.path_to_searchindex_js = "../searchindex-14f0b3a4.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-12c3a150.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.11.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -268,6 +268,44 @@ must filter by tenant in shared tables.</p>
 </div>
 <p>Whole CI job (<code>load.yml</code>, per database): ~22 min — build 9–15 min, seed 1–3 min, 47 paths × 10 s ≈ 8 min. The baseline
 (<code>docs/quality/load-baseline.json</code>) is the worse p95 of those two runs.</p>
+<h2 id="get-webhooks-30122026"><a class="header" href="#get-webhooks-30122026"><code>GET /webhooks</code> (30/12/2026)</a></h2>
+<p><code>GET /webhooks?limit=50</code>, 64 connections, 10 s, the data of <code>scripts/loadtest.sh</code> (60 endpoints, ~5 500 deliveries),
+old and new release binary alternated, new database each round, same 4-vCPU machine. 3 rounds on SQLite, 2 on
+PostgreSQL 19; <code>units</code> is the unchanged control.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th></th><th style="text-align: right">SQLite req/s</th><th style="text-align: right">CPU ms</th><th style="text-align: right">PostgreSQL req/s</th><th style="text-align: right">CPU ms</th></tr>
+</thead>
+<tbody>
+<tr><td><code>webhooks</code> before → after</td><td style="text-align: right">394–408 → 743–760</td><td style="text-align: right">8.7–8.9 → 4.8</td><td style="text-align: right">626–638 → 694–756</td><td style="text-align: right">2.6 → 2.2–2.4</td></tr>
+<tr><td><code>units</code> in the same rounds</td><td style="text-align: right">1 822–1 850 → 1 928–1 966</td><td style="text-align: right">2.0 → 1.9</td><td style="text-align: right">2 170–2 441 → 2 230–2 675</td><td style="text-align: right">1.0–1.1 → 0.9–1.0</td></tr>
+</tbody>
+</table>
+</div>
+<p><strong>Cause</strong> (CPU profile): the index of the latest delivery, <code>(tenant_id, endpoint_id, created_at)</code>, lacked the
+tie-breaker <code>id</code> of the query.</p>
+<ul>
+<li>SQLite built a temporary B-tree for each of the 50 branches. Creating and freeing them takes a process-wide lock,
+so concurrent requests queued on it. A trial index ending in <code>id</code>, with no code change: 618 → 921 req/s, CPU
+5.9 → 4.0 ms.</li>
+<li>PostgreSQL sorted the ties too, and could walk the <code>created_at</code> index of the clean-up instead. Measured with <code>psql</code>
+on 500 000 deliveries, generic plan of the prepared statement: a branch for an endpoint with only old deliveries, or
+none, read the <strong>whole table</strong>. With the new index all branches are index-only scans, in the generic and in the
+custom plan.</li>
+</ul>
+<p><strong>Fix:</strong> migration <code>m0006_latest_delivery_index</code> (the index gains <code>id</code>), and the query reads only the columns
+<code>last_delivery</code> shows, not the request body or the response. On 500 000 deliveries the migration takes 1.3 s on
+SQLite and 0.5 s on PostgreSQL; writes to the table wait meanwhile.</p>
+<p>Reading fewer columns, on its own (old and new query, both on the new index, SQLite, same seeded database, 2 alternated
+rounds): 841–902 → 972–1 087 req/s with request bodies of ~450 bytes, 740–748 → 1 008–1 014 req/s with bodies of 8 KB.</p>
+<p><strong>Still slower than <code>units</code>,</strong> not changed here:</p>
+<ul>
+<li>The page reads two sets of rows (endpoints and their latest deliveries).</li>
+<li>SQLite: every value of every row is copied out of the library under the lock of its memory statistics. This is so
+for every list; the longer the page and the wider the row, the more it costs.</li>
+<li>PostgreSQL plans the 50 sub-selects again whenever it uses a custom plan (~4 ms planning, measured with <code>psql</code>).</li>
+</ul>
 <h2 id="large-dataset-14122026"><a class="header" href="#large-dataset-14122026">Large dataset (14/12/2026)</a></h2>
 <p><code>LOADTEST_ONLY=modules</code> on the <code>large</code> dataset above (after <code>ANALYZE</code> on PostgreSQL), 64 connections, 10 s per path,
 1 round each, commit <code>cc465c7</code>, same 4-vCPU machine as below. Compare with the empty-database table below for the
@@ -407,7 +445,7 @@ statements and its cost follows the page, not the history. Same machine, interle
 CPU 5.5 → 4.6 ms; PostgreSQL ~1 140 → 1 524 req/s). <code>develop</code> had also become ~25% slower than <code>23c437a8</code> on this path;
 the fix brings it back to about that level, and the remaining gap (~0.4 ms: it reads 7 600 deliveries seeded instead of
 6 600, plus changes between the two commits) is not pinned down. The SQLite request is still ~4.5 ms against 1.3 ms for the units
-list; that difference is not explained either (endpoint rows are wider, the response is 24 KB against 13 KB).</p>
+list; explained on 30/12 (<a href="#get-webhooks-30122026"><code>GET /webhooks</code></a>).</p>
 <p><strong>Why <code>POST /organizations/units</code> is slower than other writes.</strong> Not a bug. Idempotency key: −22% (SQLite) / −7%
 (PostgreSQL) on <code>PATCH</code> (987 vs 1 263 / 1 027 vs 1 107 req/s). The rest is by design: a create takes the tenant-wide
 exclusive tree lock (<code>OrgTree::lock</code>) for the whole write transaction (permission check, type check, tree insert,
@@ -491,6 +529,25 @@ path-choosing sample and tiers, still &lt; 2 ms.</li>
 <li>Postgres: planner picks GIN or the primary key on the short word-key column. Dropped: <code>(column || '')</code> (lost
 statistics, 8–15 ms) and AND-ing each word into the phrase tier (7 ms).</li>
 </ul>
+<p>Text in a child table (30/12/2026): 50,000 records with 3 texts each in one tenant, the records whose text matches, sorted
+by price, page of 20, <code>exists_in</code>; best of 7, debug build, in-process. Before → after <code>TextSearch::matches</code> in a subquery
+goes through the text index. With <code>ANALYZE</code> / without:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Query</th><th style="text-align: right">SQLite page</th><th style="text-align: right">SQLite count</th><th style="text-align: right">Postgres page (with <code>ANALYZE</code>)</th></tr>
+</thead>
+<tbody>
+<tr><td><code>xylanh</code> (10 records)</td><td style="text-align: right">141 → 0.7 ms / 141 → 7.3 ms</td><td style="text-align: right">138 → 0.7 ms / 140 → 6.3 ms</td><td style="text-align: right">1.3 → 1.2 ms</td></tr>
+<tr><td><code>vongbi</code> (200 records)</td><td style="text-align: right">15 → 1.7 ms / 15 → 2.4 ms</td><td style="text-align: right">139 → 1.7 ms / 142 → 12 ms</td><td style="text-align: right">15 → 13 ms</td></tr>
+<tr><td><code>zzzqqq</code> (none)</td><td style="text-align: right">141 → 0.7 ms / 139 → 4.3 ms</td><td style="text-align: right">140 → 0.7 ms / 139 → 3.6 ms</td><td style="text-align: right">1.0 → 0.9 ms</td></tr>
+<tr><td><code>chung</code> (every record)</td><td style="text-align: right">0.7 → 0.8 ms / 0.6 → 0.6 ms</td><td style="text-align: right">119 → 116 ms / 115 → 121 ms</td><td style="text-align: right">0.7 → 0.6 ms</td></tr>
+</tbody>
+</table>
+</div>
+<ul>
+<li>Postgres runs the same statement as before; the differences are noise.</li>
+</ul>
 <h2 id="fixes-of-0910122026-before--after"><a class="header" href="#fixes-of-0910122026-before--after">Fixes of 09–10/12/2026 (before → after)</a></h2>
 <p>Old and new binary alternated on the same machine, new database each round; results unchanged (tests on both databases).</p>
 <div class="table-wrapper">
@@ -512,7 +569,8 @@ statistics, 8–15 ms) and AND-ing each word into the phrase tier (7 ms).</li>
 </table>
 </div>
 <p>Plans checked with <code>EXPLAIN</code> on both databases: deletion lookup uses <code>audit_entry_subject_action_idx</code>; latest delivery
-reads only <code>webhooks_delivery_endpoint_created_idx</code> (PostgreSQL index-only scan, 2.0 → 1.1 ms at 4 000 deliveries);
+read only its index of that day, <code>webhooks_delivery_endpoint_created_idx</code> (PostgreSQL index-only scan, 2.0 → 1.1 ms at
+4 000 deliveries; replaced on 30/12, see <a href="#get-webhooks-30122026"><code>GET /webhooks</code></a>);
 the shareable-notes page never reads every visible note (asserted on SQLite by <code>modules/notes/src/share_plan_tests.rs</code>).</p>
 <h2 id="known-limits-by-impact"><a class="header" href="#known-limits-by-impact">Known limits (by impact)</a></h2>
 <ol>
@@ -521,7 +579,6 @@ statements (claim, save) on the single writer.</li>
 <li><strong>Event delivery lags writes on PostgreSQL</strong> (233–242 events/s vs 870–1 000 produced; SQLite 501–554 vs ~1 100).
 9.4 s of ~12 s database time during the drain is the dispatcher’s one-event-at-a-time claim
 <code>UPDATE &lt;module&gt;_events SET claimed_until …</code> (1.2 ms).</li>
-<li><strong><code>GET /webhooks</code> reads index entries of every delivery of the page’s endpoints</strong> (30 days kept).</li>
 <li>Minor: login runs 15 statements, 6 for throttle counters (negligible next to Argon2id).</li>
 </ol>
 <p>Checked and fine: no N+1; list queries indexed (small test tables may get sequential scans on PostgreSQL); idle polling

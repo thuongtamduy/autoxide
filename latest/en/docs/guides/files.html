@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Uploading files - Autoxide documentation v0.10.0</title>
+        <title>Uploading files - Autoxide documentation v0.11.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-b917b1fe.js";
+            window.path_to_searchindex_js = "../../searchindex-14f0b3a4.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-12c3a150.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.11.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -212,6 +212,7 @@
 <ul>
 <li>Use exactly <code>target.method</code> and <code>target.headers</code>, before <code>target.expires_at</code> (<code>AUTOXIDE_FILES_UPLOAD_LINK_SECONDS</code>). <strong>No</strong> <code>Authorization</code>: the URL carries its own permission.</li>
 <li>A <code>url</code> starting with <code>/</code> is this API (no <code>AUTOXIDE_HTTP_PUBLIC_URL</code> set): prefix your API address.</li>
+<li>A slow network is fine: on disk a request may take as long as an address stays valid (<code>AUTOXIDE_FILES_UPLOAD_LINK_SECONDS</code>), 12 hours at most, while bytes keep arriving, at 1 KiB per second or faster (else <code>503 request_body_too_slow</code>: send it again).</li>
 <li>Resending replaces what was sent: retries are safe. Disk stops at the declared size (<code>422 files.part_mismatch</code> for a wrong size); a wrong or expired address → <code>403 files.upload_link_invalid</code> / <code>files.upload_link_expired</code>, like S3.</li>
 </ul>
 <!-- example: send-bytes -->
@@ -257,7 +258,7 @@
 <p><code>GET /api/v1/files/{id}/content</code> (own files with <code>files.upload</code>, anyone’s with <code>files.manage</code>), as <code>attachment</code>. Only files the virus scanner cleared (or never scanned).</p>
 <ul>
 <li><code>Range: bytes=start-end</code> (one range; <code>bytes=100-</code>, <code>bytes=-100</code>) → <code>206</code> + <code>Content-Range</code>; outside → <code>416 files.range_not_satisfiable</code> with <code>Content-Range: bytes */&lt;size&gt;</code>. <code>If-Range: &lt;etag&gt;</code> gets the whole file if it changed. Several ranges → whole file.</li>
-<li><code>GET /api/v1/files/{id}/download-url</code>: an address valid a few minutes (<code>AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS</code>) without sign-in, for a browser, <code>&lt;img&gt;</code> or player. S3/R2: a signed bucket URL; disk: <code>GET /api/v1/files/{id}/download?token=…</code>. Both take <code>Range</code>. Cannot be revoked, only expire; on disk it also dies when the file is trashed or quarantined.</li>
+<li><code>GET /api/v1/files/{id}/download-url</code>: an address valid a few minutes (<code>AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS</code>) without sign-in, for a browser, <code>&lt;img&gt;</code> or player. S3/R2: a signed bucket URL; disk, and an image with metadata anywhere: <code>GET /api/v1/files/{id}/download?token=…</code>. Both take <code>Range</code>. Cannot be revoked, only expire; on disk it also dies when the file is trashed or quarantined.</li>
 </ul>
 <!-- example: download-range -->
 <pre><code class="language-bash">curl -sS "$API/api/v1/files/$FILE/content" -H "Authorization: Bearer $TOKEN" -H 'Range: bytes=0-4'
@@ -272,6 +273,16 @@
 <pre><code class="language-bash">curl -sS "$API$DOWNLOAD"
 # expect: 200
 </code></pre>
+<h2 id="photos-do-not-tell-where-they-were-taken"><a class="header" href="#photos-do-not-tell-where-they-were-taken">Photos do not tell where they were taken</a></h2>
+<p>A photo often records its location, date and camera. Whatever someone can open without signing in — a public address, a share link, an address from <code>download-url</code> — sends an image <strong>without its metadata</strong> (EXIF, XMP, IPTC, comments, data appended to the picture). Always on, no setting; also for images made public before. Pixels are not re-encoded; rotation and colour profile stay. <code>Content-Length</code>, <code>ETag</code> and <code>Range</code> are those of the copy sent, so its SHA-256 is not the file’s <code>sha256</code>.</p>
+<ul>
+<li>The original stays as uploaded: <code>GET /api/v1/files/{id}/content</code> gives whoever may download the file the exact bytes.</li>
+<li>Handled: JPEG, PNG, WebP, GIF, TIFF (up to 1000 pages, smaller copies of a page counted), HEIC, AVIF, JPEG XL in its container, JPEG 2000, ICO, BMP, SVG up to 20 MiB (pictures embedded in it too). Other than SVG, no limit on the size of the file.</li>
+<li>The server reads an image once before it first sends it. For a very large one that can take longer than a request may: <code>503 request_timeout</code>. The reading normally goes on meanwhile: repeat the request a little later (with a new <code>Idempotency-Key</code>, if it had one). Each server reads for itself, and leaves only a few such readings running per uploader.</li>
+<li>Any other image type (camera raw, Photoshop, a bare JPEG XL codestream…), an image with a part the server does not know, and a damaged image: <code>409 files.location_not_removable</code> when you make it public, share it or ask for an address; one already public answers <code>404</code>. The message says why. Save it as JPEG, PNG, WebP or AVIF.</li>
+<li>An image attached to an e-mail is sent without its metadata too; one it cannot be removed from is refused (<a href="mail.html">mail.md</a>).</li>
+<li><strong>Not</strong> handled: videos, PDF and office documents, web pages (HTML), drawings (DWG, DXF, DjVu). They are sent as uploaded and may hold a location: check before you publish one.</li>
+</ul>
 <h2 id="delete"><a class="header" href="#delete">Delete</a></h2>
 <p><code>DELETE /api/v1/files/{id}</code> moves a file to the trash (<code>POST …/restore</code> brings it back), <code>DELETE /api/v1/files/trash/{id}</code> deletes it for good. <code>409 files.file_kept</code>: a record of another module needs the file (a sold download, an accounting document) and nobody can delete it, <code>files.manage</code> included, until that record lets it go; the message names the kind of the record. A module may hold its own copy of a file as evidence (a reported picture): the file is deleted as usual, and only that module reads the copy until its date. A file a module stored itself may have <code>expires_at</code>: it is deleted for good then, by an hourly job, unless a record still keeps it.</p>
 <h2 id="list-filter-and-rename"><a class="header" href="#list-filter-and-rename">List, filter and rename</a></h2>
@@ -294,7 +305,7 @@
 <pre><code class="language-bash">curl -sS "$API/api/v1/files?q=report&amp;content_type=image/&amp;created_from=2026-12-01T00:00:00Z&amp;limit=20" \
   -H "Authorization: Bearer $TOKEN"
 </code></pre>
-<p><code>PATCH /api/v1/files/{id}</code> renames a file (<code>{"name": "report-final.pdf"}</code>); the content and its type never change. The name is cleaned like at upload (surrounding spaces removed, 1 to 255 characters, no <code>/</code>, <code>\</code>, control or invisible characters, else <code>422</code>) and becomes the name in <code>Content-Disposition</code> on download. Access is the same as for deleting: your own files with <code>files.upload</code>, anyone’s with <code>files.manage</code>; a file you may not see is <code>404</code>. <code>GET /api/v1/files/{id}</code> returns an <code>ETag</code>; send it back in <code>If-Match</code> and a rename made meanwhile by someone else answers <code>412 precondition_failed</code> instead of being overwritten. Every rename emits <code>files.file_updated</code> (<code>before</code> and <code>after</code> details). The MCP tool is <code>files.rename_file</code>.</p>
+<p><code>PATCH /api/v1/files/{id}</code> renames a file (<code>{"name": "report-final.pdf"}</code>); the content and its type never change. The name is cleaned like at upload (surrounding spaces removed, 1 to 255 characters, not <code>.</code> or <code>..</code>, no <code>/</code>, <code>\</code>, control or invisible characters, else <code>422</code>) and becomes the name in <code>Content-Disposition</code> on download. Access is the same as for deleting: your own files with <code>files.upload</code>, anyone’s with <code>files.manage</code>; a file you may not see is <code>404</code>. <code>GET /api/v1/files/{id}</code> returns an <code>ETag</code>; send it back in <code>If-Match</code> and a rename made meanwhile by someone else answers <code>412 precondition_failed</code> instead of being overwritten. Every rename emits <code>files.file_updated</code> (<code>before</code> and <code>after</code> details). The MCP tool is <code>files.rename_file</code>.</p>
 <h2 id="public-share-links"><a class="header" href="#public-share-links">Public share links</a></h2>
 <p>Needs <code>files.share</code> and access to the file. <code>expires_at</code> is required (at most <code>AUTOXIDE_FILES_SHARE_LINK_MAX_DAYS</code> away); <code>max_downloads</code> optional (then each request counts as a whole download and <code>Range</code> is ignored).</p>
 <pre><code class="language-bash">curl -sS "$API/api/v1/files/$FILE/share-links" -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
@@ -318,6 +329,7 @@
 <tbody>
 <tr><td>403</td><td><code>files.upload_link_invalid</code>, <code>files.upload_link_expired</code></td><td>Fresh addresses: <code>GET /api/v1/files/uploads/{id}/parts</code></td></tr>
 <tr><td>403</td><td><code>files.download_link_invalid</code>, <code>files.download_link_expired</code></td><td>Fresh address: <code>GET /api/v1/files/{id}/download-url</code></td></tr>
+<tr><td>409</td><td><code>files.location_not_removable</code></td><td>Save the image as JPEG, PNG, WebP or AVIF and upload that</td></tr>
 <tr><td>409</td><td><code>files.file_withheld</code></td><td>Wait until the record holding the file is shown again</td></tr>
 <tr><td>409</td><td><code>files.file_kept</code></td><td>Do not retry: a record needs the file; end that need first, in the module the message names</td></tr>
 <tr><td>409</td><td><code>files.upload_incomplete</code></td><td>Send the missing part(s), complete again</td></tr>
@@ -326,6 +338,7 @@
 <tr><td>413</td><td><code>files.part_too_large</code></td><td>Check <code>part_size</code></td></tr>
 <tr><td>415 / 422</td><td><code>files.type_not_allowed</code>, <code>files.upload_mismatch</code>, <code>files.type_mismatch</code></td><td>Start again with the right file and type</td></tr>
 <tr><td>422</td><td><code>files.part_mismatch</code></td><td>Resend that part</td></tr>
+<tr><td>503</td><td><code>request_body_too_slow</code></td><td>Resend that part; smaller parts (<code>AUTOXIDE_FILES_UPLOAD_PART_BYTES</code>) help</td></tr>
 </tbody>
 </table>
 </div>

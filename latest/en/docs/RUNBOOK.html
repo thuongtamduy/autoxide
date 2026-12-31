@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Runbook - Autoxide documentation v0.10.0</title>
+        <title>Runbook - Autoxide documentation v0.11.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-b917b1fe.js";
+            window.path_to_searchindex_js = "../searchindex-14f0b3a4.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-12c3a150.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.11.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -192,7 +192,7 @@ backups copied off their storage and a restore practised (<a href="OPERATIONS.ht
 can sign in as platform staff and one can run <code>autoxide</code> on the server; <code>AUTOXIDE_SECRET_KEY</code> and
 <code>AUTOXIDE_AUTH_TOKEN_SECRET</code> stored outside the repository and the backups.</p>
 <h2 id="alerts"><a class="header" href="#alerts">Alerts</a></h2>
-<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
+<p>Each rule in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/deploy/prometheus/autoxide-alerts.yml"><code>deploy/prometheus/autoxide-alerts.yml</code></a> has an <code>action</code>
 annotation. Thresholds are starting points: tune them after a few weeks.</p>
 <div class="table-wrapper">
 <table>
@@ -457,7 +457,7 @@ database: finish what the error lists there, stop them, upgrade again.</li>
 <tr><td>A tenant on a placement other than <code>main</code></td><td><code>GET /api/v1/kernel/tenants?expand=placement</code></td><td><code>autoxide tenant move &lt;tenant&gt; --to main</code>, then <code>tenant purge-copy</code> if a copy is left. Only an active tenant moves: resume a suspended one, move it, suspend it again; erase an abandoned one</td><td>Its data is in a database the new release does not open</td></tr>
 <tr><td>As above, and the tenant came from a split, or was split</td><td>the error (<code>share ids with</code>)</td><td><code>tenant move … --to main</code> fails: a split keeps the ids of the roles in both tenants. Merge one into the other (<code>autoxide tenant merge &lt;tenant&gt; --into &lt;other&gt; --under-org &lt;unit&gt; --reason &lt;text&gt;</code>), then erase the merged one. Without merging, suspend a tenant before you erase it. They cannot stay two tenants on the new release</td><td>as above</td></tr>
 <tr><td>A tenant still <code>moving</code> or <code>maintenance</code> that no move, split or merge holds</td><td>the error</td><td>No command changes it. Find out why, back up, then on the main database: <code>UPDATE kernel_tenants SET status = 'active' WHERE slug = '&lt;tenant&gt;'</code></td><td>The new release has no such status</td></tr>
-<tr><td>A plan of a tenant that leaves out a module or a feature</td><td>the error</td><td>Suspend the tenants that must not get it, then set <code>modules</code> and <code>features</code> of the plan to <code>["*"]</code>: <code>PATCH /api/v1/kernel/plans/{plan}</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/CHANGELOG.md">changelog</a>)</td><td>Every module is on for every tenant afterwards: API keys issued earlier would work again</td></tr>
+<tr><td>A plan of a tenant that leaves out a module or a feature</td><td>the error</td><td>Suspend the tenants that must not get it, then set <code>modules</code> and <code>features</code> of the plan to <code>["*"]</code>: <code>PATCH /api/v1/kernel/plans/{plan}</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/CHANGELOG.md">changelog</a>)</td><td>Every module is on for every tenant afterwards: API keys issued earlier would work again</td></tr>
 <tr><td>A plan without a level that the default plan has</td><td>the error</td><td>Add the level to the plan (a number, or <code>null</code> for no limit); <code>PATCH</code> replaces the whole <code>limits</code> map</td><td>“No level” was decided by the server’s configuration, which the upgrade cannot see</td></tr>
 </tbody>
 </table>
@@ -524,7 +524,7 @@ process. Find what was reached with the audit log
 <h2 id="after-the-incident"><a class="header" href="#after-the-incident">After the incident</a></h2>
 <p>Within a week: what happened and when, how it was found, what was done, the cost, what changes (an alert, a check, a
 step here). Fix this page where reality differed. A vulnerability in Autoxide goes through
-<a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
+<a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/.github/SECURITY.md"><code>SECURITY.md</code></a>, not a public issue.</p>
 
                     </main>
 

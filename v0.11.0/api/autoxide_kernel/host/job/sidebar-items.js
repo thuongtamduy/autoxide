@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"constant":["DEFAULT_MAX_ATTEMPTS"],"fn":["claim_for"],"struct":["ClaimRequest"],"trait":["Claim"]};

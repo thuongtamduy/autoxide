@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["BodyError","Environment","Target"],"fn":["api_base_url","http_client","max_response_bytes","not_configured","read_body","send"],"struct":["ProviderAccounts","ProviderReply","Unreachable"]};

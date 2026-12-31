@@ -328,121 +328,125 @@
 <a href=#328 id=328 data-nosnippet>328</a>        (status = <span class="number">409</span>, description = <span class="string">"The upload takes no more content: it is being completed (code `files.upload_completing`), completed (code `files.upload_completed`), failed (code `files.upload_failed`) or expired (code `files.upload_expired`)."</span>, body = Problem),
 <a href=#329 id=329 data-nosnippet>329</a>        (status = <span class="number">413</span>, description = <span class="string">"The body is larger than the largest part this server takes; code `files.part_too_large` (or `payload_too_large` when `Content-Length` already says so)."</span>, body = Problem),
 <a href=#330 id=330 data-nosnippet>330</a>        (status = <span class="number">422</span>, description = <span class="string">"The bytes do not have this part's size; code `files.part_mismatch` (the part was not kept)."</span>, body = Problem),
-<a href=#331 id=331 data-nosnippet>331</a>    )
-<a href=#332 id=332 data-nosnippet>332</a>)]
-<a href=#333 id=333 data-nosnippet>333</a></span><span class="kw">async fn </span>put_upload_part(
-<a href=#334 id=334 data-nosnippet>334</a>    State(http): State&lt;Arc&lt;UploadHttp&gt;&gt;,
-<a href=#335 id=335 data-nosnippet>335</a>    OptionalTenant(request): OptionalTenant,
-<a href=#336 id=336 data-nosnippet>336</a>    Path((id, number)): Path&lt;(Uuid, u64)&gt;,
-<a href=#337 id=337 data-nosnippet>337</a>    Query(query): Query&lt;UploadLinkQuery&gt;,
-<a href=#338 id=338 data-nosnippet>338</a>    upload: Upload,
-<a href=#339 id=339 data-nosnippet>339</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Data&lt;ReceivedPartResponse&gt;, Error&gt; {
-<a href=#340 id=340 data-nosnippet>340</a>    <span class="comment">// Khách là khách ghi trong token (link mở từ đâu cũng đúng khách); token sai dạng hay nêu khách không có: như sai.
-<a href=#341 id=341 data-nosnippet>341</a>    </span><span class="kw">let </span>resolved =
-<a href=#342 id=342 data-nosnippet>342</a>        http.tenants.resolve_link_token(<span class="kw-2">&amp;</span>LINK_REASON, request.as_ref(), <span class="kw-2">&amp;</span>query.token).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#343 id=343 data-nosnippet>343</a>    <span class="kw">let </span>(tenant, raw) = resolved.ok_or_else(|| <span class="kw">super</span>::links::link_invalid(id))<span class="question-mark">?</span>;
-<a href=#344 id=344 data-nosnippet>344</a>    <span class="kw">let </span>max = http.service.max_part_bytes();
-<a href=#345 id=345 data-nosnippet>345</a>    <span class="kw">let </span>content: ByteStream = upload.into_stream(<span class="kw">move </span>|failure| <span class="kw">match </span>failure {
-<a href=#346 id=346 data-nosnippet>346</a>        UploadFailure::TooLarge =&gt; Error::new(
-<a href=#347 id=347 data-nosnippet>347</a>            autoxide_kernel::error::ErrorKind::PayloadTooLarge,
-<a href=#348 id=348 data-nosnippet>348</a>            <span class="string">"files.part_too_large"</span>,
-<a href=#349 id=349 data-nosnippet>349</a>            <span class="string">"The part is larger than {max} bytes, the largest part this server accepts."</span>,
-<a href=#350 id=350 data-nosnippet>350</a>        )
-<a href=#351 id=351 data-nosnippet>351</a>        .with_param(<span class="string">"max"</span>, max),
-<a href=#352 id=352 data-nosnippet>352</a>        <span class="kw">_ </span>=&gt; Error::bad_request(
-<a href=#353 id=353 data-nosnippet>353</a>            <span class="string">"files.upload_interrupted"</span>,
-<a href=#354 id=354 data-nosnippet>354</a>            <span class="string">"The upload was cut off before the whole part arrived. Send it again."</span>,
-<a href=#355 id=355 data-nosnippet>355</a>        ),
-<a href=#356 id=356 data-nosnippet>356</a>    });
-<a href=#357 id=357 data-nosnippet>357</a>    <span class="kw">let </span>linked = http.service.linked_upload(<span class="kw-2">&amp;</span>tenant, id, number, raw).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#358 id=358 data-nosnippet>358</a>    <span class="comment">// Khách lấy từ token không qua chốt "khách chỉ đọc" của request: kiểm ở đây, sau chữ ký, trước khi ghi.
-<a href=#359 id=359 data-nosnippet>359</a>    </span>http.tenants.ensure_writable(<span class="kw-2">&amp;</span>tenant)<span class="question-mark">?</span>;
-<a href=#360 id=360 data-nosnippet>360</a>    <span class="kw">let </span>part = http.service.receive_part(<span class="kw-2">&amp;</span>tenant, linked, number, content).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#361 id=361 data-nosnippet>361</a>    <span class="prelude-val">Ok</span>(Data { data: part.into() })
-<a href=#362 id=362 data-nosnippet>362</a>}
-<a href=#363 id=363 data-nosnippet>363</a>
-<a href=#364 id=364 data-nosnippet>364</a><span class="doccomment">/// Complete an upload: check it and create the file.
-<a href=#365 id=365 data-nosnippet>365</a>///
-<a href=#366 id=366 data-nosnippet>366</a>/// Requires `files.upload` for your own uploads, `files.manage` for anyone's. Everything must have arrived. The
-<a href=#367 id=367 data-nosnippet>367</a>/// server reads the content back: its size and SHA-256 (if declared) must match, and its real type (read from the
-<a href=#368 id=368 data-nosnippet>368</a>/// bytes) must be allowed and in the same group as the declared one — the file keeps the real type. A one-part
-<a href=#369 id=369 data-nosnippet>369</a>/// upload is done in this call: `200` with `status` `completed` and the `file` (created like any file: event, virus
-<a href=#370 id=370 data-nosnippet>370</a>/// scan, quota). A larger one is put together in the background: `202` with `status` `completing`; poll
-<a href=#371 id=371 data-nosnippet>371</a>/// `GET /api/v1/files/uploads/{id}`. Calling it again answers the same way, without doing it twice.
-<a href=#372 id=372 data-nosnippet>372</a></span><span class="attr">#[endpoint(
-<a href=#373 id=373 data-nosnippet>373</a>    post,
-<a href=#374 id=374 data-nosnippet>374</a>    path = <span class="string">"/uploads/{id}/complete"</span>,
-<a href=#375 id=375 data-nosnippet>375</a>    permission = [<span class="string">"files.upload"</span>, <span class="string">"files.manage"</span>]</span>,
-<a href=#376 id=376 data-nosnippet>376</a>    operation_id = <span class="string">"complete_upload"</span>,
-<a href=#377 id=377 data-nosnippet>377</a>    params((<span class="string">"id" </span>= Uuid, Path, description = <span class="string">"Id of the upload."</span>)),
-<a href=#378 id=378 data-nosnippet>378</a>    responses(
-<a href=#379 id=379 data-nosnippet>379</a>        (status = <span class="number">200</span>, description = <span class="string">"Completed: `file` is the file."</span>, body = Data&lt;UploadResponse&gt;),
-<a href=#380 id=380 data-nosnippet>380</a>        (status = <span class="number">202</span>, description = <span class="string">"Being completed in the background; poll the upload."</span>, body = Data&lt;UploadResponse&gt;),
-<a href=#381 id=381 data-nosnippet>381</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in; see `GET /api/v1/auth/me` for the codes."</span>, body = Problem),
-<a href=#382 id=382 data-nosnippet>382</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing permission `files.upload`; code `permission_denied`."</span>, body = Problem),
-<a href=#383 id=383 data-nosnippet>383</a>        (status = <span class="number">404</span>, description = <span class="string">"No upload of yours has this id; code `files.upload_not_found`."</span>, body = Problem),
-<a href=#384 id=384 data-nosnippet>384</a>        (status = <span class="number">409</span>, description = <span class="string">"Content is missing (code `files.upload_incomplete`, the message names the first missing part), the upload expired (code `files.upload_expired`), or it failed earlier (code `files.upload_failed`)."</span>, body = Problem),
-<a href=#385 id=385 data-nosnippet>385</a>        (status = <span class="number">415</span>, description = <span class="string">"The real type of the content is not allowed here; code `files.type_not_allowed`. The upload failed."</span>, body = Problem),
-<a href=#386 id=386 data-nosnippet>386</a>        (status = <span class="number">422</span>, description = <span class="string">"A part has the wrong size (code `files.part_mismatch`: send it again, then complete again); or the content does not match the declared size or SHA-256 (code `files.upload_mismatch`) or type (code `files.type_mismatch`) — the upload failed and its content was removed."</span>, body = Problem),
-<a href=#387 id=387 data-nosnippet>387</a>    )
-<a href=#388 id=388 data-nosnippet>388</a>)]
-<a href=#389 id=389 data-nosnippet>389</a><span class="kw">async fn </span>complete_upload(
-<a href=#390 id=390 data-nosnippet>390</a>    State(http): State&lt;Arc&lt;UploadHttp&gt;&gt;,
-<a href=#391 id=391 data-nosnippet>391</a>    tenant: TenantContext,
-<a href=#392 id=392 data-nosnippet>392</a>    principal: Principal,
-<a href=#393 id=393 data-nosnippet>393</a>    Path(id): Path&lt;Uuid&gt;,
-<a href=#394 id=394 data-nosnippet>394</a>) -&gt; <span class="prelude-ty">Result</span>&lt;WithStatus, Error&gt; {
-<a href=#395 id=395 data-nosnippet>395</a>    <span class="kw">let </span>state = http.service.complete_upload(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, id).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#396 id=396 data-nosnippet>396</a>    <span class="kw">let </span>status = <span class="kw">if </span>state.upload.status == UPLOAD_COMPLETED { <span class="number">200 </span>} <span class="kw">else </span>{ <span class="number">202 </span>};
-<a href=#397 id=397 data-nosnippet>397</a>    <span class="prelude-val">Ok</span>(WithStatus::data(status, <span class="kw-2">&amp;</span>UploadResponse::from(state)))
-<a href=#398 id=398 data-nosnippet>398</a>}
-<a href=#399 id=399 data-nosnippet>399</a>
-<a href=#400 id=400 data-nosnippet>400</a><span class="doccomment">/// Cancel an upload.
-<a href=#401 id=401 data-nosnippet>401</a>///
-<a href=#402 id=402 data-nosnippet>402</a>/// Requires `files.upload` for your own uploads, `files.manage` for anyone's. What was sent is removed and the
-<a href=#403 id=403 data-nosnippet>403</a>/// quota it held is given back.
-<a href=#404 id=404 data-nosnippet>404</a></span><span class="attr">#[endpoint(
-<a href=#405 id=405 data-nosnippet>405</a>    delete,
-<a href=#406 id=406 data-nosnippet>406</a>    path = <span class="string">"/uploads/{id}"</span>,
-<a href=#407 id=407 data-nosnippet>407</a>    permission = [<span class="string">"files.upload"</span>, <span class="string">"files.manage"</span>]</span>,
-<a href=#408 id=408 data-nosnippet>408</a>    operation_id = <span class="string">"cancel_upload"</span>,
-<a href=#409 id=409 data-nosnippet>409</a>    params((<span class="string">"id" </span>= Uuid, Path, description = <span class="string">"Id of the upload."</span>)),
-<a href=#410 id=410 data-nosnippet>410</a>    responses(
-<a href=#411 id=411 data-nosnippet>411</a>        (status = <span class="number">204</span>, description = <span class="string">"Cancelled."</span>),
-<a href=#412 id=412 data-nosnippet>412</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in; see `GET /api/v1/auth/me` for the codes."</span>, body = Problem),
-<a href=#413 id=413 data-nosnippet>413</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing permission `files.upload`; code `permission_denied`."</span>, body = Problem),
-<a href=#414 id=414 data-nosnippet>414</a>        (status = <span class="number">404</span>, description = <span class="string">"No upload of yours has this id; code `files.upload_not_found`."</span>, body = Problem),
-<a href=#415 id=415 data-nosnippet>415</a>        (status = <span class="number">409</span>, description = <span class="string">"The upload is being completed (code `files.upload_completing`) or completed (code `files.upload_completed`; delete its file instead)."</span>, body = Problem),
-<a href=#416 id=416 data-nosnippet>416</a>    )
-<a href=#417 id=417 data-nosnippet>417</a>)]
-<a href=#418 id=418 data-nosnippet>418</a><span class="kw">async fn </span>cancel_upload(
-<a href=#419 id=419 data-nosnippet>419</a>    State(http): State&lt;Arc&lt;UploadHttp&gt;&gt;,
-<a href=#420 id=420 data-nosnippet>420</a>    tenant: TenantContext,
-<a href=#421 id=421 data-nosnippet>421</a>    principal: Principal,
-<a href=#422 id=422 data-nosnippet>422</a>    Path(id): Path&lt;Uuid&gt;,
-<a href=#423 id=423 data-nosnippet>423</a>) -&gt; <span class="prelude-ty">Result</span>&lt;NoContent, Error&gt; {
-<a href=#424 id=424 data-nosnippet>424</a>    http.service.cancel_upload(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, id).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#425 id=425 data-nosnippet>425</a>    <span class="prelude-val">Ok</span>(NoContent)
-<a href=#426 id=426 data-nosnippet>426</a>}
-<a href=#427 id=427 data-nosnippet>427</a>
-<a href=#428 id=428 data-nosnippet>428</a><span class="doccomment">/// Route của lượt tải lên, ghép vào `routes![…]` của module (`crate::http::routes`).
-<a href=#429 id=429 data-nosnippet>429</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>routes(http: Arc&lt;UploadHttp&gt;) -&gt; autoxide_kernel::http::Routes {
-<a href=#430 id=430 data-nosnippet>430</a>    <span class="comment">// Một phần gửi về máy chủ nhận tới cỡ phần lớn nhất có thể, thay cho giới hạn chung của request JSON.
-<a href=#431 id=431 data-nosnippet>431</a>    </span><span class="kw">let </span>part = usize::try_from(http.service.max_part_bytes()).unwrap_or(usize::MAX);
-<a href=#432 id=432 data-nosnippet>432</a>    <span class="kw">let </span>parts: autoxide_kernel::http::Routes&lt;Arc&lt;UploadHttp&gt;&gt; =
-<a href=#433 id=433 data-nosnippet>433</a>        <span class="macro">autoxide_kernel::routes!</span>[put_upload_part];
-<a href=#434 id=434 data-nosnippet>434</a>    <span class="macro">autoxide_kernel::routes!</span>[
-<a href=#435 id=435 data-nosnippet>435</a>        start_upload,
-<a href=#436 id=436 data-nosnippet>436</a>        get_upload,
-<a href=#437 id=437 data-nosnippet>437</a>        list_upload_parts,
-<a href=#438 id=438 data-nosnippet>438</a>        complete_upload,
-<a href=#439 id=439 data-nosnippet>439</a>        cancel_upload
-<a href=#440 id=440 data-nosnippet>440</a>    ]
-<a href=#441 id=441 data-nosnippet>441</a>    .merge(parts.body_limit(part))
-<a href=#442 id=442 data-nosnippet>442</a>    .with_state(http)
-<a href=#443 id=443 data-nosnippet>443</a>}
-<a href=#444 id=444 data-nosnippet>444</a>
-<a href=#445 id=445 data-nosnippet>445</a><span class="attr">#[cfg(test)]
-<a href=#446 id=446 data-nosnippet>446</a>#[path = <span class="string">"http_tests.rs"</span>]
-<a href=#447 id=447 data-nosnippet>447</a></span><span class="kw">mod </span>tests;
+<a href=#331 id=331 data-nosnippet>331</a>        (status = <span class="number">503</span>, description = <span class="string">"The body arrived slower than 1 KiB per second, or took longer than an address stays valid (code `request_body_too_slow`): send the part again."</span>, body = Problem),
+<a href=#332 id=332 data-nosnippet>332</a>    )
+<a href=#333 id=333 data-nosnippet>333</a>)]
+<a href=#334 id=334 data-nosnippet>334</a></span><span class="kw">async fn </span>put_upload_part(
+<a href=#335 id=335 data-nosnippet>335</a>    State(http): State&lt;Arc&lt;UploadHttp&gt;&gt;,
+<a href=#336 id=336 data-nosnippet>336</a>    OptionalTenant(request): OptionalTenant,
+<a href=#337 id=337 data-nosnippet>337</a>    Path((id, number)): Path&lt;(Uuid, u64)&gt;,
+<a href=#338 id=338 data-nosnippet>338</a>    Query(query): Query&lt;UploadLinkQuery&gt;,
+<a href=#339 id=339 data-nosnippet>339</a>    upload: Upload,
+<a href=#340 id=340 data-nosnippet>340</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Data&lt;ReceivedPartResponse&gt;, Error&gt; {
+<a href=#341 id=341 data-nosnippet>341</a>    <span class="comment">// Khách là khách ghi trong token (link mở từ đâu cũng đúng khách); token sai dạng hay nêu khách không có: như sai.
+<a href=#342 id=342 data-nosnippet>342</a>    </span><span class="kw">let </span>resolved =
+<a href=#343 id=343 data-nosnippet>343</a>        http.tenants.resolve_link_token(<span class="kw-2">&amp;</span>LINK_REASON, request.as_ref(), <span class="kw-2">&amp;</span>query.token).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#344 id=344 data-nosnippet>344</a>    <span class="kw">let </span>(tenant, raw) = resolved.ok_or_else(|| <span class="kw">super</span>::links::link_invalid(id))<span class="question-mark">?</span>;
+<a href=#345 id=345 data-nosnippet>345</a>    <span class="kw">let </span>max = http.service.max_part_bytes();
+<a href=#346 id=346 data-nosnippet>346</a>    <span class="kw">let </span>content: ByteStream =
+<a href=#347 id=347 data-nosnippet>347</a>        upload.for_tenant(<span class="kw-2">&amp;</span>tenant).into_stream(<span class="kw">move </span>|failure| <span class="kw">match </span>failure {
+<a href=#348 id=348 data-nosnippet>348</a>            UploadFailure::TooLarge =&gt; Error::new(
+<a href=#349 id=349 data-nosnippet>349</a>                autoxide_kernel::error::ErrorKind::PayloadTooLarge,
+<a href=#350 id=350 data-nosnippet>350</a>                <span class="string">"files.part_too_large"</span>,
+<a href=#351 id=351 data-nosnippet>351</a>                <span class="string">"The part is larger than {max} bytes, the largest part this server accepts."</span>,
+<a href=#352 id=352 data-nosnippet>352</a>            )
+<a href=#353 id=353 data-nosnippet>353</a>            .with_param(<span class="string">"max"</span>, max),
+<a href=#354 id=354 data-nosnippet>354</a>            <span class="kw">_ </span>=&gt; Error::bad_request(
+<a href=#355 id=355 data-nosnippet>355</a>                <span class="string">"files.upload_interrupted"</span>,
+<a href=#356 id=356 data-nosnippet>356</a>                <span class="string">"The upload was cut off before the whole part arrived. Send it again."</span>,
+<a href=#357 id=357 data-nosnippet>357</a>            ),
+<a href=#358 id=358 data-nosnippet>358</a>        });
+<a href=#359 id=359 data-nosnippet>359</a>    <span class="kw">let </span>linked = http.service.linked_upload(<span class="kw-2">&amp;</span>tenant, id, number, raw).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#360 id=360 data-nosnippet>360</a>    <span class="comment">// Khách lấy từ token không qua chốt "khách chỉ đọc" của request: kiểm ở đây, sau chữ ký, trước khi ghi. `for_tenant` ở
+<a href=#361 id=361 data-nosnippet>361</a>    // trên kiểm lại sau mảnh cuối: khách có thể bị khoá trong lúc nội dung đang tới.
+<a href=#362 id=362 data-nosnippet>362</a>    </span>http.tenants.ensure_writable(<span class="kw-2">&amp;</span>tenant)<span class="question-mark">?</span>;
+<a href=#363 id=363 data-nosnippet>363</a>    <span class="kw">let </span>part = http.service.receive_part(<span class="kw-2">&amp;</span>tenant, linked, number, content).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#364 id=364 data-nosnippet>364</a>    <span class="prelude-val">Ok</span>(Data { data: part.into() })
+<a href=#365 id=365 data-nosnippet>365</a>}
+<a href=#366 id=366 data-nosnippet>366</a>
+<a href=#367 id=367 data-nosnippet>367</a><span class="doccomment">/// Complete an upload: check it and create the file.
+<a href=#368 id=368 data-nosnippet>368</a>///
+<a href=#369 id=369 data-nosnippet>369</a>/// Requires `files.upload` for your own uploads, `files.manage` for anyone's. Everything must have arrived. The
+<a href=#370 id=370 data-nosnippet>370</a>/// server reads the content back: its size and SHA-256 (if declared) must match, and its real type (read from the
+<a href=#371 id=371 data-nosnippet>371</a>/// bytes) must be allowed and in the same group as the declared one — the file keeps the real type. A one-part
+<a href=#372 id=372 data-nosnippet>372</a>/// upload is done in this call: `200` with `status` `completed` and the `file` (created like any file: event, virus
+<a href=#373 id=373 data-nosnippet>373</a>/// scan, quota). A larger one is put together in the background: `202` with `status` `completing`; poll
+<a href=#374 id=374 data-nosnippet>374</a>/// `GET /api/v1/files/uploads/{id}`. Calling it again answers the same way, without doing it twice.
+<a href=#375 id=375 data-nosnippet>375</a></span><span class="attr">#[endpoint(
+<a href=#376 id=376 data-nosnippet>376</a>    post,
+<a href=#377 id=377 data-nosnippet>377</a>    path = <span class="string">"/uploads/{id}/complete"</span>,
+<a href=#378 id=378 data-nosnippet>378</a>    permission = [<span class="string">"files.upload"</span>, <span class="string">"files.manage"</span>]</span>,
+<a href=#379 id=379 data-nosnippet>379</a>    operation_id = <span class="string">"complete_upload"</span>,
+<a href=#380 id=380 data-nosnippet>380</a>    params((<span class="string">"id" </span>= Uuid, Path, description = <span class="string">"Id of the upload."</span>)),
+<a href=#381 id=381 data-nosnippet>381</a>    responses(
+<a href=#382 id=382 data-nosnippet>382</a>        (status = <span class="number">200</span>, description = <span class="string">"Completed: `file` is the file."</span>, body = Data&lt;UploadResponse&gt;),
+<a href=#383 id=383 data-nosnippet>383</a>        (status = <span class="number">202</span>, description = <span class="string">"Being completed in the background; poll the upload."</span>, body = Data&lt;UploadResponse&gt;),
+<a href=#384 id=384 data-nosnippet>384</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in; see `GET /api/v1/auth/me` for the codes."</span>, body = Problem),
+<a href=#385 id=385 data-nosnippet>385</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing permission `files.upload`; code `permission_denied`."</span>, body = Problem),
+<a href=#386 id=386 data-nosnippet>386</a>        (status = <span class="number">404</span>, description = <span class="string">"No upload of yours has this id; code `files.upload_not_found`."</span>, body = Problem),
+<a href=#387 id=387 data-nosnippet>387</a>        (status = <span class="number">409</span>, description = <span class="string">"Content is missing (code `files.upload_incomplete`, the message names the first missing part), the upload expired (code `files.upload_expired`), or it failed earlier (code `files.upload_failed`)."</span>, body = Problem),
+<a href=#388 id=388 data-nosnippet>388</a>        (status = <span class="number">415</span>, description = <span class="string">"The real type of the content is not allowed here; code `files.type_not_allowed`. The upload failed."</span>, body = Problem),
+<a href=#389 id=389 data-nosnippet>389</a>        (status = <span class="number">422</span>, description = <span class="string">"A part has the wrong size (code `files.part_mismatch`: send it again, then complete again); or the content does not match the declared size or SHA-256 (code `files.upload_mismatch`) or type (code `files.type_mismatch`) — the upload failed and its content was removed."</span>, body = Problem),
+<a href=#390 id=390 data-nosnippet>390</a>    )
+<a href=#391 id=391 data-nosnippet>391</a>)]
+<a href=#392 id=392 data-nosnippet>392</a><span class="kw">async fn </span>complete_upload(
+<a href=#393 id=393 data-nosnippet>393</a>    State(http): State&lt;Arc&lt;UploadHttp&gt;&gt;,
+<a href=#394 id=394 data-nosnippet>394</a>    tenant: TenantContext,
+<a href=#395 id=395 data-nosnippet>395</a>    principal: Principal,
+<a href=#396 id=396 data-nosnippet>396</a>    Path(id): Path&lt;Uuid&gt;,
+<a href=#397 id=397 data-nosnippet>397</a>) -&gt; <span class="prelude-ty">Result</span>&lt;WithStatus, Error&gt; {
+<a href=#398 id=398 data-nosnippet>398</a>    <span class="kw">let </span>state = http.service.complete_upload(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#399 id=399 data-nosnippet>399</a>    <span class="kw">let </span>status = <span class="kw">if </span>state.upload.status == UPLOAD_COMPLETED { <span class="number">200 </span>} <span class="kw">else </span>{ <span class="number">202 </span>};
+<a href=#400 id=400 data-nosnippet>400</a>    <span class="prelude-val">Ok</span>(WithStatus::data(status, <span class="kw-2">&amp;</span>UploadResponse::from(state)))
+<a href=#401 id=401 data-nosnippet>401</a>}
+<a href=#402 id=402 data-nosnippet>402</a>
+<a href=#403 id=403 data-nosnippet>403</a><span class="doccomment">/// Cancel an upload.
+<a href=#404 id=404 data-nosnippet>404</a>///
+<a href=#405 id=405 data-nosnippet>405</a>/// Requires `files.upload` for your own uploads, `files.manage` for anyone's. What was sent is removed and the
+<a href=#406 id=406 data-nosnippet>406</a>/// quota it held is given back.
+<a href=#407 id=407 data-nosnippet>407</a></span><span class="attr">#[endpoint(
+<a href=#408 id=408 data-nosnippet>408</a>    delete,
+<a href=#409 id=409 data-nosnippet>409</a>    path = <span class="string">"/uploads/{id}"</span>,
+<a href=#410 id=410 data-nosnippet>410</a>    permission = [<span class="string">"files.upload"</span>, <span class="string">"files.manage"</span>]</span>,
+<a href=#411 id=411 data-nosnippet>411</a>    operation_id = <span class="string">"cancel_upload"</span>,
+<a href=#412 id=412 data-nosnippet>412</a>    params((<span class="string">"id" </span>= Uuid, Path, description = <span class="string">"Id of the upload."</span>)),
+<a href=#413 id=413 data-nosnippet>413</a>    responses(
+<a href=#414 id=414 data-nosnippet>414</a>        (status = <span class="number">204</span>, description = <span class="string">"Cancelled."</span>),
+<a href=#415 id=415 data-nosnippet>415</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in; see `GET /api/v1/auth/me` for the codes."</span>, body = Problem),
+<a href=#416 id=416 data-nosnippet>416</a>        (status = <span class="number">403</span>, description = <span class="string">"Missing permission `files.upload`; code `permission_denied`."</span>, body = Problem),
+<a href=#417 id=417 data-nosnippet>417</a>        (status = <span class="number">404</span>, description = <span class="string">"No upload of yours has this id; code `files.upload_not_found`."</span>, body = Problem),
+<a href=#418 id=418 data-nosnippet>418</a>        (status = <span class="number">409</span>, description = <span class="string">"The upload is being completed (code `files.upload_completing`) or completed (code `files.upload_completed`; delete its file instead)."</span>, body = Problem),
+<a href=#419 id=419 data-nosnippet>419</a>    )
+<a href=#420 id=420 data-nosnippet>420</a>)]
+<a href=#421 id=421 data-nosnippet>421</a><span class="kw">async fn </span>cancel_upload(
+<a href=#422 id=422 data-nosnippet>422</a>    State(http): State&lt;Arc&lt;UploadHttp&gt;&gt;,
+<a href=#423 id=423 data-nosnippet>423</a>    tenant: TenantContext,
+<a href=#424 id=424 data-nosnippet>424</a>    principal: Principal,
+<a href=#425 id=425 data-nosnippet>425</a>    Path(id): Path&lt;Uuid&gt;,
+<a href=#426 id=426 data-nosnippet>426</a>) -&gt; <span class="prelude-ty">Result</span>&lt;NoContent, Error&gt; {
+<a href=#427 id=427 data-nosnippet>427</a>    http.service.cancel_upload(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#428 id=428 data-nosnippet>428</a>    <span class="prelude-val">Ok</span>(NoContent)
+<a href=#429 id=429 data-nosnippet>429</a>}
+<a href=#430 id=430 data-nosnippet>430</a>
+<a href=#431 id=431 data-nosnippet>431</a><span class="doccomment">/// Route của lượt tải lên, ghép vào `routes![…]` của module (`crate::http::routes`).
+<a href=#432 id=432 data-nosnippet>432</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>routes(http: Arc&lt;UploadHttp&gt;) -&gt; autoxide_kernel::http::Routes {
+<a href=#433 id=433 data-nosnippet>433</a>    <span class="comment">// Một phần gửi về máy chủ nhận tới cỡ phần lớn nhất có thể, thay cho giới hạn chung của request JSON.
+<a href=#434 id=434 data-nosnippet>434</a>    </span><span class="kw">let </span>part = usize::try_from(http.service.max_part_bytes()).unwrap_or(usize::MAX);
+<a href=#435 id=435 data-nosnippet>435</a>    <span class="kw">let </span>parts: autoxide_kernel::http::Routes&lt;Arc&lt;UploadHttp&gt;&gt; =
+<a href=#436 id=436 data-nosnippet>436</a>        <span class="macro">autoxide_kernel::routes!</span>[put_upload_part];
+<a href=#437 id=437 data-nosnippet>437</a>    <span class="macro">autoxide_kernel::routes!</span>[
+<a href=#438 id=438 data-nosnippet>438</a>        start_upload,
+<a href=#439 id=439 data-nosnippet>439</a>        get_upload,
+<a href=#440 id=440 data-nosnippet>440</a>        list_upload_parts,
+<a href=#441 id=441 data-nosnippet>441</a>        complete_upload,
+<a href=#442 id=442 data-nosnippet>442</a>        cancel_upload
+<a href=#443 id=443 data-nosnippet>443</a>    ]
+<a href=#444 id=444 data-nosnippet>444</a>    <span class="comment">// Mạng chậm: nội dung đang chảy thì không bị cắt ở hạn chung của request. Trần là hạn của địa chỉ gửi.
+<a href=#445 id=445 data-nosnippet>445</a>    </span>.merge(parts.body_limit(part).slow_body(http.service.uploads.link_ttl))
+<a href=#446 id=446 data-nosnippet>446</a>    .with_state(http)
+<a href=#447 id=447 data-nosnippet>447</a>}
+<a href=#448 id=448 data-nosnippet>448</a>
+<a href=#449 id=449 data-nosnippet>449</a><span class="attr">#[cfg(test)]
+<a href=#450 id=450 data-nosnippet>450</a>#[path = <span class="string">"http_tests.rs"</span>]
+<a href=#451 id=451 data-nosnippet>451</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

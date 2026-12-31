@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["PromptMessage"],"fn":["language"],"struct":["Deleted","McpResource","NoInput","PageInput","Prompt","PromptArgument","PromptArguments","Tool"]};

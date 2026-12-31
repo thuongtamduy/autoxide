@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Content scanning - Autoxide documentation v0.10.0</title>
+        <title>Content scanning - Autoxide documentation v0.11.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-b917b1fe.js";
+            window.path_to_searchindex_js = "../../searchindex-14f0b3a4.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-12c3a150.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.11.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -180,9 +180,9 @@
                         <h1 id="content-scanning"><a class="header" href="#content-scanning">Content scanning</a></h1>
 <p>Read when: your module takes text or pictures from people, or you write a scanner that looks for banned goods, insults
 or spam with words or an AI service.</p>
-<p>The server scans nothing and calls no AI service. It holds the contract (<code>autoxide_kernel::unstable::content</code>, feature
-<code>unstable</code>): modules declare which inputs may be read, a scanner in its own repository reads them. Without a scanner
-nothing runs.</p>
+<p>The server scans nothing and calls no AI service. It holds the contract (<code>autoxide_kernel::content</code>, part of the
+<a href="../COMPATIBILITY.html#rust-api-for-modules">stable Rust API</a>): modules declare which inputs may be read, a scanner in its
+own repository reads them. Without a scanner nothing runs.</p>
 <h2 id="declare-your-fields"><a class="header" href="#declare-your-fields">Declare your fields</a></h2>
 <p>Optional: a module that declares nothing is never read. Once it declares, every input field is declared once, named as
 in the OpenAPI document (<code>&lt;schema&gt;.&lt;property&gt;</code>):</p>
@@ -215,7 +215,7 @@ const FIELDS: &amp;[ContentField] = &amp;[
 ];
 
 // Module::manifest
-.unstable(|unstable| unstable.content(KINDS.iter().copied(), FIELDS.iter().copied()))
+.content(KINDS.iter().copied(), FIELDS.iter().copied())
 // Module::start
 context.contribute::&lt;dyn ContentSource&gt;(Arc::new(ItemContent))?;
 <span class="boring">}</span></code></pre>
@@ -231,7 +231,7 @@ to notice.</li>
 outside.</li>
 <li><code>.owned()</code>: records belong to a person (<code>ContentRecord::owned_by</code>). <code>.personal_with(permission)</code>: who sees the
 personal fields unmasked; required with a <code>personal</code> field.</li>
-<li>Nothing to read? <code>unstable.content([], [ContentField::never_the_rest("why")])</code>.</li>
+<li>Nothing to read? <code>.content([], [ContentField::never_the_rest("why")])</code>.</li>
 <li>Operators see every declaration in <code>content</code> of <code>GET /api/v1/kernel/modules</code> and the MCP tool <code>kernel.get_module</code>.</li>
 </ul>
 <h2 id="load-the-content"><a class="header" href="#load-the-content">Load the content</a></h2>
@@ -263,7 +263,7 @@ start order.</p>
 <li><code>contents.load(…)</code> reads it. The scanner’s own tables keep ids and <code>ContentRecord::stamp()</code>, never the text.</li>
 <li>When a tenant turns scanning on, walk <code>contents.kinds()</code> with <code>ids_after</code> and <code>load</code> in a job, storing the
 last id after each page.</li>
-<li>Send an outside service only what <code>contents.outside(kind, &amp;record)</code> returns, only when the tenant turned it on, and
+<li>Send an outside service only what <code>contents.outside_part(kind, &amp;record)</code> returns, only when the tenant turned it on, and
 declare that service as a data processor (<code>DataProcessors</code>).</li>
 <li>Before showing a person a title or an excerpt, load the record again and ask <code>contents.may_read(…)</code>, on top of the
 scanner’s own permission. Pass on its 401 (<code>step_up_required</code>).</li>
@@ -275,11 +275,11 @@ and picture was read to the end, by every means the tenant turned on.</li>
 while the module is dormant, delete the rows of that person: the owning module may delete records without an event of
 their own. A job that read a record just before may still store its result after that event: store only what <code>conclude</code>
 answered <code>true</code> for, and walk your own rows on a schedule, dropping those whose record no longer loads. If it offers <code>ContentChecker</code>, it calls
-<code>contents.only_declared(kind, draft)?</code> first.</p>
+<code>contents.check_fields(kind, draft)?</code> first.</p>
 <p>Walk everything again (step 3) when a module declares its fields another way than the last time (an upgrade changed
 <code>here</code> to <code>outside</code>): no event tells it. Also use <code>Manifest::after_missed_events</code> to scan again after being turned off.</p>
 <h2 id="test"><a class="header" href="#test">Test</a></h2>
-<p>With the test kit’s feature <code>unstable</code>:</p>
+<p>With the test kit:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span>assert_eq!(app.undeclared_content("shop"), Vec::&lt;String&gt;::new());

@@ -103,74 +103,75 @@
 <a href=#103 id=103 data-nosnippet>103</a>    <span class="doccomment">/// Writes the records of API key `key` (from [`prepare_for_key`](Self::prepare_for_key)) in the key's write
 <a href=#104 id=104 data-nosnippet>104</a>    /// transaction, until `expires_at` (the key's expiry) — and no later than the temporary access `granted_by` holds
 <a href=#105 id=105 data-nosnippet>105</a>    /// now (an activated role), like any share; such shares are withdrawn when that access ends early
-<a href=#106 id=106 data-nosnippet>106</a>    /// ([`withdraw_temporary`](Self::withdraw_temporary)).
-<a href=#107 id=107 data-nosnippet>107</a>    </span><span class="kw">pub async fn </span>grant_to_key(
-<a href=#108 id=108 data-nosnippet>108</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#109 id=109 data-nosnippet>109</a>        transaction: <span class="kw-2">&amp;</span><span class="kw">crate</span>::db::TenantTx,
-<a href=#110 id=110 data-nosnippet>110</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#111 id=111 data-nosnippet>111</a>        key: Uuid,
-<a href=#112 id=112 data-nosnippet>112</a>        granted_by: <span class="kw-2">&amp;</span>Principal,
-<a href=#113 id=113 data-nosnippet>113</a>        shares: <span class="kw-2">&amp;</span>KeyShares,
-<a href=#114 id=114 data-nosnippet>114</a>        expires_at: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;,
-<a href=#115 id=115 data-nosnippet>115</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#116 id=116 data-nosnippet>116</a>        <span class="kw">let </span>temporary_until = granted_by.temporary_until();
-<a href=#117 id=117 data-nosnippet>117</a>        <span class="kw">let </span>expires_at = <span class="kw">match </span>(expires_at, temporary_until) {
-<a href=#118 id=118 data-nosnippet>118</a>            (<span class="prelude-val">Some</span>(at), <span class="prelude-val">Some</span>(until)) =&gt; <span class="prelude-val">Some</span>(Ord::min(at, until)),
-<a href=#119 id=119 data-nosnippet>119</a>            (at, until) =&gt; at.or(until),
-<a href=#120 id=120 data-nosnippet>120</a>        };
-<a href=#121 id=121 data-nosnippet>121</a>        <span class="kw">let </span>granting = <span class="kw">super</span>::Granting { expires_at, by: granted_by.user_id(), temporary_until };
-<a href=#122 id=122 data-nosnippet>122</a>        <span class="kw">for </span>(kind, id, relation, target) <span class="kw">in </span><span class="kw-2">&amp;</span>shares.<span class="number">0 </span>{
-<a href=#123 id=123 data-nosnippet>123</a>            <span class="kw">let </span><span class="kw">super</span>::Upserted { share, changed: wrote, .. } = upsert(
-<a href=#124 id=124 data-nosnippet>124</a>                transaction,
-<a href=#125 id=125 data-nosnippet>125</a>                tenant,
-<a href=#126 id=126 data-nosnippet>126</a>                kind,
-<a href=#127 id=127 data-nosnippet>127</a>                <span class="kw-2">*</span>id,
-<a href=#128 id=128 data-nosnippet>128</a>                ShareSubject::ApiKey(key),
-<a href=#129 id=129 data-nosnippet>129</a>                relation,
-<a href=#130 id=130 data-nosnippet>130</a>                granting,
-<a href=#131 id=131 data-nosnippet>131</a>            )
-<a href=#132 id=132 data-nosnippet>132</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#133 id=133 data-nosnippet>133</a>            <span class="kw">if </span>!wrote {
-<a href=#134 id=134 data-nosnippet>134</a>                <span class="kw">continue</span>;
-<a href=#135 id=135 data-nosnippet>135</a>            }
-<a href=#136 id=136 data-nosnippet>136</a>            <span class="self">self</span>.outbox
-<a href=#137 id=137 data-nosnippet>137</a>                .record(
-<a href=#138 id=138 data-nosnippet>138</a>                    transaction,
-<a href=#139 id=139 data-nosnippet>139</a>                    tenant,
-<a href=#140 id=140 data-nosnippet>140</a>                    Actor::from(granted_by),
-<a href=#141 id=141 data-nosnippet>141</a>                    <span class="prelude-val">Some</span>(<span class="macro">format!</span>(<span class="string">"{}:{id}"</span>, kind.name())),
-<a href=#142 id=142 data-nosnippet>142</a>                    <span class="kw-2">&amp;</span>Granted(changed(<span class="kw-2">&amp;</span>share)),
-<a href=#143 id=143 data-nosnippet>143</a>                )
-<a href=#144 id=144 data-nosnippet>144</a>                .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#145 id=145 data-nosnippet>145</a>            <span class="comment">// Như `grant`: loại đồng bộ ngoại tuyến thì một dòng thay đổi để thiết bị dùng key nhận bản ghi ngay.
-<a href=#146 id=146 data-nosnippet>146</a>            </span><span class="kw">if let </span><span class="prelude-val">Some</span>((log, resource)) = <span class="self">self</span>.kinds.synced(kind.name()) {
-<a href=#147 id=147 data-nosnippet>147</a>                log.changed(transaction, tenant, <span class="kw-2">&amp;</span>resource, <span class="kw-2">*</span>id, <span class="kw-2">*</span>target).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#148 id=148 data-nosnippet>148</a>            }
-<a href=#149 id=149 data-nosnippet>149</a>        }
-<a href=#150 id=150 data-nosnippet>150</a>        <span class="prelude-val">Ok</span>(())
-<a href=#151 id=151 data-nosnippet>151</a>    }
-<a href=#152 id=152 data-nosnippet>152</a>
-<a href=#153 id=153 data-nosnippet>153</a>    <span class="doccomment">/// The records shared with API key `key`, as `(kind, id, relation)`, by kind then id.
-<a href=#154 id=154 data-nosnippet>154</a>    </span><span class="kw">pub async fn </span>of_key(
-<a href=#155 id=155 data-nosnippet>155</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#156 id=156 data-nosnippet>156</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#157 id=157 data-nosnippet>157</a>        key: Uuid,
-<a href=#158 id=158 data-nosnippet>158</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;(String, Uuid, String)&gt;, Error&gt; {
-<a href=#159 id=159 data-nosnippet>159</a>        <span class="comment">// `read_latest()`: xoay key chép danh sách này sang key mới (một lần ghi): bản sao đọc trễ còn thấy chia sẻ vừa thu
-<a href=#160 id=160 data-nosnippet>160</a>        // hồi khỏi key cũ và chép nó sống lại trên key mới.
-<a href=#161 id=161 data-nosnippet>161</a>        </span><span class="kw">let </span>rows = tenant
-<a href=#162 id=162 data-nosnippet>162</a>            .db()
-<a href=#163 id=163 data-nosnippet>163</a>            .read_latest()
-<a href=#164 id=164 data-nosnippet>164</a>            .find::&lt;ShareRow&gt;()
-<a href=#165 id=165 data-nosnippet>165</a>            .filter(ShareRow::SUBJECT_KIND.eq(<span class="string">"api_key"</span>.to_owned()))
-<a href=#166 id=166 data-nosnippet>166</a>            .filter(ShareRow::SUBJECT_ID.eq(key))
-<a href=#167 id=167 data-nosnippet>167</a>            .filter(ShareRow::ENDED_AT.is_null())
-<a href=#168 id=168 data-nosnippet>168</a>            .all()
-<a href=#169 id=169 data-nosnippet>169</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#170 id=170 data-nosnippet>170</a>        <span class="kw">let </span><span class="kw-2">mut </span>records: Vec&lt;<span class="kw">_</span>&gt; =
-<a href=#171 id=171 data-nosnippet>171</a>            rows.into_iter().map(|row| (row.object_kind, row.object_id, row.relation)).collect();
-<a href=#172 id=172 data-nosnippet>172</a>        records.sort();
-<a href=#173 id=173 data-nosnippet>173</a>        <span class="prelude-val">Ok</span>(records)
-<a href=#174 id=174 data-nosnippet>174</a>    }
-<a href=#175 id=175 data-nosnippet>175</a>}
+<a href=#106 id=106 data-nosnippet>106</a>    /// ([`withdraw_temporary`](Self::withdraw_temporary)). 409 `kernel.share_access_ended` when that access ended or
+<a href=#107 id=107 data-nosnippet>107</a>    /// changed since `granted_by` was let in.
+<a href=#108 id=108 data-nosnippet>108</a>    </span><span class="kw">pub async fn </span>grant_to_key(
+<a href=#109 id=109 data-nosnippet>109</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#110 id=110 data-nosnippet>110</a>        transaction: <span class="kw-2">&amp;</span><span class="kw">crate</span>::db::TenantTx,
+<a href=#111 id=111 data-nosnippet>111</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#112 id=112 data-nosnippet>112</a>        key: Uuid,
+<a href=#113 id=113 data-nosnippet>113</a>        granted_by: <span class="kw-2">&amp;</span>Principal,
+<a href=#114 id=114 data-nosnippet>114</a>        shares: <span class="kw-2">&amp;</span>KeyShares,
+<a href=#115 id=115 data-nosnippet>115</a>        expires_at: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;,
+<a href=#116 id=116 data-nosnippet>116</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#117 id=117 data-nosnippet>117</a>        <span class="kw">if </span>shares.is_empty() {
+<a href=#118 id=118 data-nosnippet>118</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#119 id=119 data-nosnippet>119</a>        }
+<a href=#120 id=120 data-nosnippet>120</a>        <span class="kw">let </span>temporary_until = <span class="self">self</span>.temporary_access_end(transaction, tenant, granted_by).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#121 id=121 data-nosnippet>121</a>        <span class="kw">let </span>expires_at = <span class="kw">super</span>::sooner(expires_at, temporary_until);
+<a href=#122 id=122 data-nosnippet>122</a>        <span class="kw">let </span>granting = <span class="kw">super</span>::Granting { expires_at, by: granted_by.user_id(), temporary_until };
+<a href=#123 id=123 data-nosnippet>123</a>        <span class="kw">for </span>(kind, id, relation, target) <span class="kw">in </span><span class="kw-2">&amp;</span>shares.<span class="number">0 </span>{
+<a href=#124 id=124 data-nosnippet>124</a>            <span class="kw">let </span><span class="kw">super</span>::Upserted { share, changed: wrote, .. } = upsert(
+<a href=#125 id=125 data-nosnippet>125</a>                transaction,
+<a href=#126 id=126 data-nosnippet>126</a>                tenant,
+<a href=#127 id=127 data-nosnippet>127</a>                kind,
+<a href=#128 id=128 data-nosnippet>128</a>                <span class="kw-2">*</span>id,
+<a href=#129 id=129 data-nosnippet>129</a>                ShareSubject::ApiKey(key),
+<a href=#130 id=130 data-nosnippet>130</a>                relation,
+<a href=#131 id=131 data-nosnippet>131</a>                granting,
+<a href=#132 id=132 data-nosnippet>132</a>            )
+<a href=#133 id=133 data-nosnippet>133</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#134 id=134 data-nosnippet>134</a>            <span class="kw">if </span>!wrote {
+<a href=#135 id=135 data-nosnippet>135</a>                <span class="kw">continue</span>;
+<a href=#136 id=136 data-nosnippet>136</a>            }
+<a href=#137 id=137 data-nosnippet>137</a>            <span class="self">self</span>.outbox
+<a href=#138 id=138 data-nosnippet>138</a>                .record(
+<a href=#139 id=139 data-nosnippet>139</a>                    transaction,
+<a href=#140 id=140 data-nosnippet>140</a>                    tenant,
+<a href=#141 id=141 data-nosnippet>141</a>                    Actor::from(granted_by),
+<a href=#142 id=142 data-nosnippet>142</a>                    <span class="prelude-val">Some</span>(<span class="macro">format!</span>(<span class="string">"{}:{id}"</span>, kind.name())),
+<a href=#143 id=143 data-nosnippet>143</a>                    <span class="kw-2">&amp;</span>Granted(changed(<span class="kw-2">&amp;</span>share)),
+<a href=#144 id=144 data-nosnippet>144</a>                )
+<a href=#145 id=145 data-nosnippet>145</a>                .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#146 id=146 data-nosnippet>146</a>            <span class="comment">// Như `grant`: loại đồng bộ ngoại tuyến thì một dòng thay đổi để thiết bị dùng key nhận bản ghi ngay.
+<a href=#147 id=147 data-nosnippet>147</a>            </span><span class="kw">if let </span><span class="prelude-val">Some</span>((log, resource)) = <span class="self">self</span>.kinds.synced(kind.name()) {
+<a href=#148 id=148 data-nosnippet>148</a>                log.changed(transaction, tenant, <span class="kw-2">&amp;</span>resource, <span class="kw-2">*</span>id, <span class="kw-2">*</span>target).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#149 id=149 data-nosnippet>149</a>            }
+<a href=#150 id=150 data-nosnippet>150</a>        }
+<a href=#151 id=151 data-nosnippet>151</a>        <span class="prelude-val">Ok</span>(())
+<a href=#152 id=152 data-nosnippet>152</a>    }
+<a href=#153 id=153 data-nosnippet>153</a>
+<a href=#154 id=154 data-nosnippet>154</a>    <span class="doccomment">/// The records shared with API key `key`, as `(kind, id, relation)`, by kind then id.
+<a href=#155 id=155 data-nosnippet>155</a>    </span><span class="kw">pub async fn </span>of_key(
+<a href=#156 id=156 data-nosnippet>156</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#157 id=157 data-nosnippet>157</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#158 id=158 data-nosnippet>158</a>        key: Uuid,
+<a href=#159 id=159 data-nosnippet>159</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;(String, Uuid, String)&gt;, Error&gt; {
+<a href=#160 id=160 data-nosnippet>160</a>        <span class="comment">// `read_latest()`: xoay key chép danh sách này sang key mới (một lần ghi): bản sao đọc trễ còn thấy chia sẻ vừa thu
+<a href=#161 id=161 data-nosnippet>161</a>        // hồi khỏi key cũ và chép nó sống lại trên key mới.
+<a href=#162 id=162 data-nosnippet>162</a>        </span><span class="kw">let </span>rows = tenant
+<a href=#163 id=163 data-nosnippet>163</a>            .db()
+<a href=#164 id=164 data-nosnippet>164</a>            .read_latest()
+<a href=#165 id=165 data-nosnippet>165</a>            .find::&lt;ShareRow&gt;()
+<a href=#166 id=166 data-nosnippet>166</a>            .filter(ShareRow::SUBJECT_KIND.eq(<span class="string">"api_key"</span>.to_owned()))
+<a href=#167 id=167 data-nosnippet>167</a>            .filter(ShareRow::SUBJECT_ID.eq(key))
+<a href=#168 id=168 data-nosnippet>168</a>            .filter(ShareRow::ENDED_AT.is_null())
+<a href=#169 id=169 data-nosnippet>169</a>            .all()
+<a href=#170 id=170 data-nosnippet>170</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#171 id=171 data-nosnippet>171</a>        <span class="kw">let </span><span class="kw-2">mut </span>records: Vec&lt;<span class="kw">_</span>&gt; =
+<a href=#172 id=172 data-nosnippet>172</a>            rows.into_iter().map(|row| (row.object_kind, row.object_id, row.relation)).collect();
+<a href=#173 id=173 data-nosnippet>173</a>        records.sort();
+<a href=#174 id=174 data-nosnippet>174</a>        <span class="prelude-val">Ok</span>(records)
+<a href=#175 id=175 data-nosnippet>175</a>    }
+<a href=#176 id=176 data-nosnippet>176</a>}
 </code></pre></div></section></main></body></html>

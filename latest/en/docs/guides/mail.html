@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Mail: delivery, bounces, suppression and test mails - Autoxide documentation v0.10.0</title>
+        <title>Mail: delivery, bounces, suppression and test mails - Autoxide documentation v0.11.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-b917b1fe.js";
+            window.path_to_searchindex_js = "../../searchindex-14f0b3a4.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-12c3a150.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.10.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.11.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -187,10 +187,11 @@ complaints back.</p>
 <code>Auto-Submitted: auto-generated</code> (RFC 3834), so vacation replies and list servers do not answer it.</li>
 <li><strong>Mail sent with a module’s own write</strong> (<code>Mailer::send_in</code>) first waits as a <code>mail.accept</code> job, written in the
 module’s transaction; that job checks the mail and queues it like any other. A mail refused there (an attachment that
-cannot be read) is not in the mail log: its <code>mail.accept</code> job is in the dead-letter queue.</li>
+does not exist or that the sender may not view, attachments over the size limit) is not in the mail log: its <code>mail.accept</code> job is in the dead-letter queue.</li>
 <li><strong>Retries:</strong> a temporary error (SMTP <code>4xx</code>, server unreachable, any <code>5xx</code> that is not about the recipient) is retried
 for about 2 to 4.5 days (120 attempts: 2, 4, 8… seconds, then about once an hour), then the mail is <code>failed</code> and its
-<code>mail.send</code> job is in the dead-letter queue. A refusal of the recipient (<code>5.1.x</code>, <code>5.2.x</code>) is not retried.</li>
+<code>mail.send</code> job is in the dead-letter queue. File storage that cannot be read is such an error too: a mail with
+attachments is accepted meanwhile (after 10 seconds without an answer), its size counted by the files as uploaded. A refusal of the recipient (<code>5.1.x</code>, <code>5.2.x</code>) is not retried.</li>
 <li><strong>Envelope sender (bounces):</strong> mail through <code>AUTOXIDE_MAIL_SMTP_URL</code> uses <code>AUTOXIDE_MAIL_RETURN_PATH</code> as the SMTP
 <code>MAIL FROM</code> (the <code>Return-Path</code> the receiver records), or the address of <code>AUTOXIDE_MAIL_FROM</code> when unset. Point it at a
 mailbox your bounce connector reads: delivery reports (RFC 3464) quote the mail’s <code>Message-ID</code>, which names the
@@ -225,6 +226,11 @@ logged and suppressed on its own), and a <code>bcc</code> address is only ever i
 rights of <code>Mail::on_behalf_of</code> when queued and again when sent; at most <code>AUTOXIDE_MAIL_MAX_ATTACHMENTS</code> files and
 <code>AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES</code> together. A file that cannot be read any more fails the mail
 (<code>mail.attachment_unavailable</code>, <code>access_revoked</code>, <code>credential_revoked</code>) without retries.</li>
+<li><strong>Attached images do not tell where they were taken:</strong> an image is sent without its metadata, pixels unchanged; any other
+file is sent as uploaded (<a href="files.html#photos-do-not-tell-where-they-were-taken">which images</a>). The size limit counts what
+is sent. An image its metadata cannot be removed from (camera raw, Photoshop, damaged) is never sent: the request is
+refused on field <code>attachments[i]</code> (code <code>mail.attachment_location_not_removable</code>), and mail already accepted fails with
+that <code>failure</code>, without retries. Save the image as JPEG, PNG, WebP or AVIF and attach that.</li>
 <li><strong>Mail log</strong> (<code>GET /api/v1/mail/messages</code>, <code>mail.messages.read</code>): one row per mail, recipient masked, template key,
 status (<code>queued</code>, <code>waiting</code>, <code>sent</code>, <code>failed</code>, <code>bounced</code>, <code>complained</code>, <code>skipped</code>, <code>withdrawn</code>), times, server code. Subject and
 body are never kept. Filter <code>email</code> matches a keyed hash (HMAC under a tenant key from <code>AUTOXIDE_SECRET_KEY</code>), so
@@ -262,7 +268,7 @@ plain <code>smtp://user:password@…</code> and <code>?tls=opportunistic</code> 
 <code>List-Id</code> and <code>Auto-Submitted</code> are allowed. The core sends only security and transaction mail; <code>notifications</code> adds
 these headers to email of kinds people may turn off (<a href="../NOTIFICATIONS.html#turning-email-off-from-the-mail">NOTIFICATIONS.md</a>).</li>
 <li>Permissions: <code>mail.bounces.read</code> (list, stats), <code>mail.bounces.manage</code> (suppress, release, delete). MCP tools:
-<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.10.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
+<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
 </ul>
 <h2 id="example"><a class="header" href="#example">Example</a></h2>
 <!-- example: sign-in -->

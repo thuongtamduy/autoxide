@@ -8,7 +8,7 @@
 <a href=#8 id=8 data-nosnippet>8</a>//! Accepted only in the exact form the kernel's search builds: a plain `SELECT` whose `FROM` is `(SELECT rowid [AS
 <a href=#9 id=9 data-nosnippet>9</a>//! rowid] FROM x_text WHERE x_text MATCH ?) [AS] m CROSS JOIN &lt;table&gt; [[AS] b]`, those two items only, with
 <a href=#10 id=10 data-nosnippet>10</a>//! `b.rowid = m.rowid` standing alone in its `WHERE`, and `m` named nowhere else (nor a bare `rowid`, which reads
-<a href=#11 id=11 data-nosnippet>11</a>//! `m`'s column): only rows of that (filtered) table come out, and no condition reads `m` over other tenants'
+<a href=#11 id=11 data-nosnippet>11</a>//! `m`'s column) in that `SELECT`: only rows of that (filtered) table come out, and no condition reads `m` over other tenants'
 <a href=#12 id=12 data-nosnippet>12</a>//! matches. (A condition on the tenant table may still be evaluated on other tenants' rows before the tenant filter,
 <a href=#13 id=13 data-nosnippet>13</a>//! as in any statement: the guard stops mistakes, not SQL written to probe.) `MATCH` takes a parameter or a string,
 <a href=#14 id=14 data-nosnippet>14</a>//! which is scanned for table names like any string. Shadow tables are always refused, and so is an FTS5 table
@@ -179,41 +179,46 @@
 <a href=#179 id=179 data-nosnippet>179</a>        <span class="kw">return </span><span class="bool-val">false</span>;
 <a href=#180 id=180 data-nosnippet>180</a>    }
 <a href=#181 id=181 data-nosnippet>181</a>    <span class="comment">// `m` chỉ xuất hiện ở vế nối; không `rowid` trần ngoài thân bảng dẫn xuất (trong khối ngoài nó là cột của `m`): điều
-<a href=#182 id=182 data-nosnippet>182</a>    // kiện khác trên `m` chạy trên dòng khớp của mọi khách trước khi phép nối lọc.
-<a href=#183 id=183 data-nosnippet>183</a>    </span><span class="kw">let </span>mentions = tokens
-<a href=#184 id=184 data-nosnippet>184</a>        .iter()
-<a href=#185 id=185 data-nosnippet>185</a>        .enumerate()
-<a href=#186 id=186 data-nosnippet>186</a>        .filter(|(at, token)| {
-<a href=#187 id=187 data-nosnippet>187</a>            identifier(token) == <span class="prelude-val">Some</span>(alias) &amp;&amp; tokens.get(at + <span class="number">1</span>) == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>Token::Dot)
-<a href=#188 id=188 data-nosnippet>188</a>        })
-<a href=#189 id=189 data-nosnippet>189</a>        .count();
-<a href=#190 id=190 data-nosnippet>190</a>    <span class="kw">let </span>bare_rowid = tokens.iter().enumerate().any(|(at, token)| {
-<a href=#191 id=191 data-nosnippet>191</a>        !(open..=close).contains(<span class="kw-2">&amp;</span>at)
-<a href=#192 id=192 data-nosnippet>192</a>            &amp;&amp; identifier(token).is_some_and(|word| <span class="macro">matches!</span>(word, <span class="string">"rowid" </span>| <span class="string">"oid" </span>| <span class="string">"_rowid_"</span>))
-<a href=#193 id=193 data-nosnippet>193</a>            &amp;&amp; at.checked_sub(<span class="number">1</span>).is_none_or(|before| tokens[before] != Token::Dot)
-<a href=#194 id=194 data-nosnippet>194</a>    });
-<a href=#195 id=195 data-nosnippet>195</a>    <span class="kw">if </span>mentions != <span class="number">1 </span>|| bare_rowid {
-<a href=#196 id=196 data-nosnippet>196</a>        <span class="kw">return </span><span class="bool-val">false</span>;
-<a href=#197 id=197 data-nosnippet>197</a>    }
-<a href=#198 id=198 data-nosnippet>198</a>    <span class="kw">let </span>binding = reference.binding.as_str();
-<a href=#199 id=199 data-nosnippet>199</a>    <span class="comment">// `x . rowid` bắt đầu ở `start`: tên gắn `x`.
-<a href=#200 id=200 data-nosnippet>200</a>    </span><span class="kw">let </span>rowid_of = |start: usize| -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt; {
-<a href=#201 id=201 data-nosnippet>201</a>        <span class="kw">let </span>qualifier = tokens.get(start).and_then(identifier)<span class="question-mark">?</span>;
-<a href=#202 id=202 data-nosnippet>202</a>        (tokens.get(start + <span class="number">1</span>) == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>Token::Dot)
-<a href=#203 id=203 data-nosnippet>203</a>            &amp;&amp; tokens.get(start + <span class="number">2</span>).and_then(identifier) == <span class="prelude-val">Some</span>(<span class="string">"rowid"</span>))
-<a href=#204 id=204 data-nosnippet>204</a>        .then_some(qualifier)
-<a href=#205 id=205 data-nosnippet>205</a>    };
-<a href=#206 id=206 data-nosnippet>206</a>    tokens.iter().enumerate().any(|(equals, token)| {
-<a href=#207 id=207 data-nosnippet>207</a>        <span class="kw">if </span><span class="kw-2">*</span>token != Token::Equals || equals &lt; <span class="number">3 </span>|| scope.block[equals] != outer {
-<a href=#208 id=208 data-nosnippet>208</a>            <span class="kw">return </span><span class="bool-val">false</span>;
-<a href=#209 id=209 data-nosnippet>209</a>        }
-<a href=#210 id=210 data-nosnippet>210</a>        <span class="kw">let </span>(<span class="prelude-val">Some</span>(left), <span class="prelude-val">Some</span>(right)) = (rowid_of(equals - <span class="number">3</span>), rowid_of(equals + <span class="number">1</span>)) <span class="kw">else </span>{
-<a href=#211 id=211 data-nosnippet>211</a>            <span class="kw">return </span><span class="bool-val">false</span>;
-<a href=#212 id=212 data-nosnippet>212</a>        };
-<a href=#213 id=213 data-nosnippet>213</a>        <span class="kw">let </span>pair = (left == alias &amp;&amp; right == binding) || (right == alias &amp;&amp; left == binding);
-<a href=#214 id=214 data-nosnippet>214</a>        pair &amp;&amp; scope.filters[equals]
-<a href=#215 id=215 data-nosnippet>215</a>            &amp;&amp; scope.starts_filter(tokens, (equals - <span class="number">3</span>).checked_sub(<span class="number">1</span>))
-<a href=#216 id=216 data-nosnippet>216</a>            &amp;&amp; ends_filter(tokens, equals + <span class="number">4</span>)
-<a href=#217 id=217 data-nosnippet>217</a>    })
-<a href=#218 id=218 data-nosnippet>218</a>}
+<a href=#182 id=182 data-nosnippet>182</a>    // kiện khác trên `m` chạy trên dòng khớp của mọi khách trước khi phép nối lọc. Chỉ xét trong cặp ngoặc chứa khối ngoài (cả câu, khi
+<a href=#183 id=183 data-nosnippet>183</a>    // không có): tên `m` không thấy được ở ngoài đó, nên một câu đọc chỉ mục nhiều lần (câu con tìm chữ, lặp ở từng nhánh)
+<a href=#184 id=184 data-nosnippet>184</a>    // vẫn đọc được, mỗi lần một cặp ngoặc.
+<a href=#185 id=185 data-nosnippet>185</a>    </span><span class="kw">let </span>end = outer
+<a href=#186 id=186 data-nosnippet>186</a>        .checked_sub(<span class="number">1</span>)
+<a href=#187 id=187 data-nosnippet>187</a>        .and_then(|before| scope.close_of.get(<span class="kw-2">&amp;</span>before))
+<a href=#188 id=188 data-nosnippet>188</a>        .map_or(tokens.len(), |close| <span class="kw-2">*</span>close);
+<a href=#189 id=189 data-nosnippet>189</a>    <span class="kw">let </span>within = || tokens.iter().enumerate().take(end).skip(outer);
+<a href=#190 id=190 data-nosnippet>190</a>    <span class="kw">let </span>mentions = within()
+<a href=#191 id=191 data-nosnippet>191</a>        .filter(|(at, token)| {
+<a href=#192 id=192 data-nosnippet>192</a>            identifier(token) == <span class="prelude-val">Some</span>(alias) &amp;&amp; tokens.get(at + <span class="number">1</span>) == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>Token::Dot)
+<a href=#193 id=193 data-nosnippet>193</a>        })
+<a href=#194 id=194 data-nosnippet>194</a>        .count();
+<a href=#195 id=195 data-nosnippet>195</a>    <span class="kw">let </span>bare_rowid = within().any(|(at, token)| {
+<a href=#196 id=196 data-nosnippet>196</a>        !(open..=close).contains(<span class="kw-2">&amp;</span>at)
+<a href=#197 id=197 data-nosnippet>197</a>            &amp;&amp; identifier(token).is_some_and(|word| <span class="macro">matches!</span>(word, <span class="string">"rowid" </span>| <span class="string">"oid" </span>| <span class="string">"_rowid_"</span>))
+<a href=#198 id=198 data-nosnippet>198</a>            &amp;&amp; at.checked_sub(<span class="number">1</span>).is_none_or(|before| tokens[before] != Token::Dot)
+<a href=#199 id=199 data-nosnippet>199</a>    });
+<a href=#200 id=200 data-nosnippet>200</a>    <span class="kw">if </span>mentions != <span class="number">1 </span>|| bare_rowid {
+<a href=#201 id=201 data-nosnippet>201</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#202 id=202 data-nosnippet>202</a>    }
+<a href=#203 id=203 data-nosnippet>203</a>    <span class="kw">let </span>binding = reference.binding.as_str();
+<a href=#204 id=204 data-nosnippet>204</a>    <span class="comment">// `x . rowid` bắt đầu ở `start`: tên gắn `x`.
+<a href=#205 id=205 data-nosnippet>205</a>    </span><span class="kw">let </span>rowid_of = |start: usize| -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt; {
+<a href=#206 id=206 data-nosnippet>206</a>        <span class="kw">let </span>qualifier = tokens.get(start).and_then(identifier)<span class="question-mark">?</span>;
+<a href=#207 id=207 data-nosnippet>207</a>        (tokens.get(start + <span class="number">1</span>) == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>Token::Dot)
+<a href=#208 id=208 data-nosnippet>208</a>            &amp;&amp; tokens.get(start + <span class="number">2</span>).and_then(identifier) == <span class="prelude-val">Some</span>(<span class="string">"rowid"</span>))
+<a href=#209 id=209 data-nosnippet>209</a>        .then_some(qualifier)
+<a href=#210 id=210 data-nosnippet>210</a>    };
+<a href=#211 id=211 data-nosnippet>211</a>    tokens.iter().enumerate().any(|(equals, token)| {
+<a href=#212 id=212 data-nosnippet>212</a>        <span class="kw">if </span><span class="kw-2">*</span>token != Token::Equals || equals &lt; <span class="number">3 </span>|| scope.block[equals] != outer {
+<a href=#213 id=213 data-nosnippet>213</a>            <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#214 id=214 data-nosnippet>214</a>        }
+<a href=#215 id=215 data-nosnippet>215</a>        <span class="kw">let </span>(<span class="prelude-val">Some</span>(left), <span class="prelude-val">Some</span>(right)) = (rowid_of(equals - <span class="number">3</span>), rowid_of(equals + <span class="number">1</span>)) <span class="kw">else </span>{
+<a href=#216 id=216 data-nosnippet>216</a>            <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#217 id=217 data-nosnippet>217</a>        };
+<a href=#218 id=218 data-nosnippet>218</a>        <span class="kw">let </span>pair = (left == alias &amp;&amp; right == binding) || (right == alias &amp;&amp; left == binding);
+<a href=#219 id=219 data-nosnippet>219</a>        pair &amp;&amp; scope.filters[equals]
+<a href=#220 id=220 data-nosnippet>220</a>            &amp;&amp; scope.starts_filter(tokens, (equals - <span class="number">3</span>).checked_sub(<span class="number">1</span>))
+<a href=#221 id=221 data-nosnippet>221</a>            &amp;&amp; ends_filter(tokens, equals + <span class="number">4</span>)
+<a href=#222 id=222 data-nosnippet>222</a>    })
+<a href=#223 id=223 data-nosnippet>223</a>}
 </code></pre></div></section></main></body></html>
