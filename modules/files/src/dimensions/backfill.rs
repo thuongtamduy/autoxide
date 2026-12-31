@@ -2,7 +2,8 @@
 //! ảnh, nên nâng cấp không phải chờ. File chưa xét tìm bằng chỉ mục riêng (`files_file_unmeasured_idx`), xét xong thì ra khỏi
 //! chỉ mục đó: hết file cũ thì mỗi lượt chỉ còn một câu đọc rỗng.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
@@ -16,19 +17,50 @@ use crate::entity::FileRow;
 use crate::service::FileService;
 use crate::uploads::cleanup::{Swept, open_to_sweep};
 
-/// Số dòng đọc mỗi lô.
-const BATCH: u64 = 200;
-/// Số ảnh đọc nội dung mỗi lượt; còn lại để lượt sau.
-const IMAGES_MAX: u64 = 2_000;
-/// Số lỗi khiến lượt dừng: nơi lưu đang hỏng, thử tiếp chỉ thêm lỗi.
-const FAILURES_MAX: u64 = 20;
+/// Trần của một lượt; còn lại để lượt sau.
+#[derive(Clone, Copy)]
+struct Limits {
+    /// Số dòng đọc mỗi lô.
+    batch: u64,
+    /// Số ảnh đọc nội dung.
+    images: u64,
+    /// Số ảnh hỏng LIỀN NHAU: nơi lưu đang không trả lời, thử tiếp chỉ thêm lỗi. Ảnh hỏng rải rác thì không dừng: chúng đứng đầu hàng
+    /// ở mọi lượt, dừng vì chúng là ảnh phía sau không bao giờ tới lượt.
+    failures: u64,
+    /// Ngắn hơn hạn chạy của job (chưa tới 5 phút, chung với các phần dọn khác), để lượt nào cũng kết thúc êm.
+    time: Duration,
+}
+
+const LIMITS: Limits =
+    Limits { batch: 200, images: 2_000, failures: 20, time: Duration::from_secs(120) };
 
 /// Việc của một khách trong lô.
 #[derive(Default)]
 struct Due {
-    /// Không có gì để đọc: không phải ảnh, hay đã biết kích thước.
+    /// Không phải ảnh.
+    others: Vec<Uuid>,
+    /// Đã biết kích thước.
     known: Vec<Uuid>,
     images: Vec<Uuid>,
+}
+
+/// Một lượt đang chạy.
+struct Run {
+    limits: Limits,
+    started: Instant,
+    swept: Swept,
+    images: u64,
+    failures: u64,
+    /// Khách không mở hay không ghi được ở lượt này: bỏ qua, mỗi khách tính một lỗi và không ăn vào trần của khách khác.
+    closed: HashSet<TenantId>,
+}
+
+impl Run {
+    fn over(&self) -> bool {
+        self.images >= self.limits.images
+            || self.failures >= self.limits.failures
+            || self.started.elapsed() >= self.limits.time
+    }
 }
 
 impl FileService {
@@ -38,8 +70,25 @@ impl FileService {
         tenants: &TenantDirectory,
         sweep: &AllTenants<'_>,
     ) -> Result<Swept, Error> {
+        self.sweep_unmeasured_within(tenants, sweep, LIMITS).await
+    }
+
+    async fn sweep_unmeasured_within(
+        &self,
+        tenants: &TenantDirectory,
+        sweep: &AllTenants<'_>,
+        limits: Limits,
+    ) -> Result<Swept, Error> {
         let read = sweep.read_latest();
-        let (mut swept, mut after, mut images) = (Swept::default(), None::<Uuid>, 0);
+        let mut run = Run {
+            limits,
+            started: Instant::now(),
+            swept: Swept::default(),
+            images: 0,
+            failures: 0,
+            closed: HashSet::new(),
+        };
+        let mut after = None::<Uuid>;
         loop {
             let mut page =
                 read.find::<FileRow>().with_deleted().filter(FileRow::MEASURED.is_null());
@@ -50,26 +99,34 @@ impl FileService {
             let rows: Vec<(TenantKey, Uuid, String, Option<i64>)> = page
                 .order_asc(FileRow::ID)
                 .select((FileRow::TENANT_ID, FileRow::ID, FileRow::CONTENT_TYPE, FileRow::WIDTH))
-                .limit(BATCH)
+                .limit(limits.batch)
                 .all()
                 .await?;
-            let full = rows.len() as u64 == BATCH;
+            let full = rows.len() as u64 == limits.batch;
             after = rows.last().map(|(_, id, ..)| *id);
             let mut due: HashMap<TenantId, Due> = HashMap::new();
             for (tenant, id, content_type, width) in rows {
-                let due = due.entry(TenantId::from_uuid(tenant.as_uuid())).or_default();
-                let look = is_image(&content_type) && width.is_none();
-                if look { &mut due.images } else { &mut due.known }.push(id);
+                let tenant = TenantId::from_uuid(tenant.as_uuid());
+                if run.closed.contains(&tenant) {
+                    continue;
+                }
+                let due = due.entry(tenant).or_default();
+                match (width, is_image(&content_type)) {
+                    (Some(_), _) => &mut due.known,
+                    (None, true) => &mut due.images,
+                    (None, false) => &mut due.others,
+                }
+                .push(id);
             }
             for (tenant, due) in due {
-                images += due.images.len() as u64;
-                if let Err(error) = self.measure_due(tenants, tenant, due, &mut swept).await {
-                    swept.failed += 1;
+                if let Err(error) = self.measure_due(tenants, tenant, due, &mut run).await {
+                    run.swept.failed += 1;
+                    run.closed.insert(tenant);
                     tracing::warn!(tenant_id = %tenant, error = %error, "cannot read the image sizes of a tenant");
                 }
             }
-            if !full || images >= IMAGES_MAX || swept.failed >= FAILURES_MAX {
-                return Ok(swept);
+            if !full || run.over() {
+                return Ok(run.swept);
             }
         }
     }
@@ -77,28 +134,41 @@ impl FileService {
     async fn measure_due(
         &self,
         tenants: &TenantDirectory,
-        tenant: TenantId,
+        id: TenantId,
         due: Due,
-        swept: &mut Swept,
+        run: &mut Run,
     ) -> Result<(), Error> {
-        let Some(tenant) = open_to_sweep(tenants, tenant).await? else { return Ok(()) };
-        if !due.known.is_empty() {
+        let Some(tenant) = open_to_sweep(tenants, id).await? else {
+            run.closed.insert(id);
+            return Ok(());
+        };
+        if !due.others.is_empty() || !due.known.is_empty() {
             let transaction = tenant.db().begin_write().await?;
-            transaction
-                .update::<FileRow>()
-                .with_deleted()
-                .set(FileRow::MEASURED, Some(true))
-                .filter(FileRow::ID.is_in(due.known))
-                .exec()
-                .await?;
+            let looked = || {
+                let update = transaction.update::<FileRow>().with_deleted();
+                update.set(FileRow::MEASURED, Some(true))
+            };
+            if !due.others.is_empty() {
+                looked().filter(FileRow::ID.is_in(due.others)).exec().await?;
+            }
+            if !due.known.is_empty() {
+                // Bản trước biết kích thước mà không trả ra: câu trả lời về file cũng vừa đổi, như ảnh đọc ở dưới.
+                let update = looked().set(FileRow::UPDATED_AT, Timestamp::now());
+                update.filter(FileRow::ID.is_in(due.known)).exec().await?;
+            }
             transaction.commit().await?;
         }
         for id in due.images {
-            if swept.failed >= FAILURES_MAX {
+            if run.over() {
                 break;
             }
-            if let Err(error) = swept.count(self.measure_old(&tenant, id).await) {
-                tracing::warn!(file_id = %id, error = %error, "cannot read the size of an image");
+            run.images += 1;
+            match run.swept.count(self.measure_old(&tenant, id).await) {
+                Ok(()) => run.failures = 0,
+                Err(error) => {
+                    run.failures += 1;
+                    tracing::warn!(file_id = %id, error = %error, "cannot read the size of an image");
+                }
             }
         }
         Ok(())
@@ -113,11 +183,14 @@ impl FileService {
         };
         let size = match self.measured(tenant, &file).await {
             Ok(size) => size,
-            // Nội dung không còn ở nơi lưu: đọc lại mỗi giờ cũng không có gì.
-            Err(error) => match self.store(tenant).head(&file.storage_key()).await {
-                Ok(None) => None,
-                _ => return Err(error),
-            },
+            // Nội dung không còn, hay chỉ còn một phần, ở nơi lưu: đọc lại mỗi giờ cũng không có gì.
+            Err(error) => {
+                let stored = self.store(tenant).head(&file.storage_key()).await?;
+                if stored.is_some_and(|stored| i64::try_from(stored.size) == Ok(file.size)) {
+                    return Err(error);
+                }
+                None
+            }
         };
         record(&mut file, size);
         let transaction = tenant.db().begin_write().await?;

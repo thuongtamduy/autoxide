@@ -172,7 +172,9 @@ async fn png(reader: &mut Reader) -> Step<Size> {
 
 async fn webp(reader: &mut Reader) -> Step<Size> {
     // `RIFF`, cỡ, `WEBP`, rồi đầu khối thứ nhất và 10 byte dữ liệu của nó.
-    let head = reader.exact(30).await?;
+    // Ảnh không mất mát bé nhất ngắn hơn 30 byte: thiếu thì coi như byte 0, dấu của từng kiểu vẫn phải đúng.
+    let mut head = reader.exact(reader.size().min(30)).await?.to_vec();
+    head.resize(30, 0);
     let read = Slice::little(&head);
     let size = match read.tag(12).unwrap_or_default().as_ref() {
         b"VP8 " if head[23..26] == [0x9D, 0x01, 0x2A] => (

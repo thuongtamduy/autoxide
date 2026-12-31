@@ -75,6 +75,13 @@ async fn quan_he_giua_cac_muc_chi_mang_so() {
         let source = with(&source, &short(&[(b"thmb", broken)]));
         assert!(made(&source).await.is_err(), "{name}");
     }
+    // Nhóm mục cũng có số: quan hệ được trỏ vào nhóm có thật, không trỏ vào nhóm bị bỏ.
+    for (kind, fine) in [(b"altr", true), (b"text", false)] {
+        let links = short(&[(b"cdsc", list(&[2, 1, 9]))]);
+        let groups = boxed(b"grpl", &boxed(kind, &wide(&[0, 9, 1, 1])));
+        let made = made(&with(&source, &[links, groups].concat())).await;
+        assert_eq!(made.is_ok(), fine, "{kind:?}");
+    }
 }
 
 #[tokio::test]
@@ -101,7 +108,7 @@ async fn chu_tu_do_trong_hop_duoc_giu_thanh_khong() {
     let plain = titled.clone();
     assert!(holds(&titled, b"hvc1\0SECRET-PLACE"));
     let handler = find(&titled, b"hdlr") - 4;
-    let grown = boxed(b"hdlr", &[&[0; 8][..], b"pict", &[0; 12], SECRET, b"\0"].concat());
+    let grown = boxed(b"hdlr", &[b"\0\0\0\0GPS!pictGPS!GPS!GPS!", SECRET, b"\0"].concat());
     let more = grown.len() as u32 - number(&titled, handler);
     let old = number(&titled, handler) as usize;
     titled.splice(handler..handler + old, grown);
@@ -116,6 +123,9 @@ async fn chu_tu_do_trong_hop_duoc_giu_thanh_khong() {
     for source in [plain, titled] {
         let made = made(&source).await.unwrap();
         assert!(!holds(&made, SECRET) && holds(&made, b"PIXELSTHUMB") && holds(&made, b"hvc1\0"));
+        // Loại của bộ xử lý (file mẫu đầu không ghi) còn nguyên, chỗ để dành quanh nó thành 0.
+        assert_eq!(holds(&made, b"\0\0\0\0pict\0\0\0\0"), holds(&source, b"pict"));
+        assert!(!holds(&made, b"GPS!"));
     }
 }
 
@@ -183,7 +193,9 @@ fn film(parts: &[u8], inner: &[u8], codec: &[u8]) -> Vec<u8> {
         ];
         let minf = boxed(b"minf", &[inner, &boxed(b"stbl", &index.concat())].concat());
         let handler = boxed(b"hdlr", &[&[0; 8][..], b"pict", &[0; 12], SECRET].concat());
-        let media = boxed(b"mdia", &[boxed(b"mdhd", &[0; 24]), handler, minf].concat());
+        // Ngôn ngữ của track: chữ dài tuỳ ý.
+        let language = boxed(b"elng", &[&[0; 4][..], SECRET].concat());
+        let media = boxed(b"mdia", &[boxed(b"mdhd", &[0; 24]), language, handler, minf].concat());
         // Track số 7: ngay sau bản, cờ và hai giờ.
         let head = boxed(b"tkhd", &wide(&[0, 0, 0, 7, 0]));
         let track = boxed(b"trak", &[&head[..], parts, &media].concat());

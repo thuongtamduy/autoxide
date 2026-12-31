@@ -2,7 +2,7 @@
 //!
 //! `alt_text` là MỘT chuỗi, không phải một chuỗi mỗi ngôn ngữ: core không có dữ liệu nhiều ngôn ngữ (bản dịch chỉ dành cho câu
 //! chữ của chính nó), và cùng một ảnh ở hai trang thường cần hai câu khác nhau. Trang nhiều ngôn ngữ giữ câu của từng ngôn ngữ ở
-//! bản ghi hiện ảnh, dùng câu ở đây khi chưa có.
+//! bản ghi hiện ảnh.
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;

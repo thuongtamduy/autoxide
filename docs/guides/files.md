@@ -134,7 +134,7 @@ A photo often records its location, date and camera. Whatever someone can open w
 
 ## Delete
 
-`DELETE /api/v1/files/{id}` moves a file to the trash (`POST …/restore` brings it back), `DELETE /api/v1/files/trash/{id}` deletes it for good. `409 files.file_kept`: a record of another module needs the file (a sold download, an accounting document) and nobody can delete it, `files.manage` included, until that record lets it go; the message names the kind of the record. A module may hold its own copy of a file as evidence (a reported picture): the file is deleted as usual, and only that module reads the copy until its date. A file a module stored itself may have `expires_at`: it is deleted for good then, by an hourly job, unless a record still keeps it.
+`DELETE /api/v1/files/{id}` moves a file to the trash (`POST …/restore` brings it back), `DELETE /api/v1/files/trash/{id}` deletes it for good. `409 files.file_kept`: a record of another module needs the file (a sold download, an accounting document) and nobody can delete it, `files.manage` included, until that record lets it go; `GET /api/v1/files/{id}/usages` names the record if the caller may see it. A module may hold its own copy of a file as evidence (a reported picture): the file is deleted as usual, and only that module reads the copy until its date. A file a module stored itself may have `expires_at`: it is deleted for good then, by an hourly job, unless a record still keeps it.
 
 Several at once: `POST /api/v1/files/trash` and `POST /api/v1/files/trash/restore` take `{"ids": […]}`, up to 100. Each file is judged as if it came alone, and one refused does not stop the others, so the status is `200` even then: read `refused` and, per file, `outcome` (`changed`, `unchanged`, `refused` with a `code`). Send the same request again after a cut: what is done answers `unchanged`. `403` changed nothing.
 
@@ -198,7 +198,7 @@ Made in the background for downloadable JPEG, PNG, WebP and still GIF images, si
 | 403 | `files.download_link_invalid`, `files.download_link_expired` | Fresh address: `GET /api/v1/files/{id}/download-url` |
 | 409 | `files.location_not_removable` | Save the image as JPEG, PNG, WebP or AVIF and upload that |
 | 409 | `files.file_withheld` | Wait until the record holding the file is shown again |
-| 409 | `files.file_kept` | Do not retry: a record needs the file; end that need first, in the module the message names |
+| 409 | `files.file_kept` | Do not retry: a record needs the file; end that need first, in the module of the record (`GET /files/{id}/usages` names it if you may see it) |
 | 409 | `files.too_many_labels` | Remove labels in the same request |
 | 409 | `files.upload_incomplete` | Send the missing part(s), complete again |
 | 409 | `files.upload_expired`, `files.upload_failed` | Start a new upload |

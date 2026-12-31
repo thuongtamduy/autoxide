@@ -91,6 +91,19 @@ async fn webp_nen_mat_mat() {
     assert_eq!(size("image/webp", &content).await, Some((16, 9)));
 }
 
+/// WebP không mất mát bé nhất: cả file ngắn hơn đầu của bản mở rộng.
+#[tokio::test]
+async fn webp_khong_mat_mat_be_nhat() {
+    // Rộng 2, cao 3: mỗi cạnh trừ 1, 14 bit.
+    let mut content = b"RIFF\x12\0\0\0WEBPVP8L\x05\0\0\0\x2F".to_vec();
+    content.extend((1u32 | 2 << 14).to_le_bytes());
+    content.push(0);
+    assert!(content.len() < 30);
+    assert_eq!(size("image/webp", &content).await, Some((2, 3)));
+    // Cụt ngay sau tên khối: không đoán.
+    assert_eq!(size("image/webp", &content[..20]).await, None);
+}
+
 /// Ảnh thật mang metadata trước và sau dữ liệu: số trả ra theo hướng xoay ở cả tám hướng.
 #[tokio::test]
 async fn theo_huong_xoay() {

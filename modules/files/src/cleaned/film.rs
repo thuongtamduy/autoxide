@@ -13,10 +13,10 @@ use super::reader::{Step, refuse};
 const FRAMES: [&[u8; 4]; 7] = [b"hvc1", b"hev1", b"av01", b"avc1", b"avc3", b"vvc1", b"vvi1"];
 
 /// Hộp cần để chiếu ảnh động: giờ của khung, cỡ, quan hệ giữa các track, mục lục khung. Hộp khác trong `moov` thành hộp trống.
-const FILM_KEPT: [&[u8; 4]; 29] = [
-    b"mvhd", b"trak", b"tkhd", b"tref", b"trgr", b"edts", b"mdia", b"mdhd", b"hdlr", b"elng",
-    b"minf", b"vmhd", b"nmhd", b"dinf", b"stbl", b"stsd", b"stts", b"ctts", b"cslg", b"stsc",
-    b"stsz", b"stco", b"co64", b"stss", b"stsh", b"sdtp", b"sbgp", b"sgpd", b"subs",
+const FILM_KEPT: [&[u8; 4]; 28] = [
+    b"mvhd", b"trak", b"tkhd", b"tref", b"trgr", b"edts", b"mdia", b"mdhd", b"hdlr", b"minf",
+    b"vmhd", b"nmhd", b"dinf", b"stbl", b"stsd", b"stts", b"ctts", b"cslg", b"stsc", b"stsz",
+    b"stco", b"co64", b"stss", b"stsh", b"sdtp", b"sbgp", b"sgpd", b"subs",
 ];
 /// Phần đầu cố định của mô tả một kiểu khung, rồi tới các hộp con; và hộp con cần để giải nén, hiện đúng màu và hướng.
 const FRAME_HEADER: usize = 78;

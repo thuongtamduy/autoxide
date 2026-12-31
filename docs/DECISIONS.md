@@ -3185,7 +3185,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Kích thước ảnh đọc một lần, lúc lưu file** (31/12/2026; chủ dự án duyệt tính năng, cách làm do AI chọn): `width` / `height` ở
   `files_file` (đã xoay theo EXIF / `irot`), đọc từ phần đầu của nội dung bằng bộ đọc của `cleaned` (`dimensions.rs`), không giải mã
   điểm ảnh, không cần ảnh thu nhỏ. Cột `measured` nói đã tìm chưa; ảnh lưu từ trước do job `files.sweep_uploads` đọc dần, tối đa 2.000
-  ảnh mỗi giờ, đổi `updated_at` vì `ETag` của file che cả hai số này.
+  ảnh và hai phút mỗi giờ, đổi `updated_at` vì `ETag` của file che cả hai số này.
   Vì: câu trả lời đầu tiên sau tải lên đã có số, không phải đợi job rồi đổi `ETag` dưới tay người đang sửa; nâng cấp không đọc nội dung nào.
   Giới hạn: SVG (không có cỡ theo pixel), ảnh thô, JPEG XL, BigTIFF để trống.
 - **Chữ thay ảnh (`alt_text`) là một chuỗi, không phải một chuỗi mỗi ngôn ngữ** (31/12/2026, do AI chọn).
@@ -3278,10 +3278,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **File phải giữ và chứng cứ là hai cơ chế, cùng nằm ở `api::RecordFiles`** (24/12/2026, do AI chọn, theo yêu cầu của module
   ở repo riêng). Không gộp một cơ chế: "phải giữ" chặn người xoá và để file như thường, "chứng cứ" để người xoá xoá thật mà
   module còn bản — hai câu trả lời ngược nhau cho cùng lệnh `DELETE`.
-  - `keep` / `unkeep`: dấu `kept` trên liên kết; đưa vào thùng rác và xoá hẳn trả `409 files.file_kept` nêu LOẠI bản ghi
-    (không nêu ID: người xoá có thể không được biết bản ghi nào), với cả người tải lên, `files.manage`, tool MCP. Dấu mất cùng
-    liên kết (module gỡ, bản ghi bị xoá). File trong thùng rác thì không đánh dấu được (kết quả nêu ra), nên không có file
-    vừa ở thùng rác vừa phải giữ.
+  - `keep` / `unkeep`: dấu `kept` trên liên kết; đưa vào thùng rác và xoá hẳn trả `409 files.file_kept`, không nêu gì về
+    bản ghi kể cả loại (cùng lẽ với "file đang dùng ở đâu": ai xem được bản ghi thì hỏi ở đó), với cả người tải lên,
+    `files.manage`, tool MCP. Dấu mất cùng liên kết (module gỡ, bản ghi bị xoá). File trong thùng rác thì không đánh dấu được
+    (kết quả nêu ra), nên không có file vừa ở thùng rác vừa phải giữ.
   - `hold_evidence`: chép nội dung thành bản riêng (`files_evidence`, `files-evidence/<id>`), tới một ngày (job mỗi giờ xoá)
     hay tới khi `release_evidence`. Vì sao chép thay vì giữ lại dòng file: mọi danh sách, địa chỉ công khai, thùng rác, dọn
     rác, xoá tài khoản không phải biết có file "đã xoá mà còn", nên không chỗ nào sót mà lộ hay mất; đánh đổi một

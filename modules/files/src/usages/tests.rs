@@ -17,8 +17,8 @@ use super::*;
 use crate::api::{Attachments, RecordFiles, Which};
 use crate::edit::tests::{picture, tool};
 
-const SHOP_READ: ScopedPermission = ScopedPermission::new("shop.read", "Read the shop.");
-const CARE_READ: Permission = Permission::new("care.read", "Read cases.");
+const SHOP_READ: ScopedPermission = ScopedPermission::new("shop.read", "Read notes.");
+const CARE_READ: Permission = Permission::new("care.read", "Read notes.");
 const FACTORY: [&str; 6] = ["1", "2", "3", "4", "5", "6"];
 
 /// Module bán hàng: hàng có tên và đường dẫn; hàng `secret` chỉ chủ hàng biết; hàng `gone` không còn.

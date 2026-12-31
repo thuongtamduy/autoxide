@@ -384,6 +384,7 @@ async fn items(
     let mut links = None;
     let mut primary = None;
     let mut seen = Vec::new();
+    let mut groups = HashSet::new();
     for (child, at) in inside(children, meta.data.start + 4)? {
         if !META_KEPT.contains(&&child.kind) {
             empty(edit, &child)?;
@@ -404,12 +405,18 @@ async fn items(
             b"pitm" => {
                 let width = if data.first() == Some(&0) { 2 } else { 4 };
                 primary = Slice::big(data).number(4, width);
+                edit.drop(
+                    (child.data.start + 4 + width as u64).min(child.data.end)..child.data.end,
+                )?;
             }
             b"idat" => store = Some(child.data.clone()),
             b"iprp" => properties(data, child.data.start, edit)?,
             b"grpl" => {
-                for (group, _) in inside(data, child.data.start)? {
-                    if !GROUPS.contains(&&group.kind) {
+                for (group, at) in inside(data, child.data.start)? {
+                    if GROUPS.contains(&&group.kind) {
+                        // Số của nhóm, sau bản và cờ.
+                        groups.extend(Slice::big(&data[at]).number(4, 4));
+                    } else {
                         empty(edit, &group)?;
                     }
                 }
@@ -421,7 +428,7 @@ async fn items(
     if locations(&children[places], store.clone(), reader.size(), &mut found).is_none() {
         return refuse("its structure is damaged");
     }
-    if links.is_some_and(|links| !related(&children[links], &found)) {
+    if links.is_some_and(|links| !related(&children[links], &found, &groups)) {
         return refuse("its structure is damaged");
     }
     // `iden` là bản xoay, lật của ảnh khác, không có dữ liệu riêng.
@@ -503,9 +510,11 @@ fn within(inner: &Range<u64>, outer: &Range<u64>) -> bool {
 
 /// Tên người đọc được của bộ xử lý, ở cuối hộp `hdlr`: chữ tự do, không bộ giải mã nào cần.
 pub(super) fn named(found: &Boxed, edit: &mut InPlace) -> Step<()> {
-    /// Bản và cờ, loại, chỗ để dành.
-    const FIXED: u64 = 24;
-    edit.drop((found.data.start + FIXED).min(found.data.end)..found.data.end)
+    /// Loại của bộ xử lý, sau bản, cờ và một chỗ để dành; sau nó là chỗ để dành nữa rồi tới tên.
+    const KIND: Range<u64> = 8..12;
+    let at = |offset: u64| (found.data.start + offset).min(found.data.end);
+    edit.drop(at(4)..at(KIND.start))?;
+    edit.drop(at(KIND.end)..found.data.end)
 }
 
 /// Nơi để dữ liệu (hộp `dinf`): dữ liệu luôn ở chính file này, nên địa chỉ và tên ở đây chỉ là chữ. Giữ số mục, xoá phần chữ.
@@ -524,9 +533,9 @@ pub(super) fn sources(data: &[u8], base: u64, edit: &mut InPlace) -> Step<()> {
     Ok(())
 }
 
-/// Quan hệ giữa các mục (hộp `iref`): mỗi hộp con đúng là một danh sách số của mục có thật, không thừa byte nào. Hộp con không xoá
-/// được: vài bộ đọc đi qua chúng theo số mục ghi bên trong, không theo độ dài hộp.
-fn related(data: &[u8], found: &HashMap<u64, Item>) -> bool {
+/// Quan hệ giữa các mục (hộp `iref`): mỗi hộp con đúng là một danh sách số của mục hay nhóm mục (`groups`) có thật, không thừa byte
+/// nào. Hộp con không xoá được: vài bộ đọc đi qua chúng theo số mục ghi bên trong, không theo độ dài hộp.
+fn related(data: &[u8], found: &HashMap<u64, Item>, groups: &HashSet<u64>) -> bool {
     let (Some(version), Some(lists)) = (data.first(), data.get(4..)) else { return false };
     let width = if *version == 0 { 2 } else { 4 };
     let Ok(lists) = inside(lists, 0).map(|boxes| boxes.into_iter().map(|(_, at)| &lists[at]))
@@ -535,7 +544,10 @@ fn related(data: &[u8], found: &HashMap<u64, Item>) -> bool {
     };
     let real = |list: &[u8]| {
         let read = Slice::big(list);
-        let known = |at: usize| read.number(at, width).is_some_and(|id| found.contains_key(&id));
+        let known = |at: usize| {
+            let id = read.number(at, width);
+            id.is_some_and(|id| found.contains_key(&id) || groups.contains(&id))
+        };
         let count = read.number(width, 2).and_then(|count| usize::try_from(count).ok())?;
         let exact = list.len() == width + 2 + count * width;
         Some(exact && known(0) && (0..count).all(|index| known(width + 2 + index * width)))
