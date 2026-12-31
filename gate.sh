@@ -222,8 +222,22 @@ fail() {
 STABLE_PID=""
 STABLE_LOG=""
 
+# Mọi tiến trình con cháu của `$1`, mỗi dòng một pid.
+descendants() {
+  local child
+  for child in $(pgrep -P "$1" 2>/dev/null); do
+    echo "$child"
+    descendants "$child"
+  done
+}
+
 cleanup() {
-  local container
+  local container foreground
+  # Gate nhận SIGTERM / SIGHUP giữa một bước: bash thoát ngay mà không dừng lệnh đang chạy (Ctrl-C thì terminal gửi cho cả
+  # nhóm). Để nguyên thì cargo và rustc chạy tiếp, giữ khoá `target/`. Lúc thoát thường danh sách này rỗng.
+  foreground="$(descendants $$ || true)"
+  # shellcheck disable=SC2086
+  [ -z "$foreground" ] || kill -TERM $foreground 2>/dev/null || true
   # Gate dừng giữa chừng (bước khác đỏ, Ctrl-C): dừng cả nhóm tiến trình của bước chạy nền (xtask, cargo, rustdoc), không
   # để nó giữ khoá `target/rustdoc-json` sau khi gate đã thoát.
   if [ -n "$STABLE_PID" ]; then
@@ -487,11 +501,13 @@ if runs lint; then
 # Chạy NỀN, song song với clippy và bước link tài liệu: nó có target dir riêng nên không tranh khoá với chúng, và cả hai bên
 # phần lớn thời gian chỉ dùng một nhân (kernel là một crate lớn, rustc phân tích nó gần như tuần tự). Output giữ trong file
 # tạm, in ra ở `stable_signatures_finish` (trước bước kiểm file sinh), nên lỗi clippy vẫn hiện trước; đỏ thì gate đỏ ở đó.
-# Gọi thẳng binary, không qua `cargo xtask`: `cargo run` phải chờ khoá `target/` mà clippy đang giữ. Binary vừa được
-# `cargo xtask check` ở trên dựng từ chính mã này.
+# Gọi thẳng binary, không qua `cargo xtask`: `cargo run` phải chờ khoá `target/` mà clippy đang giữ. Đường dẫn hỏi cargo,
+# không đoán `target/debug/xtask`: thư mục build đổi được bằng cấu hình cargo của máy, khi đó file ở chỗ đoán là bản cũ
+# còn sót và gate sẽ kiểm bằng luật cũ.
 stable_signatures_start() {
-  local xtask="${CARGO_TARGET_DIR:-$PWD/target}/debug/xtask"
-  [ -x "$xtask" ] || fail "$xtask not found, although cargo xtask check has just run it"
+  local xtask
+  xtask="$(cargo build --quiet --package xtask --message-format=json | sed -n 's/.*"executable":"\([^"]*\)".*/\1/p')"
+  [ -x "$xtask" ] || fail "cargo build -p xtask did not report an executable"
   STABLE_LOG="$(mktemp)"
   # `set -m`: tiến trình nền có nhóm riêng, để `cleanup` dừng được cả cây con của nó.
   set -m
