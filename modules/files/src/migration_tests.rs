@@ -382,3 +382,74 @@ async fn chung_cu_co_san_chua_cho_lan_quet_nao() {
     .await
     .unwrap();
 }
+
+/// Migration `m0015`: file, ảnh và liên kết có sẵn còn nguyên, chưa có chữ thay ảnh hay nhãn, và nằm trong danh sách chờ đo kích thước;
+/// file cũ đọc, gắn nhãn, đo được ngay bằng code hiện tại. `down` trả đúng schema bản trước, `up` lại chạy được (cả hai database).
+#[tokio::test]
+async fn thu_vien_anh_nang_tu_ban_co_file_cu() {
+    use autoxide_kernel::access::Principal;
+    use autoxide_kernel::db::Queries as _;
+    use autoxide_kernel::tenancy::TenantContext;
+
+    use autoxide_kernel::unstable::storage::Storage as _;
+    use futures_util::StreamExt as _;
+
+    use crate::entity::{AttachmentRow, FileRow, LabelRow};
+
+    let image = crate::variants::render::tests::png(60, 40, false);
+    let all: Vec<&str> = crate::migration::all().iter().map(|one| one.name()).collect();
+    let before = all.iter().position(|one| *one == "m0015_media_library").unwrap();
+    let seed = async |database: &Database| {
+        let tenant = TenantContext::default_on(database.clone());
+        let file = insert_for(database, tenant.id().as_uuid(), "logo.png", false).await;
+        let transaction = autoxide_testkit::all_tenants(database).begin_write().await.unwrap();
+        let size = format!("UPDATE files_file SET size = {} WHERE id = :id", image.len());
+        for sql in [
+            size.as_str(),
+            "UPDATE files_file SET content_type = 'image/png', search_text = ' logo png ' WHERE id = :id",
+            "INSERT INTO files_attachments (tenant_id, record, file_id, created_at) \
+             SELECT tenant_id, 'shop.order:1', id, created_at FROM files_file WHERE id = :id",
+        ] {
+            transaction.sql(sql).bind("id", file).execute().await.unwrap();
+        }
+        transaction.commit().await.unwrap();
+        file
+    };
+    let check = async |database: &Database, file: &Uuid| {
+        let tenant = TenantContext::default_on(database.clone());
+        let read = tenant.db().read_latest();
+        let row =
+            read.find::<FileRow>().filter(FileRow::ID.eq(*file)).one().await.unwrap().unwrap();
+        assert_eq!((row.name.as_str(), row.measured), ("logo.png", None));
+        // Lần hai (lùi rồi nâng lại): bản trước đã có cột kích thước nên số đo ở lần đầu còn nguyên, chỉ việc đánh dấu lại.
+        let unknown = row.width.is_none();
+        assert!(row.alt_text.is_none() && crate::labels::labels_of(&row).is_empty());
+        assert_eq!(read.find::<LabelRow>().count().await.unwrap(), 0);
+        assert_eq!(read.find::<AttachmentRow>().count().await.unwrap(), 1);
+        let dir = std::env::temp_dir().join(format!("autoxide-files-{}", Uuid::now_v7()));
+        let place = crate::store::ObjectStorage::open(&crate::config::Backend::Local { dir });
+        let outbox = autoxide_kernel::event::Outbox::standalone("files", crate::events::all());
+        let limits = crate::testing::no_limits();
+        let place = std::sync::Arc::new(place.unwrap());
+        let files = crate::service::FileService::new(place, outbox, limits);
+        let boss = Principal::new(Uuid::now_v7(), ["files.manage".to_owned()]);
+        let label = ["logo".to_owned()];
+        files.change_labels(&tenant, &boss, *file, &label, &[]).await.unwrap();
+        // Nội dung lưu từ bản trước: lượt dọn đầu tiên đọc ra kích thước, lượt sau không còn gì.
+        let content = futures_util::stream::iter([Ok(image.clone().into())]).boxed();
+        files.store(&tenant).put(&row.storage_key(), content).await.unwrap();
+        let tenants = crate::testing::tenants(database);
+        let every = autoxide_testkit::all_tenants(database);
+        let done = u64::from(unknown);
+        let sweep = || {
+            let started = std::time::Instant::now();
+            files.sweep_unmeasured(&tenants, &every, started, Timestamp::now())
+        };
+        assert_eq!(sweep().await.unwrap().done, done);
+        assert_eq!(sweep().await.unwrap().done, 0);
+        let found = read.find::<FileRow>().filter(FileRow::ID.eq(*file));
+        let row = found.one().await.unwrap().unwrap();
+        assert_eq!((row.width, row.height, row.measured), (Some(60), Some(40), Some(true)));
+    };
+    TestDatabase::run_upgrade(crate::module(), &all[..before], seed, check).await.unwrap();
+}

@@ -12,12 +12,15 @@ pub mod api;
 mod attachments;
 #[cfg(any(test, feature = "bench-seed"))]
 mod bench_seed;
+mod bulk;
 mod cleaned;
 mod cleanup;
 mod config;
 mod content;
+mod dimensions;
 mod doctor;
 mod downloads;
+mod edit;
 mod entity;
 mod events;
 mod evidence;
@@ -27,6 +30,7 @@ mod find;
 mod http;
 mod import_source;
 mod keep;
+mod labels;
 mod migration;
 mod permissions;
 mod processors;
@@ -44,6 +48,7 @@ mod tenant_limits;
 mod tools;
 mod trash;
 mod uploads;
+mod usages;
 mod variants;
 
 use std::sync::Arc;
@@ -74,15 +79,15 @@ const PURGE_TRASH_REASON: autoxide_kernel::tenancy::CrossTenant =
          retention period, then deletes each one for good, with its content, in the tenant it belongs to.",
     );
 
-/// Job dọn lượt tải lên (mỗi giờ, mỗi database một lần) quét lượt bỏ dở / kẹt, file chờ quét quá lâu, file quá hạn tự xoá và chứng cứ quá ngày
+/// Job dọn lượt tải lên (mỗi giờ, mỗi database một lần) quét lượt bỏ dở / kẹt, file chờ quét quá lâu, ảnh chưa đo kích thước, file quá hạn tự xoá và chứng cứ quá ngày
 /// giữ của mọi khách trên database đó, rồi xử lý từng lượt ở đúng khách của nó (`uploads/cleanup.rs`). Khai ở đây cùng các lý do
 /// khác của module.
 pub(crate) const SWEEP_UPLOADS_REASON: autoxide_kernel::tenancy::CrossTenant =
     autoxide_kernel::tenancy::CrossTenant::new(
         "files.sweep_uploads",
         "The upload sweep (one job per database, every hour) finds the abandoned or stuck uploads, the files \
-         waiting too long for a virus scan, and the files and evidence whose date has passed of every tenant, then ends \
-         each one in the tenant it belongs to.",
+         waiting too long for a virus scan, the images whose size was never read, and the files and evidence whose date has \
+         passed of every tenant, then deals with each one in the tenant it belongs to.",
     );
 
 /// Job dọn nội dung mồ côi (mỗi ngày) liệt kê khoá ở mọi nơi lưu, rồi đối chiếu từng khoá với database của đúng khách
@@ -135,6 +140,7 @@ impl Module for FilesModule {
             RecordInfo::of::<entity::VariantRow>(),
             RecordInfo::of::<entity::AttachmentRow>(),
             RecordInfo::of::<entity::EvidenceRow>(),
+            RecordInfo::of::<entity::LabelRow>(),
         ])
         .permissions(permissions::all())
         .tenant_settings([tenant_limits::ALLOWED_TYPES, tenant_limits::MAX_BYTES])
@@ -210,6 +216,9 @@ impl Module for FilesModule {
         service.trash = context.kernel()?;
         service.settings = Some(context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?);
         service.accounts = Some(context.later());
+        service.resources = context.kernel()?;
+        service.permissions = context.permissions().clone();
+        service.translations = context.translations().clone();
         if let Some(scanner) =
             scan::choose_scanner(context.optional::<dyn api::Scanner>()?, &config.scan)?
         {

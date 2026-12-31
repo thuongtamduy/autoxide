@@ -187,7 +187,8 @@ to another. Classify every table:
 
   It runs inside the write transaction: read only, no network call; the guards of one save get 2 seconds together
   (then 503 `kernel.setting_check_timeout`). It cannot see a change made at the same moment or later: also refuse to
-  delete the section a setting names, or ignore a value that no longer fits when you read it. Values changed
+  delete the section a setting names (read the setting last in that transaction, with `TenantSettings::get_locked`: it waits
+  for a save in progress), or ignore a value that no longer fits when you read it. Values changed
   because a unit moved are not checked. The guard may hold your service, also one that holds `TenantSettings`: the core
   drops everything modules registered when the program stops (in tests, when the `TestApp` is dropped), so there is no
   cycle to break with `Weak`. A request still running then is refused (503 `shutting_down`), never saved unchecked.
@@ -617,7 +618,7 @@ is the same for contributed traits.
 
 **Records others attach things to** (`autoxide_kernel::unstable::resource`): `context.resource_type("shop.item",
 resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has_children`, `children` have defaults;
-override `resolve_many_for` when not every caller may know the titles, such as people's names);
+override `resolve_many_for` when not every caller may know the titles, such as people's names, or that the record exists);
 `Manifest::resource_events` maps your events to `ResourceChange::Closed` / `Removed`;
 `context.badge_source(kind, &["seller"], resolver)` gives author badges (stable codes).
 
@@ -677,6 +678,9 @@ must come down, detaching is not enough: a public file stays open at its address
   neither `withdraw` nor `Removed` does. `Held::not_held` names what could not be held. It counts against the storage quota but is held even over it. When a person asks for
   erasure, tell them what you keep and why.
 - Attach every file a record shows, at every write: a record that only stores a file's id does not keep it public.
+- `GET /api/v1/files/{id}/usages` tells people which records use a file. It names yours only if you register the kind
+  (`resource_type`, above), to callers who hold `<module>.read` across the tenant and whom `resolve_many_for` answers;
+  otherwise it says "a record you may not see". So answer there for a confidential kind (a complaint) by caller.
 - Mark the route or tool that takes content down `allowed_while_read_only()` ([below](#work-that-must-run-while-a-tenant-is-read-only)),
   not the one that shows it again.
 - This server refuses the file at once; a CDN and signed download addresses take a little longer. Limits and the rest of

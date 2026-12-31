@@ -124,6 +124,12 @@ async fn noi_luu_loi_hay_im_lang_thi_tinh_theo_file_goc() {
         // File đầu im lặng không che câu trả lời của file sau.
         let known = check(&[SILENT, STUCK]).await;
         assert_eq!(code(known), crate::attachments::LOCATION_NOT_REMOVABLE);
+        // Danh sách có file trùng: lỗi trỏ đúng ô như bên gọi viết, và mọi ô nêu ảnh đó.
+        let named = [FINE, FINE, STUCK, FINE, STUCK];
+        let refused = attachments.check(&tenant, &ada, &[FINE, STUCK], &named, false).await;
+        let refused = refused.unwrap_err();
+        let fields: Vec<&str> = refused.fields().iter().map(|field| field.field.as_str()).collect();
+        assert_eq!(fields, ["attachments[2]", "attachments[4]"]);
         for ids in [&[HIDDEN][..], &[SILENT, HIDDEN]] {
             assert_eq!(code(check(ids).await), "mail.attachment_not_found");
         }

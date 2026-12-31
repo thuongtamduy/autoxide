@@ -5,8 +5,11 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::db::TenantTx;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::tenancy::{TenantContext, TenantSetting, TenantSettings, parsed_setting};
+use autoxide_kernel::tenancy::{
+    ProposedSetting, SettingGuard, TenantContext, TenantSetting, TenantSettings, parsed_setting,
+};
 
 /// Cấu hình theo khách: mọi nhân sự (tài khoản người, không phải người dùng cuối hay tài khoản dịch vụ) phải bật MFA
 /// mới dùng được role của mình.
@@ -21,6 +24,9 @@ pub(crate) const REQUIRE_MFA: TenantSetting = TenantSetting::new(
      /api/v1/auth/me` shows `mfa_required: true`. End users and service accounts are not \
      affected. It also holds for platform staff entering this tenant, as does the setting of the \
      platform tenant: without two-step sign-in a support grant does not let them in. \
+     Turning it on needs one active administrator with two-step sign-in and no conditions on their \
+     `admin` membership, or every administrator would lose their permissions (409 \
+     `auth.admin_needs_second_factor`). \
      `false` (default): only roles with `requires_mfa` (the built-in `admin` role has it by \
      default) need it.",
 )
@@ -62,5 +68,41 @@ impl MfaPolicy {
     pub(crate) async fn all_staff(&self, tenant: &TenantContext) -> Result<bool, Error> {
         let Some(settings) = &self.settings else { return Ok(false) };
         Ok(parsed_setting(settings.as_ref(), tenant, &REQUIRE_MFA, parse).await?.unwrap_or(false))
+    }
+
+    /// Như [`all_staff`](Self::all_staff) nhưng đọc thẳng dưới khoá cài đặt của khách tới hết `transaction`: lệnh đổi cài đặt
+    /// này chạy song song xong hẳn trước, hay chờ tới sau. Gọi SAU mọi khoá khác của transaction.
+    pub(crate) async fn all_staff_locked(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+    ) -> Result<bool, Error> {
+        let Some(settings) = &self.settings else { return Ok(false) };
+        let value = settings.get_locked(transaction, tenant, &REQUIRE_MFA).await?;
+        // Giá trị đọc không ra: như chưa đặt, cùng nghĩa với `all_staff`.
+        Ok(value.is_some_and(|value| parse(value.as_str()).unwrap_or(false)))
+    }
+}
+
+/// Bật `auth.require_mfa` khi chưa quản trị viên nào có yếu tố thứ hai là mọi quản trị viên mất quyền cùng lúc, kể cả quyền tắt
+/// lại: từ chối, nói rõ phải bật đăng nhập hai bước cho ai trước — như bật `requires_mfa` của role `admin`.
+pub(crate) struct RequireMfaGuard;
+
+#[autoxide_kernel::async_trait]
+impl SettingGuard for RequireMfaGuard {
+    fn settings(&self) -> Vec<&'static str> {
+        vec![REQUIRE_MFA.name()]
+    }
+
+    async fn check(
+        &self,
+        transaction: &TenantTx,
+        _tenant: &TenantContext,
+        proposed: &ProposedSetting<'_>,
+    ) -> Result<(), Error> {
+        if proposed.text().is_some_and(|raw| parse(raw).unwrap_or(false)) {
+            crate::role::refuse_mfa_without_admin(transaction).await?;
+        }
+        Ok(())
     }
 }

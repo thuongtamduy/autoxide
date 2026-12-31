@@ -16,7 +16,7 @@
 //!   liên kết, file không còn bản ghi nào giữ thì thôi công khai (`takedown.rs`); file vẫn thuộc người
 //!   tải lên. File mà người tải lên đã bị xoá tài khoản ([`NO_OWNER`]) và không còn gắn bản ghi nào thì vào thùng rác (không ai còn "là chủ" để dọn nó), theo hạn giữ thường.
 
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{Duration, Timestamp};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -71,7 +71,12 @@ impl FileService {
         };
         // File đang bị giữ lại (`takedown.rs`): liên kết này là gắn SAU, kể cả khi đồng hồ máy này chạy chậm hơn máy đã ẩn.
         let now = Timestamp::now();
-        let created_at = file.withheld_at.map_or(now, |since| since.max(now));
+        let mut created_at = file.withheld_at.map_or(now, |since| since.max(now));
+        // Giờ gắn của một file không bao giờ trùng nhau, vì danh sách nơi đang dùng phân trang theo nó (`usages.rs`).
+        let links = transaction.find::<AttachmentRow>().filter(AttachmentRow::FILE_ID.eq(file_id));
+        if let Some(last) = links.order_desc(AttachmentRow::CREATED_AT).limit(1).one().await? {
+            created_at = created_at.max(last.created_at + Duration::from_micros(1));
+        }
         let row = AttachmentRow {
             tenant_id: TenantKey::new(tenant.id()),
             record: record.as_str().to_owned(),

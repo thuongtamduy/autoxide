@@ -121,39 +121,49 @@ async fn fake_smtp() -> (u16, Arc<Mutex<Vec<String>>>) {
 
 /// Như [`fake_smtp`], nhưng trả lời `rcpt` cho lệnh `RCPT TO` (vd từ chối người nhận).
 pub(crate) async fn fake_smtp_answering(rcpt: &'static [u8]) -> (u16, Arc<Mutex<Vec<String>>>) {
+    fake_smtp_answers(vec![rcpt]).await
+}
+
+/// Như [`fake_smtp_answering`], mỗi `RCPT TO` một câu của `rcpts` theo thứ tự; hết thì lặp câu cuối.
+async fn fake_smtp_answers(rcpts: Vec<&'static [u8]>) -> (u16, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let received = Arc::new(Mutex::new(Vec::new()));
     let log = received.clone();
     tokio::spawn(async move {
-        let (socket, _) = listener.accept().await.unwrap();
-        let (reader, mut writer) = socket.into_split();
-        let mut lines = BufReader::new(reader).lines();
-        writer.write_all(b"220 fake ESMTP\r\n").await.unwrap();
-        let mut in_data = false;
-        while let Ok(Some(line)) = lines.next_line().await {
-            log.lock().unwrap().push(line.clone());
-            let reply: &[u8] = if in_data {
-                if line == "." {
-                    in_data = false;
-                    b"250 queued\r\n"
+        let mut asked = 0;
+        // Bị từ chối thì bên gửi đóng kết nối: mỗi câu một kết nối là đủ.
+        for _ in 0..rcpts.len() {
+            let (socket, _) = listener.accept().await.unwrap();
+            let (reader, mut writer) = socket.into_split();
+            let mut lines = BufReader::new(reader).lines();
+            writer.write_all(b"220 fake ESMTP\r\n").await.unwrap();
+            let mut in_data = false;
+            while let Ok(Some(line)) = lines.next_line().await {
+                log.lock().unwrap().push(line.clone());
+                let reply: &[u8] = if in_data {
+                    if line == "." {
+                        in_data = false;
+                        b"250 queued\r\n"
+                    } else {
+                        continue;
+                    }
+                } else if line.starts_with("EHLO") {
+                    b"250 fake\r\n"
+                } else if line == "DATA" {
+                    in_data = true;
+                    b"354 go ahead\r\n"
+                } else if line.starts_with("RCPT TO") {
+                    asked += 1;
+                    rcpts[(asked - 1).min(rcpts.len() - 1)]
+                } else if line == "QUIT" {
+                    writer.write_all(b"221 bye\r\n").await.unwrap();
+                    break;
                 } else {
-                    continue;
-                }
-            } else if line.starts_with("EHLO") {
-                b"250 fake\r\n"
-            } else if line == "DATA" {
-                in_data = true;
-                b"354 go ahead\r\n"
-            } else if line.starts_with("RCPT TO") {
-                rcpt
-            } else if line == "QUIT" {
-                writer.write_all(b"221 bye\r\n").await.unwrap();
-                break;
-            } else {
-                b"250 ok\r\n"
-            };
-            writer.write_all(reply).await.unwrap();
+                    b"250 ok\r\n"
+                };
+                writer.write_all(reply).await.unwrap();
+            }
         }
     });
     (port, received)
@@ -551,6 +561,68 @@ async fn smtp_rieng_thieu_nguoi_gui_thi_that_bai_ngay() {
             tested["data"]["error"].as_str().unwrap().contains("mail.connection.smtp.from"),
             "{tested}"
         );
+    })
+    .await
+    .unwrap();
+}
+
+/// Thư chắc chắn chưa đi (máy chủ nhận từ chối hẳn) nhả `dedupe_key`: sửa xong nguyên nhân thì gửi lại được đúng thư đó. Thư đã gửi,
+/// hay còn chờ thử lại, thì vẫn giữ khoá.
+#[tokio::test]
+async fn thu_khong_di_duoc_thi_gui_lai_duoc_cung_khoa() {
+    TestDatabase::run(async |test| {
+        let (port, _) = fake_smtp_answering(b"550 5.1.1 no such user\r\n").await;
+        let url = format!("smtp://127.0.0.1:{port}");
+        let (mailer, worker, tenant) = setup(test, &[("AUTOXIDE_MAIL_SMTP_URL", &url)]).await;
+        let mail = || {
+            let mut mail = welcome("ghost@example.com");
+            mail.dedupe_key = Some("delivery-9".to_owned());
+            mail
+        };
+        mailer.send(&tenant, mail()).await.unwrap();
+        // Còn trong hàng: bản thứ hai bị bỏ.
+        mailer.send(&tenant, mail()).await.unwrap();
+        assert_eq!(worker.run_once().await.unwrap(), 1);
+        mailer.send(&tenant, mail()).await.unwrap();
+        assert_eq!(worker.run_once().await.unwrap(), 1, "the rejected mail can be sent again");
+    })
+    .await
+    .unwrap();
+    TestDatabase::run(async |test| {
+        let (port, _) = fake_smtp_answering(b"450 4.2.0 try later\r\n").await;
+        let url = format!("smtp://127.0.0.1:{port}");
+        let (mailer, worker, tenant) = setup(test, &[("AUTOXIDE_MAIL_SMTP_URL", &url)]).await;
+        let mut mail = welcome("ada@example.com");
+        mail.dedupe_key = Some("delivery-9".to_owned());
+        mailer.send(&tenant, mail.clone()).await.unwrap();
+        assert_eq!(worker.run_once().await.unwrap(), 1);
+        mailer.send(&tenant, mail).await.unwrap();
+        let waiting = worker.list("mail", autoxide_kernel::job::JobStatus::Pending, 10).await;
+        let waiting = waiting.unwrap().into_iter().filter(|job| job.kind == crate::service::SEND);
+        assert_eq!(waiting.count(), 1, "still being retried: no second mail");
+    })
+    .await
+    .unwrap();
+}
+
+/// Đã thử trước đó rồi mới bị từ chối: lần thử trước có thể đã tới người nhận mà mất câu trả lời, nên khoá chống trùng ở lại.
+#[tokio::test]
+async fn thu_da_thu_truoc_do_giu_khoa_du_sau_cung_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let answers: Vec<&[u8]> = vec![b"450 4.2.0 try later\r\n", b"550 5.1.1 no such user\r\n"];
+        let (port, received) = fake_smtp_answers(answers).await;
+        let url = format!("smtp://127.0.0.1:{port}");
+        let (mailer, worker, tenant) = setup(test, &[("AUTOXIDE_MAIL_SMTP_URL", &url)]).await;
+        let mut mail = welcome("ada@example.com");
+        mail.dedupe_key = Some("delivery-9".to_owned());
+        mailer.send(&tenant, mail.clone()).await.unwrap();
+        assert_eq!(worker.run_once().await.unwrap(), 1);
+        test.clock().advance(autoxide_kernel::time::Duration::from_hours(1));
+        assert_eq!(worker.run_once().await.unwrap(), 1);
+        let asked = received.lock().unwrap().iter().filter(|line| line.starts_with("RCPT")).count();
+        assert_eq!(asked, 2, "the second try was refused for good");
+        mailer.send(&tenant, mail).await.unwrap();
+        assert_eq!(worker.run_once().await.unwrap(), 0, "no second mail with this key");
     })
     .await
     .unwrap();

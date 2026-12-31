@@ -602,7 +602,8 @@ server):
 
 - **Two-step sign-in**: the built-in `admin` role requires it (an administrator without it gets 403
   `mfa_enrollment_required` until they turn it on); the tenant setting `auth.require_mfa=true`
-  (`PUT /api/v1/kernel/settings/auth.require_mfa`) requires it of every staff account. Details:
+  (`PUT /api/v1/kernel/settings/auth.require_mfa`) requires it of every staff account, and is refused (409
+  `auth.admin_needs_second_factor`) while no administrator has a second factor. Details:
   [ACCESS.md](ACCESS.md#how-a-request-is-decided).
 - **Passwords** (NIST SP 800-63B-4): 15–128 characters, not on the built-in list of ~56,000 common or breached
   passwords (offline, case-insensitive); `422` field code `common_password`. No composition rules, no expiry; applies

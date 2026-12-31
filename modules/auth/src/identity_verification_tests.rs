@@ -510,7 +510,10 @@ async fn ten_cua_phuong_thuc_co_san_khong_dung_duoc() {
         let bob = person(&services, tenant, "bob@example.com").await;
         let staff = person(&services, tenant, "ada@example.com").await;
         let staff = signed_in(&services, staff).await;
-        service.verify_in_person(tenant, &staff, bob, IdentityDocument::Passport).await.unwrap();
+        service
+            .verify_in_person(tenant, &services.roles, &staff, bob, IdentityDocument::Passport)
+            .await
+            .unwrap();
         let taken =
             IdentityVerification::by_operator(IdentityMethod::InPerson, "autoxide", at(0)).unwrap();
         let system = Actor::system();
@@ -547,8 +550,11 @@ async fn nhan_vien_ghi_dua_voi_xoa_va_ghi_cho_nhau() {
         let service = Arc::new(identity_service(&services));
         let verify = |staff: Principal, target: Uuid| {
             let (service, tenant) = (service.clone(), tenant.clone());
+            let roles = services.roles.clone();
             tokio::spawn(async move {
-                service.verify_in_person(&tenant, &staff, target, IdentityDocument::Passport).await
+                service
+                    .verify_in_person(&tenant, &roles, &staff, target, IdentityDocument::Passport)
+                    .await
             })
         };
         let buyer = person(&services, &tenant, "buyer@example.com").await;

@@ -193,7 +193,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                     check_admin(&state, &tenant, &principal, input.id).await?;
                     state
                         .passkeys
-                        .remove_all_for(&tenant, &principal, input.id)
+                        .remove_all_for(&tenant, state.roles.by(&principal), input.id)
                         .await?;
                     Ok::<_, Error>(Deleted::new(input.id))
                 }
@@ -212,7 +212,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                     check_admin(&state, &tenant, &principal, input.id).await?;
                     state
                         .passkeys
-                        .remove_for(&tenant, &principal, input.id, input.passkey_id)
+                        .remove_for(&tenant, state.roles.by(&principal), input.id, input.passkey_id)
                         .await?;
                     Ok::<_, Error>(Deleted::new(input.passkey_id))
                 }

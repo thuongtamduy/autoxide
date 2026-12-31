@@ -36,6 +36,9 @@ pub(crate) fn routes(service: Arc<FileService>, tenants: TenantDirectory) -> Rou
         .merge(crate::variants::http::routes(service.clone()))
         .merge(crate::trash::routes(service.clone()))
         .merge(crate::scan::http::routes(service.clone()))
+        .merge(crate::labels::http::routes(service.clone()))
+        .merge(crate::usages::http::routes(service.clone()))
+        .merge(crate::bulk::http::routes(service.clone()))
         .merge(crate::uploads::http::routes(Arc::new(UploadHttp { service, tenants })))
 }
 
@@ -146,6 +149,20 @@ pub(crate) struct FileResponse {
     /// Size in bytes.
     #[schema(example = 48213)]
     size: u64,
+    /// Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps
+    /// for it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an
+    /// unreadable image, or one stored before the server read sizes, until an hourly job has reached it.
+    #[schema(example = 1600)]
+    width: Option<u32>,
+    /// Height of the image in pixels, as shown. See `width`.
+    #[schema(example = 900)]
+    height: Option<u32>,
+    /// Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.
+    #[schema(example = "A blue teapot on a wooden table")]
+    alt_text: Option<String>,
+    /// Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).
+    #[schema(example = json!(["product photo"]))]
+    labels: Vec<String>,
     /// SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a
     /// public, shared or signed address sends an image without its metadata, so other bytes).
     sha256: String,
@@ -163,11 +180,11 @@ pub(crate) struct FileResponse {
     /// When the last scan ended.
     scanned_at: Option<Timestamp>,
     created_at: Timestamp,
-    /// When the file last changed: renamed, made public or not, or its scan result changed (its creation time if
-    /// never). The `ETag` of the file is this version.
+    /// When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became
+    /// known (its creation time if never). The `ETag` of the file is this version.
     updated_at: Timestamp,
     /// Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`
-    /// to the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.
+    /// to the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.
     #[schema(example = "1795132800000000")]
     version: String,
     /// When the file was made public (`PUT /api/v1/files/{id}/public`, which also gives its public address); `null`
@@ -186,11 +203,17 @@ pub(crate) struct FileResponse {
 impl From<FileRecord> for FileResponse {
     fn from(file: FileRecord) -> Self {
         let owner_id = crate::service::owner_of(&file);
+        let labels = crate::labels::labels_of(&file);
+        let pixels = |side: Option<i64>| side.and_then(|side| u32::try_from(side).ok());
         FileResponse {
             id: file.id,
             name: file.name,
             content_type: file.content_type,
             size: u64::try_from(file.size).unwrap_or_default(),
+            width: pixels(file.width),
+            height: pixels(file.height),
+            alt_text: file.alt_text,
+            labels,
             sha256: file.sha256,
             owner_id,
             scan_status: file.scan_status,
@@ -232,6 +255,9 @@ pub(crate) struct FileListQuery {
     /// see anyway: the record gives no access.
     #[param(example = "orders.order:0190a5b2-0000-7000-8000-000000000001")]
     attached_to: Option<String>,
+    /// Only files that carry this label, ignoring case; the labels in use are at `GET /api/v1/files/labels`.
+    #[param(example = "product photo")]
+    label: Option<String>,
 }
 
 impl From<FileListQuery> for FileFilter {
@@ -244,6 +270,7 @@ impl From<FileListQuery> for FileFilter {
             created_to: query.created_to,
             scan_status: query.scan_status,
             attached_to: query.attached_to,
+            label: query.label,
         }
     }
 }
@@ -251,8 +278,8 @@ impl From<FileListQuery> for FileFilter {
 /// List files.
 ///
 /// Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and
-/// `owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time, scan state and
-/// the record a file is attached to (`attached_to`).
+/// `owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time, scan state, label
+/// (`label`) and the record a file is attached to (`attached_to`).
 /// Newest first unless `order=asc` (with `q`, best name matches first).
 #[endpoint(
     get,
@@ -294,7 +321,7 @@ async fn list_files(
     operation_id = "get_file",
     params(("id" = Uuid, Path, description = "Id of the file.")),
     responses(
-        (status = 200, description = "The file.", body = Data<FileResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when renaming it."))),
+        (status = 200, description = "The file.", body = Data<FileResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No file with this id that you may see; code `files.file_not_found`.", body = Problem),
@@ -310,7 +337,7 @@ async fn get_file(
     Ok(Tagged { version: file.updated_at, data: file.into() })
 }
 
-/// Changes to a file.
+/// Changes to a file; what is left out stays as it is.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateFileRequest {
@@ -318,20 +345,34 @@ pub(crate) struct UpdateFileRequest {
     /// rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
     /// file is downloaded. The content and its type do not change.
     #[schema(example = "report-final.pdf")]
-    name: String,
+    name: Option<String>,
+    /// Words that stand for the picture where it cannot be seen (`alt` of an `<img>`), at most 1000 characters on one line. One
+    /// text, in the language of the site: a page in several languages keeps its own words with the record that shows the
+    /// picture. `null`, or an empty text, removes it.
+    #[serde(default, deserialize_with = "present")]
+    #[validate(length(max = 4000))]
+    #[schema(example = "A blue teapot on a wooden table")]
+    alt_text: Option<Option<String>>,
 }
 
-/// Rename a file.
+/// Trường có mặt trong JSON: `null` thành `Some(None)` (xoá), vắng mặt thì `None` (nhờ `serde(default)`).
+pub(crate) fn present<'de, D: serde::Deserializer<'de>>(
+    value: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(value).map(Some)
+}
+
+/// Change the name or the alternative text of a file.
 ///
 /// Requires `files.upload` for your own files, `files.manage` for anyone's (the same access as deleting). Send the
-/// `ETag` you read in `If-Match` to avoid overwriting a rename made meanwhile. Renaming to the current name changes
-/// nothing. Emits `files.file_updated`.
+/// `ETag` you read in `If-Match` to avoid overwriting a change made meanwhile. Sending what the file already has changes
+/// nothing. Emits `files.file_updated`. Labels have their own request, `PATCH /api/v1/files/{id}/labels`.
 #[endpoint(
     patch,
     path = "/{id}",
     permission = ["files.upload", "files.manage"],
     operation_id = "update_file",
-    params(("id" = Uuid, Path, description = "Id of the file."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the rename is made only if nobody changed the file since; otherwise `412`.")),
+    params(("id" = Uuid, Path, description = "Id of the file."), ("If-Match" = Option<String>, Header, description = "The `ETag` you read. When given, the change is made only if nobody changed the file since; otherwise `412`.")),
     request_body = UpdateFileRequest,
     responses(
         (status = 200, description = "The file after the change.", body = Data<FileResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
@@ -339,7 +380,7 @@ pub(crate) struct UpdateFileRequest {
         (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No file with this id that you may see; code `files.file_not_found`.", body = Problem),
         (status = 412, description = "`If-Match` does not match: the file changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
-        (status = 422, description = "The name is invalid; see `errors`.", body = Problem),
+        (status = 422, description = "The name or the alternative text is invalid; see `errors`.", body = Problem),
     )
 )]
 async fn update_file(
@@ -354,7 +395,8 @@ async fn update_file(
         principal.require(&crate::permissions::FILES_UPLOAD)?;
     }
     let expected = if_match.expected()?;
-    let file = service.rename(&tenant, &principal, id, &input.name, expected).await?;
+    let changes = crate::edit::FileChanges { name: input.name, alt_text: input.alt_text };
+    let file = service.update(&tenant, &principal, id, changes, expected).await?;
     Ok(Tagged { version: file.updated_at, data: file.into() })
 }
 
@@ -495,7 +537,7 @@ async fn download_by_link(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No file with this id that you may see (or it is already in the trash); code `files.file_not_found`.", body = Problem),
-        (status = 409, description = "A record of a module must keep the file, whoever asks; code `files.file_kept`, and the message names the kind of the record. Or the file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`.", body = Problem),
+        (status = 409, description = "A record of a module must keep the file, whoever asks; code `files.file_kept`; `GET /files/{id}/usages` names the record to those who may see it. Or the file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`.", body = Problem),
     )
 )]
 async fn delete_file(

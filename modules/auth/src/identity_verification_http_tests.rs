@@ -353,6 +353,8 @@ async fn doi_chieu_giay_to_can_nhan_vien_cua_khach_dang_dang_nhap() {
         let service = identity_service(&services);
         let ada = person(&services, tenant, "ada@example.com").await;
         let bob = person(&services, tenant, "bob@example.com").await;
+        crate::testing::grant_admin(tenant, ada).await;
+        crate::testing::admin_without_mfa(tenant).await;
         let tokens = services.sessions.open_session(tenant, ada, "password", None).await.unwrap();
         let staff = Principal::with_all_permissions(ada)
             .in_tenant(tenant.id())
@@ -365,12 +367,22 @@ async fn doi_chieu_giay_to_can_nhan_vien_cua_khach_dang_dang_nhap() {
             (staff.clone().with_session(Uuid::now_v7()), "auth.session_ended"),
         ];
         for (principal, code) in refused_for {
-            let refused =
-                service.verify_in_person(tenant, &principal, bob, IdentityDocument::Passport).await;
+            let refused = service
+                .verify_in_person(
+                    tenant,
+                    &services.roles,
+                    &principal,
+                    bob,
+                    IdentityDocument::Passport,
+                )
+                .await;
             assert_eq!(refused.unwrap_err().code(), code);
         }
         assert_eq!(ask(&services, tenant, bob).await, []);
-        service.verify_in_person(tenant, &staff, bob, IdentityDocument::Passport).await.unwrap();
+        service
+            .verify_in_person(tenant, &services.roles, &staff, bob, IdentityDocument::Passport)
+            .await
+            .unwrap();
         assert_eq!(ask(&services, tenant, bob).await.len(), 1);
     })
     .await

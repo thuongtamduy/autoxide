@@ -364,6 +364,13 @@ async fn chu_hiem_di_theo_chi_muc_chu_chu_pho_bien_di_theo_index_sap() {
         let everyone = all_tenants(&database);
         if test.backend() == DatabaseBackend::Postgres {
             let tx = everyone.begin_write().await.unwrap();
+            // Dòng vừa chèn còn nằm ở danh sách chờ của index GIN, dài ngắn tuỳ autovacuum có chen giữa lúc chèn hay không
+            // (`ANALYZE` gõ tay không dọn nó). Postgres tính cả danh sách đó vào giá của index: đủ dài thì quét cả bảng rẻ
+            // hơn. Dọn như autovacuum làm với bảng thật, để kế hoạch chỉ theo dữ liệu.
+            tx.sql("SELECT gin_clean_pending_list('kernel_t_goods_search_text_text'::regclass)")
+                .all::<(i64,)>()
+                .await
+                .unwrap();
             tx.sql("ANALYZE kernel_t_goods").execute().await.unwrap();
             tx.commit().await.unwrap();
         }

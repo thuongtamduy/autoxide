@@ -538,12 +538,9 @@ async fn lenh_sau_cho_lenh_truoc_roi_moi_dem() {
                 given.await.unwrap();
             }
             let held = office.losing(first).await;
-            let commit = async {
-                // Đủ lâu để lệnh kia tới chỗ khoá; chậm hơn thì nó đếm sau khi commit, kết quả vẫn đúng.
-                tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-                held.commit().await.unwrap();
-            };
-            let ((), answer) = tokio::join!(commit, office.weaken(way, second, key));
+            let commit = async { held.commit().await.unwrap() };
+            let command = office.weaken(way, second, key);
+            let answer = test.while_held(&office.services.database, command, commit).await.unwrap();
             assert_eq!(answer.as_ref().err().map(Error::code), Some(NEEDED), "{way:?}");
             assert!(office.guarded().await, "{way:?}");
             for id in [first, second] {
@@ -555,13 +552,152 @@ async fn lenh_sau_cho_lenh_truoc_roi_moi_dem() {
         require_mfa(&office.tenant, false).await;
         let (boss, _) = office.strong_admin("boss", Way::AdminTotp).await;
         let held = office.losing(boss).await;
-        let commit = async {
-            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-            held.commit().await.unwrap();
-        };
-        let ((), answer) = tokio::join!(commit, office.turn_on());
+        let commit = async { held.commit().await.unwrap() };
+        let answer = test.while_held(&office.services.database, office.turn_on(), commit).await;
+        let answer = answer.unwrap();
         assert_eq!(answer.as_ref().err().map(Error::code), Some(NEEDED));
         assert!(!office.requires().await);
+    })
+    .await
+    .unwrap();
+}
+
+/// Đặt `auth.require_mfa` = `value` bằng phiên `session`: (status, code).
+async fn put_require_mfa(
+    app: &autoxide_testkit::TestApp,
+    session: &str,
+    value: &str,
+) -> (StatusCode, Option<String>) {
+    let path = "/api/v1/kernel/settings/auth.require_mfa";
+    let answer = app
+        .request(autoxide_testkit::http::Method::PUT, path)
+        .header("authorization", session)
+        .json(json!({"value": value}))
+        .send()
+        .await
+        .unwrap();
+    (answer.status_code(), answer.json()["code"].as_str().map(str::to_owned))
+}
+
+fn needed() -> (StatusCode, Option<String>) {
+    (StatusCode::CONFLICT, Some(NEEDED.to_owned()))
+}
+
+/// Bật `auth.require_mfa` khi chưa quản trị viên nào dùng được role `admin` với yêu cầu đó: từ chối ở REST và MCP, không đổi gì, nói
+/// phải bật đăng nhập hai bước trước. Có một người thì bật được. Role `admin` đã tự đòi MFA thì cài đặt không đổi gì với quản trị
+/// viên, nên không chặn.
+#[tokio::test]
+async fn bat_cai_dat_khi_chua_quan_tri_vien_nao_co_mfa_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        require_mfa(&tenant, false).await;
+        let boss = person(&services, &tenant, "boss@example.com").await;
+        crate::testing::grant_admin(&tenant, boss).await;
+        // MFA của người không phải quản trị viên, và của quản trị viên chỉ có quyền ở một dải địa chỉ, không tính.
+        let ops = person(&services, &tenant, "ops@example.com").await;
+        confirmed_totp(&tenant, ops).await;
+        let away = person(&services, &tenant, "away@example.com").await;
+        crate::testing::grant_admin(&tenant, away).await;
+        confirmed_totp(&tenant, away).await;
+        let write = tenant.db().begin_write().await.unwrap();
+        write
+            .update::<crate::role::entity::UserRoleRow>()
+            .set(
+                crate::role::entity::UserRoleRow::CONDITIONS,
+                Some(r#"{"allowed_ips":["203.0.113.0/24"]}"#.to_owned()),
+            )
+            .filter(crate::role::entity::UserRoleRow::USER_ID.eq(away))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+
+        let session = crate::http::test_support::bearer(&app, "boss@example.com", PASSWORD).await;
+        assert_eq!(put_require_mfa(&app, &session, "true").await, needed());
+        let client = app.mcp(session.trim_start_matches("Bearer ")).await.unwrap();
+        let input = json!({"name": "auth.require_mfa", "value": "true"});
+        let refused = client.call_tool(autoxide_testkit::tool("kernel.set_setting", input)).await;
+        let refused = refused.unwrap().structured_content.unwrap();
+        assert_eq!(refused["code"], NEEDED, "{refused}");
+        client.cancel().await.unwrap();
+        // Tắt, hay giá trị sai, không bị chốt này chặn; quản trị viên vẫn quản trị được.
+        assert_eq!(put_require_mfa(&app, &session, "false").await.0, StatusCode::OK);
+        let (status, _, listed) = call(&app, "GET", "/users", Some(&session), None).await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+
+        confirmed_totp(&tenant, boss).await;
+        assert_eq!(put_require_mfa(&app, &session, "true").await.0, StatusCode::OK);
+        let (status, _, listed) = call(&app, "GET", "/users", Some(&session), None).await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        assert_eq!(put_require_mfa(&app, &session, "false").await.0, StatusCode::OK);
+        let role = json!({"name": "settings", "permissions": ["kernel.settings.manage"]});
+        let (status, _, role) = call(&app, "POST", "/roles", Some(&session), Some(role)).await;
+        assert_eq!(status, StatusCode::CREATED, "{role}");
+        let role: Uuid = role["data"]["id"].as_str().unwrap().parse().unwrap();
+
+        // Role `admin` tự đòi MFA, quản trị viên mất MFA: người giữ quyền cài đặt vẫn bật được cho nhân sự khác.
+        require_mfa(&tenant, true).await;
+        services.mfa.reset_by_operator(&tenant, boss).await.unwrap();
+        services.roles.set_user_roles(&tenant, Actor::system(), ops, vec![role]).await.unwrap();
+        let session = services.sessions.open_session(&tenant, ops, "password", None).await;
+        let session = format!("Bearer {}", session.unwrap().access_token);
+        assert_eq!(put_require_mfa(&app, &session, "true").await.0, StatusCode::OK);
+    })
+    .await
+    .unwrap();
+}
+
+/// Bật `auth.require_mfa` cùng lúc người có MFA duy nhất mất yếu tố thứ hai, tất định theo cả hai thứ tự: bên tới sau chờ bên tới
+/// trước rồi mới xét, và đọc cài đặt đang lưu chứ không đọc bản nhớ của máy chủ.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn bat_cai_dat_dong_thoi_voi_mat_yeu_to_cho_nhau() {
+    use autoxide_kernel::tenancy::TenantSettings;
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let database = app.database();
+        require_mfa(&tenant, false).await;
+        for name in ["boss", "spare"] {
+            let id = person(&services, &tenant, &format!("{name}@example.com")).await;
+            crate::testing::grant_admin(&tenant, id).await;
+        }
+        let boss = services.users.find_by_email(&tenant, "boss@example.com").await.unwrap();
+        let boss = boss.unwrap().id;
+        let settings = app.api::<dyn TenantSettings>().unwrap();
+        let spare = crate::http::test_support::bearer(&app, "spare@example.com", PASSWORD).await;
+        assert_eq!(put_require_mfa(&app, &spare, "false").await.0, StatusCode::OK);
+
+        // Mất yếu tố trước (đã xét xong cài đặt, chưa commit): lệnh bật chờ, rồi thấy không còn ai.
+        confirmed_totp(&tenant, boss).await;
+        let losing = tenant.db().begin_write().await.unwrap();
+        crate::role::lock_admin_roles(&losing).await.unwrap();
+        losing
+            .delete::<crate::mfa::entity::TotpRow>()
+            .filter(crate::mfa::entity::TotpRow::USER_ID.eq(boss))
+            .exec()
+            .await
+            .unwrap();
+        let policy = crate::mfa::MfaPolicy::new(Some(settings.clone()));
+        assert!(!policy.all_staff_locked(&losing, &tenant).await.unwrap());
+        let commit = async { losing.commit().await.unwrap() };
+        let answer = test.while_held(database, put_require_mfa(&app, &spare, "true"), commit).await;
+        assert_eq!(answer.unwrap(), needed());
+
+        // Bật trước (chưa commit): lệnh gỡ yếu tố chờ, rồi thấy cài đặt đã bật dù bản nhớ còn nói tắt.
+        confirmed_totp(&tenant, boss).await;
+        let turning_on = tenant.db().begin_write().await.unwrap();
+        settings.get_locked(&turning_on, &tenant, &crate::mfa::REQUIRE_MFA).await.unwrap();
+        let sql = "UPDATE kernel_tenant_settings SET value = 'true' \
+                   WHERE tenant_id = :tenant AND name = 'auth.require_mfa'";
+        turning_on.sql(sql).execute().await.unwrap();
+        let commit = async { turning_on.commit().await.unwrap() };
+        let path = format!("/users/{boss}/mfa");
+        let command = call(&app, "DELETE", &path, Some(&spare), None);
+        let (status, _, answer) = test.while_held(database, command, commit).await.unwrap();
+        assert_eq!((status, answer["code"].as_str()), (StatusCode::CONFLICT, Some(NEEDED)));
+        assert!(services.mfa.status(&tenant, boss).await.unwrap().totp_enabled);
     })
     .await
     .unwrap();

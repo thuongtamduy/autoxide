@@ -96,6 +96,8 @@ impl ApiKeyService {
             transaction.rollback().await?;
             return Err(crate::token::session_ended());
         }
+        // Gỡ role không kết thúc phiên: quyền duyệt xét lại riêng.
+        self.roles.require_still_held(&transaction, tenant, caller).await?;
         let row = transaction
             .find::<KeyRow>()
             .filter(KeyRow::ID.eq(id))

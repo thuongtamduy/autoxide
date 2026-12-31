@@ -48,9 +48,10 @@ async fn khong_ai_xoa_duoc_file_phai_giu() {
         for who in [fx.ada.clone(), manager()] {
             let error = fx.files.delete(&fx.tenant, &who, file).await.unwrap_err();
             assert_eq!(error.code(), "files.file_kept");
+            // Không nói bản ghi nào, kể cả loại: người tải lên có thể không được biết.
             let said = error.to_string();
-            assert!(said.contains("blog.article, shop.bill"), "{said}");
-            assert!(!said.contains("shop.bill:7"), "{said}");
+            assert!(said.contains("a record needs it"), "{said}");
+            assert!(!said.contains("blog") && !said.contains("shop"), "{said}");
         }
         let tools = crate::tools::all(&fx.files);
         let delete = tools.iter().find(|tool| tool.name() == "delete_file").unwrap();
@@ -67,7 +68,7 @@ async fn khong_ai_xoa_duoc_file_phai_giu() {
         unkeep(&fx, &item).await;
         assert_eq!(fx.events(&["files.file_unkept"]).await.len(), 1);
         let error = fx.files.delete(&fx.tenant, &fx.ada, file).await.unwrap_err();
-        assert!(error.to_string().contains("shop.bill"), "{error}");
+        assert_eq!(error.code(), "files.file_kept");
         fx.files.detach(&fx.tenant, &fx.ada, &bill, file).await.unwrap();
         fx.files.delete(&fx.tenant, &fx.ada, file).await.unwrap();
         fx.files.purge(&fx.tenant, &fx.ada, file).await.unwrap();

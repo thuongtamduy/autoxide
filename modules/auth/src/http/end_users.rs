@@ -199,6 +199,7 @@ pub(crate) async fn get(
         (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or enabling a disabled account with a sign-in that is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `auth.end_users.manage` (code `permission_denied`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No end-user account has this id; code `auth.end_user_not_found`.", body = Problem),
+        (status = 409, description = "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it; code `precondition_failed`.", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
@@ -255,6 +256,7 @@ pub(crate) async fn update(
         (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `auth.end_users.manage` (`permission_denied`), held only below the root unit (`org_out_of_scope`), or the credential cannot confirm a recent sign-in, e.g. an API key (`step_up_not_delegable`).", body = Problem),
         (status = 404, description = "No end-user account has this id; code `auth.end_user_not_found`. A staff account is deleted with `DELETE /api/v1/auth/users/{id}`.", body = Problem),
+        (status = 409, description = "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]

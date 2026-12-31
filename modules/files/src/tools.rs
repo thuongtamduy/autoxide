@@ -65,6 +65,8 @@ pub(crate) struct ListFilesInput {
     /// Only the files attached to this record of another module, `<module>.<kind>:<id>`, among the files you may
     /// see anyway.
     attached_to: Option<String>,
+    /// Only files that carry this label (`files.list_labels`), ignoring case.
+    label: Option<String>,
 }
 
 /// A new name for a file.
@@ -94,6 +96,24 @@ pub(crate) struct UploadFileInput {
     content_base64: String,
     /// SHA-256 of the content as 64 hex digits; when given, it is checked.
     sha256: Option<String>,
+}
+
+/// Changes to a file; what is left out stays as it is.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UpdateFileInput {
+    /// Id of the file.
+    id: Uuid,
+    /// New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters.
+    name: Option<String>,
+    /// Words that stand for the picture where it cannot be seen (`alt` of an `<img>`), at most 1000 characters on one line:
+    /// say what it shows, not that it is a picture. `null` removes it.
+    #[serde(default, deserialize_with = "crate::http::present")]
+    #[validate(length(max = 4000))]
+    alt_text: Option<Option<String>>,
+    /// The `version` of the file you read. When given, the change is made only if nobody changed the file since; otherwise
+    /// the error `precondition_failed` carries the file as it is now. `*` or leaving it out: without checking.
+    version: Option<String>,
 }
 
 impl ListFilesInput {
@@ -147,7 +167,8 @@ pub(crate) struct ReadVariant {
 }
 
 pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
-    let (list, get, read, delete, link, rename, upload) = (
+    let (list, get, read, delete, link, rename, upload, update) = (
+        service.clone(),
         service.clone(),
         service.clone(),
         service.clone(),
@@ -162,7 +183,7 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
             "List files, newest first (with `q`, best name matches first); follow `pagination.next_cursor` for \
              more. Your own files; with `files.manage`, every file of the tenant, and `owner_id` narrows them to \
              one uploader (another user's id needs `files.manage`). Narrow further by name (`q`), media type, \
-             creation time, scan state and the record a file is attached to (`attached_to`).",
+             creation time, scan state, label and the record a file is attached to (`attached_to`).",
             move |tenant: TenantContext, principal: Principal, input: ListFilesInput| {
                 let service = list.clone();
                 async move {
@@ -175,6 +196,7 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
                         created_to: input.created_to,
                         scan_status: input.scan_status,
                         attached_to: input.attached_to,
+                        label: input.label,
                     };
                     let page = crate::filter::with_filter_errors(page, &filter)?;
                     let page = service.list(&tenant, &principal, &filter, &page).await?;
@@ -187,7 +209,7 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
         .read_only(),
         Tool::new(
             "get_file",
-            "Get the details of a file (name, type, size, SHA-256). Your own files need \
+            "Get the details of a file (name, type, size, width and height of an image, alternative text, labels, SHA-256). Your own files need \
              `files.upload`; anyone's need `files.manage`.",
             move |tenant: TenantContext, principal: Principal, input: FileId| {
                 let service = get.clone();
@@ -304,6 +326,26 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
         .requires(FILES_UPLOAD)
         .or_requires(FILES_MANAGE),
         Tool::new(
+            "update_file",
+            "Change the name or the alternative text of a file; what you leave out stays. Send the `version` you read so \
+             that you do not overwrite a change someone else made since (`precondition_failed`). Labels: \
+             `files.change_file_labels`. Same access as `get_file`.",
+            move |tenant: TenantContext, principal: Principal, input: UpdateFileInput| {
+                let service = update.clone();
+                async move {
+                    let expected = autoxide_kernel::version::expected(input.version.as_deref())?;
+                    let changes =
+                        crate::edit::FileChanges { name: input.name, alt_text: input.alt_text };
+                    let file =
+                        service.update(&tenant, &principal, input.id, changes, expected).await?;
+                    Ok::<_, Error>(FileResponse::from(file))
+                }
+            },
+        )
+        .idempotent()
+        .requires(FILES_UPLOAD)
+        .or_requires(FILES_MANAGE),
+        Tool::new(
             "delete_file",
             "Move a file to the trash; restore it with `restore_file` until the daily purge deletes it for good \
              (30 days by default). Refused with `files.file_kept` while a record must keep the file. Same access as \
@@ -327,6 +369,9 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
     .chain(crate::share::http::tools(service))
     .chain(crate::public::http::tools(service))
     .chain(crate::variants::http::tools(service))
+    .chain(crate::labels::http::tools(service))
+    .chain(crate::usages::http::tools(service))
+    .chain(crate::bulk::http::tools(service))
     .collect()
 }
 

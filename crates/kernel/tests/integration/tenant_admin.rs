@@ -343,6 +343,30 @@ async fn khach_bi_khoa_nhan_403() {
     .unwrap();
 }
 
+/// Bản sao đọc trễ còn thấy khách đang hoạt động: khách vừa bị khoá trên máy này vẫn bị từ chối ngay ở request kế tiếp, không
+/// được phục vụ tiếp vì dòng cũ của bản sao vào bản nhớ.
+#[tokio::test]
+async fn khach_vua_bi_khoa_khong_doc_theo_ban_sao_tre() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, TenancyMode::Multi).await;
+        let acme = setup.admin.create(Actor::system(), new_tenant("acme")).await.unwrap();
+        let token = format!("tenant:{}", acme.id);
+        let open =
+            async || call(&setup.app, Method::GET, "/api/v1/kernel/tenant", &token, None).await;
+        assert_eq!(open().await.0, StatusCode::OK);
+        test.freeze_reads(setup.registry.control()).await.unwrap();
+        let suspended = TenantChanges::new().status("suspended");
+        setup.admin.update(Actor::system(), acme.id, suspended, None).await.unwrap();
+        let (status, body) = open().await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("tenant_suspended"))
+        );
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn che_do_mot_khach_khong_tao_duoc_khach() {
     TestDatabase::run(async |test| {

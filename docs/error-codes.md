@@ -288,6 +288,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="auth.access_changed"></a>`auth.access_changed` | [409](#status-409) | Your own access was reduced while this command ran, so nothing was changed. Send it again: it is then judged by the access you have now. |
 | <a id="auth.account_not_found"></a>`auth.account_not_found` | [404](#status-404) | There is no account with the email {email}. |
 | <a id="auth.admin_needs_second_factor"></a>`auth.admin_needs_second_factor` | [409](#status-409) | The `admin` role would require two-step sign-in while no active administrator has it (one whose `admin` membership has conditions does not count), so every administrator would lose their permissions. First turn on two-step sign-in for another administrator, or add a second method to the same account (`POST /api/v1/auth/me/mfa/totp`, or a passkey with `POST /api/v1/auth/me/passkeys/registration`), then try again. An administrator who lost their device needs the server operator: `{program} user reset-mfa` or `{program} user remove-passkeys`. |
 | <a id="auth.api_key_cannot_approve_keys"></a>`auth.api_key_cannot_approve_keys` | [403](#status-403) | An API key cannot approve API keys. Sign in to approve keys. |
@@ -358,7 +359,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="auth.oidc_email_unverified"></a>`auth.oidc_email_unverified` | [403](#status-403) | The sign-in provider has not verified your email, so it cannot be used to sign in. |
 | <a id="auth.oidc_link_required"></a>`auth.oidc_link_required` | [409](#status-409) | This sign-in cannot open the account with this email by itself. Sign in another way, then link this provider from your account settings; if you have no other way, ask an administrator to confirm the provider. |
 | <a id="auth.oidc_provider_not_found"></a>`auth.oidc_provider_not_found` | [404](#status-404) | There is no sign-in provider `{slug}`. See the list at `GET /api/v1/auth/oidc/providers`. |
-| <a id="auth.oidc_provider_unavailable"></a>`auth.oidc_provider_unavailable` | [503](#status-503) | The sign-in provider could not be reached. Try again later. |
+| <a id="auth.oidc_provider_unavailable"></a>`auth.oidc_provider_unavailable` | [503](#status-503) | Busy.<br>The sign-in provider could not be reached. Try again later. |
 | <a id="auth.oidc_redirect_not_allowed"></a>`auth.oidc_redirect_not_allowed` | [422](#status-422) | The return address `{redirect_uri}` is not in the list of this provider. |
 | <a id="auth.oidc_signup_closed"></a>`auth.oidc_signup_closed` | [403](#status-403) | There is no account for this sign-in, and creating one yourself is not allowed. |
 | <a id="auth.oidc_slug_taken"></a>`auth.oidc_slug_taken` | [409](#status-409) | There is already a sign-in provider named `{slug}`. |
@@ -432,7 +433,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | --- | --- | --- |
 | <a id="files.download_link_expired"></a>`files.download_link_expired` | [403](#status-403) | This download address has expired. Get a fresh one with `GET /api/v1/files/{id}/download-url`. |
 | <a id="files.download_link_invalid"></a>`files.download_link_invalid` | [403](#status-403) | This download address is not valid. Get a fresh one with `GET /api/v1/files/{id}/download-url`. |
-| <a id="files.file_kept"></a>`files.file_kept` | [409](#status-409) | File `{id}` cannot be deleted: it is needed by a record of kind {kinds}. It can be deleted once that record no longer needs it. |
+| <a id="files.file_kept"></a>`files.file_kept` | [409](#status-409) | File `{id}` cannot be deleted: a record needs it. It can be deleted once that record no longer needs it. The usages of the file (`GET /api/v1/files/{id}/usages`) name the record if you may see it. |
 | <a id="files.file_not_found"></a>`files.file_not_found` | [404](#status-404) | File `{id}` does not exist. |
 | <a id="files.file_unowned"></a>`files.file_unowned` | [409](#status-409) | File `{id}` cannot be restored: its uploader's account was deleted and no record holds it any more. It stays in the trash until it is deleted for good. |
 | <a id="files.file_withheld"></a>`files.file_withheld` | [409](#status-409) | File `{id}` cannot be made public or shared by link now: a record it is attached to is hidden (for example after a complaint). It can be again once that record is shown. |
@@ -452,6 +453,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="files.share_link_revoked"></a>`files.share_link_revoked` | [410](#status-410) | This share link was revoked; ask whoever shared it for a new one. |
 | <a id="files.share_link_used_up"></a>`files.share_link_used_up` | [410](#status-410) | This share link has been used as many times as it allows; ask whoever shared it for a new one. |
 | <a id="files.too_large_for_tool"></a>`files.too_large_for_tool` | [413](#status-413) | This file is larger than {max} bytes, the most a tool returns. Download it with `GET /api/v1/files/{id}/content`. |
+| <a id="files.too_many_labels"></a>`files.too_many_labels` | [409](#status-409) | File `{id}` would have more than {max} labels, the most a file can have. Remove some in the same request. |
 | <a id="files.type_mismatch"></a>`files.type_mismatch` | [422](#status-422) | The content is `{real}`, not the `{declared}` declared. The upload failed and its content was removed; start a new upload with the right type. |
 | <a id="files.type_not_allowed"></a>`files.type_not_allowed` | [415](#status-415) | Files of type `{type}` cannot be uploaded here (read from the content). The upload failed and its content was removed. |
 | <a id="files.upload_completed"></a>`files.upload_completed` | [409](#status-409) | Upload `{id}` is already completed: it takes no more content and cannot be cancelled. Delete its file instead. |

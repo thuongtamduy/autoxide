@@ -189,8 +189,8 @@ pub struct PublicFile {
     /// The public address of the file itself.
     pub url: String,
     /// Width of the image in pixels, as shown (after the rotation its EXIF data asks for). `None`, always together with
-    /// `height`: not an image, or not known: not processed yet, stored before the server kept it, unreadable, a type
-    /// that gets no thumbnails, larger than 64 MiB, or thumbnails are turned off.
+    /// `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), unreadable, or stored before the
+    /// server read sizes, until an hourly job has reached it.
     pub width: Option<u32>,
     /// Height of the image in pixels, as shown. See `width`.
     pub height: Option<u32>,

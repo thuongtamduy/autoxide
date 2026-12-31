@@ -69,7 +69,10 @@ pub struct Mail {
     /// the sender sets the others itself. `List-Unsubscribe…` goes to the `to` recipient only, not to copies.
     pub headers: Vec<(String, String)>,
     /// Dedupe key: a later mail of the tenant with the same key as one already queued is dropped (e.g. the ID of the
-    /// module's row for this send, so a rerun does not send twice). Write it `<module>.<kind of mail>:<id>`: the part
+    /// module's row for this send, so a rerun does not send twice). The key is taken while the mail waits, and after it was
+    /// sent. A mail that ends without being sent at its first try (`failed`, `bounced` or `skipped` in the mail log) gives it
+    /// back, so the same mail can be sent again once the cause is put right. One that was tried before keeps it: an earlier
+    /// try may have reached the recipient although the answer was lost. Write it `<module>.<kind of mail>:<id>`: the part
     /// before the first `:` names the kind of mail in the mail log. Included in the [`DELIVERY_FAILED`] event, so it
     /// must hold no address or other personal data.
     pub dedupe_key: Option<String>,

@@ -75,6 +75,13 @@ impl Reader {
         Self::over(Source::Memory(content), size)
     }
 
+    /// Nội dung khai `size` byte mà nơi lưu chỉ đưa được `content`.
+    #[cfg(test)]
+    pub(crate) fn broken(content: Bytes, size: u64) -> Self {
+        let stream: ByteStream = futures_util::stream::iter([Ok(content)]).boxed();
+        Self { stream: Some(stream), ..Self::over(Source::Memory(Bytes::new()), size) }
+    }
+
     fn over(source: Source, size: u64) -> Self {
         Reader {
             source,

@@ -71,6 +71,9 @@ complaints back.
 - **Event `mail.delivery_failed`** (a recipient refused for good) carries `message_id` (the mail log row), `user_id`
   (when the mail went to an account), the sender's `dedupe_key` and the SMTP codes, never the address. A module finds
   which of its recipients bounced from the key it gave.
+- **`dedupe_key`:** a second mail with the key of one that waits or was sent is dropped. A mail that ends without being
+  sent at its first try (`failed`, `bounced`, `skipped`) gives its key back: put the cause right and send it again. One that
+  was tried before keeps the key, because an earlier try may have reached the recipient although the answer was lost.
 - `GET /api/v1/mail/bounces?email=…` answers "why no mail?"; `POST …/bounces/{id}/release` resets strikes;
   `DELETE …/bounces/{id}` erases what is kept (data subject request). Records expire
   `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` after their last event, except `complaint` / `manual` suppressions, kept until

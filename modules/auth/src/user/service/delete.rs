@@ -95,7 +95,6 @@ impl UserService {
                 }),
             None => false,
         };
-        let all_staff = self.mfa_policy.all_staff(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
         by.recheck(&transaction, tenant, id).await?;
         // Dòng người dùng trước (khoá tới hết transaction), role toàn quyền sau (xem `update`).
@@ -121,7 +120,7 @@ impl UserService {
             transaction.rollback().await?;
             return Ok(false);
         }
-        let admins = AdminsBefore::before(&transaction, all_staff).await?;
+        let admins = AdminsBefore::before(&transaction).await?;
         // Lần kích hoạt role: không có foreign key; kết thúc, rút yêu cầu duyệt còn chờ và chia sẻ làm bằng quyền tạm.
         // Trước mọi lệnh đụng dòng chia sẻ (thu hồi key bên dưới): như người tự kết thúc kích hoạt (khoá lần kích hoạt
         // rồi mới tới khoá ghi chia sẻ của khách), không khoá chéo trên Postgres.
@@ -138,7 +137,7 @@ impl UserService {
         transaction.delete::<UserRow>().filter(UserRow::ID.eq(id)).exec().await?;
         let deletion = Deletion { staff: realm_of(&row.realm) == Realm::Staff, last_account };
         crate::deleted_accounts::record(&transaction, tenant, id, deletion).await?;
-        if let Err(error) = admins.ensure_kept(&transaction).await {
+        if let Err(error) = admins.ensure_kept(&transaction, tenant, &self.mfa_policy).await {
             transaction.rollback().await?;
             return Err(error);
         }

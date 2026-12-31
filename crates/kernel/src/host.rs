@@ -127,6 +127,12 @@ pub mod testing {
         ControlPlane::new(database.clone(), module)
     }
 
+    /// Whether the work of `scope` ([`database::in_statement_scope`](super::database::in_statement_scope)) has asked
+    /// `database` (any clone of it) for the write connection: a write transaction or a single statement.
+    pub fn asked_to_write(database: &Database, scope: u64) -> bool {
+        database.asked_to_write(scope)
+    }
+
     /// Registers tenant tables without building modules.
     pub fn register_tenant_tables(tables: &[&'static str]) {
         crate::db::register_tenant_tables(tables.iter().copied());

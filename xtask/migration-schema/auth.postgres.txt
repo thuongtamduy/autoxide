@@ -1143,3 +1143,45 @@
 - table auth_scim_users
 
 ## m0022_limit_denials (no schema change)
+
+## m0023_sweep_indexes
+~ table auth_invitation
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column email character varying(254) NOT NULL
+    column name character varying(200) NOT NULL
+    column org_id uuid NOT NULL
+    column role_ids text NOT NULL
+    column reference character varying(200) NULL
+    column invited_by uuid NULL
+    column status character varying(16) NOT NULL
+    column expires_at timestamp with time zone NOT NULL
+    column accepted_user_id uuid NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (tenant_id, id)
+    index auth_invitation_email_idx (tenant_id, email, id)
+    index auth_invitation_expires_sweep_idx (expires_at)
+    index auth_invitation_org_idx (tenant_id, org_id, id)
+    index auth_invitation_status_idx (tenant_id, status, id)
+~ table auth_oauth_grants
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column user_id uuid NOT NULL
+    column client_id character varying(2048) NOT NULL
+    column client_name character varying(200) NOT NULL
+    column registration character varying(16) NOT NULL
+    column redirect_uri character varying(2048) NOT NULL
+    column resource character varying(2048) NOT NULL
+    column code_challenge character varying(128) NOT NULL
+    column scope text NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    column expires_at timestamp with time zone NOT NULL
+    column last_used_at timestamp with time zone NULL
+    column revoked_at timestamp with time zone NULL
+    column parent_grant_id uuid NULL
+    column actor_name character varying(100) NULL
+    UNIQUE index (auto) (tenant_id, id)
+    index auth_oauth_grants_exchanged_sweep_idx (expires_at)
+    index auth_oauth_grants_parent_idx (tenant_id, parent_grant_id, id)
+    index auth_oauth_grants_user_idx (tenant_id, user_id, id)

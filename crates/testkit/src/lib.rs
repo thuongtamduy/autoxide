@@ -81,6 +81,8 @@ mod template;
 mod tenancy;
 mod upgrade;
 mod verification;
+#[cfg(feature = "unstable")]
+mod waiting;
 
 pub use app::{FakeUsers, signed_in_long_ago};
 pub use app::{TestApp, TestAppBuilder, TestAppError, TestRequest, TestResponse, TestStream, tool};

@@ -128,7 +128,7 @@ impl FileService {
 
     /// Dọn trên database của `sweep` (mọi khách), từng lô tới hết: lượt `pending` quá hạn (như huỷ), lượt `completing`
     /// quá hạn hoàn tất (thành `failed`), dòng của lượt đã kết thúc cũ, file chờ quét quá lâu (`scan.rs`), chứng cứ quá ngày
-    /// giữ (`evidence.rs`). Một lượt lỗi
+    /// giữ (`evidence.rs`), ảnh chưa đo kích thước (`dimensions/backfill.rs`). Một lượt lỗi
     /// (khách không mở được, database bận) không chặn lượt khác: đi tiếp theo con trỏ (`expires_at`, `id`), lần chạy
     /// sau thử lại. Chạy lại được. Trả số lượt bỏ dở / kẹt đã dọn.
     pub(crate) async fn sweep_uploads(
@@ -137,6 +137,7 @@ impl FileService {
         sweep: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<u64, Error> {
+        let started = std::time::Instant::now();
         let mut removed = 0;
         let mut failed = 0;
         let mut after: Option<(Timestamp, Uuid)> = None;
@@ -195,7 +196,8 @@ impl FileService {
         let evidence = self.sweep_evidence(tenants, &sweep, now).await?;
         let unscanned = self.sweep_unscanned(tenants, &sweep, now).await?;
         let expired = self.sweep_expired(tenants, &sweep, now).await?;
-        let parts = [&ended, &stale, &evidence, &unscanned, &expired];
+        let measured = self.sweep_unmeasured(tenants, &sweep, started, now).await?;
+        let parts = [&ended, &stale, &evidence, &unscanned, &expired, &measured];
         failed += parts.iter().map(|part| part.failed).sum::<u64>();
         if removed > 0 || failed > 0 || parts.iter().any(|part| part.done > 0) {
             tracing::info!(
@@ -206,6 +208,7 @@ impl FileService {
                 evidence = evidence.done,
                 scans = unscanned.done,
                 expired = expired.done,
+                measured_images = measured.done,
                 "uploads swept"
             );
         }

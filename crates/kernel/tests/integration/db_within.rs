@@ -18,7 +18,15 @@ use autoxide_testkit::all_tenants;
 use uuid::Uuid;
 
 async fn open(test: &TestDatabase) -> (Database, TenantContext) {
-    let source = ConfigSource::from_pairs(vec![("DATABASE_URL", test.url())]);
+    open_with(test, vec![]).await
+}
+
+async fn open_with(
+    test: &TestDatabase,
+    mut settings: Vec<(&str, &str)>,
+) -> (Database, TenantContext) {
+    settings.push(("DATABASE_URL", test.url()));
+    let source = ConfigSource::from_pairs(settings);
     let mut reader = ConfigReader::new(&source);
     let config = DatabaseConfig::read(&mut reader);
     let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
@@ -217,6 +225,32 @@ async fn pool_day_thi_cho_ket_noi_tinh_vao_tran() {
             .unwrap_err();
         assert!(is_query_timeout(&refused), "{refused:?}");
         assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+        for transaction in held {
+            transaction.rollback().await.unwrap();
+        }
+        quick(&tenant).await;
+    })
+    .await
+    .unwrap();
+}
+
+/// Pool đọc đầy lâu hơn thời gian chờ chung của pool, mà trần của câu còn dài: lỗi tạm `database_busy` (503, có `Retry-After`) như
+/// mọi câu khác, không phải lỗi nội bộ. Trả kết nối xong thì đọc lại được.
+#[tokio::test]
+async fn het_han_cho_ket_noi_cua_pool_la_database_busy() {
+    TestDatabase::run(async |test| {
+        use sea_orm::TransactionTrait as _;
+        let (database, tenant) =
+            open_with(test, vec![("AUTOXIDE_DATABASE_WAIT_SECONDS", "1")]).await;
+        let mut held = Vec::new();
+        for _ in 0..database.read_pool_size() {
+            held.push(database.read().begin().await.unwrap());
+        }
+        let read = tenant.db().read();
+        let read = read.sql("SELECT :tenant").within(Duration::from_secs(600));
+        let busy = read.all::<(Uuid,)>().await.unwrap_err();
+        assert_eq!((busy.kind().status(), busy.code()), (503, "database_busy"), "{busy:?}");
+        assert!(busy.retry_after().is_some());
         for transaction in held {
             transaction.rollback().await.unwrap();
         }

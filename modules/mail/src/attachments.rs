@@ -87,20 +87,26 @@ fn refused(fields: Vec<FieldError>) -> Error {
     fields.into_iter().fold(error, Error::with_field)
 }
 
-/// Ô `attachments[index]` nêu ảnh `id`; `error`: lỗi [`FILES_NOT_REMOVABLE`] của `files`, có loại và lý do.
-fn not_removable(index: usize, id: Uuid, error: &Error) -> FieldError {
+/// Mỗi ô của danh sách nêu ảnh `id` (`indexes`) một mục lỗi: ảnh nêu hai lần thì phải sửa cả hai ô. `error`: lỗi
+/// [`FILES_NOT_REMOVABLE`] của `files`, có loại và lý do.
+fn not_removable(indexes: &[usize], id: Uuid, error: &Error) -> Vec<FieldError> {
     let param = |name: &str| {
         error.params().find(|(known, _)| *known == name).map(|(_, value)| value.to_owned())
     };
-    FieldError::new(
-        format!("attachments[{index}]"),
-        LOCATION_NOT_REMOVABLE,
-        "image `{id}` ({type}) may record where it was taken, and that cannot be removed from this file ({reason}): save \
-         it as JPEG, PNG, WebP or AVIF, upload that and attach it instead",
-    )
-    .with_param("id", id)
-    .with_param("type", param("type").unwrap_or_default())
-    .with_param("reason", param("reason").unwrap_or_default())
+    let mut problems = Vec::new();
+    for index in indexes {
+        let problem = FieldError::new(
+            format!("attachments[{index}]"),
+            LOCATION_NOT_REMOVABLE,
+            "image `{id}` ({type}) may record where it was taken, and that cannot be removed from this file ({reason}): save \
+             it as JPEG, PNG, WebP or AVIF, upload that and attach it instead",
+        )
+        .with_param("id", id)
+        .with_param("type", param("type").unwrap_or_default())
+        .with_param("reason", param("reason").unwrap_or_default());
+        problems.push(problem);
+    }
+    problems
 }
 
 /// Nơi lưu file không trả lời kịp ([`PATIENCE`]); không bao giờ tới người gọi, chỉ vào log.
@@ -142,7 +148,7 @@ impl Attachments {
     /// (không xem được → `mail.attachment_not_found`), hay một lỗi nêu mọi ảnh không bỏ được metadata
     /// ([`LOCATION_NOT_REMOVABLE`]) và giới hạn bị vượt. File xem được mà nơi lưu đang lỗi không phải lý do từ chối.
     ///
-    /// `named`: danh sách như bên gọi viết (`ids` là bản đã bỏ trùng), để lỗi trỏ đúng ô của họ. `promised`: thư đã được nhận
+    /// `named`: danh sách như bên gọi viết (`ids` là bản đã bỏ trùng), để lỗi trỏ đúng ô (mọi ô) của họ. `promised`: thư đã được nhận
     /// (`send_in`), không còn ai để từ chối: vượt giới hạn mà mới chỉ biết cỡ file gốc thì để lúc gửi quyết.
     pub(crate) async fn check(
         &self,
@@ -173,8 +179,9 @@ impl Attachments {
             let size = match answer.unwrap_or_else(|_| Err(silent())) {
                 Ok(size) => size,
                 Err(error) => {
-                    let index = named.iter().position(|one| one == id).unwrap_or_default();
-                    match classify(error, index, *id) {
+                    let at = named.iter().enumerate().filter(|(_, one)| *one == id);
+                    let indexes: Vec<usize> = at.map(|(index, _)| index).collect();
+                    match classify(error, &indexes, *id) {
                         LoadError::Permanent(error) if error.code() == LOCATION_NOT_REMOVABLE => {
                             problems.extend(error.fields().iter().cloned());
                             continue;
@@ -259,7 +266,7 @@ impl Attachments {
             let opened = files
                 .open_cleaned(tenant, &caller, *id)
                 .await
-                .map_err(|error| classify(error, index, *id))?;
+                .map_err(|error| classify(error, &[index], *id))?;
             let info = opened.info;
             total = total.saturating_add(info.size);
             if total > self.limits.attachment_bytes && !oversized {
@@ -312,16 +319,14 @@ fn denied(error: &Error) -> bool {
     )
 }
 
-/// File thứ `index` không còn, không xem được, nhiễm virus, quét hỏng hay không bỏ được metadata: gửi lại vô ích. Còn lại
+/// File `id`, nằm ở các ô `indexes`, không còn, không xem được, nhiễm virus, quét hỏng hay không bỏ được metadata: gửi lại vô ích. Còn lại
 /// (chưa quét xong, kho lưu lỗi): thử lại sau.
-fn classify(error: Error, index: usize, id: Uuid) -> LoadError {
+fn classify(error: Error, indexes: &[usize], id: Uuid) -> LoadError {
     if denied(&error) {
         return LoadError::Permanent(not_found(id));
     }
     match error.code() {
-        FILES_NOT_REMOVABLE => {
-            LoadError::Permanent(refused(vec![not_removable(index, id, &error)]))
-        }
+        FILES_NOT_REMOVABLE => LoadError::Permanent(refused(not_removable(indexes, id, &error))),
         "files.infected" | "files.scan_failed" => LoadError::Permanent(error),
         _ => LoadError::Temporary(error),
     }
@@ -376,13 +381,13 @@ mod unit_tests {
     fn phan_loai_loi_khi_gui() {
         let gone = Error::not_found("files.file_not_found", "x");
         assert!(
-            matches!(classify(gone, 0, Uuid::nil()), LoadError::Permanent(error) if error.code() == "mail.attachment_not_found")
+            matches!(classify(gone, &[0], Uuid::nil()), LoadError::Permanent(error) if error.code() == "mail.attachment_not_found")
         );
         let stuck = Error::conflict("files.location_not_removable", "x");
         assert!(
-            matches!(classify(stuck, 0, Uuid::nil()), LoadError::Permanent(error) if error.code() == LOCATION_NOT_REMOVABLE)
+            matches!(classify(stuck, &[0], Uuid::nil()), LoadError::Permanent(error) if error.code() == LOCATION_NOT_REMOVABLE)
         );
         let pending = Error::conflict("files.scan_pending", "x");
-        assert!(matches!(classify(pending, 0, Uuid::nil()), LoadError::Temporary(_)));
+        assert!(matches!(classify(pending, &[0], Uuid::nil()), LoadError::Temporary(_)));
     }
 }

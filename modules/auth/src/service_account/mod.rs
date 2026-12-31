@@ -160,7 +160,7 @@ impl ServiceAccounts<'_> {
             UserChanges { name: changes.name, disabled: changes.disabled, ..Default::default() };
         // Cùng đường với người dùng: khoá tài khoản dịch vụ thu hồi mọi key của nó trong cùng transaction, event
         // `auth.service_account_updated`.
-        self.users.update(tenant, principal, id, changes, expected).await
+        self.users.update(tenant, self.roles.by(principal), id, changes, expected).await
     }
 
     /// Xoá hẳn tài khoản dịch vụ `id` cùng API key, role của nó. Chỉ người bao trùm mọi quyền của nó. `expected`: như
@@ -176,7 +176,7 @@ impl ServiceAccounts<'_> {
         self.roles.require_own_branch(tenant, principal, id).await?;
         find(tenant, id).await?;
         self.roles.require_covers(tenant, principal, id).await?;
-        self.users.delete_account(tenant, principal, id, SERVICE, expected).await
+        self.users.delete_account(tenant, self.roles.by(principal), id, SERVICE, expected).await
     }
 }
 

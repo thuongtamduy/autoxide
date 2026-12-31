@@ -183,7 +183,7 @@ impl ApiKeyService {
         // không tạo key (khoá tài khoản thu hồi mọi key dưới cùng khoá dòng này, nên không có key nào lọt qua).
         if let KeyOwner::ServiceAccount(account) = owner
             && let Err(error) = self
-                .recheck_service_account(&transaction, tenant, user_id, account, &permissions)
+                .recheck_service_account(&transaction, tenant, creator, account, &permissions)
                 .await
         {
             transaction.rollback().await?;
@@ -491,12 +491,14 @@ impl ApiKeyService {
         &self,
         transaction: &TenantTx,
         tenant: &TenantContext,
-        creator: Uuid,
+        creator: &Principal,
         account: Uuid,
         permissions: &[String],
     ) -> Result<(), Error> {
         lock_service_account(transaction, account).await?;
         crate::role::lock_admin_roles(transaction).await?;
+        self.roles.require_still_held(transaction, tenant, creator).await?;
+        let creator = creator.user_id();
         // Membership có điều kiện: quyền lâu dài coi điều kiện như thoả, nên không đủ để biết người tạo có quyền đó ở
         // mọi nơi, mọi lúc như key sẽ có. Từ chối (như tự cấp role với điều kiện, `own_conditions`).
         let conditioned = transaction
