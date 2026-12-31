@@ -10,6 +10,11 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [0.12.0] - 2026-12-31
 
+### Breaking (Rust)
+
+- `autoxide-files` — pub trait method added (`trait_method_added`): `Attachments::open_cleaned`; only another implementation of
+  the trait has to add it.
+
 ### Added
 
 - Module `files`: `Attachments::open_cleaned` gives a file attached to a record as it may leave the system (an image without its
