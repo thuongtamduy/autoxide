@@ -20,6 +20,7 @@ use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::http::{RawBody, Upload};
 use autoxide_kernel::unstable::idempotency::{Begin, IdempotencyStore, StoredResponse};
+use autoxide_kernel::unstable::sync::SyncResource;
 use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_testkit::{MemoryIdempotencyStore, TestApp, TestDatabase};
 use futures_util::StreamExt as _;
@@ -207,7 +208,10 @@ struct Slow;
 
 impl Module for Slow {
     fn manifest(&self) -> Manifest {
-        Manifest::new("slow", "").migrations(|| vec![Box::new(Tables)]).permissions([KEEP])
+        Manifest::new("slow", "")
+            .migrations(|| vec![Box::new(Tables)])
+            .permissions([KEEP])
+            .unstable(|it| it.sync_resources([SyncResource::new("json", "/json", KEEP, "Notes.")]))
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -514,7 +518,11 @@ async fn refusals(store: bool) -> Vec<String> {
         answers.clear();
         let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": {"name": "slow.keep", "arguments": {}}});
+        let write = json!({"id": "1", "method": "POST", "path": "/api/v1/slow/json",
+            "body": {"text": "hi"}, "idempotency_key": "queued"});
         let ways = [
+            // Lô ghi đồng bộ: từng lệnh nhận lời từ chối trong kết quả của mình.
+            ("/api/v1/kernel/sync/batch", json!({"operations": [write]})),
             ("/api/v1/slow/json", json!({"text": "hi"})),
             ("/api/v1/slow/raw", json!({"text": "hi"})),
             ("/mcp", call),
@@ -553,7 +561,7 @@ async fn refusals(store: bool) -> Vec<String> {
 #[tokio::test]
 async fn loi_tu_choi_khong_doi_khi_co_lop_idempotency() {
     let (with, without) = (refusals(true).await, refusals(false).await);
-    assert_eq!(with.len(), 27);
+    assert_eq!(with.len(), 36);
     let differ: Vec<String> = with
         .iter()
         .zip(&without)

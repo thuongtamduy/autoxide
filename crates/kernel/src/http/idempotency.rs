@@ -14,8 +14,12 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use sha2::{Digest, Sha256};
 
+use crate::database::Commits;
 use crate::error::Error;
 use crate::idempotency::{Begin, IdempotencyStore, StoredResponse};
+
+mod saving;
+use saving::{abandon, complete};
 
 /// The header the client sends.
 pub const IDEMPOTENCY_KEY: HeaderName = HeaderName::from_static("idempotency-key");
@@ -43,8 +47,13 @@ pub(super) struct OutcomeUnknown;
 /// tool refused by the rate limit, or failing on the server, answers HTTP 200 with the error inside JSON-RPC), or whose
 /// parts each keep their own result (a sync batch): the idempotency layer drops the run as for a 429 or 5xx, so sending
 /// again with the same key does the work.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct RetryLater;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RetryLater {
+    /// Refused for now, or each part keeps its own result.
+    Passing,
+    /// Failed on the server: like a 5xx, the run is dropped only when it committed nothing.
+    ServerError,
+}
 
 /// Whether `error` is temporary for the idempotency layer: a server error, a temporary status (429, 408, 425), a
 /// refusal while the tenant is read-only or suspended, a share refused because of what happened at the same moment, or a
@@ -182,7 +191,13 @@ async fn run(
     // Khách tạm khoá: từ chối ngay ở đây. Không để handler tự từ chối: nó hỏi lại khách, và khách vừa được mở lại thì lệnh
     // chạy mà không có dòng nào giữ key — gửi lại cùng key là chạy hai lần. Cũng không ghi dòng nào cho khách đó, nên gửi lại
     // cùng key sau khi khách mở lại thì lệnh được làm thật.
-    crate::tenancy::ensure_serving(&tenant)?;
+    // Lô đồng bộ thì vẫn chạy: nó không ghi gì của mình, mỗi lệnh bên trong qua lại chính lớp này với key riêng và tự nhận
+    // lời từ chối trong kết quả của lô.
+    let batch = super::sync::is_batch(request.uri().path());
+    match crate::tenancy::ensure_serving(&tenant) {
+        Err(_) if batch => return Ok(next.run(request).await),
+        serving => serving?,
+    }
     // Người gọi trong khách: cùng tài khoản (cùng `user_id`) ở hai khách là hai phạm vi. Khách mặc
     // định giữ phạm vi như bản một khách: nâng cấp không làm mất key đang còn hiệu lực.
     let api_key = principal.credential_id().map(|id| id.as_bytes().to_vec()).unwrap_or_default();
@@ -232,7 +247,12 @@ async fn run(
         }
         // Khách có thể bị tạm khoá hay xoá trong lúc chờ thân: hỏi lại, và từ chối ngay ở đây vì cùng lý do như trên.
         tenant = databases.tenant(principal.tenant_id()).await?;
-        crate::tenancy::ensure_serving(&tenant)?;
+        match crate::tenancy::ensure_serving(&tenant) {
+            Err(_) if batch => {
+                return Ok(next.run(Request::from_parts(parts, Body::from(bytes))).await);
+            }
+            serving => serving?,
+        }
         (Body::from(bytes.clone()), content, Some(bytes))
     };
     // Cùng key mà khác đường dẫn, query, loại nội dung, điều kiện (`If-Match`, `If-None-Match`) hay thân: là request khác
@@ -351,8 +371,11 @@ async fn run(
     let mut parts = parts;
     parts.extensions.insert(super::detached::SlotHeld);
     let saving = detached.spawn(slot, tracing::Instrument::in_current_span(async move {
-        let response = next.run(Request::from_parts(parts, body)).await;
-        let (response, outcome) = settle(&settings, &tenant, id, save_by, response).await;
+        // Chỉ quanh lệnh: lần giữ, lưu, bỏ key không phải là thứ lệnh đã ghi.
+        let commits = Commits::default();
+        let response = commits.watch(next.run(Request::from_parts(parts, body))).await;
+        let (response, outcome) =
+            settle(&settings, &tenant, id, save_by, commits.any(), response).await;
         if let Err(error) = &outcome {
             tracing::error!(error = %error, "cannot save the idempotent outcome; the key stays locked");
         }
@@ -411,18 +434,21 @@ async fn authenticate(
 }
 
 /// Decides what to store for the run `id` that just returned `response`, then returns the response to the
-/// client.
+/// client. `committed`: the run committed something, or may have.
 async fn settle(
     settings: &Settings,
     tenant: &crate::tenancy::TenantContext,
     id: uuid::Uuid,
     save_by: tokio::time::Instant,
+    committed: bool,
     response: Response,
 ) -> (Response, Result<(), Error>) {
     let status = response.status();
-    if response.extensions().get::<OutcomeUnknown>().is_some() {
-        // Hết giờ hay panic: việc có thể đã xong. Không bỏ (chạy lại có thể làm hai lần),
-        // không lưu lỗi 5xx như kết quả: lần gửi lại nhận lời giải thích.
+    let later = response.extensions().get::<RetryLater>().copied();
+    let failed = status.is_server_error() || later == Some(RetryLater::ServerError);
+    if response.extensions().get::<OutcomeUnknown>().is_some() || (failed && committed) {
+        // Hết giờ hay panic: việc có thể đã xong. Lỗi máy chủ SAU khi lệnh đã commit (đọc lại bản ghi thì hết kết nối…) cũng
+        // vậy. Không bỏ (chạy lại có thể làm hai lần), không lưu lỗi 5xx như kết quả: lần gửi lại nhận lời giải thích.
         let outcome = keep(settings, tenant, id, save_by, Refusal::Unknown).await;
         return (response, outcome);
     }
@@ -431,15 +457,15 @@ async fn settle(
     let pending = crate::ops::approvals::did_not_run(&response);
     // Mọi lỗi mang chính `Error` trong extensions: lời từ chối vì trạng thái sẽ qua (`tenant_read_only`…) không giữ, dù
     // kernel trả lúc lấy khách hay handler tự kiểm (`TenantDirectory::ensure_writable`) trả.
-    let retry_later = response.extensions().get::<RetryLater>().is_some()
+    let retry_later = later.is_some()
         || response.extensions().get::<Arc<Error>>().is_some_and(|error| is_retryable(error))
         || response
             .headers()
             .get_all(header::WWW_AUTHENTICATE)
             .iter()
             .any(|value| value.to_str().is_ok_and(answerable));
-    if status.is_server_error() || is_temporary(status) || pending || retry_later {
-        // Lỗi phía máy chủ, hay lỗi tạm (429 vượt giới hạn, 408): không lưu, để client gửi lại
+    if failed || is_temporary(status) || pending || retry_later {
+        // Lỗi phía máy chủ khi lệnh chưa commit gì, hay lỗi tạm (429 vượt giới hạn, 408): không lưu, để client gửi lại
         // được với cùng key khi hết giới hạn.
         return (response, abandon(settings, tenant, id, save_by).await);
     }
@@ -455,8 +481,12 @@ async fn settle(
         Ok(body) => body,
         Err(error) => {
             let error = Error::internal(error);
-            let abandoned = abandon(settings, tenant, id, save_by).await;
-            return (error.into_response(), abandoned);
+            let outcome = if committed {
+                keep(settings, tenant, id, save_by, Refusal::Unknown).await
+            } else {
+                abandon(settings, tenant, id, save_by).await
+            };
+            return (error.into_response(), outcome);
         }
     };
     // Response gốc có thể là lỗi 4xx (không tạm) cũng quá cỡ: câu không được nói "đã thành công".
@@ -567,76 +597,6 @@ const FALLBACK_BUDGET: Duration = Duration::from_secs(3);
 // Lưu chính phải còn hạn sau khi chừa phần cho "không rõ kết quả": trình biên dịch chặn nếu ai đổi hằng số sai.
 const _: () = assert!(FALLBACK_BUDGET.as_secs() < LOCK_MARGIN.as_secs() - SAVE_MARGIN.as_secs());
 
-/// Stores the result of run `id`, retrying until `until` (see [`retry_until`]): a lost save lets a resend run the
-/// write again once the lock expires. A save after another run took the row over changes nothing (the store fences
-/// by run `id`).
-async fn complete(
-    settings: &Settings,
-    tenant: &crate::tenancy::TenantContext,
-    id: uuid::Uuid,
-    until: tokio::time::Instant,
-    response: StoredResponse,
-) -> Result<(), Error> {
-    retry_until(until, || {
-        let saving = settings.store.complete(tenant, id, response.clone());
-        async move { saving.await.map(|saved| fenced(saved, id, "saving the result")) }
-    })
-    .await
-}
-
-/// Logs a write the store refused: run `id` no longer holds its key (another request took the expired lock over, or
-/// the key was removed) or its result is already saved (an earlier attempt committed but reported an error). Nothing
-/// to retry.
-fn fenced(done: bool, id: uuid::Uuid, what: &'static str) {
-    if !done {
-        tracing::warn!(
-            run = %id,
-            action = what,
-            "the idempotent run no longer holds its key or its result is already saved; its write was dropped"
-        );
-    }
-}
-
-/// Runs `attempt` until it succeeds, with growing pauses (0.1 s doubling up to 2 s); no attempt starts at or after
-/// `until`, and one still running at `until` is cut there.
-async fn retry_until<F, Fut>(until: tokio::time::Instant, mut attempt: F) -> Result<(), Error>
-where
-    F: FnMut() -> Fut,
-    Fut: std::future::Future<Output = Result<(), Error>>,
-{
-    let mut pause = Duration::from_millis(100);
-    for number in 1_u32.. {
-        if tokio::time::Instant::now() >= until {
-            break;
-        }
-        let error = match tokio::time::timeout_at(until, attempt()).await {
-            Ok(Ok(())) => return Ok(()),
-            Ok(Err(error)) => error,
-            Err(_) => break,
-        };
-        if tokio::time::Instant::now() + pause >= until {
-            return Err(error);
-        }
-        tracing::warn!(error = %error, attempt = number, "saving the idempotent result failed; retrying");
-        tokio::time::sleep(pause).await;
-        pause = (pause * 2).min(Duration::from_secs(2));
-    }
-    Err(Error::internal("saving the idempotent result ran out of time"))
-}
-
-/// Gives up run `id` (the request may be sent again with the same key), if it can before `save_by`.
-async fn abandon(
-    settings: &Settings,
-    tenant: &crate::tenancy::TenantContext,
-    id: uuid::Uuid,
-    save_by: tokio::time::Instant,
-) -> Result<(), Error> {
-    tokio::time::timeout_at(save_by, settings.store.abandon(tenant, id))
-        .await
-        .unwrap_or_else(|_| Err(Error::internal("giving up the idempotent run ran out of time")))
-        .map(|done| fenced(done, id, "giving up the run"))
-}
-
 /// The stored copy of a response: status, the headers to keep, body.
 fn stored(parts: &axum::http::response::Parts, body: &[u8]) -> StoredResponse {
     let headers = KEPT_HEADERS
@@ -745,44 +705,6 @@ mod tests {
         // Hai lời từ chối của chia sẻ bảo "gửi lại": không giữ, không thì lần gửi lại cùng key nhận lại chính nó.
         assert!(is_retryable(&Error::conflict("kernel.share_busy", "Again.")));
         assert!(is_retryable(&Error::conflict("kernel.share_access_ended", "Again.")));
-    }
-
-    #[tokio::test]
-    async fn thu_lai_khong_bat_dau_lan_nao_sau_han() {
-        let until = tokio::time::Instant::now() + Duration::from_secs(1);
-        let mut starts = Vec::new();
-        let result = retry_until(until, || {
-            starts.push(tokio::time::Instant::now());
-            async { Err(Error::internal("busy")) }
-        })
-        .await;
-        assert!(result.is_err());
-        // Nghỉ 0,1 rồi 0,2 giây…: nhiều lần trong 1 giây (chừa chỗ cho máy CI chậm).
-        assert!(starts.len() >= 2, "{}", starts.len());
-        assert!(starts.iter().all(|start| *start < until));
-    }
-
-    #[tokio::test]
-    async fn lan_thu_treo_bi_cat_dung_han() {
-        let until = tokio::time::Instant::now() + Duration::from_millis(300);
-        let result = retry_until(until, std::future::pending::<Result<(), Error>>).await;
-        assert!(result.is_err());
-        let now = tokio::time::Instant::now();
-        assert!(now >= until && now < until + Duration::from_secs(5));
-    }
-
-    #[tokio::test]
-    async fn lan_thu_thanh_cong_thi_dung() {
-        let until = tokio::time::Instant::now() + Duration::from_secs(10);
-        let mut count = 0;
-        let result = retry_until(until, || {
-            count += 1;
-            let ok = count == 3;
-            async move { if ok { Ok(()) } else { Err(Error::internal("busy")) } }
-        })
-        .await;
-        assert!(result.is_ok());
-        assert_eq!(count, 3);
     }
 
     #[test]

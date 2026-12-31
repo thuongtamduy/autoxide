@@ -28,9 +28,11 @@ use crate::config::DatabaseUrl;
 use crate::config::{DatabaseBackend, DatabaseConfig};
 use crate::error::Error;
 
+pub(crate) mod commits;
 pub(crate) mod connect;
 pub(crate) mod error;
 pub(crate) mod observe;
+pub(crate) use commits::{Commits, commit};
 pub(crate) use connect::dedicated_connection;
 use connect::{gather_statistics, open, read_options, write_options};
 #[cfg(test)]
@@ -73,6 +75,8 @@ pub struct Database {
     // Hàm `observe_statements` gắn vào; giữ thêm ở đây cho câu chạy thẳng trên sqlx (đọc có trần thời gian của SQLite,
     // `db::bounded`), không qua hàm gọi lại của SeaORM.
     observer: Option<StatementObserver>,
+    // Lệnh mà bản sao này làm việc cho (`counting`); `None`: theo task hiện tại.
+    commits: Option<Commits>,
     // Chỉ cho test (feature `testing`): pool đọc thay thế, trỏ vào bản chụp đứng yên của database — mô phỏng bản sao
     // đọc trễ (`autoxide_testkit::TestDatabase::freeze_reads`). Dùng chung giữa mọi bản `clone` (cùng `Arc`), nên đặt
     // sau khi ứng dụng đã dựng vẫn áp cho mọi service đang giữ bản sao của `Database`.
@@ -115,6 +119,7 @@ impl Database {
             backend,
             instance: next_instance(),
             observer: None,
+            commits: None,
             #[cfg(feature = "testing")]
             frozen: Arc::default(),
         })
@@ -132,6 +137,7 @@ impl Database {
             backend: DatabaseBackend::Sqlite,
             instance: next_instance(),
             observer: None,
+            commits: None,
             #[cfg(feature = "testing")]
             frozen: Arc::default(),
         }
@@ -342,6 +348,17 @@ impl Database {
     pub async fn ping(&self) -> Result<(), Error> {
         self.write.ping().await?;
         Ok(self.latest.ping().await?)
+    }
+
+    /// The same database, working for the command the current task runs, wherever the value goes: a transaction it opens in
+    /// another task counts for that command too.
+    pub(crate) fn counting(&self) -> Database {
+        Database { commits: self.commits(), ..self.clone() }
+    }
+
+    /// The command whose commits a transaction opened now counts for.
+    pub(crate) fn commits(&self) -> Option<Commits> {
+        self.commits.clone().or_else(Commits::current)
     }
 
     /// The same database with every [`read`](Self::read) seeing the last commit, never a replica that may lag: for code

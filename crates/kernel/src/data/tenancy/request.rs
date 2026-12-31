@@ -348,7 +348,7 @@ async fn resolve_tenant(parts: &mut Parts) -> Result<TenantContext, Error> {
         )
     })?;
     if registry.mode() == TenancyMode::Single {
-        let tenant = registry.default_tenant();
+        let tenant = registry.default_tenant().counting();
         parts.extensions.insert(tenant.clone());
         return Ok(tenant);
     }
@@ -364,7 +364,7 @@ async fn resolve_tenant(parts: &mut Parts) -> Result<TenantContext, Error> {
     } else {
         unverified_tenant(&registry, parts).await?
     };
-    let tenant = bind_origin(&parts.extensions, tenant)?;
+    let tenant = bind_origin(&parts.extensions, tenant)?.counting();
     ensure_serving(&tenant)?;
     ensure_writable(&tenant, &parts.method, &parts.extensions)?;
     parts.extensions.insert(Admitted(tenant.id()));
@@ -400,7 +400,7 @@ pub(crate) async fn after_body(
     else {
         return Ok(None);
     };
-    let tenant = bind_origin(extensions, registry.tenant(id).await?)?;
+    let tenant = bind_origin(extensions, registry.tenant(id).await?)?.counting();
     ensure_serving(&tenant)?;
     ensure_writable(&tenant, method, extensions)?;
     Ok(Some(tenant))
@@ -471,7 +471,7 @@ pub(crate) async fn tenant_ignoring_bad_credential(
                 )
             })?;
             let tenant = unverified_tenant(&registry, parts).await?;
-            let tenant = bind_origin(&parts.extensions, tenant)?;
+            let tenant = bind_origin(&parts.extensions, tenant)?.counting();
             ensure_serving(&tenant)?;
             ensure_writable(&tenant, &parts.method, &parts.extensions)?;
             parts.extensions.insert(Admitted(tenant.id()));

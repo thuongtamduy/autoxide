@@ -173,7 +173,7 @@ async fn decide(
     // hết hạn chờ kết nối) mà trả lỗi là nói sai với người vừa quyết. Nội dung lệnh thì họ được xem: đã qua `may_decide` và
     // `uncovered` ở trên.
     let mut decided = find_on(&transaction, tenant, id).await?.approval;
-    transaction.commit().await?;
+    crate::database::commit(transaction, tenant.database().commits()).await?;
     // Tên bản ghi do module khác đọc: ngoài transaction (nó lấy kết nối riêng). Hỏng hay treo thì chỉ thiếu tên: chờ quá hạn của
     // request là lại trả lỗi cho một quyết định đã ghi.
     if let Some(details) = &mut decided.details {
