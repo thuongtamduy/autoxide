@@ -68,8 +68,8 @@
 #                           bỏ khi bản dựng binary không thấy token nào đổi — `cargo xtask release-clippy
 #                           --needed-since`), và (gate đầy đủ) `cargo check --lib` mọi module một mình
 #                           (không `testing`, không `host`);
-#                           rustdoc của các crate trên website tài liệu, link hỏng là lỗi (đo trên máy 4 nhân: lần đầu
-#                           ~2 phút, kernel vừa đổi ~11 giây vì dùng lại metadata của clippy)
+#                           rustdoc của các crate trên website tài liệu, link hỏng là lỗi (đo trên máy 4 nhân: ~12 giây
+#                           vì dùng lại metadata của clippy; phải tự check lại từng crate thì hơn 2 phút)
 #   3. ranh giới workspace  cargo xtask check
 #      chữ ký ổn định       cargo xtask stable-signatures: phần ổn định (`xtask/stable-surface.txt`) của kernel / testkit /
 #                           `autoxide` / `autoxide-files` / `autoxide-notifications` / `autoxide-address` không lộ kiểu thử nghiệm (`unstable::`) hay kiểu của thư viện

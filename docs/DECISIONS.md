@@ -4435,6 +4435,14 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   không thấy, như các bài test so file sinh — hiện không có (so bảy output hai bản giống từng byte, 14/12/2026). Chỉ
   xtask / cli đổi trên `target/` lạnh thì bước này dựng cả bộ test workspace.
   Không thu hẹp clippy theo crate: có thể sót lỗi ở crate phụ thuộc vào crate vừa sửa.
+- **`stable-signatures` chạy nền song song với clippy** (target dir riêng `target/rustdoc-json`, nhóm tiến trình riêng); gate chờ
+  và in kết quả trước bước file sinh, đỏ thì gate đỏ ở đó. **Bước link tài liệu dùng lại metadata của clippy**: gate đặt
+  `RUSTC_WORKSPACE_WRAPPER=clippy-driver` và `CLIPPY_ARGS` đúng như `cargo clippy` đặt. Không bỏ hay thu hẹp phép kiểm nào.
+  Vì (máy 4 nhân, `GATE_LOCAL=off`, mỗi ca một lần, 31/12/2026): sửa kernel 926 → 532 giây; dựng sạch 1.410 → 859 giây; chỉ sửa `notes`
+  hay tài liệu: không đổi (~100 và ~60 giây).
+  Bước link tài liệu 133 → 12 giây; clippy tự nó chậm hơn (204 → 255 giây) vì chia CPU với bước nền.
+  Giới hạn: RAM đỉnh cao hơn (5,7 → ~7 GB). Cargo đổi cách clippy truyền cờ thì bước link chỉ chậm lại như trước. Gate bị
+  SIGTERM thì tự dừng tiến trình con bằng `pgrep`; máy thiếu `pgrep` có thể sót lệnh đang chạy.
 - **Chỉ sửa mô tả PR** thì sửa qua API, không push (chủ dự án).
 - **Tài nguyên:** gate chạy `renice -n 10`, `CARGO_INCREMENTAL=0`; `target/` vượt `GATE_TARGET_MAX_GB` (40) thì dọn.
   Vì 40: bản của gate và bản incremental cùng tồn tại đo 25 GB sau một vòng (tới ~31 GB); nâng cao hơn thì phần gate
