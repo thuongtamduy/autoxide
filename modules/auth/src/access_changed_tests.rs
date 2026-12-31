@@ -3,6 +3,7 @@
 //! `auth.target_has_more_permissions`; chính người gọi vừa bị rút quyền: `auth.access_changed`. Không lệnh nào đổi gì. Cả SQLite
 //! và Postgres.
 
+use autoxide_kernel::config::DatabaseBackend;
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::time::Timestamp;
@@ -334,7 +335,9 @@ async fn nguoi_goi_con_du_quyen_thi_khong_bi_tu_choi_nham() {
     .unwrap();
 }
 
-/// Hai lệnh cùng thu hồi một key: một lệnh làm được, lệnh kia thấy key không còn; đúng một sự kiện.
+/// Hai lệnh cùng thu hồi một key: một lệnh làm được, lệnh kia thấy key không còn; đúng một sự kiện. Test giữ dòng của chủ key.
+/// Postgres: chỉ nhả khi cả hai lệnh đã đọc thấy key và cùng chờ khoá đó, nên lệnh tới sau chỉ biết key không còn nhờ chính câu
+/// xoá. SQLite: mỗi lúc một bên ghi, không có chỗ tranh đó để ép; nhả khi có lệnh đã chờ ghi, lệnh sau đọc lại từ đầu.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn hai_lenh_cung_thu_hoi_mot_key_ghi_mot_su_kien() {
     use autoxide_kernel::unstable::db::SqlQueries as _;
@@ -342,10 +345,26 @@ async fn hai_lenh_cung_thu_hoi_mot_key_ghi_mot_su_kien() {
         let office = Office::open(test).await;
         let path = format!("/all-api-keys/{}", office.api_key().await);
         let session = Some(office.session.as_str());
-        let (first, second) = tokio::join!(
-            call(&office.app, "DELETE", &path, session, None),
-            call(&office.app, "DELETE", &path, session, None),
-        );
+        let held = office.services.tenant.db().begin_write().await.unwrap();
+        lock_row_in(&held, office.bob).await.unwrap();
+        let commands = async {
+            tokio::join!(
+                call(&office.app, "DELETE", &path, session, None),
+                call(&office.app, "DELETE", &path, session, None),
+            )
+        };
+        let database = office.app.database();
+        let (first, second) = if test.backend() == DatabaseBackend::Postgres {
+            // Chờ đủ HAI lệnh rồi mới nhả (`while_held` nhả ngay khi có một lệnh chờ).
+            let release = async {
+                test.until_waiting(database, 2).await.unwrap();
+                held.commit().await.unwrap();
+            };
+            tokio::join!(commands, release).0
+        } else {
+            let release = async { held.commit().await.unwrap() };
+            test.while_held(database, commands, release).await.unwrap()
+        };
         let mut answers = [first.0, second.0];
         answers.sort();
         assert_eq!(answers, [StatusCode::NO_CONTENT, StatusCode::NOT_FOUND]);
