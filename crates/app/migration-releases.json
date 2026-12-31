@@ -20,7 +20,8 @@
     "0.9.0",
     "0.9.1",
     "0.10.0",
-    "0.11.0"
+    "0.11.0",
+    "0.12.0"
   ],
   "introduced": {
     "address/h0001_jobs_dead_letter_idx": "0.0.9",
@@ -71,6 +72,7 @@
     "auth/m0020_deleted_accounts": "0.10.0",
     "auth/m0021_drop_scim": "0.10.0",
     "auth/m0022_limit_denials": "0.10.0",
+    "auth/m0023_sweep_indexes": "0.12.0",
     "files/h0001_jobs_dead_letter_idx": "0.0.5",
     "files/h0002_events_request_origin": "0.0.9",
     "files/h0003_jobs_hidden": "0.0.9",
@@ -89,6 +91,7 @@
     "files/m0012_stored_files": "0.9.0",
     "files/m0013_evidence_scan": "0.10.0",
     "files/m0014_drop_split_marks": "0.10.0",
+    "files/m0015_media_library": "0.12.0",
     "idempotency/h0001_jobs_dead_letter_idx": "0.0.5",
     "idempotency/h0003_jobs_hidden": "0.0.9",
     "idempotency/m0001_create_idempotency": "0.0.1",
@@ -111,6 +114,7 @@
     "kernel/m0013_inbound_deliveries": "0.9.0",
     "kernel/m0014_tenant_limits": "0.10.0",
     "kernel/m0015_flat_tenants": "0.10.0",
+    "kernel/m0016_approval_while_read_only": "0.12.0",
     "mail/h0001_jobs_dead_letter_idx": "0.0.5",
     "mail/h0002_events_request_origin": "0.0.9",
     "mail/h0003_jobs_hidden": "0.0.9",
