@@ -349,8 +349,9 @@ pub trait Mailer: Send + Sync {
     /// transaction commits, and never when it rolls back.
     ///
     /// Malformed addresses, headers and too many recipients or attachments are errors here, as in `send`. What needs
-    /// more than the mail itself is checked after the commit, in the background: attachments that cannot be read
-    /// then put the mail in the dead-letter queue, and mail to an account ([`Mail::to_user`]) deleted meanwhile is
+    /// more than the mail itself is checked after the commit, in the background: attachments that do not
+    /// exist, that the sender may not view or that are over the size limit then put the mail in the dead-letter queue (file
+    /// storage that cannot be read right now does not), and mail to an account ([`Mail::to_user`]) deleted meanwhile is
     /// dropped. A mail with a private recipient
     /// ([`Mail::private_recipient`]) and a transaction of another tenant are refused as programming mistakes
     /// (`internal_error`); the content of a private mail may not wait in the job queue, so use `send` for it.

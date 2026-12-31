@@ -22,6 +22,7 @@ use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
 use crate::events;
+use crate::role::By;
 use crate::user::entity::{SERVICE, UserRow};
 use crate::user::lock_row_in;
 
@@ -151,14 +152,17 @@ pub(crate) async fn latest_rows(
 impl IdentityVerificationService {
     /// Quản trị viên gỡ xác thực của `user_id` (người gọi đã kiểm quyền): của mọi nhà cung cấp, chỉ phương thức `method`
     /// khi có nêu. `false`: không có gì để gỡ.
-    pub(crate) async fn remove_by_administrator(
+    pub(crate) async fn remove_by_administrator<'a>(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        by: impl Into<By<'a>>,
         user_id: Uuid,
         method: Option<&str>,
     ) -> Result<bool, Error> {
+        let by = by.into();
+        let actor = by.actor();
         let transaction = tenant.db().begin_write().await?;
+        by.recheck(&transaction, tenant, user_id).await?;
         lock_row_in(&transaction, user_id).await?;
         let which =
             |row: &IdentityVerificationRow| method.is_none_or(|method| row.method == method);

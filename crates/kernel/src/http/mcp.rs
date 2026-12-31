@@ -304,6 +304,9 @@ impl McpServer {
         if super::idempotency::is_retryable(error) {
             caller.retry_later.store(true, Ordering::Relaxed);
         }
+        if error.kind().status() >= 500 {
+            caller.server_error.store(true, Ordering::Relaxed);
+        }
         if let Some(challenge) =
             error.challenge().filter(|value| value.contains("insufficient_scope"))
             && let Ok(mut slot) = caller.scope_challenge.lock()

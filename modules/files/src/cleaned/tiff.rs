@@ -2,18 +2,31 @@
 //! ảnh và giá trị của các thẻ đó được giữ, mọi byte khác (EXIF, GPS, XMP, IPTC, toạ độ bản đồ, chú thích, dữ liệu hãng máy,
 //! phần không thẻ nào trỏ tới) thành 0. Ảnh thô của máy ảnh (DNG, CR2, NEF…) bị từ chối: bỏ thẻ riêng thì không mở được nữa.
 
-use std::collections::HashSet;
+//!
+//! Thư mục của các trang nằm rải khắp file, mỗi thư mục trỏ tới vài mảng ở gần nó; mà mỗi lần đọc lùi ở S3 là một request. Nên
+//! phần quanh thư mục được đọc theo khối và nhớ lại ([`Source`]), còn khối ảnh phải xem bên trong thì để dành rồi đọc một lượt
+//! theo thứ tự trong file.
+
+use std::collections::{HashSet, VecDeque};
 use std::ops::Range;
 
+use bytes::{Bytes, BytesMut};
+
 use super::bytes::{Endian, Slice};
-use super::jpeg;
-use super::plan::{InPlace, Plan};
-use super::reader::{BLOCK_MAX, Reader, Step, Stop, refuse};
+use super::plan::{InPlace, Plan, crossed, touching};
+use super::reader::{Reader, Step, Stop, refuse};
+use super::{boxes, jpeg, webp};
 
 const DIRECTORIES_MAX: usize = 1000;
+const TOO_MANY: &str = "a TIFF image can hold at most 1000 pages and smaller copies of them";
 const ENTRIES_MAX: u64 = 4096;
 /// Số khối ảnh (strip / tile) tối đa của một thư mục.
 const STRIPS_MAX: u64 = 250_000;
+/// Số khối ảnh phải xem bên trong của cả file.
+const INNER_MAX: usize = 500_000;
+/// Cỡ một khối đọc, và số khối được nhớ.
+const BLOCK: u64 = 64 * 1024;
+const BLOCKS_KEPT: usize = 32;
 
 const COMPRESSION: u16 = 259;
 const PHOTOMETRIC: u16 = 262;
@@ -29,7 +42,7 @@ const JPEG_TABLES: u16 = 347;
 const DNG_VERSION: u16 = 50706;
 
 /// Thẻ mô tả cách đọc điểm ảnh, hướng xoay, độ phân giải và màu.
-const KEPT: [u16; 57] = [
+const KEPT: [u16; 60] = [
     254,
     255,
     256,
@@ -86,8 +99,107 @@ const KEPT: [u16; 57] = [
     530,
     531,
     532,
+    // Ảnh nhiều lát: số lát của ảnh và của một khối.
+    32997,
+    32998,
     34675,
+    // Lớp nén thêm bên ngoài LERC: thiếu nó thì không giải nén được.
+    50674,
 ];
+
+/// Kiểu nén mà dữ liệu chỉ là điểm ảnh: không nén, CCITT, LZW, Deflate, PackBits, ThunderScan, Pixar, SGI, LERC, LZMA, Zstandard.
+const PLAIN: [u64; 18] = [
+    1, 2, 3, 4, 5, 8, 32766, 32771, 32773, 32809, 32908, 32909, 32946, 34676, 34677, 34887, 34925,
+    50000,
+];
+
+/// Dạng của dữ liệu là một file ảnh riêng, có thể mang metadata của chính nó.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Inner {
+    /// Bảng JPEG dùng chung, không có ảnh.
+    Tables,
+    Jpeg,
+    Webp,
+    Jpeg2000,
+}
+
+impl Inner {
+    /// Dạng của khối ảnh nén kiểu `compression`; `None`: dữ liệu chỉ là điểm ảnh.
+    fn of(compression: u64) -> Step<Option<Self>> {
+        Ok(match compression {
+            7 => Some(Inner::Jpeg),
+            50001 => Some(Inner::Webp),
+            33003 | 33005 | 34712 => Some(Inner::Jpeg2000),
+            plain if PLAIN.contains(&plain) => None,
+            _ => return refuse("its compression is not supported"),
+        })
+    }
+
+    /// Phần phải xoá của dữ liệu ở `range`.
+    async fn payloads(self, reader: &mut Reader, range: Range<u64>) -> Step<Vec<Range<u64>>> {
+        match self {
+            Inner::Tables => Ok(jpeg::tables(reader, range).await?.payloads),
+            Inner::Jpeg => Ok(jpeg::scan(reader, range).await?.payloads),
+            Inner::Webp => webp::payloads(reader, range).await,
+            Inner::Jpeg2000 => boxes::codestream(reader, range).await,
+        }
+    }
+}
+
+/// Bộ đọc nhớ các khối vừa đọc.
+struct Source<'a> {
+    reader: &'a mut Reader,
+    /// Vị trí đầu và nội dung của khối, khối dùng gần nhất ở cuối.
+    recent: VecDeque<(u64, Bytes)>,
+}
+
+impl Source<'_> {
+    fn size(&self) -> u64 {
+        self.reader.size()
+    }
+
+    /// Byte `range` của file.
+    async fn bytes(&mut self, range: Range<u64>) -> Step<Bytes> {
+        if range.start > range.end || range.end > self.size() {
+            return refuse("it points outside itself");
+        }
+        let length = range.end - range.start;
+        // Đọc lại từ chỗ nhớ cũng là công việc: file dựng để bắt đọc đi đọc lại một chỗ vẫn phải hết ngân sách.
+        self.reader.spend(length + 64).await?;
+        let mut whole = BytesMut::new();
+        let mut at = range.start;
+        while at < range.end {
+            let first = at - at % BLOCK;
+            let block = self.block(first).await?;
+            let end = range.end.min(first + BLOCK);
+            // Cả hai không quá cỡ của `block` nên vừa `usize`.
+            let part = block.slice((at - first) as usize..(end - first) as usize);
+            if part.len() as u64 == length {
+                return Ok(part);
+            }
+            whole.extend_from_slice(&part);
+            at = end;
+        }
+        Ok(whole.freeze())
+    }
+
+    /// Khối bắt đầu ở `first`.
+    async fn block(&mut self, first: u64) -> Step<Bytes> {
+        let held = self.recent.iter().rposition(|(start, _)| *start == first);
+        let block = match held.and_then(|index| self.recent.remove(index)) {
+            Some((_, block)) => block,
+            None => {
+                self.reader.seek(first).await?;
+                self.reader.exact(BLOCK.min(self.size() - first)).await?
+            }
+        };
+        if self.recent.len() >= BLOCKS_KEPT {
+            self.recent.pop_front();
+        }
+        self.recent.push_back((first, block.clone()));
+        Ok(block)
+    }
+}
 
 /// Cách ghi số của file.
 #[derive(Clone, Copy)]
@@ -147,8 +259,8 @@ struct Directory {
 
 pub(crate) async fn plan(reader: &mut Reader) -> Step<Plan> {
     let size = reader.size();
-    reader.seek(0).await?;
-    let head = reader.exact(8).await?;
+    let mut source = Source { reader, recent: VecDeque::new() };
+    let head = source.bytes(0..8).await?;
     let Some(endian) = Endian::of(&head) else { return refuse("it is not a TIFF image") };
     let read = Slice { bytes: &head, endian };
     let big = match read.u16(2) {
@@ -159,7 +271,7 @@ pub(crate) async fn plan(reader: &mut Reader) -> Step<Plan> {
     let layout = Layout { endian, big };
     let mut edit = InPlace::default();
     let first = if big {
-        let more = reader.exact(8).await?;
+        let more = source.bytes(8..16).await?;
         edit.keep(0..16)?;
         layout.read(&more).number(0, 8)
     } else {
@@ -169,6 +281,7 @@ pub(crate) async fn plan(reader: &mut Reader) -> Step<Plan> {
     let mut pending = vec![first.unwrap_or_default()];
     let mut seen = HashSet::new();
     let mut pictured = false;
+    let (mut plain, mut inner) = (Vec::new(), Vec::new());
     while let Some(at) = pending.pop() {
         if at == 0 {
             continue;
@@ -178,37 +291,47 @@ pub(crate) async fn plan(reader: &mut Reader) -> Step<Plan> {
             continue;
         }
         if seen.len() > DIRECTORIES_MAX {
-            return refuse("it is made of too many fragments");
+            return refuse(TOO_MANY);
         }
-        let directory = directory(reader, layout, at).await?;
+        let directory = directory(&mut source, layout, at).await?;
         pending.push(directory.next);
-        pictured |= clean(reader, layout, &directory, &mut edit, &mut pending).await?;
+        let mut found =
+            Found { edit: &mut edit, pending: &mut pending, plain: &mut plain, inner: &mut inner };
+        pictured |= clean(&mut source, layout, &directory, &mut found).await?;
     }
     if !pictured {
         return refuse("it holds no picture");
+    }
+    // Vd con trỏ EXIF cũ trỏ vào giữa điểm ảnh: không biết chỗ đó là metadata hay là hình.
+    let ranges: Vec<_> = inner.iter().map(|(range, _)| range.clone()).collect();
+    let spoiled = edit.spoils(&plain) || edit.spoils(&ranges);
+    // Phần nối đuôi của một khối nén bị xoá, nên khối đó không được trùm lên thứ khác được giữ.
+    if spoiled || crossed(&ranges) || touching(&ranges, &plain) {
+        return refuse("its structure overlaps itself");
+    }
+    // Vài phần mềm dùng chung một khối cho nhiều chỗ giống nhau: đọc một lần.
+    inner.sort_unstable_by_key(|(range, kind): &(Range<u64>, Inner)| {
+        (range.start, range.end, *kind)
+    });
+    inner.dedup();
+    for (range, kind) in inner {
+        for payload in kind.payloads(source.reader, range).await? {
+            edit.drop(payload)?;
+        }
     }
     edit.plan(size)
 }
 
 /// Đọc thư mục ở `at`.
-async fn directory(reader: &mut Reader, layout: Layout, at: u64) -> Step<Directory> {
-    let within = |end: Option<u64>, size: u64| end.filter(|end| *end <= size);
-    let size = reader.size();
-    if within(at.checked_add(layout.count()), size).is_none() {
-        return refuse("it points outside itself");
-    }
-    reader.seek(at).await?;
-    let count = reader.exact(layout.count()).await?;
+async fn directory(source: &mut Source<'_>, layout: Layout, at: u64) -> Step<Directory> {
+    let count = source.bytes(at..at.saturating_add(layout.count())).await?;
     let count = layout.read(&count).number(0, count.len()).unwrap_or_default();
     if count > ENTRIES_MAX {
         return refuse("it is made of too many fragments");
     }
     let table = at + layout.count();
     let end = table + count * layout.entry() + layout.word() as u64;
-    if end > size {
-        return refuse("it points outside itself");
-    }
-    let block = reader.exact(end - table).await?;
+    let block = source.bytes(table..end).await?;
     let mut entries = Vec::new();
     for (index, raw) in block.chunks_exact(layout.entry() as usize).take(count as usize).enumerate()
     {
@@ -245,15 +368,35 @@ async fn directory(reader: &mut Reader, layout: Layout, at: u64) -> Step<Directo
     Ok(Directory { entries, next: next.unwrap_or_default(), range: at..end })
 }
 
+/// Thứ gom được khi đi qua các thư mục.
+struct Found<'a> {
+    edit: &'a mut InPlace,
+    /// Thư mục còn phải đọc.
+    pending: &'a mut Vec<u64>,
+    /// Khối điểm ảnh, và giá trị của thẻ được giữ.
+    plain: &'a mut Vec<Range<u64>>,
+    /// Khối dữ liệu phải xem bên trong.
+    inner: &'a mut Vec<(Range<u64>, Inner)>,
+}
+
+impl Found<'_> {
+    fn look(&mut self, range: Range<u64>, kind: Inner) -> Step<()> {
+        if self.inner.len() >= INNER_MAX {
+            return refuse("it is made of too many fragments");
+        }
+        self.inner.push((range, kind));
+        Ok(())
+    }
+}
+
 /// Viết lại `directory` chỉ còn thẻ được giữ và đánh dấu byte nó cần. Trả: thư mục này có ảnh không.
 async fn clean(
-    reader: &mut Reader,
+    source: &mut Source<'_>,
     layout: Layout,
     directory: &Directory,
-    edit: &mut InPlace,
-    pending: &mut Vec<u64>,
+    found: &mut Found<'_>,
 ) -> Step<bool> {
-    let size = reader.size();
+    let size = source.size();
     let find = |tag: u16| directory.entries.iter().find(|entry| entry.tag == tag);
     if find(DNG_VERSION).is_some() {
         return refuse("camera raw images are not supported");
@@ -265,50 +408,53 @@ async fn clean(
         let sound = entry.width.is_some() && entry.values.end <= size;
         if KEPT.contains(&entry.tag) && sound {
             if entry.outside {
-                edit.keep(entry.values.clone())?;
+                found.edit.keep(entry.values.clone())?;
+                if entry.tag != JPEG_TABLES {
+                    InPlace::add(found.plain, entry.values.clone())?;
+                }
             }
             kept.push(entry);
         } else if entry.outside && sound {
-            edit.drop(entry.values.clone())?;
+            found.edit.drop(entry.values.clone())?;
         }
+    }
+    // Mỗi bộ đọc lấy một giá trị khác nhau: không biết khối ảnh là gì.
+    if kept.iter().filter(|entry| entry.tag == COMPRESSION).count() > 1 {
+        return refuse("its structure is damaged");
     }
     for entry in &kept {
         match entry.tag {
             COMPRESSION => {
-                compression = numbers(reader, layout, entry, 1).await?.pop().unwrap_or(1)
+                compression = numbers(source, layout, entry, 1).await?.pop().unwrap_or(1)
             }
             PHOTOMETRIC => {
                 // Ma trận màu của cảm biến: ảnh thô.
-                let kind = numbers(reader, layout, entry, 1).await?.pop();
+                let kind = numbers(source, layout, entry, 1).await?.pop();
                 if matches!(kind, Some(32803 | 34892)) {
                     return refuse("camera raw images are not supported");
                 }
             }
             SUB_DIRECTORIES => {
-                pending.extend(numbers(reader, layout, entry, DIRECTORIES_MAX as u64).await?);
-                if pending.len() > DIRECTORIES_MAX {
-                    return refuse("it is made of too many fragments");
+                let more = numbers(source, layout, entry, DIRECTORIES_MAX as u64).await?;
+                // Lấy ra từ cuối: đảo lại để đọc theo thứ tự trong thư mục, thường cũng là thứ tự trong file.
+                found.pending.extend(more.into_iter().rev());
+                if found.pending.len() > DIRECTORIES_MAX {
+                    return refuse(TOO_MANY);
                 }
             }
-            JPEG_TABLES => {
-                for range in jpeg::tables(reader, entry.values.clone()).await?.payloads {
-                    edit.drop(range)?;
-                }
-            }
+            JPEG_TABLES => found.look(entry.values.clone(), Inner::Tables)?,
             _ => {}
         }
     }
     for tag in [EXIF_DIRECTORY, GPS_DIRECTORY, INTEROP_DIRECTORY] {
         if let Some(entry) = find(tag).filter(|entry| entry.width.is_some() && !entry.outside) {
-            for at in numbers(reader, layout, entry, 1).await? {
-                forget(reader, layout, at, edit).await?;
+            for at in numbers(source, layout, entry, 1).await? {
+                forget(source, layout, at, found.edit).await?;
             }
         }
     }
 
     let mut pictured = false;
-    // Vài phần mềm dùng chung một khối cho nhiều chỗ giống nhau: đọc một lần.
-    let mut scanned = HashSet::new();
     for (offsets, lengths) in [(STRIP_OFFSETS, STRIP_BYTES), (TILE_OFFSETS, TILE_BYTES)] {
         let of = |tag: u16| kept.iter().find(|entry| entry.tag == tag);
         let Some(offsets) = of(offsets) else { continue };
@@ -318,27 +464,20 @@ async fn clean(
         if offsets.count != lengths.count {
             return refuse("its structure is damaged");
         }
-        let starts = numbers(reader, layout, offsets, STRIPS_MAX).await?;
-        let lengths = numbers(reader, layout, lengths, STRIPS_MAX).await?;
+        let starts = numbers(source, layout, offsets, STRIPS_MAX).await?;
+        let lengths = numbers(source, layout, lengths, STRIPS_MAX).await?;
+        let kind = Inner::of(compression)?;
         for (start, length) in starts.into_iter().zip(lengths) {
             let strip = start.min(size)..start.saturating_add(length).min(size);
             if strip.is_empty() {
                 continue;
             }
             pictured = true;
-            match compression {
-                // Mỗi khối là một ảnh JPEG, có thể mang metadata riêng.
-                7 if scanned.insert((strip.start, strip.end)) => {
-                    for range in jpeg::scan(reader, strip.clone()).await?.payloads {
-                        edit.drop(range)?;
-                    }
-                }
-                6 | 32767 | 34713 | 34892 => {
-                    return refuse("its compression is not supported");
-                }
-                _ => {}
+            match kind {
+                Some(kind) => found.look(strip.clone(), kind)?,
+                None => InPlace::add(found.plain, strip.clone())?,
             }
-            edit.keep(strip)?;
+            found.edit.keep(strip)?;
         }
     }
 
@@ -348,29 +487,29 @@ async fn clean(
     }
     block.extend(layout.write(directory.next, layout.word()));
     block.resize((directory.range.end - directory.range.start) as usize, 0);
-    edit.write(directory.range.start, block)?;
+    found.edit.write(directory.range.start, block)?;
     Ok(pictured)
 }
 
 /// Bỏ cả thư mục con ở `at` và mọi giá trị nó trỏ tới; đọc không ra thì thôi (không thẻ nào giữ nó).
-async fn forget(reader: &mut Reader, layout: Layout, at: u64, edit: &mut InPlace) -> Step<()> {
+async fn forget(source: &mut Source<'_>, layout: Layout, at: u64, edit: &mut InPlace) -> Step<()> {
     let mut pending = vec![at];
     // EXIF trỏ tới Interop: hai tầng là đủ, giới hạn để file vòng không lặp mãi.
     for _ in 0..4 {
         let Some(at) = pending.pop() else { break };
-        let directory = match directory(reader, layout, at).await {
+        let directory = match directory(source, layout, at).await {
             Ok(directory) => directory,
             Err(Stop::Refused(_)) => continue,
             Err(failed) => return Err(failed),
         };
         edit.drop(directory.range.clone())?;
         for entry in &directory.entries {
-            if entry.outside && entry.values.end <= reader.size() {
+            if entry.outside && entry.values.end <= source.size() {
                 edit.drop(entry.values.clone())?;
             } else if matches!(entry.tag, GPS_DIRECTORY | INTEROP_DIRECTORY)
                 && entry.width.is_some()
             {
-                pending.extend(numbers(reader, layout, entry, 1).await?);
+                pending.extend(numbers(source, layout, entry, 1).await?);
             }
         }
     }
@@ -378,22 +517,18 @@ async fn forget(reader: &mut Reader, layout: Layout, at: u64, edit: &mut InPlace
 }
 
 /// Giá trị số nguyên không dấu của `entry`, tối đa `most` giá trị (nhiều hơn thì từ chối).
-async fn numbers(reader: &mut Reader, layout: Layout, entry: &Entry, most: u64) -> Step<Vec<u64>> {
+async fn numbers(
+    source: &mut Source<'_>,
+    layout: Layout,
+    entry: &Entry,
+    most: u64,
+) -> Step<Vec<u64>> {
     let width = entry.width.unwrap_or_default() as usize;
     if entry.count > most || !matches!(width, 1 | 2 | 4 | 8) {
         return refuse("its structure is damaged");
     }
-    if entry.values.end > reader.size() {
-        return refuse("it points outside itself");
-    }
-    reader.seek(entry.values.start).await?;
-    let mut numbers = Vec::new();
-    let mut left = entry.values.end - entry.values.start;
-    while left > 0 {
-        let block = reader.exact(left.min(BLOCK_MAX as u64)).await?;
-        left -= block.len() as u64;
-        let read = layout.read(&block);
-        numbers.extend((0..block.len()).step_by(width).filter_map(|at| read.number(at, width)));
-    }
-    Ok(numbers)
+    // Không quá `most` giá trị 8 byte, nên vừa bộ nhớ.
+    let values = source.bytes(entry.values.clone()).await?;
+    let read = layout.read(&values);
+    Ok((0..values.len()).step_by(width).filter_map(|at| read.number(at, width)).collect())
 }

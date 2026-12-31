@@ -2,7 +2,6 @@
 //! bằng nó bị rút, như tắt tài khoản; còn yếu tố khác thì không. Kích hoạt role cần MFA khi không còn yếu tố thứ hai bị
 //! từ chối dưới khoá dòng người dùng. Cả SQLite và Postgres.
 
-use autoxide_kernel::db::TenantKey;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
@@ -11,6 +10,7 @@ use super::share_withdraw_tests::{Probe, shares};
 use super::*;
 use crate::http::test_support::app_built;
 use crate::mfa::service::tests::code_at;
+use crate::testing::{confirmed_totp, passkey};
 
 /// Một cách làm mất yếu tố thứ hai.
 #[derive(Clone, Copy, Debug)]
@@ -35,52 +35,6 @@ enum Way {
 
 /// Mật khẩu mới hợp lệ (đủ dài, không chứa tên / email).
 const NEW_PASSWORD: &str = "violet harbor lantern gravel 2026";
-
-/// Passkey thử của `user` (ghi thẳng: nghi thức WebAuthn không cần cho việc gỡ); trả id.
-async fn passkey(tenant: &TenantContext, user: Uuid) -> Uuid {
-    let id = Uuid::now_v7();
-    let write = tenant.db().begin_write().await.unwrap();
-    write
-        .insert(crate::passkey::entity::PasskeyRow {
-            id,
-            tenant_id: TenantKey::new(tenant.id()),
-            user_id: user,
-            credential_id: id.as_bytes().to_vec(),
-            user_handle: user.as_bytes().to_vec(),
-            static_state: Vec::new(),
-            dynamic_state: Vec::new(),
-            name: "key".to_owned(),
-            created_at: Timestamp::now(),
-            last_used_at: None,
-            aaguid: None,
-        })
-        .exec()
-        .await
-        .unwrap();
-    write.commit().await.unwrap();
-    id
-}
-
-/// TOTP đã xác nhận của `user` ghi thẳng (lệnh tắt của quản trị viên không cần secret thật).
-async fn confirmed_totp(tenant: &TenantContext, user: Uuid) {
-    let write = tenant.db().begin_write().await.unwrap();
-    write
-        .insert(crate::mfa::entity::TotpRow {
-            id: Uuid::now_v7(),
-            tenant_id: TenantKey::new(tenant.id()),
-            user_id: user,
-            secret: "secret".to_owned(),
-            confirmed_at: Some(Timestamp::now()),
-            last_used_step: None,
-            created_at: Timestamp::now(),
-            failed_attempts: 0,
-            locked_until: None,
-        })
-        .exec()
-        .await
-        .unwrap();
-    write.commit().await.unwrap();
-}
 
 /// Bật TOTP qua REST cho người cầm `bearer` (phiên hiện tại giữ nguyên); trả secret.
 async fn turn_on_totp(app: &TestApp, bearer: &str) -> String {

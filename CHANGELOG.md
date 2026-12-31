@@ -8,7 +8,7 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
-## [0.11.0] - 2026-12-30
+## [0.11.0] - 2026-12-31
 
 ### Breaking (Rust)
 
@@ -63,6 +63,9 @@ release may contain breaking changes, which are always listed under **Changed** 
   response is the same. The upgrade rebuilds an index of the table of webhook deliveries (migration
   `m0006_latest_delivery_index`): writes to that table wait while the index is built, which takes longer the more
   deliveries are kept.
+- Kernel (Rust contract, `unstable::resource`): `ResourceDirectory::resolve_many` is now
+  `resolve_many_for(tenant, kind, caller, ids, locale)`, and `ResourceResolver` has the matching method with a default
+  that does not look at the caller. A kind whose titles not everyone may know overrides it.
 
 ### Fixed
 
@@ -114,6 +117,28 @@ release may contain breaking changes, which are always listed under **Changed** 
 - `autoxide migrate down` warns when `migrate up` of the same program would refuse the database afterwards, and that refusal
   names `migrate down` as a possible cause. A failed `autoxide upgrade` says how to run again without a second backup.
 - Module `webhooks`: the daily clean-up keeps an old delivery that is set back to `pending` (sent again) while it runs.
+- Module `files`: images sent without their metadata. A TIFF with many pages, a very large JPEG or PNG (over 512 MiB) and
+  any image on S3 that takes long to read can now be made public, shared and attached: reading it takes far fewer requests
+  to S3, and it goes on when the request that started it times out (`503`), so repeating the request succeeds. SVG stays
+  limited to 20 MiB and TIFF to 1000 pages, smaller copies counted; `files.location_not_removable` names the limit.
+- Module `files`: a HEIC / AVIF image with a part of an unknown type, a bare JPEG XL codestream (save it in the JPEG XL
+  container instead), a TIFF with an unknown compression and an image whose metadata overlaps its picture are refused
+  with `409 files.location_not_removable` instead of being sent incomplete or with data the server cannot check. Metadata
+  inside WebP and JPEG 2000 tiles of a TIFF is removed.
+- Module `files`: of an animated HEIC / AVIF image only the frames and what is needed to play them are sent, without the
+  time it was made; one in fragments (`moof`) or with frames of an unknown type is refused.
+- Module `mail`: a mail with attachments asked for while the file storage cannot be read is accepted and sent once it can,
+  instead of being refused; if it never can, the mail ends as `failed` in the mail log.
+- A command of a signed-in caller sent with an `Idempotency-Key` while the tenant is suspended never runs without the key
+  being recorded, even when the tenant is made active again at that very moment: it is refused as before, and sending
+  it again with the same key runs it once.
+- A command sent with an `Idempotency-Key` that committed its change and then failed with a server error (the database too
+  busy to read the answer back, for example) no longer runs a second time when it is sent again with the same key: the
+  answer is `409 idempotency_result_unknown`, over REST and MCP. One that failed before it wrote anything still runs.
+- Opening a SQLite database that does not answer in time blames another process for holding the write lock only when one
+  does. Otherwise the message names what may be wrong: a lock released just then, the disk, or an overloaded machine.
+- `autoxide migrate down` warns that `migrate up` would refuse the database only when it would. When the database fails
+  during that check, the warning says that it could not be checked, and why.
 
 ### Security
 
@@ -135,6 +160,18 @@ release may contain breaking changes, which are always listed under **Changed** 
   argument names of `prompts/get`, and for the path in an `invalid_json` message. A body that is valid JSON but does
   not fit the type (an extra item in a fixed-length array, a negative number for an unsigned 128-bit field, a text key
   in a map keyed by numbers) is now `invalid_body` (422), no longer `invalid_json` (400).
+- Module `auth`: while the built-in `admin` role requires two-step sign-in (its `requires_mfa`, or the tenant setting
+  `auth.require_mfa`), nothing takes away the last active administrator who has it and whose `admin` membership has no
+  conditions: turning off TOTP, removing a passkey, changing the password with `revoke_other_credentials`, disabling
+  or deleting the account, changing its roles or memberships, or banning a permission in a role it holds answers 409
+  `auth.admin_needs_second_factor`, also when two such commands run at the same time. The server operator still can:
+  `autoxide user reset-mfa` and `autoxide user remove-passkeys`. Accepting an invitation whose role bans a permission
+  no longer takes the last administrator away either (409 `auth.last_admin`).
+- Module `auth`: an API key bound to a unit no longer changes an account that leaves the unit while the command runs:
+  the reach of the key is checked again, under lock, when the change is written.
+- Module `audit`: an API key bound to a unit no longer learns the names of people outside that unit from the audit log
+  (`include=actor`, exports, recent activity, a record's history, MCP tools): the name is `null` or `—`, as for a
+  deleted account, and the id stays. Sessions and keys that are not bound to a unit see the same as before.
 
 ## [0.10.0] - 2026-12-29
 

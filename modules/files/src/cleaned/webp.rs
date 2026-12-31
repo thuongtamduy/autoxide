@@ -86,6 +86,45 @@ pub(crate) async fn plan(reader: &mut Reader) -> Step<Plan> {
     Ok(plan)
 }
 
+/// Metadata của ảnh WebP nằm ở `range` (khối ảnh trong TIFF): dữ liệu của mọi khối không phải ảnh, và mọi thứ sau ảnh.
+pub(crate) async fn payloads(
+    reader: &mut Reader,
+    range: std::ops::Range<u64>,
+) -> Step<Vec<std::ops::Range<u64>>> {
+    reader.seek(range.start).await?;
+    if range.end - range.start < 12 {
+        return refuse("it is cut short");
+    }
+    let head = reader.exact(12).await?;
+    if !head.starts_with(b"RIFF") || head[8..] != *b"WEBP" {
+        return refuse("it is not a WebP image");
+    }
+    let end = range.start + 8 + u64::from(Slice::little(&head).u32(4).unwrap_or_default());
+    // Byte đệm cuối có thể thiếu.
+    if end > range.end + 1 {
+        return refuse("it is cut short");
+    }
+    let end = end.min(range.end);
+    let mut payloads = Vec::new();
+    let mut pictured = false;
+    let mut at = range.start + 12;
+    while at < end {
+        if payloads.len() >= CHUNKS_MAX {
+            return refuse("it is made of too many fragments");
+        }
+        let (kind, data) = chunk(reader, at, end).await?;
+        at = data.end + (data.end - data.start) % 2;
+        match &kind {
+            b"VP8 " | b"VP8L" => pictured = true,
+            b"VP8X" if data.end - data.start == 10 => {}
+            b"ALPH" | b"ICCP" => {}
+            _ => payloads.push(data.start..at.min(end)),
+        }
+    }
+    payloads.push(end..range.end);
+    if pictured { Ok(payloads) } else { refuse("it holds no picture") }
+}
+
 /// Tên và khoảng dữ liệu của khối ở `at`; vị trí đọc nằm ở đầu dữ liệu.
 async fn chunk(reader: &mut Reader, at: u64, end: u64) -> Step<([u8; 4], std::ops::Range<u64>)> {
     if end - at < 8 {

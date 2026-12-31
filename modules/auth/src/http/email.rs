@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::Queued;
 use autoxide_kernel::http::{
     NoContent, Path, Routes, Schema, State, ValidJson, Validate, endpoint,
@@ -130,7 +129,7 @@ async fn resend_for_user(
     language: Language,
 ) -> Result<(), Error> {
     may_resend_for_user(state, tenant, principal, id).await?;
-    state.verifications.send_current_by(tenant, Actor::from(principal), id, language).await
+    state.verifications.send_current_by(tenant, principal, id, language).await
 }
 
 /// Người gọi được gửi lại mail xác minh cho người `id` không: có `auth.users.manage`, người dùng có thật, và người gọi

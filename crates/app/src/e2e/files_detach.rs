@@ -267,11 +267,14 @@ async fn file_mo_coi_sau_khi_chu_xoa_tai_khoan_vao_thung_rac_khi_het_ban_ghi_giu
             .password(Some(password.to_owned()))
             .admin(true);
         let owner = accounts.create(&tenant, owner).await.unwrap().id;
-        // Quản trị khác, để xoá được quản trị cuối cùng còn lại không bị chặn.
-        let keeper =
-            NewAccount::new("keeper@example.com".to_owned(), "Keeper".to_owned()).admin(true);
+        // Quản trị viên khác, đã bật MFA: role `admin` đòi MFA nên người hợp lệ cuối cùng không xoá được; phải còn một người
+        // như vậy thì mới xoá được chủ file.
+        let keeper = NewAccount::new("keeper@example.com".to_owned(), "Keeper".to_owned())
+            .password(Some(password.to_owned()))
+            .admin(true);
         accounts.create(&tenant, keeper).await.unwrap();
         let slug = tenant.slug().to_owned();
+        super::usable::kit::admin_login_in(&app, &slug, "keeper@example.com", password).await;
         let token =
             super::usable::kit::admin_login_in(&app, &slug, "owner@example.com", password).await;
 

@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::{Principal, Realm};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::{
     NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
@@ -283,10 +282,7 @@ pub(crate) async fn remove_of_user(
 ) -> Result<bool, Error> {
     principal.require(&IDENTITY_VERIFICATIONS_MANAGE)?;
     check_target(state, tenant, principal, id).await?;
-    let removed = state
-        .identities
-        .remove_by_administrator(tenant, Actor::from(principal), id, method)
-        .await?;
+    let removed = state.identities.remove_by_administrator(tenant, principal, id, method).await?;
     match method {
         // Nêu đích danh mà không có: nói ra, không để người gõ sai tưởng đã gỡ.
         Some(method) if !removed => {

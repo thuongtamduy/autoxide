@@ -53,6 +53,12 @@ Under `/api/v1/auth`: `GET /permissions`, `GET /roles[/{id}]` (`auth.roles.read`
   `auth.role_beyond_you`): on takes its permissions from holders without MFA, off gives them back. For `admin`, on also
   needs one active administrator with MFA whose `admin` membership has no conditions (409
   `auth.admin_needs_second_factor`).
+- The last active administrator cannot be taken away (409 `auth.last_admin`), and while `admin` requires MFA (its
+  `requires_mfa` or `auth.require_mfa`) neither can the last one with MFA and no conditions (409
+  `auth.admin_needs_second_factor`): removing their last second factor, disabling or deleting them, changing their
+  roles, memberships or conditions, banning a permission in a role they hold. Add a second factor or a second such
+  administrator first. If that person lost their device, the server operator runs `autoxide user reset-mfa` or
+  `autoxide user remove-passkeys` (never refused).
 
 **A key bound to a unit** (`org_id`) reaches only accounts that have a role and hold all their roles in that unit or below it:
 
@@ -60,10 +66,12 @@ Under `/api/v1/auth`: `GET /permissions`, `GET /roles[/{id}]` (`auth.roles.read`
 |---|---|
 | Lists and counts (users, service accounts, memberships, every API key, OAuth approvals, the members export) | only those accounts |
 | Reading another account | 403 `org_out_of_scope` |
+| The name of another account as the actor of a change (audit log, its export, recent activity, a record's history) | `null` / `—`, as for a deleted account; the id stays |
 | Acting on another account or its keys, giving it roles | 403 `auth.target_has_more_permissions` |
 | What belongs to the whole tenant: end users, creating an account or a role, changing or deleting a role, its activation rule, emergency accounts, deleting an OIDC provider, support access (both sides) | 403 `org_out_of_scope` |
 
-An id that does not exist gets the same 403, so the key cannot probe for accounts. An account without a role belongs
+An id that does not exist gets the same 403, so the key cannot probe for accounts. A command that changes an account checks
+this again under lock when it writes: an account that leaves the unit meanwhile is refused too. An account without a role belongs
 to the whole tenant; to bring someone into the unit, the key sends an invitation. A key bound to the root unit has no
 such limit.
 

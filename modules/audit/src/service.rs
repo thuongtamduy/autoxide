@@ -223,7 +223,7 @@ impl AuditService {
         let Page { data, pagination } = rows;
         let rows = Page { data: self.shown_all(tenant, principal, data).await?, pagination };
         let ids: Vec<uuid::Uuid> = rows.data.iter().filter_map(|row| row.actor_user_id).collect();
-        let names = self.actor_names(tenant, &ids).await?;
+        let names = self.actor_names(tenant, principal, &ids).await?;
         Ok(rows.map(|row| {
             let template = sentences.get(row.action.as_str()).copied().unwrap_or_default();
             let sentence = self.sentence(template, &row, &names, language);
@@ -261,18 +261,20 @@ impl AuditService {
         blank_placeholders(&sentence)
     }
 
-    /// Tên hiển thị của những người `ids`, theo lô (một lần tra cho cả trang). Chương trình không
-    /// có module tài khoản, hay người đã bị xoá: vắng trong kết quả.
+    /// Tên hiển thị của những người `ids` mà `principal` được biết, theo lô (một lần tra cho cả trang). Chương trình không
+    /// có module tài khoản, người đã bị xoá, hay người ngoài đơn vị của API key: đều vắng trong kết quả như nhau.
     pub(crate) async fn actor_names(
         &self,
         tenant: &autoxide_kernel::tenancy::TenantContext,
+        principal: &Principal,
         ids: &[uuid::Uuid],
     ) -> Result<std::collections::HashMap<uuid::Uuid, String>, Error> {
         if ids.is_empty() || !self.resources.knows(USER_KIND) {
             return Ok(std::collections::HashMap::new());
         }
         let keys: Vec<String> = ids.iter().map(ToString::to_string).collect();
-        let found = self.resources.resolve_many(tenant, USER_KIND, &keys, None).await?;
+        let found =
+            self.resources.resolve_many_for(tenant, USER_KIND, principal, &keys, None).await?;
         Ok(found
             .into_iter()
             .filter_map(|(id, resource)| Some((id.parse().ok()?, resource.title)))
@@ -637,7 +639,7 @@ impl autoxide_kernel::unstable::resource::RecordHistory for AuditService {
             .await?;
         let rows = self.shown_all(tenant, principal, data).await?;
         let ids: Vec<Uuid> = rows.iter().filter_map(|row| row.actor_user_id).collect();
-        let names = self.actor_names(tenant, &ids).await?;
+        let names = self.actor_names(tenant, principal, &ids).await?;
         let sentences: std::collections::HashMap<&str, &str> = self
             .events
             .iter()

@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::entity::{KeyPermissionRow, KeyRow};
 use crate::events;
-use crate::role::RoleService;
+use crate::role::{By, RoleService};
 use crate::token;
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of};
@@ -256,6 +256,10 @@ impl ApiKeyService {
         }
         let row = find.one().await?.ok_or_else(|| api_key_not_found(id))?;
         let user_id = row.user_id;
+        // Key của người khác: phạm vi của key người gọi xét lại dưới khoá (`owner`: chỉ key của chính mình, không xét).
+        if owner.is_none() {
+            By::Caller(caller).recheck(&transaction, tenant, user_id).await?;
+        }
         // Khoá dòng chủ key trước dòng key (như tạo, xoay key, khoá / xoá tài khoản): thứ tự người dùng → key → khoá ghi
         // chia sẻ của khách ở mọi đường, không khoá chéo trên Postgres với lần xoá tài khoản thu hồi từng key.
         transaction

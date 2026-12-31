@@ -12,9 +12,13 @@
 //! - Thư đi ra ngoài nên ảnh đi kèm là bản đã bỏ metadata, trong đó có nơi chụp (`Files::open_cleaned`). Ảnh không bỏ được
 //!   thì không bao giờ gửi bản gốc thay: từ chối lúc người gửi yêu cầu, thư đã nhận rồi thì thất bại, cùng mã
 //!   [`LOCATION_NOT_REMOVABLE`].
+//! - Nơi lưu file lỗi tạm (hay không trả lời) đúng lúc xếp hàng thì thư vẫn được nhận (cỡ tính theo file gốc); lúc gửi kiểm lại đủ, và thử lại
+//!   tới khi đọc được hay hết lượt. Lỗi nào là tạm: một chỗ quyết, [`classify`].
 //! - Đọc nội dung file NGOÀI transaction ghi (luật: transaction ghi không làm IO dài).
 //! - Tên file đặt trong header đã làm sạch (không ký tự điều khiển, không xuống dòng, không dấu nháy); Content-Type
 //!   không đọc được thì `application/octet-stream`.
+
+use std::time::Duration;
 
 use autoxide_files::api::{FileInfo, Files};
 use autoxide_kernel::access::{
@@ -44,7 +48,8 @@ pub(crate) struct Loaded {
     pub(crate) bytes: Vec<u8>,
 }
 
-/// Lỗi lúc gửi: vĩnh viễn (thư thất bại, không thử lại) hay tạm thời (job thử lại).
+/// Lỗi khi đọc đính kèm: vĩnh viễn (lúc xếp hàng thì từ chối, lúc gửi thì thư thất bại, không thử lại) hay tạm thời (thư vẫn
+/// được nhận, job thử lại).
 pub(crate) enum LoadError {
     Permanent(Error),
     Temporary(Error),
@@ -54,7 +59,13 @@ pub(crate) struct Attachments {
     files: Later<dyn Files>,
     recheck: Recheck,
     limits: Limits,
+    /// Lúc xếp hàng chờ nơi lưu chừng này.
+    patience: Duration,
 }
+
+/// Nơi lưu treo thì không trả lỗi: chờ quá mức này coi như lỗi tạm. Ngắn hơn hẳn hạn của request (30 giây), để người yêu cầu
+/// nhận được câu trả lời "đã nhận" chứ không phải quá hạn.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 pub(crate) fn not_found(id: Uuid) -> Error {
     Error::not_found(
@@ -92,6 +103,11 @@ fn not_removable(index: usize, id: Uuid, error: &Error) -> FieldError {
     .with_param("reason", param("reason").unwrap_or_default())
 }
 
+/// Nơi lưu file không trả lời kịp ([`PATIENCE`]); không bao giờ tới người gọi, chỉ vào log.
+fn silent() -> Error {
+    Error::internal("the file storage did not answer in time")
+}
+
 fn unavailable() -> Error {
     Error::unavailable(
         "mail.attachments_unavailable",
@@ -101,7 +117,14 @@ fn unavailable() -> Error {
 
 impl Attachments {
     pub(crate) fn new(files: Later<dyn Files>, recheck: Recheck, limits: Limits) -> Self {
-        Attachments { files, recheck, limits }
+        Attachments { files, recheck, limits, patience: PATIENCE }
+    }
+
+    /// Chờ nơi lưu `patience`, để test không phải chờ thật.
+    #[cfg(test)]
+    pub(crate) fn waiting(mut self, patience: Duration) -> Self {
+        self.patience = patience;
+        self
     }
 
     /// Người gửi với quyền HIỆN TẠI, không rộng hơn bản chụp `snapshot` — cơ chế chung của kernel cho việc chạy sau thay
@@ -117,14 +140,17 @@ impl Attachments {
 
     /// Lúc xếp hàng: mọi file tồn tại và người gửi xem được, tổng dung lượng gửi đi trong giới hạn. Trả lỗi đầu tiên gặp
     /// (không xem được → `mail.attachment_not_found`), hay một lỗi nêu mọi ảnh không bỏ được metadata
-    /// ([`LOCATION_NOT_REMOVABLE`]) và giới hạn bị vượt. `named`: danh sách như bên gọi viết (`ids` là bản đã bỏ trùng), để
-    /// lỗi trỏ đúng ô của họ.
+    /// ([`LOCATION_NOT_REMOVABLE`]) và giới hạn bị vượt. File xem được mà nơi lưu đang lỗi không phải lý do từ chối.
+    ///
+    /// `named`: danh sách như bên gọi viết (`ids` là bản đã bỏ trùng), để lỗi trỏ đúng ô của họ. `promised`: thư đã được nhận
+    /// (`send_in`), không còn ai để từ chối: vượt giới hạn mà mới chỉ biết cỡ file gốc thì để lúc gửi quyết.
     pub(crate) async fn check(
         &self,
         tenant: &TenantContext,
         snapshot: &PrincipalSnapshot,
         ids: &[Uuid],
         named: &[Uuid],
+        promised: bool,
     ) -> Result<(), Error> {
         let files = self.files.get()?.ok_or_else(unavailable)?;
         // Lúc xếp hàng: người gửi không kiểm lại được thì như không xem được file (không lộ file có tồn tại không).
@@ -137,17 +163,40 @@ impl Attachments {
         };
         let mut problems = Vec::new();
         let mut total: u64 = 0;
-        for id in ids {
-            match files.cleaned_size(tenant, &caller, *id).await {
-                Ok(size) => total = total.saturating_add(size),
-                Err(error) if error.code() == FILES_NOT_REMOVABLE => {
+        let mut estimated = false;
+        // Hỏi mọi file cùng lúc: một file mà nơi lưu im lặng không lấy mất phần chờ của file khác.
+        let asked = ids.iter().map(|id| {
+            tokio::time::timeout(self.patience, files.cleaned_size(tenant, &caller, *id))
+        });
+        let answers = futures_util::future::join_all(asked).await;
+        for (id, answer) in ids.iter().zip(answers) {
+            let size = match answer.unwrap_or_else(|_| Err(silent())) {
+                Ok(size) => size,
+                Err(error) => {
                     let index = named.iter().position(|one| one == id).unwrap_or_default();
-                    problems.push(not_removable(index, *id, &error));
+                    match classify(error, index, *id) {
+                        LoadError::Permanent(error) if error.code() == LOCATION_NOT_REMOVABLE => {
+                            problems.extend(error.fields().iter().cloned());
+                            continue;
+                        }
+                        LoadError::Permanent(error) => return Err(error),
+                        // Chưa tính được cỡ bản gửi đi: lấy cỡ file gốc. `find` kiểm lại quyền xem, và lỗi của chính database
+                        // thì vẫn là lỗi: thư cũng không xếp hàng được.
+                        LoadError::Temporary(error) => {
+                            let found = files.find(tenant, &caller, *id).await;
+                            let info = found.map_err(|error| hide(error, *id))?;
+                            estimated = true;
+                            tracing::warn!(file_id = %id, error = %error, "mail accepted before its attachment could be read");
+                            info.size
+                        }
+                    }
                 }
-                Err(error) => return Err(hide(error, *id)),
-            }
+            };
+            total = total.saturating_add(size);
         }
+        let undecided = promised && estimated;
         if total > self.limits.attachment_bytes
+            && !undecided
             && !self.fits_as_uploaded(files.as_ref(), tenant, &caller, ids).await?
         {
             if problems.is_empty() {
@@ -214,7 +263,7 @@ impl Attachments {
             let info = opened.info;
             total = total.saturating_add(info.size);
             if total > self.limits.attachment_bytes && !oversized {
-                // Lỗi ở đây (kể cả bản sao đọc trễ chưa thấy file vừa tải lên) là lỗi tạm: quyền đã kiểm ở trên.
+                // Lỗi ở đây là lỗi tạm: quyền đã kiểm ở trên.
                 oversized = self
                     .fits_as_uploaded(files.as_ref(), tenant, &caller, ids)
                     .await

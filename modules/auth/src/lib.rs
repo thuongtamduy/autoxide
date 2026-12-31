@@ -15,6 +15,8 @@ mod activation_sweep_tests;
 #[cfg(test)]
 mod activation_tests;
 #[cfg(test)]
+mod admin_factor_tests;
+#[cfg(test)]
 mod admin_mfa_tests;
 #[cfg(test)]
 mod agent_approval_tests;
@@ -339,6 +341,7 @@ impl Module for AuthModule {
         let mfa = Arc::new(
             MfaService::new(secrets.as_ref().clone(), config.totp_issuer.clone(), outbox.clone())
                 .with_policy(policy.clone())
+                .with_mfa_policy(mfa_policy.clone())
                 .with_shares(shares.clone()),
         );
         let sessions = Arc::new(

@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{Deleted, PageInput, Tool};
 use autoxide_kernel::pagination::Page;
@@ -194,7 +193,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                     check_admin(&state, &tenant, &principal, input.id).await?;
                     state
                         .passkeys
-                        .remove_all_for(&tenant, Actor::from(&principal), input.id)
+                        .remove_all_for(&tenant, &principal, input.id)
                         .await?;
                     Ok::<_, Error>(Deleted::new(input.id))
                 }
@@ -213,7 +212,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                     check_admin(&state, &tenant, &principal, input.id).await?;
                     state
                         .passkeys
-                        .remove_for(&tenant, Actor::from(&principal), input.id, input.passkey_id)
+                        .remove_for(&tenant, &principal, input.id, input.passkey_id)
                         .await?;
                     Ok::<_, Error>(Deleted::new(input.passkey_id))
                 }

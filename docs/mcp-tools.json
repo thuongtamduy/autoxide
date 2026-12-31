@@ -1257,7 +1257,7 @@
                 "type": "string"
               },
               "actor_name": {
-                "description": "Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer\nexists; absent when no user made the change.",
+                "description": "Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer\nexists or is not one you can see (an API key bound to a unit sees the accounts of that unit\nonly); absent when no user made the change.",
                 "type": [
                   "string",
                   "null"
@@ -1775,7 +1775,7 @@
                 "type": "string"
               },
               "actor_name": {
-                "description": "Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer\nexists; absent when no user made the change.",
+                "description": "Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer\nexists or is not one you can see (an API key bound to a unit sees the accounts of that unit\nonly); absent when no user made the change.",
                 "type": [
                   "string",
                   "null"

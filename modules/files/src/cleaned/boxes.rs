@@ -5,7 +5,7 @@
 //! `free`, hộp lạ ở cuối (đoạn phim của "ảnh động" điện thoại) bị cắt. Hướng xoay và màu nằm ở thuộc tính của ảnh, không ở
 //! EXIF, nên giữ được. JPEG XL và JPEG 2000 không trỏ bằng vị trí: hộp thừa bị cắt.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use bytes::Bytes;
@@ -13,21 +13,36 @@ use bytes::Bytes;
 use super::bytes::Slice;
 use super::exif;
 use super::jpeg;
-use super::plan::{InPlace, Plan};
+use super::plan::{InPlace, Plan, crossed, merged};
 use super::reader::{Reader, Step, refuse};
 
 const BOXES_MAX: usize = 10_000;
-/// Độ sâu tối đa của hộp lồng nhau trong `moov`.
-const DEPTH_MAX: usize = 8;
+/// Số chỗ phải xoá tối đa của một dòng mã JPEG 2000.
+const COMMENTS_MAX: usize = 50_000;
 
-/// Loại mục là ảnh, hay ghép từ ảnh khác.
-const PICTURES: [&[u8; 4]; 12] = [
-    b"hvc1", b"hev1", b"lhv1", b"av01", b"avc1", b"vvc1", b"j2k1", b"jpeg", b"grid", b"iovl",
-    b"iden", b"tmap",
+/// Loại mục là ảnh (nén, không nén, một khối của ảnh), hay ghép từ ảnh khác.
+const PICTURES: [&[u8; 4]; 15] = [
+    b"hvc1", b"hev1", b"lhv1", b"hvt1", b"av01", b"avc1", b"vvc1", b"j2k1", b"jpeg", b"unci",
+    b"grid", b"iovl", b"iden", b"tmap", b"sato",
 ];
+/// Loại mục chỉ mô tả ảnh: EXIF, XMP và thứ khác khai bằng kiểu MIME, địa chỉ, vùng được đánh dấu, thông số HDR động. Loại không
+/// có ở cả hai danh sách có thể là hình: xoá nó thì ảnh mất hình, giữ nó thì có thể còn nơi chụp, nên ảnh bị từ chối.
+const DESCRIPTIONS: [&[u8; 4]; 5] = [b"Exif", b"mime", b"uri ", b"rgan", b"it35"];
 /// Hộp con của `meta` cần để tìm và dựng ảnh.
 const META_KEPT: [&[u8; 4]; 9] =
     [b"hdlr", b"pitm", b"iloc", b"iinf", b"iref", b"iprp", b"idat", b"dinf", b"grpl"];
+
+/// Thuộc tính cần để hiện ảnh: kích thước, xoay, cắt, màu, độ sáng HDR, cấu hình của bộ giải nén, lớp, vai của ảnh phụ, ống kính
+/// của ảnh nổi.
+const PROPERTIES: [&[u8; 4]; 38] = [
+    b"ispe", b"pixi", b"pasp", b"irot", b"imir", b"clap", b"iscl", b"rloc", b"colr", b"clli",
+    b"mdcv", b"cclv", b"amve", b"ndwt", b"reve", b"hvcC", b"lhvC", b"av1C", b"avcC", b"vvcC",
+    b"evcC", b"j2kH", b"jpgC", b"uncC", b"cmpd", b"cmpC", b"icef", b"cpat", b"splz", b"a1op",
+    b"a1lx", b"lsel", b"tols", b"oinf", b"auxC", b"cmin", b"cmex", b"rref",
+];
+
+/// Nhóm mục đổi cách hiện: bản thay thế của nhau (HDR), cặp ảnh nổi, ảnh nhiều cỡ, ảnh tương đương, ảnh chụp liên tiếp.
+const GROUPS: [&[u8; 4]; 5] = [b"altr", b"ster", b"pymd", b"eqiv", b"brst"];
 
 /// Hộp con của đầu ảnh JPEG 2000 cần để dựng ảnh.
 const JP2_HEADER: [&[u8; 4]; 7] = [b"ihdr", b"bpcc", b"colr", b"pclr", b"cmap", b"cdef", b"res "];
@@ -37,6 +52,8 @@ struct Boxed {
     kind: [u8; 4],
     start: u64,
     data: Range<u64>,
+    /// Không ghi độ dài: kéo tới hết phần chứa nó.
+    open: bool,
 }
 
 /// Các hộp cùng tầng của cả nội dung.
@@ -72,6 +89,7 @@ async fn top(reader: &mut Reader) -> Step<Vec<Boxed>> {
             kind: read.tag(4).unwrap_or_default(),
             start: at,
             data: at + header..end,
+            open: length == 0,
         });
         at = end;
     }
@@ -90,6 +108,7 @@ fn inside(bytes: &[u8], base: u64) -> Step<Vec<(Boxed, Range<usize>)>> {
         let (Some(length), Some(kind)) = (read.u32(at), read.tag(at + 4)) else {
             return refuse("its structure is damaged");
         };
+        let open = length == 0;
         let (length, header) = match length {
             0 => ((bytes.len() - at) as u64, 8),
             1 => (read.number(at + 8, 8).unwrap_or_default(), 16),
@@ -102,7 +121,7 @@ fn inside(bytes: &[u8], base: u64) -> Step<Vec<(Boxed, Range<usize>)>> {
         let end = at + length as usize;
         let data = at + header..end;
         let place = base + data.start as u64..base + data.end as u64;
-        found.push((Boxed { kind, start: base + at as u64, data: place }, data));
+        found.push((Boxed { kind, start: base + at as u64, data: place, open }, data));
         at = end;
     }
     Ok(found)
@@ -145,7 +164,8 @@ pub(crate) async fn jp2(reader: &mut Reader) -> Step<Plan> {
             }
             b"jp2c" => {
                 plan.keep(found.start..found.data.start)?;
-                codestream(reader, found.data, &mut plan).await?;
+                let drops = codestream(reader, found.data.clone()).await?;
+                blanked(&mut plan, found.data, drops)?;
                 pictured = true;
             }
             _ => {}
@@ -157,18 +177,31 @@ pub(crate) async fn jp2(reader: &mut Reader) -> Step<Plan> {
 /// Dòng mã JPEG 2000 không nằm trong hộp.
 pub(crate) async fn bare_jp2(reader: &mut Reader) -> Step<Plan> {
     let mut plan = Plan::default();
-    codestream(reader, 0..reader.size(), &mut plan).await?;
+    let whole = 0..reader.size();
+    let drops = codestream(reader, whole.clone()).await?;
+    blanked(&mut plan, whole, drops)?;
     Ok(plan)
 }
 
-/// Dòng mã JPEG 2000: đoạn đầu chung, rồi từng khối ảnh có đoạn đầu riêng. Chú thích trong các đoạn đầu và mọi thứ sau dấu kết
-/// thúc (`FF D9`) thành byte 0.
-async fn codestream(reader: &mut Reader, range: Range<u64>, plan: &mut Plan) -> Step<()> {
+/// Thêm `range` vào `plan`, các khoảng `drops` (theo thứ tự) trong đó thành byte 0.
+fn blanked(plan: &mut Plan, range: Range<u64>, drops: Vec<Range<u64>>) -> Step<()> {
+    let mut from = range.start;
+    for drop in drops {
+        plan.keep(from..drop.start)?;
+        plan.zeros(drop.end - drop.start)?;
+        from = drop.end;
+    }
+    plan.keep(from..range.end)
+}
+
+/// Phần phải xoá của dòng mã JPEG 2000 ở `range`, theo thứ tự: chú thích trong đoạn đầu chung và đoạn đầu của từng khối ảnh, và
+/// mọi thứ sau dấu kết thúc (`FF D9`).
+pub(crate) async fn codestream(reader: &mut Reader, range: Range<u64>) -> Step<Vec<Range<u64>>> {
     reader.seek(range.start).await?;
     if reader.exact(2).await?[..] != [0xFF, 0x4F] {
-        return refuse("its structure is damaged");
+        return refuse("it is not a JPEG 2000 codestream");
     }
-    let mut from = range.start;
+    let mut drops = Vec::new();
     let mut at = range.start + 2;
     // Chỗ hết của khối ảnh đang đọc.
     let mut block = None;
@@ -190,11 +223,11 @@ async fn codestream(reader: &mut Reader, range: Range<u64>, plan: &mut Plan) -> 
                 continue;
             }
             [0xFF, 0xD9] => {
-                let Some(rest) = range.end.checked_sub(at + 2) else {
+                if at + 2 > range.end {
                     return refuse("its structure is damaged");
-                };
-                plan.keep(from..at + 2)?;
-                return plan.zeros(rest);
+                }
+                drops.push(at + 2..range.end);
+                return Ok(drops);
             }
             _ => {}
         }
@@ -214,14 +247,15 @@ async fn codestream(reader: &mut Reader, range: Range<u64>, plan: &mut Plan) -> 
             block = Some(until);
         }
         // Chú thích: giữ dấu, độ dài và kiểu.
-        if mark[1] == 0x64 && end >= at + 6 {
-            plan.keep(from..at + 6)?;
-            plan.zeros(end - at - 6)?;
-            from = end;
+        if mark[1] == 0x64 && end > at + 6 {
+            if drops.len() >= COMMENTS_MAX {
+                return refuse("it is made of too many fragments");
+            }
+            drops.push(at + 6..end);
         }
         at = end;
     }
-    plan.keep(from..range.end)
+    Ok(drops)
 }
 
 /// Chỗ của dấu `FF D9` đầu tiên từ vị trí đang đọc; không có thì `end`.
@@ -229,7 +263,7 @@ async fn finish(reader: &mut Reader, end: u64) -> Step<u64> {
     let mut before = 0;
     while reader.position() < end {
         let from = reader.position();
-        let bytes = reader.next(end - from).await?;
+        let bytes = reader.peek(end - from).await?;
         if bytes.is_empty() {
             break;
         }
@@ -240,6 +274,7 @@ async fn finish(reader: &mut Reader, end: u64) -> Step<u64> {
             return Ok(from + at as u64);
         }
         before = bytes.last().copied().unwrap_or_default();
+        reader.seek(from + bytes.len() as u64).await?;
     }
     Ok(end)
 }
@@ -250,8 +285,12 @@ async fn cut(reader: &mut Reader, kept: &[&[u8; 4]], picture: &[&[u8; 4]]) -> St
     let mut pictured = false;
     for found in top(reader).await? {
         if kept.contains(&&found.kind) {
+            let shown = picture.contains(&&found.kind);
+            if shown && found.open {
+                return refuse("it does not say where the picture ends");
+            }
             plan.keep(found.start..found.data.end)?;
-            pictured |= picture.contains(&&found.kind);
+            pictured |= shown;
         }
     }
     if pictured { Ok(plan) } else { refuse("it holds no picture") }
@@ -264,7 +303,7 @@ pub(crate) async fn heif(reader: &mut Reader) -> Step<Plan> {
     let mut end = 0;
     let mut meta = None;
     let mut strange = Vec::new();
-    let moving = boxes.iter().any(|found| &found.kind == b"moov");
+    let (mut filmed, mut frames) = (false, Vec::new());
     for found in &boxes {
         match &found.kind {
             b"ftyp" => edit.keep(found.start..found.data.end)?,
@@ -273,14 +312,17 @@ pub(crate) async fn heif(reader: &mut Reader) -> Step<Plan> {
                 meta = Some(found);
             }
             b"meta" => return refuse("its structure is damaged"),
+            // Phim cắt thành nhiều đoạn, mỗi đoạn có mục lục khung riêng.
+            b"moof" => return refuse("it is a film in fragments"),
+            b"moov" if filmed => return refuse("its structure is damaged"),
             b"moov" => {
+                filmed = true;
                 edit.keep(found.start..found.data.end)?;
                 reader.seek(found.data.start).await?;
                 let bytes = reader.exact(found.data.end - found.data.start).await?;
-                movie(&bytes, found.data.start, &mut edit)?;
+                frames = movie(&bytes, found.data.start, reader.size(), &mut edit)?;
             }
-            // Ảnh động: khung nằm rải trong `mdat`, chỉ xoá những chỗ biết là metadata. Ảnh tĩnh: chỉ giữ chỗ ảnh dùng.
-            b"mdat" if moving => edit.keep(found.start..found.data.end)?,
+            // Chỉ giữ chỗ mà ảnh hay khung hình dùng.
             b"mdat" => edit.keep(found.start..found.data.start)?,
             _ => {
                 strange.push(found);
@@ -295,9 +337,15 @@ pub(crate) async fn heif(reader: &mut Reader) -> Step<Plan> {
         empty(&mut edit, found)?;
     }
     match meta {
-        Some(meta) => items(reader, meta, &mut edit).await?,
-        None if moving => {}
+        Some(meta) => items(reader, meta, end, &mut edit).await?,
+        None if !frames.is_empty() => {}
         None => return refuse("it holds no picture"),
+    }
+    if edit.spoils(&frames) || frames.iter().any(|frame| frame.end > end) {
+        return refuse("its structure overlaps itself");
+    }
+    for frame in frames {
+        edit.keep(frame)?;
     }
     edit.plan(end)
 }
@@ -309,85 +357,159 @@ struct Item {
     extents: Vec<Range<u64>>,
 }
 
-/// Đọc hộp `meta`: giữ byte của mục là ảnh, xoá mục khác.
-async fn items(reader: &mut Reader, meta: &Boxed, edit: &mut InPlace) -> Step<()> {
+/// Đọc hộp `meta`: giữ byte của mục là ảnh, xoá mục chỉ mô tả ảnh; mục loại khác, hay mục chính không phải ảnh, thì từ chối. Nội
+/// dung sau `end` sẽ bị cắt.
+async fn items(reader: &mut Reader, meta: &Boxed, end: u64, edit: &mut InPlace) -> Step<()> {
     reader.seek(meta.data.start).await?;
     let bytes = reader.exact(meta.data.end - meta.data.start).await?;
     // 4 byte phiên bản và cờ rồi tới các hộp con.
     let Some(children) = bytes.get(4..) else { return refuse("its structure is damaged") };
-    let base = meta.data.start + 4;
     let mut found: HashMap<u64, Item> = HashMap::new();
     let mut store = None;
     let mut places = None;
-    for (child, at) in inside(children, base)? {
+    let mut primary = None;
+    let mut seen = Vec::new();
+    for (child, at) in inside(children, meta.data.start + 4)? {
         if !META_KEPT.contains(&&child.kind) {
             empty(edit, &child)?;
             continue;
         }
+        // Mỗi bộ đọc lấy một hộp khác nhau trong hai hộp cùng loại.
+        if seen.contains(&child.kind) {
+            return refuse("its structure is damaged");
+        }
+        seen.push(child.kind);
         let data = &children[at.clone()];
         match &child.kind {
-            b"iinf" => kinds(data, &mut found)?,
+            b"iinf" => kinds(data, child.data.start, &mut found, edit)?,
             b"iloc" => places = Some(at),
+            b"pitm" => {
+                let width = if data.first() == Some(&0) { 2 } else { 4 };
+                primary = Slice::big(data).number(4, width);
+            }
             b"idat" => store = Some(child.data.clone()),
             b"iprp" => properties(data, child.data.start, edit)?,
+            b"grpl" => {
+                for (group, _) in inside(data, child.data.start)? {
+                    if !GROUPS.contains(&&group.kind) {
+                        empty(edit, &group)?;
+                    }
+                }
+            }
             _ => {}
         }
     }
     let Some(places) = places else { return refuse("it holds no picture") };
-    if locations(&children[places], store, reader.size(), &mut found).is_none() {
+    if locations(&children[places], store.clone(), reader.size(), &mut found).is_none() {
         return refuse("its structure is damaged");
     }
-    let mut pictured = false;
-    for item in found.values() {
-        if &item.kind == b"jpeg" {
-            let [range] = &item.extents[..] else {
-                return refuse("its structure is not supported");
-            };
-            for payload in jpeg::scan(reader, range.clone()).await?.payloads {
-                edit.drop(payload)?;
-            }
-        }
+    // `iden` là bản xoay, lật của ảnh khác, không có dữ liệu riêng.
+    let shown = primary.and_then(|id| found.get(&id)).is_some_and(|item| {
+        PICTURES.contains(&&item.kind) && (!item.extents.is_empty() || &item.kind == b"iden")
+    });
+    if !shown {
+        return refuse("its main picture is missing or of a type that is not supported");
+    }
+    // Theo thứ tự trong file: `HashMap` trả thứ tự ngẫu nhiên, mà mỗi lần đọc lùi là một lần mở lại nguồn.
+    let mut found: Vec<Item> = found.into_values().collect();
+    found.sort_by_key(|item| item.extents.first().map(|extent| extent.start));
+    let mut pictures = Vec::new();
+    for item in &found {
         if PICTURES.contains(&&item.kind) {
-            pictured |= !item.extents.is_empty();
+            pictures.extend(item.extents.iter().cloned());
             for extent in &item.extents {
                 edit.keep(extent.clone())?;
             }
-            continue;
-        }
-        for (index, extent) in item.extents.iter().enumerate() {
-            edit.drop(extent.clone())?;
-            // Vài bộ đọc từ chối cả ảnh khi khối EXIF không đọc được: để lại một khối hợp lệ không có mục nào.
-            let mut block = vec![0; 4];
-            block.extend_from_slice(&exif::minimal(None));
-            let room = extent.end - extent.start >= block.len() as u64;
-            if &item.kind == b"Exif" && index == 0 && room {
-                edit.write(extent.start, block)?;
-            }
+        } else if DESCRIPTIONS.contains(&&item.kind) {
+            describes(item, edit)?;
+        } else {
+            return refuse("it holds an item of a type that is not supported");
         }
     }
-    if pictured { Ok(()) } else { refuse("it holds no picture") }
+    // Hình nằm trong hộp sắp bị xoá hay cắt, hay metadata khai chồng lên hình (vd độ dài 0: cả phần còn lại của file).
+    if edit.spoils(&pictures) || pictures.iter().any(|picture| picture.end > end) {
+        return refuse("its structure overlaps itself");
+    }
+    let whole = |item: &&Item| matches!(&item.kind, b"jpeg" | b"j2k1");
+    if found.iter().any(|item| whole(&item)) && crossed(&pictures) {
+        return refuse("its structure overlaps itself");
+    }
+    // Byte trong `idat` mà không ảnh nào dùng, như trong `mdat`.
+    if let Some(store) = store {
+        let mut from = store.start;
+        for picture in merged(pictures.clone(), 0) {
+            if picture.end > from && picture.start < store.end {
+                edit.drop(from..picture.start)?;
+                from = picture.end;
+            }
+        }
+        edit.drop(from..store.end)?;
+    }
+    // Hai kiểu nén mà dữ liệu là một file ảnh riêng, có thể mang metadata của chính nó.
+    let mut read = HashSet::new();
+    for item in found.iter().filter(whole) {
+        let [range] = &item.extents[..] else {
+            return refuse("its structure is not supported");
+        };
+        // Nhiều mục trỏ cùng một ảnh: đọc một lần.
+        if !read.insert((item.kind, range.start, range.end)) {
+            continue;
+        }
+        let payloads = match &item.kind {
+            b"jpeg" => jpeg::scan(reader, range.clone()).await?.payloads,
+            _ => codestream(reader, range.clone()).await?,
+        };
+        for payload in payloads {
+            edit.drop(payload)?;
+        }
+    }
+    Ok(())
+}
+
+/// Xoá mục chỉ mô tả ảnh.
+fn describes(item: &Item, edit: &mut InPlace) -> Step<()> {
+    for (index, extent) in item.extents.iter().enumerate() {
+        edit.drop(extent.clone())?;
+        // Vài bộ đọc từ chối cả ảnh khi khối EXIF không đọc được: để lại một khối hợp lệ không có mục nào.
+        let mut block = vec![0; 4];
+        block.extend_from_slice(&exif::minimal(None));
+        let room = extent.end - extent.start >= block.len() as u64;
+        if &item.kind == b"Exif" && index == 0 && room {
+            edit.write(extent.start, block)?;
+        }
+    }
+    Ok(())
 }
 
 /// Loại của từng mục (hộp `iinf`).
-fn kinds(data: &[u8], found: &mut HashMap<u64, Item>) -> Step<()> {
+fn kinds(data: &[u8], base: u64, found: &mut HashMap<u64, Item>, edit: &mut InPlace) -> Step<()> {
     let version = data.first().copied().unwrap_or_default();
     let skip = if version == 0 { 6 } else { 8 };
     let Some(entries) = data.get(skip..) else { return refuse("its structure is damaged") };
-    for (entry, at) in inside(entries, 0)? {
+    for (entry, at) in inside(entries, base + skip as u64)? {
         if &entry.kind != b"infe" {
+            empty(edit, &entry)?;
             continue;
         }
         let entry = &entries[at];
         let read = Slice::big(entry);
-        let (id, kind) = match entry.first() {
-            Some(2) => (read.number(4, 2), read.tag(8)),
-            Some(3) => (read.number(4, 4), read.tag(10)),
-            // Bản cũ không nêu loại: chỉ có kiểu MIME, tức là không phải ảnh.
-            _ => (read.number(4, 2), Some([0; 4])),
+        let (id, kind, name) = match entry.first() {
+            Some(2) => (read.number(4, 2), read.tag(8), 12),
+            Some(3) => (read.number(4, 4), read.tag(10), 14),
+            // Bản cũ không nêu loại: không biết nó là gì.
+            _ => (read.number(4, 2), Some([0; 4]), 0),
         };
-        let (Some(id), Some(kind)) = (id, kind) else {
+        let (Some(id), Some(mut kind)) = (id, kind) else {
             return refuse("its structure is damaged");
         };
+        if &kind == b"mime" {
+            // Sau loại là tên rồi tới kiểu MIME, đều kết thúc bằng byte 0. Kiểu `image/…` là hình, không phải mô tả.
+            let mut texts = entry.get(name..).unwrap_or_default().split(|&byte| byte == 0);
+            let mime = texts.nth(1).unwrap_or_default();
+            if mime.get(..6).is_some_and(|group| group.eq_ignore_ascii_case(b"image/")) {
+                kind = [0; 4];
+            }
+        }
         found.entry(id).or_default().kind = kind;
     }
     Ok(())
@@ -416,7 +538,8 @@ fn locations(
         value
     };
     let wide = if version < 2 { 2 } else { 4 };
-    let count = take(wide)?;
+    // Mỗi mục có tên ở `iinf`, mà hộp đó cũng không quá chừng này mục.
+    let count = take(wide).filter(|count| *count <= BOXES_MAX as u64)?;
     let mut total = 0;
     for _ in 0..count {
         let id = take(wide)?;
@@ -451,15 +574,19 @@ fn locations(
     Some(())
 }
 
-/// Thuộc tính của ảnh: phần mô tả bằng chữ và phần riêng bị xoá, còn lại (kích thước, xoay, màu) giữ nguyên. Thứ tự của
-/// thuộc tính là số hiệu của nó nên không đổi loại hộp.
+/// Thuộc tính của ảnh: giữ thứ cần để hiện ảnh ([`PROPERTIES`]), phần khác (chữ mô tả, giờ chụp, toạ độ bản đồ, phần riêng) thành
+/// byte 0. Thứ tự của thuộc tính là số hiệu của nó nên không cắt.
 fn properties(data: &[u8], base: u64, edit: &mut InPlace) -> Step<()> {
     for (container, at) in inside(data, base)? {
         if &container.kind != b"ipco" {
+            // `ipma`: thuộc tính nào của mục nào.
+            if &container.kind != b"ipma" {
+                empty(edit, &container)?;
+            }
             continue;
         }
         for (property, _) in inside(&data[at], container.data.start)? {
-            if matches!(&property.kind, b"udes" | b"uuid" | b"free" | b"skip") {
+            if !PROPERTIES.contains(&&property.kind) {
                 edit.drop(property.data)?;
             }
         }
@@ -467,27 +594,179 @@ fn properties(data: &[u8], base: u64, edit: &mut InPlace) -> Step<()> {
     Ok(())
 }
 
-/// Phần `moov` của ảnh động: chỉ nhận track hình; hộp mô tả (`udta`, `meta`, `uuid`) thành hộp trống.
-fn movie(bytes: &[u8], base: u64, edit: &mut InPlace) -> Step<()> {
-    let mut pending = vec![(0..bytes.len(), base, 0)];
-    while let Some((range, base, depth)) = pending.pop() {
-        for (found, at) in inside(&bytes[range.clone()], base)? {
-            let at = range.start + at.start..range.start + at.end;
-            match &found.kind {
-                b"udta" | b"meta" | b"uuid" | b"free" | b"skip" => empty(edit, &found)?,
-                b"trak" | b"mdia" | b"minf" if depth < DEPTH_MAX => {
-                    pending.push((at, found.data.start, depth + 1));
+/// Kiểu nén của khung hình trong ảnh động: dữ liệu khung không phải là một file ảnh riêng mang metadata của chính nó.
+const FRAMES: [&[u8; 4]; 7] = [b"hvc1", b"hev1", b"av01", b"avc1", b"avc3", b"vvc1", b"vvi1"];
+
+/// Hộp cần để chiếu ảnh động: giờ của khung, cỡ, quan hệ giữa các track, mục lục khung. Hộp khác trong `moov` thành hộp trống.
+const FILM_KEPT: [&[u8; 4]; 29] = [
+    b"mvhd", b"trak", b"tkhd", b"tref", b"trgr", b"edts", b"mdia", b"mdhd", b"hdlr", b"elng",
+    b"minf", b"vmhd", b"nmhd", b"dinf", b"stbl", b"stsd", b"stts", b"ctts", b"cslg", b"stsc",
+    b"stsz", b"stco", b"co64", b"stss", b"stsh", b"sdtp", b"sbgp", b"sgpd", b"subs",
+];
+/// Phần đầu cố định của mô tả một kiểu khung, rồi tới các hộp con; và hộp con cần để giải nén, hiện đúng màu và hướng.
+const FRAME_HEADER: usize = 78;
+const FRAME_KEPT: [&[u8; 4]; 17] = [
+    b"hvcC", b"lhvC", b"av1C", b"avcC", b"vvcC", b"colr", b"pasp", b"clap", b"btrt", b"ccst",
+    b"auxi", b"clli", b"mdcv", b"cclv", b"amve", b"irot", b"imir",
+];
+
+/// Phần `moov` của ảnh động: chỉ nhận track hình; hộp không cần để chiếu thành hộp trống. Trả chỗ của mọi khung hình:
+/// byte khác trong `mdat` (EXIF, XMP mà `meta` của track khai, phần không ai khai) không được giữ.
+fn movie(bytes: &[u8], base: u64, size: u64, edit: &mut InPlace) -> Step<Vec<Range<u64>>> {
+    let mut frames = Vec::new();
+    for (found, at) in inside(bytes, base)? {
+        if !FILM_KEPT.contains(&&found.kind) {
+            empty(edit, &found)?;
+        } else if &found.kind == b"trak" {
+            track(&bytes[at], found.data.start, size, edit, &mut frames)?;
+        } else if &found.kind == b"mvhd" {
+            undated(&found, &bytes[at], edit)?;
+        }
+    }
+    Ok(frames)
+}
+
+/// Xoá giờ tạo và giờ sửa ở đầu hộp `found` (`mvhd`, `tkhd`, `mdhd`) có nội dung `data`: với máy ảnh đó là giờ chụp.
+fn undated(found: &Boxed, data: &[u8], edit: &mut InPlace) -> Step<()> {
+    // Bản 0 ghi mỗi giờ bằng 4 byte, bản sau bằng 8 byte.
+    let end = if data.first() == Some(&0) { 12 } else { 20 };
+    if data.len() < end {
+        return refuse("its structure is damaged");
+    }
+    edit.drop(found.data.start + 4..found.data.start + end as u64)
+}
+
+/// Mục lục khung hình của một track: các bảng, mỗi bảng có đúng một.
+#[derive(Default)]
+struct Samples<'a> {
+    kinds: Option<(&'a [u8], u64)>,
+    /// Cỡ của từng khung.
+    sizes: Option<&'a [u8]>,
+    /// Số khung trong từng cụm.
+    runs: Option<&'a [u8]>,
+    /// Vị trí của từng cụm, và độ rộng của một vị trí.
+    places: Option<(&'a [u8], usize)>,
+}
+
+/// Một track: như [`movie`], thêm chỗ các khung của nó vào `frames`.
+fn track(
+    bytes: &[u8],
+    base: u64,
+    size: u64,
+    edit: &mut InPlace,
+    frames: &mut Vec<Range<u64>>,
+) -> Step<()> {
+    let mut samples = Samples::default();
+    let mut pending = vec![(bytes, base)];
+    while let Some((bytes, base)) = pending.pop() {
+        for (found, at) in inside(bytes, base)? {
+            if !FILM_KEPT.contains(&&found.kind) {
+                if &found.kind == b"stz2" {
+                    return refuse("its structure is not supported");
                 }
-                b"hdlr" if depth == 2 => {
-                    let handler = Slice::big(&bytes[at]).tag(8);
-                    if !matches!(&handler, Some(kind) if matches!(kind, b"pict" | b"vide" | b"auxv"))
-                    {
+                empty(edit, &found)?;
+                continue;
+            }
+            let data = &bytes[at];
+            let twice = match &found.kind {
+                b"mdia" | b"minf" | b"stbl" => {
+                    pending.push((data, found.data.start));
+                    false
+                }
+                b"hdlr" => {
+                    let handler = Slice::big(data).tag(8);
+                    if !handler.is_some_and(|kind| matches!(&kind, b"pict" | b"vide" | b"auxv")) {
                         return refuse("it holds more than pictures");
                     }
+                    false
                 }
-                _ => {}
+                b"tkhd" | b"mdhd" => {
+                    undated(&found, data, edit)?;
+                    false
+                }
+                b"stsd" => samples.kinds.replace((data, found.data.start)).is_some(),
+                b"stsz" => samples.sizes.replace(data).is_some(),
+                b"stsc" => samples.runs.replace(data).is_some(),
+                b"stco" => samples.places.replace((data, 4)).is_some(),
+                b"co64" => samples.places.replace((data, 8)).is_some(),
+                _ => false,
+            };
+            if twice {
+                return refuse("its structure is damaged");
             }
         }
     }
-    Ok(())
+    let Some((Some(kinds), base)) = samples.kinds.map(|(data, base)| (data.get(8..), base)) else {
+        return refuse("its structure is damaged");
+    };
+    for (entry, at) in inside(kinds, base + 8)? {
+        if !FRAMES.contains(&&entry.kind) {
+            return refuse("its frames are of a type that is not supported");
+        }
+        let Some(parts) = kinds[at].get(FRAME_HEADER..) else {
+            return refuse("its structure is damaged");
+        };
+        for (part, _) in inside(parts, entry.data.start + FRAME_HEADER as u64)? {
+            if !FRAME_KEPT.contains(&&part.kind) {
+                empty(edit, &part)?;
+            }
+        }
+    }
+    match chunks(&samples, size, frames)? {
+        Some(()) => Ok(()),
+        None => refuse("its structure is damaged"),
+    }
+}
+
+/// Thêm chỗ của từng cụm khung vào `frames`; `None`: mục lục thiếu, hỏng hay trỏ ra ngoài file. Đi qua mỗi bảng đúng một lượt.
+fn chunks(samples: &Samples<'_>, size: u64, frames: &mut Vec<Range<u64>>) -> Step<Option<()>> {
+    let (Some(sizes), Some(runs), Some((places, width))) =
+        (samples.sizes, samples.runs, samples.places)
+    else {
+        return Ok(None);
+    };
+    let (sizes, runs, places) = (Slice::big(sizes), Slice::big(runs), Slice::big(places));
+    // Mọi khung cùng cỡ thì cỡ ghi một lần, không có bảng.
+    let (same, count) = (sizes.number(4, 4), sizes.number(8, 4));
+    let (Some(same), Some(mut left), Some(total), Some(rows)) =
+        (same, count, places.number(4, 4), runs.number(4, 4))
+    else {
+        return Ok(None);
+    };
+    // Vị trí ngay sau hàng cuối của `runs`.
+    let rows = rows.saturating_mul(12).saturating_add(8);
+    let mut next_size = 12;
+    // Số khung mỗi cụm, và hàng của bảng áp dụng từ cụm kế.
+    let (mut each, mut run) = (0, 8);
+    for chunk in 0..total {
+        if left == 0 {
+            break;
+        }
+        match runs.number(run, 4).filter(|_| (run as u64) < rows) {
+            Some(first) if first == chunk + 1 => {
+                each = runs.number(run + 4, 4).unwrap_or_default();
+                run += 12;
+            }
+            // Hàng không theo thứ tự: không biết cụm này có mấy khung.
+            Some(first) if first <= chunk => return Ok(None),
+            _ => {}
+        }
+        let held = left.min(each);
+        left -= held;
+        let mut length = same.saturating_mul(held);
+        if same == 0 {
+            for _ in 0..held {
+                let Some(one) = sizes.number(next_size, 4) else { return Ok(None) };
+                length += one;
+                next_size += 4;
+            }
+        }
+        // Bảng dài bao nhiêu do file khai: hết byte thật thì dừng ở đây, nên không lặp quá cỡ của bảng.
+        let Some(start) = places.number(8 + chunk as usize * width, width) else { return Ok(None) };
+        let Some(end) = start.checked_add(length).filter(|end| *end <= size) else {
+            return Ok(None);
+        };
+        InPlace::add(frames, start..end)?;
+    }
+    Ok((left == 0).then_some(()))
 }

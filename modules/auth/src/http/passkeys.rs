@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::{
     Headers, NoContent, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
@@ -255,6 +254,7 @@ async fn list_passkeys(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Called with an API key; code `auth.session_required`.", body = Problem),
         (status = 404, description = "You have no passkey with this id; code `auth.passkey_not_found`.", body = Problem),
+        (status = 409, description = "You are the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and this is your only second factor: turn on TOTP or add another passkey first.", body = Problem),
     )
 )]
 async fn delete_passkey(
@@ -357,6 +357,7 @@ async fn list_user_passkeys(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.passkeys.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id (code `auth.user_not_found`), or the user has no passkey with this id (code `auth.passkey_not_found`).", body = Problem),
+        (status = 409, description = "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and this is their only second factor.", body = Problem),
     )
 )]
 async fn remove_user_passkey(
@@ -366,7 +367,7 @@ async fn remove_user_passkey(
     Path((id, passkey_id)): Path<(Uuid, Uuid)>,
 ) -> Result<NoContent, Error> {
     check_admin(&state, &tenant, &principal, id).await?;
-    state.passkeys.remove_for(&tenant, Actor::from(&principal), id, passkey_id).await?;
+    state.passkeys.remove_for(&tenant, &principal, id, passkey_id).await?;
     Ok(NoContent)
 }
 
@@ -388,6 +389,7 @@ async fn remove_user_passkey(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.passkeys.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
+        (status = 409, description = "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and has no TOTP.", body = Problem),
     )
 )]
 async fn remove_user_passkeys(
@@ -397,7 +399,7 @@ async fn remove_user_passkeys(
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
     check_admin(&state, &tenant, &principal, id).await?;
-    state.passkeys.remove_all_for(&tenant, Actor::from(&principal), id).await?;
+    state.passkeys.remove_all_for(&tenant, &principal, id).await?;
     Ok(NoContent)
 }
 

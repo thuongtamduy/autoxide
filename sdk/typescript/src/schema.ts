@@ -377,7 +377,8 @@ export type AuditEntryResponse = {
   actor_kind: string;
   /**
    * Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer
-   * exists; absent when no user made the change.
+   * exists or is not one you can see (an API key bound to a unit sees the accounts of that unit
+   * only); absent when no user made the change.
    */
   actor_name?: string | null;
   /**
@@ -1554,7 +1555,8 @@ export type Data_AuditEntryResponse = {
     actor_kind: string;
     /**
      * Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer
-     * exists; absent when no user made the change.
+     * exists or is not one you can see (an API key bound to a unit sees the accounts of that unit
+     * only); absent when no user made the change.
      */
     actor_name?: string | null;
     /**
@@ -7093,7 +7095,8 @@ export type Page_AuditEntryResponse = {
     actor_kind: string;
     /**
      * Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer
-     * exists; absent when no user made the change.
+     * exists or is not one you can see (an API key bound to a unit sees the accounts of that unit
+     * only); absent when no user made the change.
      */
     actor_name?: string | null;
     /**
@@ -12847,6 +12850,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
         default: Problem;
       };
@@ -12862,6 +12866,7 @@ export interface paths {
         400: Problem;
         401: Problem;
         403: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

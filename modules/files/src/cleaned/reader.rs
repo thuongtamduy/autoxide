@@ -28,12 +28,15 @@ pub(crate) fn refuse<T>(reason: &'static str) -> Step<T> {
     Err(Stop::Refused(reason))
 }
 
-/// Đi tới không quá chừng này byte thì đọc bỏ; xa hơn thì mở lại (với S3 mỗi lần mở là một request).
-const SKIP_WITHIN: u64 = 512 * 1024;
+/// Đi tới không xa thì đọc bỏ; xa hơn thì mở lại (với S3 mỗi lần mở là một request, lâu bằng đọc vài MiB). "Không xa" là 1/64
+/// của file trong hai mức này: đi hết một file tới 256 MiB, dù dừng ở bao nhiêu chỗ, tốn không quá chừng 64 lần mở.
+const SKIP_WITHIN: std::ops::RangeInclusive<u64> = 512 * 1024..=4 * 1024 * 1024;
 /// Khối liền lớn nhất được đọc vào bộ nhớ một lần.
 pub(crate) const BLOCK_MAX: usize = 8 * 1024 * 1024;
-/// Một lần mở lại nguồn tính bằng đọc chừng này byte; nội dung trong bộ nhớ cũng được đưa ra từng mảnh cỡ này.
-const OPEN_COST: u64 = 64 * 1024;
+/// Một lần mở lại nguồn tính bằng đọc chừng này byte.
+const OPEN_COST: u64 = 256 * 1024;
+/// Nội dung trong bộ nhớ được đưa ra từng mảnh cỡ này.
+const CHUNK: usize = 64 * 1024;
 /// Làm chừng này công việc thì nhường thread một lần: đọc từ bộ nhớ không bao giờ phải chờ, nên không nhường thì request khác
 /// đứng yên và hạn của request không cắt được.
 const YIELD_EVERY: u64 = 1024 * 1024;
@@ -106,7 +109,7 @@ impl Reader {
     pub(crate) async fn spend(&mut self, work: u64) -> Step<()> {
         self.budget = match self.budget.checked_sub(work) {
             Some(budget) => budget,
-            None => return refuse("it takes too long to read"),
+            None => return refuse("reading it takes far more work than its size explains"),
         };
         self.busy += work;
         if self.busy >= YIELD_EVERY {
@@ -133,7 +136,8 @@ impl Reader {
             self.position = to;
             return Ok(());
         }
-        let near = ahead.is_some_and(|ahead| ahead <= SKIP_WITHIN) && self.stream.is_some();
+        let within = (self.size / 64).clamp(*SKIP_WITHIN.start(), *SKIP_WITHIN.end());
+        let near = ahead.is_some_and(|ahead| ahead <= within) && self.stream.is_some();
         if near && to <= self.size {
             while self.position < to {
                 self.fill().await?;
@@ -160,7 +164,7 @@ impl Reader {
                     Source::Memory(content) => {
                         let start = usize::try_from(self.position).unwrap_or(usize::MAX);
                         let start = start.min(content.len());
-                        let end = content.len().min(start.saturating_add(OPEN_COST as usize));
+                        let end = content.len().min(start.saturating_add(CHUNK));
                         let chunk = content.slice(start..end);
                         self.spend(chunk.len() as u64).await?;
                         self.chunk = chunk;
@@ -198,6 +202,14 @@ impl Reader {
         Ok(())
     }
 
+    /// Mảnh kế mà KHÔNG đi qua nó, tối đa `most` byte; rỗng khi hết nội dung. Dành cho chỗ tìm một dấu trong mảnh rồi đọc tiếp từ dấu
+    /// đó: lùi lại trong mảnh đã lấy ra ([`Self::next`]) là phải mở lại nguồn.
+    pub(crate) async fn peek(&mut self, most: u64) -> Step<Bytes> {
+        self.fill().await?;
+        // Chép `Bytes` chỉ là thêm một người cùng giữ, không chép nội dung.
+        Ok(self.chunk.slice(..most.min(self.chunk.len() as u64) as usize))
+    }
+
     /// Mảnh kế, tối đa `most` byte; rỗng khi hết nội dung.
     pub(crate) async fn next(&mut self, most: u64) -> Step<Bytes> {
         self.fill().await?;
@@ -205,6 +217,15 @@ impl Reader {
         let bytes = self.chunk.split_to(take);
         self.position += take as u64;
         Ok(bytes)
+    }
+
+    /// Trả lại `bytes`, vừa lấy ra ngay trước chỗ đang đọc: xem đầu file rồi đọc lại từ đầu mà không phải mở lại nguồn.
+    pub(crate) fn put_back(&mut self, bytes: Bytes) {
+        self.position -= bytes.len() as u64;
+        self.chunk = match self.chunk.is_empty() {
+            true => bytes,
+            false => [bytes, self.chunk.clone()].concat().into(),
+        };
     }
 
     /// Byte kế; `None` khi hết nội dung.

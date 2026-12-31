@@ -77,6 +77,7 @@ mod http_headers;
 mod http_log;
 mod http_rate_limit;
 mod idempotency_auth;
+mod idempotency_committed;
 mod idempotency_not_kept;
 mod idempotency_slots;
 mod idempotency_streamed;

@@ -36,7 +36,7 @@ impl AccountRecovery for OperatorRecovery {
     async fn reset_mfa(&self, tenant: &TenantContext, email: &str) -> Result<User, Error> {
         let user = self.account(tenant, email).await?;
         // Người vận hành máy chủ, tức "hệ thống"; event ghi `by_administrator`.
-        self.mfa.reset(tenant, Actor::system(), user.id).await?;
+        self.mfa.reset_by_operator(tenant, user.id).await?;
         tracing::info!(user_id = %user.id, "two-step sign-in turned off by the server operator");
         Ok(user)
     }
@@ -47,7 +47,7 @@ impl AccountRecovery for OperatorRecovery {
         email: &str,
     ) -> Result<(User, u64), Error> {
         let user = self.account(tenant, email).await?;
-        let removed = self.passkeys.remove_all_for(tenant, Actor::system(), user.id).await?;
+        let removed = self.passkeys.remove_all_by_operator(tenant, user.id).await?;
         Ok((user, removed))
     }
 

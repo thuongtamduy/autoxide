@@ -15,6 +15,7 @@ use serde_json::{Map, Value};
 use super::McpServer;
 use super::protocol::{self, Incoming, RpcError, code};
 use crate::access::Principal;
+use crate::http::idempotency::RetryLater;
 use crate::i18n::Language;
 use crate::tenancy::TenantContext;
 
@@ -45,6 +46,8 @@ pub(super) struct Caller {
     /// A call failed for a reason that will pass (rate limit, server error, a person's approval still missing): the idempotency layer does not keep
     /// the answer, so sending again with the same `Idempotency-Key` runs the call.
     pub(super) retry_later: AtomicBool,
+    /// A call ended in a server error: whether it may run again with the same key depends on what it committed.
+    pub(super) server_error: AtomicBool,
     /// A tool was refused because the OAuth grant lacks a permission the user has: the answer becomes HTTP 403
     /// with this `insufficient_scope` challenge, so the client can ask the user for more (MCP authorization,
     /// "Runtime Insufficient Scope Errors").
@@ -152,6 +155,7 @@ pub(super) async fn handle(server: McpServer, request: Request) -> Response {
         elicitation,
         secret: AtomicBool::new(false),
         retry_later: AtomicBool::new(false),
+        server_error: AtomicBool::new(false),
         scope_challenge: std::sync::Mutex::new(None),
         reused_key: parts
             .extensions
@@ -193,8 +197,10 @@ pub(super) async fn handle(server: McpServer, request: Request) -> Response {
     if let Some(value) = challenge.and_then(|value| HeaderValue::from_str(&value).ok()) {
         response.headers_mut().insert(header::WWW_AUTHENTICATE, value);
     }
-    if caller.retry_later.load(std::sync::atomic::Ordering::Relaxed) {
-        response.extensions_mut().insert(crate::http::idempotency::RetryLater);
+    if caller.server_error.load(std::sync::atomic::Ordering::Relaxed) {
+        response.extensions_mut().insert(RetryLater::ServerError);
+    } else if caller.retry_later.load(std::sync::atomic::Ordering::Relaxed) {
+        response.extensions_mut().insert(RetryLater::Passing);
     }
     if caller.secret.load(std::sync::atomic::Ordering::Relaxed) {
         // Kết quả có secret chỉ trả một lần: không cho ai lưu lại response.

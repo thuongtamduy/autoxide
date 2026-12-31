@@ -14,6 +14,7 @@ use super::entity::{self, UserRow, realm_of};
 use super::{UserService, not_a_person, revoke_durable_grants_in, user_not_found};
 use crate::deleted_accounts::Deletion;
 use crate::events;
+use crate::role::{AdminsBefore, By};
 
 impl UserService {
     /// Chia sẻ bản ghi của kernel (`None`: chương trình không có): xoá tài khoản kết thúc quyền tạm của nó, rút luôn
@@ -51,15 +52,15 @@ impl UserService {
     /// Như [`delete`](Self::delete) cho tài khoản loại `kind` (`entity::PERSON` / `entity::SERVICE`). Tài khoản dịch vụ:
     /// mọi API key của nó bị thu hồi (mỗi key một event) và event `auth.service_account_deleted`, trong cùng transaction.
     /// `expected`: phiên bản (`updated_at`) người gọi đã đọc; khác thì 412, không xoá gì.
-    pub(crate) async fn delete_account(
+    pub(crate) async fn delete_account<'a>(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        by: impl Into<By<'a>>,
         id: Uuid,
         kind: &str,
         expected: Option<Timestamp>,
     ) -> Result<(), Error> {
-        self.delete_unless(tenant, actor, id, kind, expected, false).await.map(|_| ())
+        self.delete_unless(tenant, by.into(), id, kind, expected, false).await.map(|_| ())
     }
 
     /// Job dọn: xoá tài khoản tự đăng ký `id` CHỈ KHI, xét dưới khoá dòng trong chính transaction xoá, nó vẫn là đăng ký
@@ -70,18 +71,20 @@ impl UserService {
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<bool, Error> {
-        self.delete_unless(tenant, Actor::system(), id, entity::PERSON, None, true).await
+        let by = By::Actor(Actor::system());
+        self.delete_unless(tenant, by, id, entity::PERSON, None, true).await
     }
 
     async fn delete_unless(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        by: By<'_>,
         id: Uuid,
         kind: &str,
         expected: Option<Timestamp>,
         abandoned_only: bool,
     ) -> Result<bool, Error> {
+        let actor = by.actor();
         // Trước transaction: sổ khách ở database điều khiển. Không đọc được thì hỏi lại sau khi xoá, như người có thể còn tài khoản khác.
         let last_account = match &self.tenants {
             Some(tenants) => crate::deleted_accounts::is_only_account(tenants, tenant, id)
@@ -92,7 +95,9 @@ impl UserService {
                 }),
             None => false,
         };
+        let all_staff = self.mfa_policy.all_staff(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
+        by.recheck(&transaction, tenant, id).await?;
         // Dòng người dùng trước (khoá tới hết transaction), role toàn quyền sau (xem `update`).
         let found =
             transaction.find::<UserRow>().filter(UserRow::ID.eq(id)).for_update().one().await?;
@@ -116,7 +121,7 @@ impl UserService {
             transaction.rollback().await?;
             return Ok(false);
         }
-        let admins_before = crate::role::count_active_admins(&transaction).await?;
+        let admins = AdminsBefore::before(&transaction, all_staff).await?;
         // Lần kích hoạt role: không có foreign key; kết thúc, rút yêu cầu duyệt còn chờ và chia sẻ làm bằng quyền tạm.
         // Trước mọi lệnh đụng dòng chia sẻ (thu hồi key bên dưới): như người tự kết thúc kích hoạt (khoá lần kích hoạt
         // rồi mới tới khoá ghi chia sẻ của khách), không khoá chéo trên Postgres.
@@ -133,9 +138,9 @@ impl UserService {
         transaction.delete::<UserRow>().filter(UserRow::ID.eq(id)).exec().await?;
         let deletion = Deletion { staff: realm_of(&row.realm) == Realm::Staff, last_account };
         crate::deleted_accounts::record(&transaction, tenant, id, deletion).await?;
-        if admins_before > 0 && crate::role::count_active_admins(&transaction).await? == 0 {
+        if let Err(error) = admins.ensure_kept(&transaction).await {
             transaction.rollback().await?;
-            return Err(crate::role::last_admin());
+            return Err(error);
         }
         // Lời mời, mã đồng ý và phiên "xem như": không có foreign key, dọn cùng transaction.
         let verified = row.email_verified_at.map(|_| row.email.as_str());

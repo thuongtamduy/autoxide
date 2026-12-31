@@ -367,7 +367,7 @@ pub(crate) async fn set_for_user(
     seen: Precondition,
 ) -> Result<PhoneStatus, Error> {
     may_manage(state, tenant, principal, id).await?;
-    state.phones.set_verified(tenant, Actor::from(principal), id, phone, seen).await
+    state.phones.set_verified(tenant, principal, id, phone, seen).await
 }
 
 pub(crate) async fn remove_for_user(
@@ -378,5 +378,5 @@ pub(crate) async fn remove_for_user(
     seen: Precondition,
 ) -> Result<(), Error> {
     may_manage(state, tenant, principal, id).await?;
-    state.phones.remove(tenant, Actor::from(principal), id, "administrator", seen).await
+    state.phones.remove(tenant, principal, id, "administrator", seen).await
 }

@@ -485,7 +485,8 @@ class AuditEntryResponse(TypedDict):
     actor_kind: str
 
     #: Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer
-    #: exists; absent when no user made the change.
+    #: exists or is not one you can see (an API key bound to a unit sees the accounts of that unit
+    #: only); absent when no user made the change.
     actor_name: NotRequired[str | None]
 
     #: User who made the change; `null` for the system (command line, background jobs,

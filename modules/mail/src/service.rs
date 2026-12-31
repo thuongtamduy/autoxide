@@ -269,14 +269,20 @@ impl MailService {
     /// Mọi kiểm tra của [`Mailer::send`] trước khi xếp hàng: [`well_formed`](Self::well_formed), rồi quyền xem và tổng
     /// dung lượng file (đọc qua module `files`, ngoài transaction). Dùng chung cho `send` và
     /// [`api::MailCheck`](crate::api::MailCheck): một chỗ giữ luật.
-    async fn checked(&self, tenant: &TenantContext, mail: &Mail) -> Result<Checked, Error> {
+    /// `promised`: xem [`Attachments::check`].
+    async fn checked(
+        &self,
+        tenant: &TenantContext,
+        mail: &Mail,
+        promised: bool,
+    ) -> Result<Checked, Error> {
         let checked = self.well_formed(mail)?;
         // Đính kèm: kiểm quyền xem và dung lượng TRƯỚC khi mở transaction ghi (đọc qua module `files`).
         if let Some(snapshot) = &mail.on_behalf_of
             && !checked.attachments.is_empty()
         {
             self.attachments
-                .check(tenant, snapshot, &checked.attachments, &mail.attachments)
+                .check(tenant, snapshot, &checked.attachments, &mail.attachments, promised)
                 .await?;
         }
         Ok(checked)
@@ -376,7 +382,7 @@ impl MailService {
 impl crate::api::MailCheck for MailService {
     async fn check(&self, tenant: &TenantContext, mail: &Mail) -> Result<(), Error> {
         self.rechecks.answerable(mail)?;
-        self.checked(tenant, mail).await.map(|_| ())
+        self.checked(tenant, mail, false).await.map(|_| ())
     }
 }
 
@@ -426,7 +432,7 @@ impl MailService {
         mail: Mail,
         rerun_key: Option<&str>,
     ) -> Result<(), Error> {
-        let checked = match self.checked(tenant, &mail).await {
+        let checked = match self.checked(tenant, &mail, rerun_key.is_some()).await {
             // Thư của `send_in` đã nhận rồi, không còn ai để từ chối, và chạy lại job này cũng ra đúng lỗi đó: cho vào hàng để
             // nó thất bại một lần lúc gửi (`Attachments::load`), có dòng nhật ký mang mã.
             Err(error) if rerun_key.is_some() && error.code() == LOCATION_NOT_REMOVABLE => {

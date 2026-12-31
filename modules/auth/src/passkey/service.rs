@@ -21,6 +21,8 @@ use super::entity::{CeremonyRow, PasskeyRow};
 use super::webauthn::{Engine, Rejected};
 use crate::config::PasskeyConfig;
 use crate::events;
+use crate::mfa::Remover;
+use crate::role::{AdminsBefore, By};
 use crate::session::{SessionService, Tokens};
 use crate::user::UserService;
 
@@ -245,33 +247,56 @@ impl PasskeyService {
         user_id: Uuid,
         id: Uuid,
     ) -> Result<(), Error> {
-        self.remove(tenant, Actor::user(user_id), user_id, id, false).await
+        self.remove(tenant, Actor::user(user_id).into(), user_id, id, Remover::Owner).await
     }
 
-    /// Quản trị viên (`actor`) gỡ passkey `id` của người dùng `user_id`; event ghi
+    /// Quản trị viên (`by`) gỡ passkey `id` của người dùng `user_id`; event ghi
     /// `by_administrator`. Bên gọi đã kiểm permission và `require_covers`.
-    pub(crate) async fn remove_for(
+    pub(crate) async fn remove_for<'a>(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        by: impl Into<By<'a>>,
         user_id: Uuid,
         id: Uuid,
     ) -> Result<(), Error> {
-        self.remove(tenant, actor, user_id, id, true).await
+        self.remove(tenant, by.into(), user_id, id, Remover::Administrator).await
     }
 
-    /// Quản trị viên (hay người vận hành qua CLI) gỡ mọi passkey của `user_id`. Trả số passkey
-    /// đã gỡ.
-    pub(crate) async fn remove_all_for(
+    /// Quản trị viên (`by`) gỡ mọi passkey của `user_id`. Trả số passkey đã gỡ.
+    pub(crate) async fn remove_all_for<'a>(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        by: impl Into<By<'a>>,
         user_id: Uuid,
     ) -> Result<u64, Error> {
+        self.remove_all(tenant, by.into(), user_id, Remover::Administrator).await
+    }
+
+    /// Như [`remove_all_for`](Self::remove_all_for), do người vận hành máy chủ (CLI): đường cứu hộ, như
+    /// `MfaService::reset_by_operator`.
+    pub(crate) async fn remove_all_by_operator(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<u64, Error> {
+        self.remove_all(tenant, Actor::system().into(), user_id, Remover::Operator).await
+    }
+
+    async fn remove_all(
+        &self,
+        tenant: &TenantContext,
+        by: By<'_>,
+        user_id: Uuid,
+        remover: Remover,
+    ) -> Result<u64, Error> {
+        let actor = by.actor();
+        let all_staff = self.users.mfa_policy().all_staff(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
+        by.recheck(&transaction, tenant, user_id).await?;
         // Khoá dòng người dùng trước (như kích hoạt quyền tạm): mất yếu tố thứ hai cuối cùng và kích hoạt role cần MFA
         // xét lần lượt.
         crate::user::lock_row_in(&transaction, user_id).await?;
+        let admins = AdminsBefore::before_losing_factor(&transaction, user_id, all_staff).await?;
         let rows =
             transaction.find::<PasskeyRow>().filter(PasskeyRow::USER_ID.eq(user_id)).all().await?;
         for row in &rows {
@@ -279,6 +304,9 @@ impl PasskeyService {
             let event = removed_event(&row.name, true);
             let subject = events::user_subject(user_id);
             self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
+        }
+        if remover != Remover::Operator {
+            admins.ensure_kept(&transaction).await?;
         }
         if !rows.is_empty() {
             self.users
@@ -294,14 +322,18 @@ impl PasskeyService {
     async fn remove(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        by: By<'_>,
         user_id: Uuid,
         id: Uuid,
-        by_admin: bool,
+        remover: Remover,
     ) -> Result<(), Error> {
+        let actor = by.actor();
+        let all_staff = self.users.mfa_policy().all_staff(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
-        // Khoá dòng người dùng trước, như `remove_all_for`.
+        by.recheck(&transaction, tenant, user_id).await?;
+        // Khoá dòng người dùng trước, như `remove_all`.
         crate::user::lock_row_in(&transaction, user_id).await?;
+        let admins = AdminsBefore::before_losing_factor(&transaction, user_id, all_staff).await?;
         let row = transaction
             .find::<PasskeyRow>()
             .filter(PasskeyRow::ID.eq(id))
@@ -315,7 +347,8 @@ impl PasskeyService {
             transaction.rollback().await?;
             return Err(passkey_not_found(id));
         }
-        let event = removed_event(&row.name, by_admin);
+        admins.ensure_kept(&transaction).await?;
+        let event = removed_event(&row.name, remover != Remover::Owner);
         self.outbox
             .record(&transaction, tenant, actor, events::user_subject(user_id), &event)
             .await?;
