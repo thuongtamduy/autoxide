@@ -11,34 +11,34 @@
 <a href=#11 id=11 data-nosnippet>11</a>//! - Video, PDF, tài liệu văn phòng, bản vẽ (DWG, DXF, DjVu) đi nguyên: chúng cũng có thể mang vị trí, nhưng không thuộc việc
 <a href=#12 id=12 data-nosnippet>12</a>//!   này.
 <a href=#13 id=13 data-nosnippet>13</a>
-<a href=#14 id=14 data-nosnippet>14</a></span><span class="kw">mod </span>boxes;
-<a href=#15 id=15 data-nosnippet>15</a><span class="kw">mod </span>bytes;
+<a href=#14 id=14 data-nosnippet>14</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>boxes;
+<a href=#15 id=15 data-nosnippet>15</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>bytes;
 <a href=#16 id=16 data-nosnippet>16</a><span class="kw">mod </span>embedded;
-<a href=#17 id=17 data-nosnippet>17</a><span class="kw">mod </span>exif;
-<a href=#18 id=18 data-nosnippet>18</a><span class="kw">mod </span>gif;
-<a href=#19 id=19 data-nosnippet>19</a><span class="kw">mod </span>icon;
-<a href=#20 id=20 data-nosnippet>20</a><span class="kw">mod </span>jpeg;
-<a href=#21 id=21 data-nosnippet>21</a><span class="kw">mod </span>lasting;
-<a href=#22 id=22 data-nosnippet>22</a><span class="kw">mod </span>plan;
-<a href=#23 id=23 data-nosnippet>23</a><span class="kw">mod </span>png;
-<a href=#24 id=24 data-nosnippet>24</a><span class="kw">mod </span>reader;
-<a href=#25 id=25 data-nosnippet>25</a><span class="kw">mod </span>svg;
-<a href=#26 id=26 data-nosnippet>26</a><span class="kw">mod </span>tiff;
-<a href=#27 id=27 data-nosnippet>27</a><span class="kw">mod </span>webp;
-<a href=#28 id=28 data-nosnippet>28</a>
-<a href=#29 id=29 data-nosnippet>29</a><span class="kw">use </span>std::collections::{BTreeMap, HashMap};
-<a href=#30 id=30 data-nosnippet>30</a><span class="kw">use </span>std::sync::{Arc, Mutex};
-<a href=#31 id=31 data-nosnippet>31</a>
-<a href=#32 id=32 data-nosnippet>32</a><span class="kw">use </span>autoxide_kernel::error::Error;
-<a href=#33 id=33 data-nosnippet>33</a><span class="kw">use </span>autoxide_kernel::tenancy::{TenantContext, TenantId};
-<a href=#34 id=34 data-nosnippet>34</a><span class="kw">use </span>sha2::{Digest <span class="kw">as _</span>, Sha256};
-<a href=#35 id=35 data-nosnippet>35</a><span class="kw">use </span>tokio::sync::Semaphore;
-<a href=#36 id=36 data-nosnippet>36</a><span class="kw">use </span>uuid::Uuid;
-<a href=#37 id=37 data-nosnippet>37</a>
-<a href=#38 id=38 data-nosnippet>38</a><span class="kw">use </span><span class="self">self</span>::lasting::{Lasting, Leftover};
-<a href=#39 id=39 data-nosnippet>39</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span><span class="self">self</span>::plan::Plan;
-<a href=#40 id=40 data-nosnippet>40</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span><span class="self">self</span>::reader::Reader;
-<a href=#41 id=41 data-nosnippet>41</a><span class="kw">use </span><span class="self">self</span>::reader::{Step, Stop, refuse};
+<a href=#17 id=17 data-nosnippet>17</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>exif;
+<a href=#18 id=18 data-nosnippet>18</a><span class="kw">mod </span>film;
+<a href=#19 id=19 data-nosnippet>19</a><span class="kw">mod </span>gif;
+<a href=#20 id=20 data-nosnippet>20</a><span class="kw">mod </span>icon;
+<a href=#21 id=21 data-nosnippet>21</a><span class="kw">mod </span>jpeg;
+<a href=#22 id=22 data-nosnippet>22</a><span class="kw">mod </span>lasting;
+<a href=#23 id=23 data-nosnippet>23</a><span class="kw">mod </span>plan;
+<a href=#24 id=24 data-nosnippet>24</a><span class="kw">mod </span>png;
+<a href=#25 id=25 data-nosnippet>25</a><span class="kw">mod </span>reader;
+<a href=#26 id=26 data-nosnippet>26</a><span class="kw">mod </span>svg;
+<a href=#27 id=27 data-nosnippet>27</a><span class="kw">mod </span>tiff;
+<a href=#28 id=28 data-nosnippet>28</a><span class="kw">mod </span>webp;
+<a href=#29 id=29 data-nosnippet>29</a>
+<a href=#30 id=30 data-nosnippet>30</a><span class="kw">use </span>std::collections::{BTreeMap, HashMap};
+<a href=#31 id=31 data-nosnippet>31</a><span class="kw">use </span>std::sync::{Arc, Mutex};
+<a href=#32 id=32 data-nosnippet>32</a>
+<a href=#33 id=33 data-nosnippet>33</a><span class="kw">use </span>autoxide_kernel::error::Error;
+<a href=#34 id=34 data-nosnippet>34</a><span class="kw">use </span>autoxide_kernel::tenancy::{TenantContext, TenantId};
+<a href=#35 id=35 data-nosnippet>35</a><span class="kw">use </span>sha2::{Digest <span class="kw">as _</span>, Sha256};
+<a href=#36 id=36 data-nosnippet>36</a><span class="kw">use </span>tokio::sync::Semaphore;
+<a href=#37 id=37 data-nosnippet>37</a><span class="kw">use </span>uuid::Uuid;
+<a href=#38 id=38 data-nosnippet>38</a>
+<a href=#39 id=39 data-nosnippet>39</a><span class="kw">use </span><span class="self">self</span>::lasting::{Lasting, Leftover};
+<a href=#40 id=40 data-nosnippet>40</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span><span class="self">self</span>::plan::Plan;
+<a href=#41 id=41 data-nosnippet>41</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span><span class="self">self</span>::reader::{Reader, Step, Stop, refuse};
 <a href=#42 id=42 data-nosnippet>42</a><span class="kw">use </span><span class="kw">crate</span>::entity::FileRow;
 <a href=#43 id=43 data-nosnippet>43</a><span class="kw">use </span><span class="kw">crate</span>::service::FileService;
 <a href=#44 id=44 data-nosnippet>44</a>
@@ -51,7 +51,7 @@
 <a href=#51 id=51 data-nosnippet>51</a><span class="doccomment">/// Số byte đầu được xem để nhận ra một SVG không khai là SVG.
 <a href=#52 id=52 data-nosnippet>52</a></span><span class="kw">const </span>SVG_HEAD: u64 = <span class="number">64 </span>* <span class="number">1024</span>;
 <a href=#53 id=53 data-nosnippet>53</a><span class="doccomment">/// Phiên bản của cách làm sạch, nằm trong `ETag`: đổi byte phát ra thì tăng số này, để cache lấy bản mới.
-<a href=#54 id=54 data-nosnippet>54</a></span><span class="kw">const </span>VERSION: u32 = <span class="number">2</span>;
+<a href=#54 id=54 data-nosnippet>54</a></span><span class="kw">const </span>VERSION: u32 = <span class="number">3</span>;
 <a href=#55 id=55 data-nosnippet>55</a><span class="doccomment">/// Số ảnh được nhớ, và tổng bộ nhớ các bản mô tả của chúng.
 <a href=#56 id=56 data-nosnippet>56</a></span><span class="kw">const </span>REMEMBERED: usize = <span class="number">16 </span>* <span class="number">1024</span>;
 <a href=#57 id=57 data-nosnippet>57</a><span class="kw">const </span>REMEMBERED_WEIGHT: usize = <span class="number">64 </span>* <span class="number">1024 </span>* <span class="number">1024</span>;
@@ -99,7 +99,7 @@
 <a href=#99 id=99 data-nosnippet>99</a>
 <a href=#100 id=100 data-nosnippet>100</a><span class="doccomment">/// Định dạng ảnh nhận ra từ các byte đầu.
 <a href=#101 id=101 data-nosnippet>101</a></span><span class="attr">#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-<a href=#102 id=102 data-nosnippet>102</a></span><span class="kw">enum </span>Format {
+<a href=#102 id=102 data-nosnippet>102</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">enum </span>Format {
 <a href=#103 id=103 data-nosnippet>103</a>    Jpeg,
 <a href=#104 id=104 data-nosnippet>104</a>    Png,
 <a href=#105 id=105 data-nosnippet>105</a>    Webp,
@@ -119,7 +119,7 @@
 <a href=#119 id=119 data-nosnippet>119</a>}
 <a href=#120 id=120 data-nosnippet>120</a>
 <a href=#121 id=121 data-nosnippet>121</a><span class="doccomment">/// `image`: đã khai là ảnh, nên chữ ký chỉ có vài byte cũng đủ tin.
-<a href=#122 id=122 data-nosnippet>122</a></span><span class="kw">fn </span>format(head: <span class="kw-2">&amp;</span>[u8], image: bool) -&gt; <span class="prelude-ty">Option</span>&lt;Format&gt; {
+<a href=#122 id=122 data-nosnippet>122</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>format(head: <span class="kw-2">&amp;</span>[u8], image: bool) -&gt; <span class="prelude-ty">Option</span>&lt;Format&gt; {
 <a href=#123 id=123 data-nosnippet>123</a>    <span class="doccomment">/// Nhãn của HEIC, HEIF, AVIF trong hộp `ftyp`.
 <a href=#124 id=124 data-nosnippet>124</a>    </span><span class="kw">const </span>BRANDS: [<span class="kw-2">&amp;</span>[u8; <span class="number">4</span>]; <span class="number">14</span>] = [
 <a href=#125 id=125 data-nosnippet>125</a>        <span class="string">b"heic"</span>, <span class="string">b"heix"</span>, <span class="string">b"hevc"</span>, <span class="string">b"hevx"</span>, <span class="string">b"heim"</span>, <span class="string">b"heis"</span>, <span class="string">b"hevm"</span>, <span class="string">b"hevs"</span>, <span class="string">b"mif1"</span>, <span class="string">b"mif2"</span>,
@@ -379,14 +379,20 @@
 <a href=#379 id=379 data-nosnippet>379</a>}
 <a href=#380 id=380 data-nosnippet>380</a>
 <a href=#381 id=381 data-nosnippet>381</a><span class="attr">#[cfg(test)]
-<a href=#382 id=382 data-nosnippet>382</a></span><span class="kw">mod </span>door_tests;
+<a href=#382 id=382 data-nosnippet>382</a></span><span class="kw">mod </span>boxes_tests;
 <a href=#383 id=383 data-nosnippet>383</a>
 <a href=#384 id=384 data-nosnippet>384</a><span class="attr">#[cfg(test)]
-<a href=#385 id=385 data-nosnippet>385</a></span><span class="kw">mod </span>embedded_tests;
+<a href=#385 id=385 data-nosnippet>385</a></span><span class="kw">mod </span>door_tests;
 <a href=#386 id=386 data-nosnippet>386</a>
 <a href=#387 id=387 data-nosnippet>387</a><span class="attr">#[cfg(test)]
-<a href=#388 id=388 data-nosnippet>388</a></span><span class="kw">mod </span>limits_tests;
+<a href=#388 id=388 data-nosnippet>388</a></span><span class="kw">mod </span>embedded_tests;
 <a href=#389 id=389 data-nosnippet>389</a>
 <a href=#390 id=390 data-nosnippet>390</a><span class="attr">#[cfg(test)]
-<a href=#391 id=391 data-nosnippet>391</a></span><span class="kw">mod </span>tests;
+<a href=#391 id=391 data-nosnippet>391</a></span><span class="kw">mod </span>limits_tests;
+<a href=#392 id=392 data-nosnippet>392</a>
+<a href=#393 id=393 data-nosnippet>393</a><span class="attr">#[cfg(test)]
+<a href=#394 id=394 data-nosnippet>394</a></span><span class="kw">mod </span>rare_tests;
+<a href=#395 id=395 data-nosnippet>395</a>
+<a href=#396 id=396 data-nosnippet>396</a><span class="attr">#[cfg(test)]
+<a href=#397 id=397 data-nosnippet>397</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

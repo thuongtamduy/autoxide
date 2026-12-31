@@ -92,36 +92,36 @@
 <a href=#92 id=92 data-nosnippet>92</a>/// A person holding every one of the command's permissions the agent holds, at least as widely as the agent that
 <a href=#93 id=93 data-nosnippet>93</a>/// asked, signed in recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.
 <a href=#94 id=94 data-nosnippet>94</a>/// The agent may then send the command again, once, before `expires_at`, while you could still approve it (your account
-<a href=#95 id=95 data-nosnippet>95</a>/// active, with the permissions above). Emits `kernel.approval_decided`.
-<a href=#96 id=96 data-nosnippet>96</a></span><span class="attr">#[utoipa::path(
-<a href=#97 id=97 data-nosnippet>97</a>    post,
-<a href=#98 id=98 data-nosnippet>98</a>    path = <span class="string">"/approvals/{id}/approve"</span>,
-<a href=#99 id=99 data-nosnippet>99</a>    extensions((<span class="string">"x-permissions" </span>= <span class="macro">json!</span>([]</span>)), (<span class="string">"x-session-only" </span>= <span class="macro">json!</span>(<span class="bool-val">true</span>))),
-<a href=#100 id=100 data-nosnippet>100</a>    operation_id = <span class="string">"approve_request"</span>,
-<a href=#101 id=101 data-nosnippet>101</a>    security((<span class="string">"bearer" </span>= [])),
-<a href=#102 id=102 data-nosnippet>102</a>    params((<span class="string">"id" </span>= Uuid, Path, description = <span class="string">"Id of the request."</span>)),
-<a href=#103 id=103 data-nosnippet>103</a>    responses(
-<a href=#104 id=104 data-nosnippet>104</a>        (status = <span class="number">200</span>, description = <span class="string">"Approved."</span>, body = Data&lt;ApprovalView&gt;),
-<a href=#105 id=105 data-nosnippet>105</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."</span>, body = Problem),
-<a href=#106 id=106 data-nosnippet>106</a>        (status = <span class="number">403</span>, description = <span class="string">"Not a person signed in with a session (an API key, an agent or an automation rule; code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you lack one the agent holds or hold it over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`)."</span>, body = Problem),
-<a href=#107 id=107 data-nosnippet>107</a>        (status = <span class="number">404</span>, description = <span class="string">"No such request for you; code `kernel.approval_not_found`."</span>, body = Problem),
-<a href=#108 id=108 data-nosnippet>108</a>        (status = <span class="number">409</span>, description = <span class="string">"Not pending (decided or expired); code `kernel.approval_decided`."</span>, body = Problem),
-<a href=#109 id=109 data-nosnippet>109</a>    )
-<a href=#110 id=110 data-nosnippet>110</a>)]
-<a href=#111 id=111 data-nosnippet>111</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>approve_request(
-<a href=#112 id=112 data-nosnippet>112</a>    State(state): State&lt;Arc&lt;ApprovalsState&gt;&gt;,
-<a href=#113 id=113 data-nosnippet>113</a>    tenant: TenantContext,
-<a href=#114 id=114 data-nosnippet>114</a>    principal: Principal,
-<a href=#115 id=115 data-nosnippet>115</a>    Path(id): Path&lt;Uuid&gt;,
-<a href=#116 id=116 data-nosnippet>116</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Data&lt;ApprovalView&gt;, Error&gt; {
-<a href=#117 id=117 data-nosnippet>117</a>    <span class="prelude-val">Ok</span>(Data { data: approve(<span class="kw-2">&amp;</span>state, <span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, id).<span class="kw">await</span><span class="question-mark">? </span>})
-<a href=#118 id=118 data-nosnippet>118</a>}
-<a href=#119 id=119 data-nosnippet>119</a>
-<a href=#120 id=120 data-nosnippet>120</a><span class="doccomment">/// Reject an agent's command.
-<a href=#121 id=121 data-nosnippet>121</a>///
-<a href=#122 id=122 data-nosnippet>122</a>/// A person holding every one of the command's permissions the agent holds, at least as widely as the agent that
-<a href=#123 id=123 data-nosnippet>123</a>/// asked; `reason` is shown to the agent. Emits
-<a href=#124 id=124 data-nosnippet>124</a>/// `kernel.approval_decided`.
+<a href=#95 id=95 data-nosnippet>95</a>/// active, with the permissions above). While the tenant is read-only, only a command whose
+<a href=#96 id=96 data-nosnippet>96</a>/// endpoint or tool works in that state can be approved. Emits `kernel.approval_decided`.
+<a href=#97 id=97 data-nosnippet>97</a></span><span class="attr">#[utoipa::path(
+<a href=#98 id=98 data-nosnippet>98</a>    post,
+<a href=#99 id=99 data-nosnippet>99</a>    path = <span class="string">"/approvals/{id}/approve"</span>,
+<a href=#100 id=100 data-nosnippet>100</a>    extensions((<span class="string">"x-permissions" </span>= <span class="macro">json!</span>([]</span>)), (<span class="string">"x-session-only" </span>= <span class="macro">json!</span>(<span class="bool-val">true</span>))),
+<a href=#101 id=101 data-nosnippet>101</a>    operation_id = <span class="string">"approve_request"</span>,
+<a href=#102 id=102 data-nosnippet>102</a>    security((<span class="string">"bearer" </span>= [])),
+<a href=#103 id=103 data-nosnippet>103</a>    params((<span class="string">"id" </span>= Uuid, Path, description = <span class="string">"Id of the request."</span>)),
+<a href=#104 id=104 data-nosnippet>104</a>    responses(
+<a href=#105 id=105 data-nosnippet>105</a>        (status = <span class="number">200</span>, description = <span class="string">"Approved."</span>, body = Data&lt;ApprovalView&gt;),
+<a href=#106 id=106 data-nosnippet>106</a>        (status = <span class="number">401</span>, description = <span class="string">"Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."</span>, body = Problem),
+<a href=#107 id=107 data-nosnippet>107</a>        (status = <span class="number">403</span>, description = <span class="string">"Not a person signed in with a session (an API key, an agent or an automation rule; code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you lack one the agent holds or hold it over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`). Or the tenant is read-only and the command does not run then (code `tenant_read_only`): the request keeps waiting, approve it once the tenant can be written again."</span>, body = Problem),
+<a href=#108 id=108 data-nosnippet>108</a>        (status = <span class="number">404</span>, description = <span class="string">"No such request for you; code `kernel.approval_not_found`."</span>, body = Problem),
+<a href=#109 id=109 data-nosnippet>109</a>        (status = <span class="number">409</span>, description = <span class="string">"Not pending (decided or expired); code `kernel.approval_decided`."</span>, body = Problem),
+<a href=#110 id=110 data-nosnippet>110</a>    )
+<a href=#111 id=111 data-nosnippet>111</a>)]
+<a href=#112 id=112 data-nosnippet>112</a><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>approve_request(
+<a href=#113 id=113 data-nosnippet>113</a>    State(state): State&lt;Arc&lt;ApprovalsState&gt;&gt;,
+<a href=#114 id=114 data-nosnippet>114</a>    tenant: TenantContext,
+<a href=#115 id=115 data-nosnippet>115</a>    principal: Principal,
+<a href=#116 id=116 data-nosnippet>116</a>    Path(id): Path&lt;Uuid&gt;,
+<a href=#117 id=117 data-nosnippet>117</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Data&lt;ApprovalView&gt;, Error&gt; {
+<a href=#118 id=118 data-nosnippet>118</a>    <span class="prelude-val">Ok</span>(Data { data: approve(<span class="kw-2">&amp;</span>state, <span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, id).<span class="kw">await</span><span class="question-mark">? </span>})
+<a href=#119 id=119 data-nosnippet>119</a>}
+<a href=#120 id=120 data-nosnippet>120</a>
+<a href=#121 id=121 data-nosnippet>121</a><span class="doccomment">/// Reject an agent's command.
+<a href=#122 id=122 data-nosnippet>122</a>///
+<a href=#123 id=123 data-nosnippet>123</a>/// A person holding every one of the command's permissions the agent holds, at least as widely as the agent that
+<a href=#124 id=124 data-nosnippet>124</a>/// asked; `reason` is shown to the agent. Works while the tenant is read-only. Emits `kernel.approval_decided`.
 <a href=#125 id=125 data-nosnippet>125</a></span><span class="attr">#[utoipa::path(
 <a href=#126 id=126 data-nosnippet>126</a>    post,
 <a href=#127 id=127 data-nosnippet>127</a>    path = <span class="string">"/approvals/{id}/reject"</span>,
@@ -251,16 +251,26 @@
 <a href=#251 id=251 data-nosnippet>251</a>        )
 <a href=#252 id=252 data-nosnippet>252</a>        .for_any_signed_in()
 <a href=#253 id=253 data-nosnippet>253</a>        <span class="comment">// Service luôn từ chối API key và client OAuth (`decides_at_all`): không mời một lời gọi chắc chắn hỏng.
-<a href=#254 id=254 data-nosnippet>254</a>        </span>.not_for_api_keys(),
-<a href=#255 id=255 data-nosnippet>255</a>    ]
-<a href=#256 id=256 data-nosnippet>256</a>}
-<a href=#257 id=257 data-nosnippet>257</a>
-<a href=#258 id=258 data-nosnippet>258</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>routes(state: ApprovalsState) -&gt; OpenApiRouter {
-<a href=#259 id=259 data-nosnippet>259</a>    OpenApiRouter::new()
-<a href=#260 id=260 data-nosnippet>260</a>        .routes(<span class="macro">routes!</span>(list_approvals))
-<a href=#261 id=261 data-nosnippet>261</a>        .routes(<span class="macro">routes!</span>(get_approval))
-<a href=#262 id=262 data-nosnippet>262</a>        .routes(<span class="macro">routes!</span>(approve_request))
-<a href=#263 id=263 data-nosnippet>263</a>        .routes(<span class="macro">routes!</span>(reject_request))
+<a href=#254 id=254 data-nosnippet>254</a>        </span>.not_for_api_keys()
+<a href=#255 id=255 data-nosnippet>255</a>        <span class="comment">// Như route: từ chối được cả khi khách chỉ đọc.
+<a href=#256 id=256 data-nosnippet>256</a>        </span>.allowed_while_read_only(),
+<a href=#257 id=257 data-nosnippet>257</a>    ]
+<a href=#258 id=258 data-nosnippet>258</a>}
+<a href=#259 id=259 data-nosnippet>259</a>
+<a href=#260 id=260 data-nosnippet>260</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>routes(state: ApprovalsState) -&gt; OpenApiRouter {
+<a href=#261 id=261 data-nosnippet>261</a>    OpenApiRouter::new()
+<a href=#262 id=262 data-nosnippet>262</a>        .routes(<span class="macro">routes!</span>(list_approvals))
+<a href=#263 id=263 data-nosnippet>263</a>        .routes(<span class="macro">routes!</span>(get_approval))
 <a href=#264 id=264 data-nosnippet>264</a>        .with_state(Arc::new(state))
 <a href=#265 id=265 data-nosnippet>265</a>}
+<a href=#266 id=266 data-nosnippet>266</a>
+<a href=#267 id=267 data-nosnippet>267</a><span class="doccomment">/// The routes that decide a request. They run while the tenant is read-only: what may be decided then is checked in
+<a href=#268 id=268 data-nosnippet>268</a>/// the service ([`decide`](super::decide)), for REST and MCP alike.
+<a href=#269 id=269 data-nosnippet>269</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>decisions(state: ApprovalsState) -&gt; <span class="kw">crate</span>::http::Routes {
+<a href=#270 id=270 data-nosnippet>270</a>    <span class="kw">let </span>router = OpenApiRouter::new()
+<a href=#271 id=271 data-nosnippet>271</a>        .routes(<span class="macro">routes!</span>(approve_request))
+<a href=#272 id=272 data-nosnippet>272</a>        .routes(<span class="macro">routes!</span>(reject_request))
+<a href=#273 id=273 data-nosnippet>273</a>        .with_state(Arc::new(state));
+<a href=#274 id=274 data-nosnippet>274</a>    <span class="kw">crate</span>::http::Routes::from_router(router).allowed_while_read_only()
+<a href=#275 id=275 data-nosnippet>275</a>}
 </code></pre></div></section></main></body></html>

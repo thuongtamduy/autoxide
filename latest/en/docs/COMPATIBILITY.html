@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Compatibility policy - Autoxide documentation v0.11.0</title>
+        <title>Compatibility policy - Autoxide documentation v0.12.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-14f0b3a4.js";
+            window.path_to_searchindex_js = "../searchindex-2f80afae.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-12c3a150.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.11.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.12.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -180,7 +180,7 @@
                         <h1 id="compatibility-policy"><a class="header" href="#compatibility-policy">Compatibility policy</a></h1>
 <h2 id="versions-0x"><a class="header" href="#versions-0x">Versions 0.x</a></h2>
 <p>While the version is <code>0.x</code>, any release may change the HTTP API, the Rust contract, unreleased migrations and
-settings without notice. Every user-visible change is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/CHANGELOG.md"><code>CHANGELOG.md</code></a>; breaks go under
+settings without notice. Every user-visible change is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.12.0/CHANGELOG.md"><code>CHANGELOG.md</code></a>; breaks go under
 <strong>Changed</strong> or <strong>Removed</strong> with what to do instead.</p>
 <p>The rest of this page is the promise from the first stable major version (<code>1.x</code>) on. Its checks
 (<code>cargo xtask api-diff</code>, <code>cargo xtask semver</code>, the <code>migration-safety</code> check) already run on every change: with major version
@@ -416,7 +416,7 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 <tr><td><code>autoxide_kernel::database</code></td><td><code>Database</code> (the handle a test gets from <code>TestDatabase::connect</code>; opening one is internal)</td></tr>
 <tr><td><code>autoxide_testkit</code></td><td><code>TestDatabase</code>, <code>TestApp</code>, the request builders, the MCP client (<code>mcp::McpClient</code> and its request / result types), the fake users (<code>FakeUsers</code>), the fakes of stable contracts (<code>FakeTenantSettings</code>, <code>FakeMailer</code>, <code>FakeAccountVerification</code>), <code>signed_in_long_ago</code> (a caller whose sign-in is not recent), the test-only handles <code>all_tenants</code> and <code>control_plane</code>, the module checks (<code>leak_check</code>, <code>branch_leak_check</code>, <code>cursor_leak_check</code>, <code>schema_snapshot</code>, <code>schema_ownership_violations</code>, <code>schema_tenancy_violations</code>, <code>module_openapi</code>, <code>check_openapi_snapshot</code>), <code>TEST_DATABASE_URL</code></td></tr>
 <tr><td><code>autoxide</code></td><td><code>Autoxide</code></td></tr>
-<tr><td><code>autoxide_files</code></td><td><code>module</code>; in <code>api</code>: <code>Files</code> (<code>find</code>, <code>open</code>, <code>open_cleaned</code>, <code>cleaned_size</code>, <code>public_files</code>, <code>public_now</code>), <code>FileInfo</code>, <code>OpenedFile</code>, <code>PublicFile</code>, <code>PublicThumbnail</code>, <code>Attachments</code> (<code>attach</code>, <code>detach</code>, <code>list</code>, <code>open</code>), <code>RecordKey</code>, <code>RecordFiles</code> (<code>new</code>, <code>dormant</code>, <code>store</code> with <code>NewFile</code>, <code>withdraw</code>, <code>hide</code>, <code>show</code>, <code>keep</code>, <code>unkeep</code>, <code>hold_evidence</code>, <code>evidence</code>, <code>open_evidence</code>, <code>release_evidence</code>) with <code>Which</code>, <code>Stopped</code>, <code>Shown</code>, <code>Kept</code>, <code>Held</code>, <code>Evidence</code>, <code>Scanner</code>, <code>ScanVerdict</code>, <code>ScanError</code></td></tr>
+<tr><td><code>autoxide_files</code></td><td><code>module</code>; in <code>api</code>: <code>Files</code> (<code>find</code>, <code>open</code>, <code>open_cleaned</code>, <code>cleaned_size</code>, <code>public_files</code>, <code>public_now</code>), <code>FileInfo</code>, <code>OpenedFile</code>, <code>PublicFile</code>, <code>PublicThumbnail</code>, <code>Attachments</code> (<code>attach</code>, <code>detach</code>, <code>list</code>, <code>open</code>, <code>open_cleaned</code>), <code>RecordKey</code>, <code>RecordFiles</code> (<code>new</code>, <code>dormant</code>, <code>store</code> with <code>NewFile</code>, <code>withdraw</code>, <code>hide</code>, <code>show</code>, <code>keep</code>, <code>unkeep</code>, <code>hold_evidence</code>, <code>evidence</code>, <code>open_evidence</code>, <code>release_evidence</code>) with <code>Which</code>, <code>Stopped</code>, <code>Shown</code>, <code>Kept</code>, <code>Held</code>, <code>Evidence</code>, <code>Scanner</code>, <code>ScanVerdict</code>, <code>ScanError</code></td></tr>
 <tr><td><code>autoxide_notifications</code></td><td><code>module</code>; in <code>api</code>: <code>Notifier</code> (<code>declare</code>, <code>notify</code>), <code>NotificationKind</code>, <code>NotificationTemplate</code>, <code>Variable</code>, <code>Category</code>, <code>Channel</code>, <code>Notification</code>, <code>Reason</code>, <code>Recipient</code>, <code>HolderGroup</code>, <code>HolderUnits</code> with <code>UnitShare</code> and <code>MAX_UNITS</code>, <code>Outcome</code>, <code>Skipped</code>, <code>SkipReason</code>; <code>testing::FakeNotifier</code></td></tr>
 <tr><td><code>autoxide_address</code></td><td><code>module</code>; in <code>api</code>: <code>AdministrativeUnits</code> (<code>provinces</code>, <code>communes</code>, <code>replacements</code>, <code>validate</code>), <code>AdministrativeUnit</code>, <code>UnitMapping</code>, <code>Address</code>, <code>AddressInput</code>, <code>testing::FakeAdministrativeUnits</code></td></tr>
 </tbody>
@@ -428,7 +428,7 @@ crate (core and official included) is not a contract — use a module through it
 three exceptions (above), which business modules in other repositories call: <code>autoxide_files::api</code>, to read uploaded files,
 attach files to their records or store files they make, get the public addresses of files and stop the files on their records from being public;
 <code>autoxide_notifications::api</code>, to notify people; and <code>autoxide_address::api</code>, to check addresses against the administrative units.
-The list is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>, enforced by <code>cargo xtask stable-signatures</code>: a
+The list is <a href="https://github.com/thuongtamduy/autoxide/blob/v0.12.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>, enforced by <code>cargo xtask stable-signatures</code>: a
 new <code>pub</code> item outside it fails the gate; signatures are checked for listed items.</p>
 <p>Rules (<a href="https://doc.rust-lang.org/cargo/reference/semver.html">Cargo’s SemVer guide</a>):</p>
 <ul>
@@ -494,7 +494,7 @@ catalog, the <code>Authenticator</code> a sign-in module publishes, OAuth access
 <code>Sql</code>, <code>FromRow</code>, <code>QUERY_TIMEOUT</code>), running migrations (<code>unstable::migration::Migrator</code> and its errors), event
 catalog, dispatcher and stream hub (<code>unstable::event</code>), job worker, <code>JobRecord</code>, <code>runs</code>, <code>backlog</code> (<code>unstable::job</code>).</li>
 </ul>
-<p>Every public item of the default build is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>; anything else
+<p>Every public item of the default build is in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.12.0/xtask/stable-surface.txt"><code>xtask/stable-surface.txt</code></a>; anything else
 is behind the feature <code>unstable</code> or <code>host</code> and carries no promise. Promoting an item to stable is a recorded decision. A
 <a href="MODULE_GUIDE.html#declaring-a-module"><code>Manifest</code></a> declares experimental concepts through <code>Manifest::unstable</code>.</p>
 <p>Using it: turn the feature on for the kernel (and for the testkit, for fakes of experimental contracts such as
@@ -670,7 +670,7 @@ Rust crates even though it is stripped. The licence texts of those crates are in
 <h2 id="support"><a class="header" href="#support">Support</a></h2>
 <ul>
 <li>Supported lines and fix periods (from <code>1.x</code>: latest minor every fix; previous minor security fixes for 3 months; last
-minor of the previous major for 6 months): <a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
+minor of the previous major for 6 months): <a href="https://github.com/thuongtamduy/autoxide/blob/v0.12.0/.github/SECURITY.md#supported-versions"><code>SECURITY.md</code></a>.</li>
 <li><strong>Backporting.</strong> Fixed on <code>main</code> first. For a supported older line, a maintainer cherry-picks onto <code>release/X.Y</code> cut
 from the latest <code>vX.Y.Z</code> tag, runs the full gate on both databases, and ships <code>X.Y.Z+1</code> with only that fix. A patch
 release never has new features, new required settings or contract changes, so it is safe on its own.</li>

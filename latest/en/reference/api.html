@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>REST API reference - Autoxide documentation v0.11.0</title>
+        <title>REST API reference - Autoxide documentation v0.12.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-14f0b3a4.js";
+            window.path_to_searchindex_js = "../searchindex-2f80afae.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-12c3a150.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.11.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.12.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -178,7 +178,7 @@
                 <div id="mdbook-content" class="content">
                     <main>
                         <h1 id="rest-api-reference"><a class="header" href="#rest-api-reference">REST API reference</a></h1>
-<p>Generated from <code>docs/openapi.json</code> (OpenAPI 3.2.0, version 0.11.0). The full machine-readable contract is served at <code>/api/v1/openapi.json</code>.</p>
+<p>Generated from <code>docs/openapi.json</code> (OpenAPI 3.2.0, version 0.12.0). The full machine-readable contract is served at <code>/api/v1/openapi.json</code>.</p>
 <h2 id="address"><a class="header" href="#address">address</a></h2>
 <ul>
 <li><strong><code>GET /api/v1/address/provinces</code></strong>: List the provinces.</li>
@@ -353,11 +353,14 @@
 <h2 id="files"><a class="header" href="#files">files</a></h2>
 <ul>
 <li><strong><code>GET /api/v1/files</code></strong>: List files.</li>
+<li><strong><code>GET /api/v1/files/labels</code></strong>: List the labels in use.</li>
 <li><strong><code>GET /api/v1/files/public/{token}</code></strong>: Download a public file.</li>
 <li><strong><code>GET /api/v1/files/quarantine</code></strong>: List the quarantined files.</li>
 <li><strong><code>POST /api/v1/files/scan</code></strong>: Scan every file in some virus scan states again.</li>
 <li><strong><code>GET /api/v1/files/shared/{token}</code></strong>: Download a shared file.</li>
 <li><strong><code>GET /api/v1/files/trash</code></strong>: List the files in the trash.</li>
+<li><strong><code>POST /api/v1/files/trash</code></strong>: Move several files to the trash.</li>
+<li><strong><code>POST /api/v1/files/trash/restore</code></strong>: Restore several files from the trash.</li>
 <li><strong><code>DELETE /api/v1/files/trash/{id}</code></strong>: Delete a file in the trash for good.</li>
 <li><strong><code>POST /api/v1/files/uploads</code></strong>: Start an upload.</li>
 <li><strong><code>DELETE /api/v1/files/uploads/{id}</code></strong>: Cancel an upload.</li>
@@ -367,10 +370,11 @@
 <li><strong><code>PUT /api/v1/files/uploads/{id}/parts/{number}</code></strong>: Send one part of an upload to this server.</li>
 <li><strong><code>DELETE /api/v1/files/{id}</code></strong>: Move a file to the trash.</li>
 <li><strong><code>GET /api/v1/files/{id}</code></strong>: Get the details of a file.</li>
-<li><strong><code>PATCH /api/v1/files/{id}</code></strong>: Rename a file.</li>
+<li><strong><code>PATCH /api/v1/files/{id}</code></strong>: Change the name or the alternative text of a file.</li>
 <li><strong><code>GET /api/v1/files/{id}/content</code></strong>: Download the content of a file.</li>
 <li><strong><code>GET /api/v1/files/{id}/download</code></strong>: Download a file through a download address.</li>
 <li><strong><code>GET /api/v1/files/{id}/download-url</code></strong>: Get an address to download a file from without signing in.</li>
+<li><strong><code>PATCH /api/v1/files/{id}/labels</code></strong>: Add labels to a file, or remove some.</li>
 <li><strong><code>DELETE /api/v1/files/{id}/public</code></strong>: Stop a file being public.</li>
 <li><strong><code>PUT /api/v1/files/{id}/public</code></strong>: Make a file public.</li>
 <li><strong><code>POST /api/v1/files/{id}/restore</code></strong>: Restore a file from the trash.</li>
@@ -378,6 +382,7 @@
 <li><strong><code>GET /api/v1/files/{id}/share-links</code></strong>: List the share links of a file.</li>
 <li><strong><code>POST /api/v1/files/{id}/share-links</code></strong>: Share a file with a public link.</li>
 <li><strong><code>DELETE /api/v1/files/{id}/share-links/{link_id}</code></strong>: Revoke a share link.</li>
+<li><strong><code>GET /api/v1/files/{id}/usages</code></strong>: List where a file is used.</li>
 <li><strong><code>GET /api/v1/files/{id}/variants</code></strong>: List the thumbnails of an image file.</li>
 </ul>
 <h2 id="health"><a class="header" href="#health">health</a></h2>

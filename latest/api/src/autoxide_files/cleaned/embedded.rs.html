@@ -207,201 +207,202 @@
 <a href=#207 id=207 data-nosnippet>207</a>        at += length;
 <a href=#208 id=208 data-nosnippet>208</a>        end = at;
 <a href=#209 id=209 data-nosnippet>209</a>    }
-<a href=#210 id=210 data-nosnippet>210</a>    <span class="comment">// `srcset="data:… 2x"`: cỡ ảnh đứng sau địa chỉ, không thuộc chuỗi.
-<a href=#211 id=211 data-nosnippet>211</a>    </span><span class="kw">if let </span><span class="prelude-val">Some</span>((count, before)) = broken
-<a href=#212 id=212 data-nosnippet>212</a>        &amp;&amp; <span class="kw">let </span>[first, .., <span class="string">b'x' </span>| <span class="string">b'w'</span>] = letters[count..]
-<a href=#213 id=213 data-nosnippet>213</a>        &amp;&amp; first.is_ascii_digit()
-<a href=#214 id=214 data-nosnippet>214</a>        &amp;&amp; letters.len() - count &lt;= <span class="number">6
-<a href=#215 id=215 data-nosnippet>215</a>    </span>{
-<a href=#216 id=216 data-nosnippet>216</a>        letters.truncate(count);
-<a href=#217 id=217 data-nosnippet>217</a>        end = before;
-<a href=#218 id=218 data-nosnippet>218</a>    }
-<a href=#219 id=219 data-nosnippet>219</a>    Run { end, next: at }
-<a href=#220 id=220 data-nosnippet>220</a>}
-<a href=#221 id=221 data-nosnippet>221</a>
-<a href=#222 id=222 data-nosnippet>222</a><span class="doccomment">/// Phần tử chỉ mô tả ảnh.
-<a href=#223 id=223 data-nosnippet>223</a></span><span class="kw">const </span>DESCRIPTIONS: [<span class="kw-2">&amp;</span>[u8]; <span class="number">3</span>] = [<span class="string">b"metadata"</span>, <span class="string">b"RDF"</span>, <span class="string">b"xmpmeta"</span>];
-<a href=#224 id=224 data-nosnippet>224</a>
-<a href=#225 id=225 data-nosnippet>225</a><span class="doccomment">/// Thẻ có tên `name` (kể cả tiền tố không gian tên) chỉ mô tả ảnh: thứ tự của nó trong [`DESCRIPTIONS`].
-<a href=#226 id=226 data-nosnippet>226</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>describes(name: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Option</span>&lt;usize&gt; {
-<a href=#227 id=227 data-nosnippet>227</a>    <span class="kw">let </span>local = name.rsplit(|<span class="kw-2">&amp;</span>byte| byte == <span class="string">b':'</span>).next().unwrap_or_default();
-<a href=#228 id=228 data-nosnippet>228</a>    DESCRIPTIONS.iter().position(|kind| local.eq_ignore_ascii_case(kind))
-<a href=#229 id=229 data-nosnippet>229</a>}
-<a href=#230 id=230 data-nosnippet>230</a>
-<a href=#231 id=231 data-nosnippet>231</a><span class="doccomment">/// Chỗ đang đọc trong lớp chữ ngoài cùng, để không cắt một khối mô tả vắt qua ranh giới của lớp đó.
-<a href=#232 id=232 data-nosnippet>232</a></span><span class="kw">struct </span>Place {
-<a href=#233 id=233 data-nosnippet>233</a>    <span class="doccomment">/// Trong một thẻ viết thẳng, và dấu nháy của thuộc tính đang mở.
-<a href=#234 id=234 data-nosnippet>234</a>    </span>tag: bool,
-<a href=#235 id=235 data-nosnippet>235</a>    quote: <span class="prelude-ty">Option</span>&lt;u8&gt;,
-<a href=#236 id=236 data-nosnippet>236</a>    <span class="doccomment">/// Hết thuộc tính hay đoạn chữ đang đọc; `0`: chưa tìm.
-<a href=#237 id=237 data-nosnippet>237</a>    </span>limit: usize,
-<a href=#238 id=238 data-nosnippet>238</a>    <span class="doccomment">/// Loại mô tả đã biết là không còn thẻ đóng phía sau, để không tìm lại: ở lớp ngoài cùng, và trong đoạn đang đọc.
-<a href=#239 id=239 data-nosnippet>239</a>    </span>unclosed: [[bool; DESCRIPTIONS.len()]; <span class="number">2</span>],
-<a href=#240 id=240 data-nosnippet>240</a>    <span class="doccomment">/// Số ký tự còn được dò: các phép dò trên không lặp lại, đây là chốt cuối để thời gian không bao giờ tăng theo bình phương.
-<a href=#241 id=241 data-nosnippet>241</a>    </span>work: usize,
-<a href=#242 id=242 data-nosnippet>242</a>}
-<a href=#243 id=243 data-nosnippet>243</a>
-<a href=#244 id=244 data-nosnippet>244</a><span class="kw">impl </span>Place {
-<a href=#245 id=245 data-nosnippet>245</a>    <span class="kw">fn </span>new(length: usize) -&gt; <span class="self">Self </span>{
-<a href=#246 id=246 data-nosnippet>246</a>        <span class="kw">let </span>unclosed = [[<span class="bool-val">false</span>; DESCRIPTIONS.len()]; <span class="number">2</span>];
-<a href=#247 id=247 data-nosnippet>247</a>        <span class="kw">let </span>work = length.saturating_mul(<span class="number">16</span>).saturating_add(<span class="number">1024</span>);
-<a href=#248 id=248 data-nosnippet>248</a>        Place { tag: <span class="bool-val">false</span>, quote: <span class="prelude-val">None</span>, limit: <span class="number">0</span>, unclosed, work }
-<a href=#249 id=249 data-nosnippet>249</a>    }
-<a href=#250 id=250 data-nosnippet>250</a>
-<a href=#251 id=251 data-nosnippet>251</a>    <span class="doccomment">/// Đi qua ký tự viết bằng `length` byte, byte đầu là `byte`.
-<a href=#252 id=252 data-nosnippet>252</a>    </span><span class="kw">fn </span>pass(<span class="kw-2">&amp;mut </span><span class="self">self</span>, byte: u8, length: usize) {
-<a href=#253 id=253 data-nosnippet>253</a>        <span class="kw">let </span>before = (<span class="self">self</span>.tag, <span class="self">self</span>.quote);
-<a href=#254 id=254 data-nosnippet>254</a>        <span class="kw">match </span>(byte, <span class="self">self</span>.quote) {
-<a href=#255 id=255 data-nosnippet>255</a>            <span class="kw">_ if </span>length != <span class="number">1 </span>=&gt; {}
-<a href=#256 id=256 data-nosnippet>256</a>            (<span class="string">b'&lt;'</span>, <span class="prelude-val">None</span>) =&gt; <span class="self">self</span>.tag = <span class="bool-val">true</span>,
-<a href=#257 id=257 data-nosnippet>257</a>            <span class="comment">// `&lt;![CDATA[`: sau đó là chữ.
-<a href=#258 id=258 data-nosnippet>258</a>            </span>(<span class="string">b'&gt;' </span>| <span class="string">b'['</span>, <span class="prelude-val">None</span>) =&gt; <span class="self">self</span>.tag = <span class="bool-val">false</span>,
-<a href=#259 id=259 data-nosnippet>259</a>            (<span class="string">b'"' </span>| <span class="string">b'\''</span>, <span class="prelude-val">None</span>) <span class="kw">if </span><span class="self">self</span>.tag =&gt; <span class="self">self</span>.quote = <span class="prelude-val">Some</span>(byte),
-<a href=#260 id=260 data-nosnippet>260</a>            (<span class="kw">_</span>, <span class="prelude-val">Some</span>(quote)) <span class="kw">if </span>byte == quote =&gt; <span class="self">self</span>.quote = <span class="prelude-val">None</span>,
-<a href=#261 id=261 data-nosnippet>261</a>            <span class="kw">_ </span>=&gt; {}
-<a href=#262 id=262 data-nosnippet>262</a>        }
-<a href=#263 id=263 data-nosnippet>263</a>        <span class="kw">if </span>before != (<span class="self">self</span>.tag, <span class="self">self</span>.quote) {
-<a href=#264 id=264 data-nosnippet>264</a>            <span class="self">self</span>.limit = <span class="number">0</span>;
-<a href=#265 id=265 data-nosnippet>265</a>        }
-<a href=#266 id=266 data-nosnippet>266</a>    }
-<a href=#267 id=267 data-nosnippet>267</a>
-<a href=#268 id=268 data-nosnippet>268</a>    <span class="doccomment">/// Chỗ hết của phần tử mô tả mở bằng dấu `&lt;` ở `start` (viết bằng `length` byte); `None`: không phải, hay không có thẻ đóng.
-<a href=#269 id=269 data-nosnippet>269</a>    </span><span class="kw">fn </span>description(<span class="kw-2">&amp;mut </span><span class="self">self</span>, text: <span class="kw-2">&amp;</span>[u8], start: usize, length: usize) -&gt; Step&lt;<span class="prelude-ty">Option</span>&lt;usize&gt;&gt; {
-<a href=#270 id=270 data-nosnippet>270</a>        <span class="kw">let </span>coded = length &gt; <span class="number">1</span>;
-<a href=#271 id=271 data-nosnippet>271</a>        <span class="comment">// Ký hiệu XML giữa hai thẻ là chữ hiện ra cho người xem, không phải nội dung của ảnh nào.
-<a href=#272 id=272 data-nosnippet>272</a>        </span><span class="kw">let </span>shown = coded &amp;&amp; text[start] == <span class="string">b'&amp;' </span>&amp;&amp; !<span class="self">self</span>.tag;
-<a href=#273 id=273 data-nosnippet>273</a>        <span class="comment">// Trong thẻ mà ngoài mọi dấu nháy: không phải XML.
-<a href=#274 id=274 data-nosnippet>274</a>        </span><span class="kw">let </span>stray = coded &amp;&amp; <span class="self">self</span>.tag &amp;&amp; <span class="self">self</span>.quote.is_none();
-<a href=#275 id=275 data-nosnippet>275</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(kind) = describes(<span class="kw-2">&amp;</span>name(text, start + length)).filter(|<span class="kw">_</span>| !shown &amp;&amp; !stray) <span class="kw">else </span>{
-<a href=#276 id=276 data-nosnippet>276</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>);
-<a href=#277 id=277 data-nosnippet>277</a>        };
-<a href=#278 id=278 data-nosnippet>278</a>        <span class="kw">if </span>coded &amp;&amp; start &gt;= <span class="self">self</span>.limit {
-<a href=#279 id=279 data-nosnippet>279</a>            <span class="kw">let </span>stop = <span class="self">self</span>.quote.unwrap_or(<span class="string">b'&lt;'</span>);
-<a href=#280 id=280 data-nosnippet>280</a>            <span class="kw">let </span>left = text[start..].iter().position(|<span class="kw-2">&amp;</span>byte| byte == stop);
-<a href=#281 id=281 data-nosnippet>281</a>            <span class="self">self</span>.limit = left.map_or(text.len(), |left| start + left);
-<a href=#282 id=282 data-nosnippet>282</a>            <span class="self">self</span>.unclosed[<span class="number">1</span>] = Default::default();
-<a href=#283 id=283 data-nosnippet>283</a>        }
-<a href=#284 id=284 data-nosnippet>284</a>        <span class="kw">let </span>text = <span class="kw">if </span>coded { <span class="kw-2">&amp;</span>text[..<span class="self">self</span>.limit] } <span class="kw">else </span>{ text };
-<a href=#285 id=285 data-nosnippet>285</a>        <span class="kw">if </span><span class="self">self</span>.unclosed[usize::from(coded)][kind] {
-<a href=#286 id=286 data-nosnippet>286</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>);
-<a href=#287 id=287 data-nosnippet>287</a>        }
-<a href=#288 id=288 data-nosnippet>288</a>        <span class="kw">let </span>(<span class="kw-2">mut </span>previous, <span class="kw-2">mut </span>opened, <span class="kw-2">mut </span>closing) = (<span class="number">0</span>, <span class="bool-val">false</span>, <span class="bool-val">false</span>);
-<a href=#289 id=289 data-nosnippet>289</a>        <span class="kw">let </span><span class="kw-2">mut </span>at = start + length;
-<a href=#290 id=290 data-nosnippet>290</a>        <span class="kw">while </span>at &lt; text.len() {
-<a href=#291 id=291 data-nosnippet>291</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(work) = <span class="self">self</span>.work.checked_sub(<span class="number">1</span>) <span class="kw">else </span>{
-<a href=#292 id=292 data-nosnippet>292</a>                <span class="kw">return </span>refuse(<span class="string">"it takes too long to read"</span>);
-<a href=#293 id=293 data-nosnippet>293</a>            };
-<a href=#294 id=294 data-nosnippet>294</a>            <span class="self">self</span>.work = work;
-<a href=#295 id=295 data-nosnippet>295</a>            <span class="kw">let </span>(character, length) = unit(<span class="kw-2">&amp;</span>text[at..]);
-<a href=#296 id=296 data-nosnippet>296</a>            at += length;
-<a href=#297 id=297 data-nosnippet>297</a>            <span class="kw">match </span>character {
-<a href=#298 id=298 data-nosnippet>298</a>                <span class="comment">// Thẻ tự đóng, hay hết thẻ đóng.
-<a href=#299 id=299 data-nosnippet>299</a>                </span><span class="string">b'&gt;' </span><span class="kw">if </span>closing || !opened &amp;&amp; previous == <span class="string">b'/' </span>=&gt; <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(at)),
-<a href=#300 id=300 data-nosnippet>300</a>                <span class="string">b'&gt;' </span>=&gt; opened = <span class="bool-val">true</span>,
-<a href=#301 id=301 data-nosnippet>301</a>                <span class="string">b'&lt;' </span><span class="kw">if </span>opened &amp;&amp; !closing &amp;&amp; (length &gt; <span class="number">1</span>) == coded =&gt; {
-<a href=#302 id=302 data-nosnippet>302</a>                    <span class="kw">let </span>(slash, length) = unit(<span class="kw-2">&amp;</span>text[at..]);
-<a href=#303 id=303 data-nosnippet>303</a>                    closing = slash == <span class="string">b'/' </span>&amp;&amp; describes(<span class="kw-2">&amp;</span>name(text, at + length)) == <span class="prelude-val">Some</span>(kind);
-<a href=#304 id=304 data-nosnippet>304</a>                }
-<a href=#305 id=305 data-nosnippet>305</a>                <span class="kw">_ </span>=&gt; {}
-<a href=#306 id=306 data-nosnippet>306</a>            }
-<a href=#307 id=307 data-nosnippet>307</a>            previous = character;
-<a href=#308 id=308 data-nosnippet>308</a>        }
-<a href=#309 id=309 data-nosnippet>309</a>        <span class="self">self</span>.unclosed[usize::from(coded)][kind] = <span class="bool-val">true</span>;
-<a href=#310 id=310 data-nosnippet>310</a>        <span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>)
-<a href=#311 id=311 data-nosnippet>311</a>    }
-<a href=#312 id=312 data-nosnippet>312</a>}
-<a href=#313 id=313 data-nosnippet>313</a>
-<a href=#314 id=314 data-nosnippet>314</a><span class="doccomment">/// Chữ UTF-16: byte 0 xen kẽ, sau dấu thứ tự byte hay ngay từ dấu `&lt;` đầu tiên.
-<a href=#315 id=315 data-nosnippet>315</a></span><span class="kw">fn </span>is_wide(content: <span class="kw-2">&amp;</span>[u8]) -&gt; bool {
-<a href=#316 id=316 data-nosnippet>316</a>    <span class="kw">let </span>zeros = |first: usize| [<span class="number">0</span>, <span class="number">2</span>, <span class="number">4</span>].iter().all(|at| content.get(first + at) == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span><span class="number">0</span>));
-<a href=#317 id=317 data-nosnippet>317</a>    <span class="kw">let </span>starts = |start: <span class="kw-2">&amp;</span>[u8]| content.starts_with(start);
-<a href=#318 id=318 data-nosnippet>318</a>    starts(<span class="string">b"\xFF\xFE"</span>) &amp;&amp; zeros(<span class="number">3</span>)
-<a href=#319 id=319 data-nosnippet>319</a>        || starts(<span class="string">b"\xFE\xFF"</span>) &amp;&amp; zeros(<span class="number">2</span>)
-<a href=#320 id=320 data-nosnippet>320</a>        || starts(<span class="string">b"&lt;\0"</span>) &amp;&amp; zeros(<span class="number">1</span>)
-<a href=#321 id=321 data-nosnippet>321</a>        || starts(<span class="string">b"\0&lt;"</span>) &amp;&amp; zeros(<span class="number">0</span>)
-<a href=#322 id=322 data-nosnippet>322</a>}
-<a href=#323 id=323 data-nosnippet>323</a>
-<a href=#324 id=324 data-nosnippet>324</a><span class="doccomment">/// Tên thẻ ở `at`; rỗng nếu dài quá mức của một tên thật.
-<a href=#325 id=325 data-nosnippet>325</a></span><span class="kw">fn </span>name(text: <span class="kw-2">&amp;</span>[u8], <span class="kw-2">mut </span>at: usize) -&gt; Vec&lt;u8&gt; {
-<a href=#326 id=326 data-nosnippet>326</a>    <span class="kw">let </span><span class="kw-2">mut </span>name = Vec::new();
-<a href=#327 id=327 data-nosnippet>327</a>    <span class="kw">while </span>at &lt; text.len() &amp;&amp; name.len() &lt; NAME_MAX {
-<a href=#328 id=328 data-nosnippet>328</a>        <span class="kw">let </span>(character, length) = unit(<span class="kw-2">&amp;</span>text[at..]);
-<a href=#329 id=329 data-nosnippet>329</a>        <span class="kw">if </span>!(character.is_ascii_alphanumeric() || <span class="macro">matches!</span>(character, <span class="string">b':' </span>| <span class="string">b'-' </span>| <span class="string">b'_' </span>| <span class="string">b'.'</span>)) {
-<a href=#330 id=330 data-nosnippet>330</a>            <span class="kw">break</span>;
-<a href=#331 id=331 data-nosnippet>331</a>        }
-<a href=#332 id=332 data-nosnippet>332</a>        name.push(character);
-<a href=#333 id=333 data-nosnippet>333</a>        at += length;
-<a href=#334 id=334 data-nosnippet>334</a>    }
-<a href=#335 id=335 data-nosnippet>335</a>    name
-<a href=#336 id=336 data-nosnippet>336</a>}
-<a href=#337 id=337 data-nosnippet>337</a>
-<a href=#338 id=338 data-nosnippet>338</a><span class="doccomment">/// Số lớp mã hoá chồng nhau tối đa của một ký tự.
-<a href=#339 id=339 data-nosnippet>339</a></span><span class="kw">const </span>LAYERS: usize = <span class="number">8</span>;
-<a href=#340 id=340 data-nosnippet>340</a>
-<a href=#341 id=341 data-nosnippet>341</a><span class="doccomment">/// Ký tự ở đầu `text` sau khi giải mọi lớp mã hoá, và số byte viết ra nó. Ký tự ngoài ASCII: `0xFF`; hết chữ: `(0, 0)`.
-<a href=#342 id=342 data-nosnippet>342</a></span><span class="kw">fn </span>unit(text: <span class="kw-2">&amp;</span>[u8]) -&gt; (u8, usize) {
-<a href=#343 id=343 data-nosnippet>343</a>    <span class="kw">let </span>ascii = |code: u32| u8::try_from(code).ok().filter(u8::is_ascii).unwrap_or(<span class="number">0xFF</span>);
-<a href=#344 id=344 data-nosnippet>344</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>(<span class="kw-2">mut </span>character)) = text.first() <span class="kw">else </span>{ <span class="kw">return </span>(<span class="number">0</span>, <span class="number">0</span>) };
-<a href=#345 id=345 data-nosnippet>345</a>    <span class="kw">let </span><span class="kw-2">mut </span>length = <span class="number">1</span>;
-<a href=#346 id=346 data-nosnippet>346</a>    <span class="kw">for _ in </span><span class="number">0</span>..LAYERS {
-<a href=#347 id=347 data-nosnippet>347</a>        <span class="kw">let </span>rest = <span class="kw-2">&amp;</span>text[length..];
-<a href=#348 id=348 data-nosnippet>348</a>        <span class="kw">let </span>decoded = <span class="kw">match </span>character {
-<a href=#349 id=349 data-nosnippet>349</a>            <span class="string">b'&amp;' </span>=&gt; reference(rest),
-<a href=#350 id=350 data-nosnippet>350</a>            <span class="string">b'%' </span>=&gt; rest.get(..<span class="number">2</span>).and_then(hex).map(|code| (code, <span class="number">2</span>)),
-<a href=#351 id=351 data-nosnippet>351</a>            <span class="string">b'\\' </span>=&gt; escape(rest),
-<a href=#352 id=352 data-nosnippet>352</a>            <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#353 id=353 data-nosnippet>353</a>        };
-<a href=#354 id=354 data-nosnippet>354</a>        <span class="kw">let </span><span class="prelude-val">Some</span>((code, more)) = decoded <span class="kw">else </span>{ <span class="kw">break </span>};
-<a href=#355 id=355 data-nosnippet>355</a>        character = ascii(code);
-<a href=#356 id=356 data-nosnippet>356</a>        length += more;
-<a href=#357 id=357 data-nosnippet>357</a>    }
-<a href=#358 id=358 data-nosnippet>358</a>    (character, length)
-<a href=#359 id=359 data-nosnippet>359</a>}
-<a href=#360 id=360 data-nosnippet>360</a>
-<a href=#361 id=361 data-nosnippet>361</a><span class="kw">fn </span>hex(digits: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Option</span>&lt;u32&gt; {
-<a href=#362 id=362 data-nosnippet>362</a>    <span class="kw">let </span>digits = digits.iter().all(u8::is_ascii_hexdigit).then_some(digits)<span class="question-mark">?</span>;
-<a href=#363 id=363 data-nosnippet>363</a>    std::str::from_utf8(digits).ok().and_then(|digits| u32::from_str_radix(digits, <span class="number">16</span>).ok())
-<a href=#364 id=364 data-nosnippet>364</a>}
-<a href=#365 id=365 data-nosnippet>365</a>
-<a href=#366 id=366 data-nosnippet>366</a><span class="doccomment">/// Ký hiệu XML sau dấu `&amp;` (`#58;`, `#x3a;`, `amp;`); `None`: không biết.
-<a href=#367 id=367 data-nosnippet>367</a></span><span class="kw">fn </span>reference(rest: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Option</span>&lt;(u32, usize)&gt; {
-<a href=#368 id=368 data-nosnippet>368</a>    <span class="doccomment">/// Dài nhất kể cả số 0 thừa ở đầu.
-<a href=#369 id=369 data-nosnippet>369</a>    </span><span class="kw">const </span>LONGEST: usize = <span class="number">32</span>;
-<a href=#370 id=370 data-nosnippet>370</a>    <span class="kw">let </span>end = rest.iter().take(LONGEST).position(|<span class="kw-2">&amp;</span>byte| byte == <span class="string">b';'</span>)<span class="question-mark">?</span>;
-<a href=#371 id=371 data-nosnippet>371</a>    <span class="kw">let </span>code = <span class="kw">match </span><span class="kw-2">&amp;</span>rest[..end] {
-<a href=#372 id=372 data-nosnippet>372</a>        [<span class="string">b'#'</span>, <span class="string">b'x' </span>| <span class="string">b'X'</span>, digits @ ..] =&gt; hex(digits)<span class="question-mark">?</span>,
-<a href=#373 id=373 data-nosnippet>373</a>        [<span class="string">b'#'</span>, digits @ ..] =&gt; std::str::from_utf8(digits).ok()<span class="question-mark">?</span>.parse().ok()<span class="question-mark">?</span>,
-<a href=#374 id=374 data-nosnippet>374</a>        <span class="comment">// Năm ký hiệu của XML, và vài ký hiệu của HTML cho dấu câu trong địa chỉ.
-<a href=#375 id=375 data-nosnippet>375</a>        </span>name =&gt; u32::from(<span class="kw">match </span>name {
-<a href=#376 id=376 data-nosnippet>376</a>            <span class="string">b"amp" </span>=&gt; <span class="string">b'&amp;'</span>,
-<a href=#377 id=377 data-nosnippet>377</a>            <span class="string">b"lt" </span>=&gt; <span class="string">b'&lt;'</span>,
-<a href=#378 id=378 data-nosnippet>378</a>            <span class="string">b"gt" </span>=&gt; <span class="string">b'&gt;'</span>,
-<a href=#379 id=379 data-nosnippet>379</a>            <span class="string">b"quot" </span>=&gt; <span class="string">b'"'</span>,
-<a href=#380 id=380 data-nosnippet>380</a>            <span class="string">b"apos" </span>=&gt; <span class="string">b'\''</span>,
-<a href=#381 id=381 data-nosnippet>381</a>            <span class="string">b"sol" </span>=&gt; <span class="string">b'/'</span>,
-<a href=#382 id=382 data-nosnippet>382</a>            <span class="string">b"plus" </span>=&gt; <span class="string">b'+'</span>,
-<a href=#383 id=383 data-nosnippet>383</a>            <span class="string">b"equals" </span>=&gt; <span class="string">b'='</span>,
-<a href=#384 id=384 data-nosnippet>384</a>            <span class="string">b"comma" </span>=&gt; <span class="string">b','</span>,
-<a href=#385 id=385 data-nosnippet>385</a>            <span class="string">b"Tab" </span>=&gt; <span class="string">b'\t'</span>,
-<a href=#386 id=386 data-nosnippet>386</a>            <span class="string">b"NewLine" </span>=&gt; <span class="string">b'\n'</span>,
-<a href=#387 id=387 data-nosnippet>387</a>            <span class="kw">_ </span>=&gt; <span class="kw">return </span><span class="prelude-val">None</span>,
-<a href=#388 id=388 data-nosnippet>388</a>        }),
-<a href=#389 id=389 data-nosnippet>389</a>    };
-<a href=#390 id=390 data-nosnippet>390</a>    <span class="prelude-val">Some</span>((code, end + <span class="number">1</span>))
-<a href=#391 id=391 data-nosnippet>391</a>}
-<a href=#392 id=392 data-nosnippet>392</a>
-<a href=#393 id=393 data-nosnippet>393</a><span class="doccomment">/// Mã sau dấu `\` của CSS (`2b `, xuống dòng) và JavaScript (`/`, `n`, `x2b`, `u002b`).
-<a href=#394 id=394 data-nosnippet>394</a></span><span class="kw">fn </span>escape(rest: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Option</span>&lt;(u32, usize)&gt; {
-<a href=#395 id=395 data-nosnippet>395</a>    <span class="kw">match </span>rest.first()<span class="question-mark">? </span>{
-<a href=#396 id=396 data-nosnippet>396</a>        <span class="string">b'\n' </span>| <span class="string">b'\r' </span>| <span class="string">b'n' </span>| <span class="string">b'r' </span>| <span class="string">b't' </span>=&gt; <span class="prelude-val">Some</span>((u32::from(<span class="string">b'\n'</span>), <span class="number">1</span>)),
-<a href=#397 id=397 data-nosnippet>397</a>        <span class="string">b'/' </span>=&gt; <span class="prelude-val">Some</span>((u32::from(<span class="string">b'/'</span>), <span class="number">1</span>)),
-<a href=#398 id=398 data-nosnippet>398</a>        <span class="string">b'x' </span>=&gt; <span class="prelude-val">Some</span>((hex(rest.get(<span class="number">1</span>..<span class="number">3</span>)<span class="question-mark">?</span>)<span class="question-mark">?</span>, <span class="number">3</span>)),
-<a href=#399 id=399 data-nosnippet>399</a>        <span class="string">b'u' </span>=&gt; <span class="prelude-val">Some</span>((hex(rest.get(<span class="number">1</span>..<span class="number">5</span>)<span class="question-mark">?</span>)<span class="question-mark">?</span>, <span class="number">5</span>)),
-<a href=#400 id=400 data-nosnippet>400</a>        <span class="kw">_ </span>=&gt; {
-<a href=#401 id=401 data-nosnippet>401</a>            <span class="kw">let </span>digits = rest.iter().take(<span class="number">6</span>).take_while(|byte| byte.is_ascii_hexdigit()).count();
-<a href=#402 id=402 data-nosnippet>402</a>            <span class="kw">let </span>space = usize::from(rest.get(digits).is_some_and(u8::is_ascii_whitespace));
-<a href=#403 id=403 data-nosnippet>403</a>            <span class="prelude-val">Some</span>((hex(<span class="kw-2">&amp;</span>rest[..digits]).filter(|<span class="kw">_</span>| digits &gt; <span class="number">0</span>)<span class="question-mark">?</span>, digits + space))
-<a href=#404 id=404 data-nosnippet>404</a>        }
-<a href=#405 id=405 data-nosnippet>405</a>    }
-<a href=#406 id=406 data-nosnippet>406</a>}
+<a href=#210 id=210 data-nosnippet>210</a>    <span class="comment">// `srcset="data:… 2x"`: cỡ ảnh đứng sau địa chỉ, không thuộc chuỗi. Cỡ lẻ (`1.5x`) thì chuỗi dừng ở dấu chấm.
+<a href=#211 id=211 data-nosnippet>211</a>    </span><span class="kw">if let </span><span class="prelude-val">Some</span>((count, before)) = broken {
+<a href=#212 id=212 data-nosnippet>212</a>        <span class="kw">let </span>tail = <span class="kw-2">&amp;</span>letters[count..];
+<a href=#213 id=213 data-nosnippet>213</a>        <span class="kw">let </span>whole = <span class="macro">matches!</span>(tail, [first, .., <span class="string">b'x' </span>| <span class="string">b'w'</span>] <span class="kw">if </span>first.is_ascii_digit());
+<a href=#214 id=214 data-nosnippet>214</a>        <span class="kw">let </span>decimal = tail.iter().all(u8::is_ascii_digit) &amp;&amp; text.get(at) == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span><span class="string">b'.'</span>);
+<a href=#215 id=215 data-nosnippet>215</a>        <span class="kw">if </span>(whole || decimal) &amp;&amp; !tail.is_empty() &amp;&amp; tail.len() &lt;= <span class="number">6 </span>{
+<a href=#216 id=216 data-nosnippet>216</a>            letters.truncate(count);
+<a href=#217 id=217 data-nosnippet>217</a>            end = before;
+<a href=#218 id=218 data-nosnippet>218</a>        }
+<a href=#219 id=219 data-nosnippet>219</a>    }
+<a href=#220 id=220 data-nosnippet>220</a>    Run { end, next: at }
+<a href=#221 id=221 data-nosnippet>221</a>}
+<a href=#222 id=222 data-nosnippet>222</a>
+<a href=#223 id=223 data-nosnippet>223</a><span class="doccomment">/// Phần tử chỉ mô tả ảnh.
+<a href=#224 id=224 data-nosnippet>224</a></span><span class="kw">const </span>DESCRIPTIONS: [<span class="kw-2">&amp;</span>[u8]; <span class="number">3</span>] = [<span class="string">b"metadata"</span>, <span class="string">b"RDF"</span>, <span class="string">b"xmpmeta"</span>];
+<a href=#225 id=225 data-nosnippet>225</a>
+<a href=#226 id=226 data-nosnippet>226</a><span class="doccomment">/// Thẻ có tên `name` (kể cả tiền tố không gian tên) chỉ mô tả ảnh: thứ tự của nó trong [`DESCRIPTIONS`].
+<a href=#227 id=227 data-nosnippet>227</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>describes(name: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Option</span>&lt;usize&gt; {
+<a href=#228 id=228 data-nosnippet>228</a>    <span class="kw">let </span>local = name.rsplit(|<span class="kw-2">&amp;</span>byte| byte == <span class="string">b':'</span>).next().unwrap_or_default();
+<a href=#229 id=229 data-nosnippet>229</a>    DESCRIPTIONS.iter().position(|kind| local.eq_ignore_ascii_case(kind))
+<a href=#230 id=230 data-nosnippet>230</a>}
+<a href=#231 id=231 data-nosnippet>231</a>
+<a href=#232 id=232 data-nosnippet>232</a><span class="doccomment">/// Chỗ đang đọc trong lớp chữ ngoài cùng, để không cắt một khối mô tả vắt qua ranh giới của lớp đó.
+<a href=#233 id=233 data-nosnippet>233</a></span><span class="kw">struct </span>Place {
+<a href=#234 id=234 data-nosnippet>234</a>    <span class="doccomment">/// Trong một thẻ viết thẳng, và dấu nháy của thuộc tính đang mở.
+<a href=#235 id=235 data-nosnippet>235</a>    </span>tag: bool,
+<a href=#236 id=236 data-nosnippet>236</a>    quote: <span class="prelude-ty">Option</span>&lt;u8&gt;,
+<a href=#237 id=237 data-nosnippet>237</a>    <span class="doccomment">/// Hết thuộc tính hay đoạn chữ đang đọc; `0`: chưa tìm.
+<a href=#238 id=238 data-nosnippet>238</a>    </span>limit: usize,
+<a href=#239 id=239 data-nosnippet>239</a>    <span class="doccomment">/// Loại mô tả đã biết là không còn thẻ đóng phía sau, để không tìm lại: ở lớp ngoài cùng, và trong đoạn đang đọc.
+<a href=#240 id=240 data-nosnippet>240</a>    </span>unclosed: [[bool; DESCRIPTIONS.len()]; <span class="number">2</span>],
+<a href=#241 id=241 data-nosnippet>241</a>    <span class="doccomment">/// Số ký tự còn được dò: các phép dò trên không lặp lại, đây là chốt cuối để thời gian không bao giờ tăng theo bình phương.
+<a href=#242 id=242 data-nosnippet>242</a>    </span>work: usize,
+<a href=#243 id=243 data-nosnippet>243</a>}
+<a href=#244 id=244 data-nosnippet>244</a>
+<a href=#245 id=245 data-nosnippet>245</a><span class="kw">impl </span>Place {
+<a href=#246 id=246 data-nosnippet>246</a>    <span class="kw">fn </span>new(length: usize) -&gt; <span class="self">Self </span>{
+<a href=#247 id=247 data-nosnippet>247</a>        <span class="kw">let </span>unclosed = [[<span class="bool-val">false</span>; DESCRIPTIONS.len()]; <span class="number">2</span>];
+<a href=#248 id=248 data-nosnippet>248</a>        <span class="kw">let </span>work = length.saturating_mul(<span class="number">16</span>).saturating_add(<span class="number">1024</span>);
+<a href=#249 id=249 data-nosnippet>249</a>        Place { tag: <span class="bool-val">false</span>, quote: <span class="prelude-val">None</span>, limit: <span class="number">0</span>, unclosed, work }
+<a href=#250 id=250 data-nosnippet>250</a>    }
+<a href=#251 id=251 data-nosnippet>251</a>
+<a href=#252 id=252 data-nosnippet>252</a>    <span class="doccomment">/// Đi qua ký tự viết bằng `length` byte, byte đầu là `byte`.
+<a href=#253 id=253 data-nosnippet>253</a>    </span><span class="kw">fn </span>pass(<span class="kw-2">&amp;mut </span><span class="self">self</span>, byte: u8, length: usize) {
+<a href=#254 id=254 data-nosnippet>254</a>        <span class="kw">let </span>before = (<span class="self">self</span>.tag, <span class="self">self</span>.quote);
+<a href=#255 id=255 data-nosnippet>255</a>        <span class="kw">match </span>(byte, <span class="self">self</span>.quote) {
+<a href=#256 id=256 data-nosnippet>256</a>            <span class="kw">_ if </span>length != <span class="number">1 </span>=&gt; {}
+<a href=#257 id=257 data-nosnippet>257</a>            (<span class="string">b'&lt;'</span>, <span class="prelude-val">None</span>) =&gt; <span class="self">self</span>.tag = <span class="bool-val">true</span>,
+<a href=#258 id=258 data-nosnippet>258</a>            <span class="comment">// `&lt;![CDATA[`: sau đó là chữ.
+<a href=#259 id=259 data-nosnippet>259</a>            </span>(<span class="string">b'&gt;' </span>| <span class="string">b'['</span>, <span class="prelude-val">None</span>) =&gt; <span class="self">self</span>.tag = <span class="bool-val">false</span>,
+<a href=#260 id=260 data-nosnippet>260</a>            (<span class="string">b'"' </span>| <span class="string">b'\''</span>, <span class="prelude-val">None</span>) <span class="kw">if </span><span class="self">self</span>.tag =&gt; <span class="self">self</span>.quote = <span class="prelude-val">Some</span>(byte),
+<a href=#261 id=261 data-nosnippet>261</a>            (<span class="kw">_</span>, <span class="prelude-val">Some</span>(quote)) <span class="kw">if </span>byte == quote =&gt; <span class="self">self</span>.quote = <span class="prelude-val">None</span>,
+<a href=#262 id=262 data-nosnippet>262</a>            <span class="kw">_ </span>=&gt; {}
+<a href=#263 id=263 data-nosnippet>263</a>        }
+<a href=#264 id=264 data-nosnippet>264</a>        <span class="kw">if </span>before != (<span class="self">self</span>.tag, <span class="self">self</span>.quote) {
+<a href=#265 id=265 data-nosnippet>265</a>            <span class="self">self</span>.limit = <span class="number">0</span>;
+<a href=#266 id=266 data-nosnippet>266</a>        }
+<a href=#267 id=267 data-nosnippet>267</a>    }
+<a href=#268 id=268 data-nosnippet>268</a>
+<a href=#269 id=269 data-nosnippet>269</a>    <span class="doccomment">/// Chỗ hết của phần tử mô tả mở bằng dấu `&lt;` ở `start` (viết bằng `length` byte); `None`: không phải, hay không có thẻ đóng.
+<a href=#270 id=270 data-nosnippet>270</a>    </span><span class="kw">fn </span>description(<span class="kw-2">&amp;mut </span><span class="self">self</span>, text: <span class="kw-2">&amp;</span>[u8], start: usize, length: usize) -&gt; Step&lt;<span class="prelude-ty">Option</span>&lt;usize&gt;&gt; {
+<a href=#271 id=271 data-nosnippet>271</a>        <span class="kw">let </span>coded = length &gt; <span class="number">1</span>;
+<a href=#272 id=272 data-nosnippet>272</a>        <span class="comment">// Ký hiệu XML giữa hai thẻ là chữ hiện ra cho người xem, không phải nội dung của ảnh nào.
+<a href=#273 id=273 data-nosnippet>273</a>        </span><span class="kw">let </span>shown = coded &amp;&amp; text[start] == <span class="string">b'&amp;' </span>&amp;&amp; !<span class="self">self</span>.tag;
+<a href=#274 id=274 data-nosnippet>274</a>        <span class="comment">// Trong thẻ mà ngoài mọi dấu nháy: không phải XML.
+<a href=#275 id=275 data-nosnippet>275</a>        </span><span class="kw">let </span>stray = coded &amp;&amp; <span class="self">self</span>.tag &amp;&amp; <span class="self">self</span>.quote.is_none();
+<a href=#276 id=276 data-nosnippet>276</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(kind) = describes(<span class="kw-2">&amp;</span>name(text, start + length)).filter(|<span class="kw">_</span>| !shown &amp;&amp; !stray) <span class="kw">else </span>{
+<a href=#277 id=277 data-nosnippet>277</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>);
+<a href=#278 id=278 data-nosnippet>278</a>        };
+<a href=#279 id=279 data-nosnippet>279</a>        <span class="kw">if </span>coded &amp;&amp; start &gt;= <span class="self">self</span>.limit {
+<a href=#280 id=280 data-nosnippet>280</a>            <span class="kw">let </span>stop = <span class="self">self</span>.quote.unwrap_or(<span class="string">b'&lt;'</span>);
+<a href=#281 id=281 data-nosnippet>281</a>            <span class="kw">let </span>left = text[start..].iter().position(|<span class="kw-2">&amp;</span>byte| byte == stop);
+<a href=#282 id=282 data-nosnippet>282</a>            <span class="self">self</span>.limit = left.map_or(text.len(), |left| start + left);
+<a href=#283 id=283 data-nosnippet>283</a>            <span class="self">self</span>.unclosed[<span class="number">1</span>] = Default::default();
+<a href=#284 id=284 data-nosnippet>284</a>        }
+<a href=#285 id=285 data-nosnippet>285</a>        <span class="kw">let </span>text = <span class="kw">if </span>coded { <span class="kw-2">&amp;</span>text[..<span class="self">self</span>.limit] } <span class="kw">else </span>{ text };
+<a href=#286 id=286 data-nosnippet>286</a>        <span class="kw">if </span><span class="self">self</span>.unclosed[usize::from(coded)][kind] {
+<a href=#287 id=287 data-nosnippet>287</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>);
+<a href=#288 id=288 data-nosnippet>288</a>        }
+<a href=#289 id=289 data-nosnippet>289</a>        <span class="kw">let </span>(<span class="kw-2">mut </span>previous, <span class="kw-2">mut </span>opened, <span class="kw-2">mut </span>closing) = (<span class="number">0</span>, <span class="bool-val">false</span>, <span class="bool-val">false</span>);
+<a href=#290 id=290 data-nosnippet>290</a>        <span class="kw">let </span><span class="kw-2">mut </span>at = start + length;
+<a href=#291 id=291 data-nosnippet>291</a>        <span class="kw">while </span>at &lt; text.len() {
+<a href=#292 id=292 data-nosnippet>292</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(work) = <span class="self">self</span>.work.checked_sub(<span class="number">1</span>) <span class="kw">else </span>{
+<a href=#293 id=293 data-nosnippet>293</a>                <span class="kw">return </span>refuse(<span class="string">"it takes too long to read"</span>);
+<a href=#294 id=294 data-nosnippet>294</a>            };
+<a href=#295 id=295 data-nosnippet>295</a>            <span class="self">self</span>.work = work;
+<a href=#296 id=296 data-nosnippet>296</a>            <span class="kw">let </span>(character, length) = unit(<span class="kw-2">&amp;</span>text[at..]);
+<a href=#297 id=297 data-nosnippet>297</a>            at += length;
+<a href=#298 id=298 data-nosnippet>298</a>            <span class="kw">match </span>character {
+<a href=#299 id=299 data-nosnippet>299</a>                <span class="comment">// Thẻ tự đóng, hay hết thẻ đóng.
+<a href=#300 id=300 data-nosnippet>300</a>                </span><span class="string">b'&gt;' </span><span class="kw">if </span>closing || !opened &amp;&amp; previous == <span class="string">b'/' </span>=&gt; <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(at)),
+<a href=#301 id=301 data-nosnippet>301</a>                <span class="string">b'&gt;' </span>=&gt; opened = <span class="bool-val">true</span>,
+<a href=#302 id=302 data-nosnippet>302</a>                <span class="string">b'&lt;' </span><span class="kw">if </span>opened &amp;&amp; !closing &amp;&amp; (length &gt; <span class="number">1</span>) == coded =&gt; {
+<a href=#303 id=303 data-nosnippet>303</a>                    <span class="kw">let </span>(slash, length) = unit(<span class="kw-2">&amp;</span>text[at..]);
+<a href=#304 id=304 data-nosnippet>304</a>                    closing = slash == <span class="string">b'/' </span>&amp;&amp; describes(<span class="kw-2">&amp;</span>name(text, at + length)) == <span class="prelude-val">Some</span>(kind);
+<a href=#305 id=305 data-nosnippet>305</a>                }
+<a href=#306 id=306 data-nosnippet>306</a>                <span class="kw">_ </span>=&gt; {}
+<a href=#307 id=307 data-nosnippet>307</a>            }
+<a href=#308 id=308 data-nosnippet>308</a>            previous = character;
+<a href=#309 id=309 data-nosnippet>309</a>        }
+<a href=#310 id=310 data-nosnippet>310</a>        <span class="self">self</span>.unclosed[usize::from(coded)][kind] = <span class="bool-val">true</span>;
+<a href=#311 id=311 data-nosnippet>311</a>        <span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>)
+<a href=#312 id=312 data-nosnippet>312</a>    }
+<a href=#313 id=313 data-nosnippet>313</a>}
+<a href=#314 id=314 data-nosnippet>314</a>
+<a href=#315 id=315 data-nosnippet>315</a><span class="doccomment">/// Chữ UTF-16: byte 0 xen kẽ, sau dấu thứ tự byte hay ngay từ dấu `&lt;` đầu tiên.
+<a href=#316 id=316 data-nosnippet>316</a></span><span class="kw">fn </span>is_wide(content: <span class="kw-2">&amp;</span>[u8]) -&gt; bool {
+<a href=#317 id=317 data-nosnippet>317</a>    <span class="kw">let </span>zeros = |first: usize| [<span class="number">0</span>, <span class="number">2</span>, <span class="number">4</span>].iter().all(|at| content.get(first + at) == <span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span><span class="number">0</span>));
+<a href=#318 id=318 data-nosnippet>318</a>    <span class="kw">let </span>starts = |start: <span class="kw-2">&amp;</span>[u8]| content.starts_with(start);
+<a href=#319 id=319 data-nosnippet>319</a>    starts(<span class="string">b"\xFF\xFE"</span>) &amp;&amp; zeros(<span class="number">3</span>)
+<a href=#320 id=320 data-nosnippet>320</a>        || starts(<span class="string">b"\xFE\xFF"</span>) &amp;&amp; zeros(<span class="number">2</span>)
+<a href=#321 id=321 data-nosnippet>321</a>        || starts(<span class="string">b"&lt;\0"</span>) &amp;&amp; zeros(<span class="number">1</span>)
+<a href=#322 id=322 data-nosnippet>322</a>        || starts(<span class="string">b"\0&lt;"</span>) &amp;&amp; zeros(<span class="number">0</span>)
+<a href=#323 id=323 data-nosnippet>323</a>}
+<a href=#324 id=324 data-nosnippet>324</a>
+<a href=#325 id=325 data-nosnippet>325</a><span class="doccomment">/// Tên thẻ ở `at`; rỗng nếu dài quá mức của một tên thật.
+<a href=#326 id=326 data-nosnippet>326</a></span><span class="kw">fn </span>name(text: <span class="kw-2">&amp;</span>[u8], <span class="kw-2">mut </span>at: usize) -&gt; Vec&lt;u8&gt; {
+<a href=#327 id=327 data-nosnippet>327</a>    <span class="kw">let </span><span class="kw-2">mut </span>name = Vec::new();
+<a href=#328 id=328 data-nosnippet>328</a>    <span class="kw">while </span>at &lt; text.len() &amp;&amp; name.len() &lt; NAME_MAX {
+<a href=#329 id=329 data-nosnippet>329</a>        <span class="kw">let </span>(character, length) = unit(<span class="kw-2">&amp;</span>text[at..]);
+<a href=#330 id=330 data-nosnippet>330</a>        <span class="kw">if </span>!(character.is_ascii_alphanumeric() || <span class="macro">matches!</span>(character, <span class="string">b':' </span>| <span class="string">b'-' </span>| <span class="string">b'_' </span>| <span class="string">b'.'</span>)) {
+<a href=#331 id=331 data-nosnippet>331</a>            <span class="kw">break</span>;
+<a href=#332 id=332 data-nosnippet>332</a>        }
+<a href=#333 id=333 data-nosnippet>333</a>        name.push(character);
+<a href=#334 id=334 data-nosnippet>334</a>        at += length;
+<a href=#335 id=335 data-nosnippet>335</a>    }
+<a href=#336 id=336 data-nosnippet>336</a>    name
+<a href=#337 id=337 data-nosnippet>337</a>}
+<a href=#338 id=338 data-nosnippet>338</a>
+<a href=#339 id=339 data-nosnippet>339</a><span class="doccomment">/// Số lớp mã hoá chồng nhau tối đa của một ký tự.
+<a href=#340 id=340 data-nosnippet>340</a></span><span class="kw">const </span>LAYERS: usize = <span class="number">8</span>;
+<a href=#341 id=341 data-nosnippet>341</a>
+<a href=#342 id=342 data-nosnippet>342</a><span class="doccomment">/// Ký tự ở đầu `text` sau khi giải mọi lớp mã hoá, và số byte viết ra nó. Ký tự ngoài ASCII: `0xFF`; hết chữ: `(0, 0)`.
+<a href=#343 id=343 data-nosnippet>343</a></span><span class="kw">fn </span>unit(text: <span class="kw-2">&amp;</span>[u8]) -&gt; (u8, usize) {
+<a href=#344 id=344 data-nosnippet>344</a>    <span class="kw">let </span>ascii = |code: u32| u8::try_from(code).ok().filter(u8::is_ascii).unwrap_or(<span class="number">0xFF</span>);
+<a href=#345 id=345 data-nosnippet>345</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(<span class="kw-2">&amp;</span>(<span class="kw-2">mut </span>character)) = text.first() <span class="kw">else </span>{ <span class="kw">return </span>(<span class="number">0</span>, <span class="number">0</span>) };
+<a href=#346 id=346 data-nosnippet>346</a>    <span class="kw">let </span><span class="kw-2">mut </span>length = <span class="number">1</span>;
+<a href=#347 id=347 data-nosnippet>347</a>    <span class="kw">for _ in </span><span class="number">0</span>..LAYERS {
+<a href=#348 id=348 data-nosnippet>348</a>        <span class="kw">let </span>rest = <span class="kw-2">&amp;</span>text[length..];
+<a href=#349 id=349 data-nosnippet>349</a>        <span class="kw">let </span>decoded = <span class="kw">match </span>character {
+<a href=#350 id=350 data-nosnippet>350</a>            <span class="string">b'&amp;' </span>=&gt; reference(rest),
+<a href=#351 id=351 data-nosnippet>351</a>            <span class="string">b'%' </span>=&gt; rest.get(..<span class="number">2</span>).and_then(hex).map(|code| (code, <span class="number">2</span>)),
+<a href=#352 id=352 data-nosnippet>352</a>            <span class="string">b'\\' </span>=&gt; escape(rest),
+<a href=#353 id=353 data-nosnippet>353</a>            <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#354 id=354 data-nosnippet>354</a>        };
+<a href=#355 id=355 data-nosnippet>355</a>        <span class="kw">let </span><span class="prelude-val">Some</span>((code, more)) = decoded <span class="kw">else </span>{ <span class="kw">break </span>};
+<a href=#356 id=356 data-nosnippet>356</a>        character = ascii(code);
+<a href=#357 id=357 data-nosnippet>357</a>        length += more;
+<a href=#358 id=358 data-nosnippet>358</a>    }
+<a href=#359 id=359 data-nosnippet>359</a>    (character, length)
+<a href=#360 id=360 data-nosnippet>360</a>}
+<a href=#361 id=361 data-nosnippet>361</a>
+<a href=#362 id=362 data-nosnippet>362</a><span class="kw">fn </span>hex(digits: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Option</span>&lt;u32&gt; {
+<a href=#363 id=363 data-nosnippet>363</a>    <span class="kw">let </span>digits = digits.iter().all(u8::is_ascii_hexdigit).then_some(digits)<span class="question-mark">?</span>;
+<a href=#364 id=364 data-nosnippet>364</a>    std::str::from_utf8(digits).ok().and_then(|digits| u32::from_str_radix(digits, <span class="number">16</span>).ok())
+<a href=#365 id=365 data-nosnippet>365</a>}
+<a href=#366 id=366 data-nosnippet>366</a>
+<a href=#367 id=367 data-nosnippet>367</a><span class="doccomment">/// Ký hiệu XML sau dấu `&amp;` (`#58;`, `#x3a;`, `amp;`); `None`: không biết.
+<a href=#368 id=368 data-nosnippet>368</a></span><span class="kw">fn </span>reference(rest: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Option</span>&lt;(u32, usize)&gt; {
+<a href=#369 id=369 data-nosnippet>369</a>    <span class="doccomment">/// Dài nhất kể cả số 0 thừa ở đầu.
+<a href=#370 id=370 data-nosnippet>370</a>    </span><span class="kw">const </span>LONGEST: usize = <span class="number">32</span>;
+<a href=#371 id=371 data-nosnippet>371</a>    <span class="kw">let </span>end = rest.iter().take(LONGEST).position(|<span class="kw-2">&amp;</span>byte| byte == <span class="string">b';'</span>)<span class="question-mark">?</span>;
+<a href=#372 id=372 data-nosnippet>372</a>    <span class="kw">let </span>code = <span class="kw">match </span><span class="kw-2">&amp;</span>rest[..end] {
+<a href=#373 id=373 data-nosnippet>373</a>        [<span class="string">b'#'</span>, <span class="string">b'x' </span>| <span class="string">b'X'</span>, digits @ ..] =&gt; hex(digits)<span class="question-mark">?</span>,
+<a href=#374 id=374 data-nosnippet>374</a>        [<span class="string">b'#'</span>, digits @ ..] =&gt; std::str::from_utf8(digits).ok()<span class="question-mark">?</span>.parse().ok()<span class="question-mark">?</span>,
+<a href=#375 id=375 data-nosnippet>375</a>        <span class="comment">// Năm ký hiệu của XML, và vài ký hiệu của HTML cho dấu câu trong địa chỉ.
+<a href=#376 id=376 data-nosnippet>376</a>        </span>name =&gt; u32::from(<span class="kw">match </span>name {
+<a href=#377 id=377 data-nosnippet>377</a>            <span class="string">b"amp" </span>=&gt; <span class="string">b'&amp;'</span>,
+<a href=#378 id=378 data-nosnippet>378</a>            <span class="string">b"lt" </span>=&gt; <span class="string">b'&lt;'</span>,
+<a href=#379 id=379 data-nosnippet>379</a>            <span class="string">b"gt" </span>=&gt; <span class="string">b'&gt;'</span>,
+<a href=#380 id=380 data-nosnippet>380</a>            <span class="string">b"quot" </span>=&gt; <span class="string">b'"'</span>,
+<a href=#381 id=381 data-nosnippet>381</a>            <span class="string">b"apos" </span>=&gt; <span class="string">b'\''</span>,
+<a href=#382 id=382 data-nosnippet>382</a>            <span class="string">b"sol" </span>=&gt; <span class="string">b'/'</span>,
+<a href=#383 id=383 data-nosnippet>383</a>            <span class="string">b"plus" </span>=&gt; <span class="string">b'+'</span>,
+<a href=#384 id=384 data-nosnippet>384</a>            <span class="string">b"equals" </span>=&gt; <span class="string">b'='</span>,
+<a href=#385 id=385 data-nosnippet>385</a>            <span class="string">b"comma" </span>=&gt; <span class="string">b','</span>,
+<a href=#386 id=386 data-nosnippet>386</a>            <span class="string">b"Tab" </span>=&gt; <span class="string">b'\t'</span>,
+<a href=#387 id=387 data-nosnippet>387</a>            <span class="string">b"NewLine" </span>=&gt; <span class="string">b'\n'</span>,
+<a href=#388 id=388 data-nosnippet>388</a>            <span class="kw">_ </span>=&gt; <span class="kw">return </span><span class="prelude-val">None</span>,
+<a href=#389 id=389 data-nosnippet>389</a>        }),
+<a href=#390 id=390 data-nosnippet>390</a>    };
+<a href=#391 id=391 data-nosnippet>391</a>    <span class="prelude-val">Some</span>((code, end + <span class="number">1</span>))
+<a href=#392 id=392 data-nosnippet>392</a>}
+<a href=#393 id=393 data-nosnippet>393</a>
+<a href=#394 id=394 data-nosnippet>394</a><span class="doccomment">/// Mã sau dấu `\` của CSS (`2b `, xuống dòng) và JavaScript (`/`, `n`, `x2b`, `u002b`).
+<a href=#395 id=395 data-nosnippet>395</a></span><span class="kw">fn </span>escape(rest: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Option</span>&lt;(u32, usize)&gt; {
+<a href=#396 id=396 data-nosnippet>396</a>    <span class="kw">match </span>rest.first()<span class="question-mark">? </span>{
+<a href=#397 id=397 data-nosnippet>397</a>        <span class="string">b'\n' </span>| <span class="string">b'\r' </span>| <span class="string">b'n' </span>| <span class="string">b'r' </span>| <span class="string">b't' </span>=&gt; <span class="prelude-val">Some</span>((u32::from(<span class="string">b'\n'</span>), <span class="number">1</span>)),
+<a href=#398 id=398 data-nosnippet>398</a>        <span class="string">b'/' </span>=&gt; <span class="prelude-val">Some</span>((u32::from(<span class="string">b'/'</span>), <span class="number">1</span>)),
+<a href=#399 id=399 data-nosnippet>399</a>        <span class="string">b'x' </span>=&gt; <span class="prelude-val">Some</span>((hex(rest.get(<span class="number">1</span>..<span class="number">3</span>)<span class="question-mark">?</span>)<span class="question-mark">?</span>, <span class="number">3</span>)),
+<a href=#400 id=400 data-nosnippet>400</a>        <span class="string">b'u' </span>=&gt; <span class="prelude-val">Some</span>((hex(rest.get(<span class="number">1</span>..<span class="number">5</span>)<span class="question-mark">?</span>)<span class="question-mark">?</span>, <span class="number">5</span>)),
+<a href=#401 id=401 data-nosnippet>401</a>        <span class="kw">_ </span>=&gt; {
+<a href=#402 id=402 data-nosnippet>402</a>            <span class="kw">let </span>digits = rest.iter().take(<span class="number">6</span>).take_while(|byte| byte.is_ascii_hexdigit()).count();
+<a href=#403 id=403 data-nosnippet>403</a>            <span class="kw">let </span>space = usize::from(rest.get(digits).is_some_and(u8::is_ascii_whitespace));
+<a href=#404 id=404 data-nosnippet>404</a>            <span class="prelude-val">Some</span>((hex(<span class="kw-2">&amp;</span>rest[..digits]).filter(|<span class="kw">_</span>| digits &gt; <span class="number">0</span>)<span class="question-mark">?</span>, digits + space))
+<a href=#405 id=405 data-nosnippet>405</a>        }
+<a href=#406 id=406 data-nosnippet>406</a>    }
+<a href=#407 id=407 data-nosnippet>407</a>}
 </code></pre></div></section></main></body></html>

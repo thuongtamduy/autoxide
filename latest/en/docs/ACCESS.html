@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Access control - Autoxide documentation v0.11.0</title>
+        <title>Access control - Autoxide documentation v0.12.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-14f0b3a4.js";
+            window.path_to_searchindex_js = "../searchindex-2f80afae.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-12c3a150.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.11.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.12.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -223,10 +223,14 @@ lowercase letters, digits, <code>_</code>, <code>-</code>, starting with a lette
 (lock, reset MFA, revoke keys) needs covering all its permissions (403 <code>auth.target_has_more_permissions</code>); removing
 a deny needs that permission at <code>tenant</code>; moving a unit must not widen the mover’s access there or below (403
 <code>organizations.move_widens_access</code>).</li>
+<li>Access is checked again when the command writes: an account given more permissions meanwhile answers 403
+<code>auth.target_has_more_permissions</code>; if your own access was reduced meanwhile (a role taken away, your account locked) the
+command changes nothing and answers 409 <code>auth.access_changed</code>: send it again.</li>
 <li>Turning a role’s <code>requires_mfa</code> on or off needs being able to give that role at the root unit (403
 <code>auth.role_beyond_you</code>): on takes its permissions from holders without MFA, off gives them back. For <code>admin</code>, on also
 needs one active administrator with MFA whose <code>admin</code> membership has no conditions (409
-<code>auth.admin_needs_second_factor</code>).</li>
+<code>auth.admin_needs_second_factor</code>). Setting <code>auth.require_mfa</code> to <code>true</code> needs the same, unless <code>admin</code> already requires
+MFA or the tenant has no administrator yet.</li>
 <li>The last active administrator cannot be taken away (409 <code>auth.last_admin</code>), and while <code>admin</code> requires MFA (its
 <code>requires_mfa</code> or <code>auth.require_mfa</code>) neither can the last one with MFA and no conditions (409
 <code>auth.admin_needs_second_factor</code>): removing their last second factor, disabling or deleting them, changing their
@@ -250,7 +254,7 @@ administrator first. If that person lost their device, the server operator runs 
 </table>
 </div>
 <p>An id that does not exist gets the same 403, so the key cannot probe for accounts. A command that changes an account checks
-this again under lock when it writes: an account that leaves the unit meanwhile is refused too. An account without a role belongs
+this again under lock when it writes: an account that leaves the unit meanwhile, alone or because the unit moves, is refused too. An account without a role belongs
 to the whole tenant; to bring someone into the unit, the key sends an invitation. A key bound to the root unit has no
 such limit.</p>
 <p><strong>Conditions</strong> on a membership: <code>allowed_ips</code> (IPs / CIDRs, ≤ 50) and <code>hours</code> (<code>days</code> 1–7, <code>from</code>, <code>to</code>, IANA

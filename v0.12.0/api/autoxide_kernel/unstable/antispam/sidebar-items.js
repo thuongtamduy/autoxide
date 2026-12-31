@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["ChallengeKind","ChallengeOutcome","Classification","FailMode"],"fn":["content_hash"],"struct":["AntispamConfig","IssuedToken"],"trait":["ChallengeVerifier","ContentClassifier"]};

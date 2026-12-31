@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a module - Autoxide documentation v0.11.0</title>
+        <title>Writing a module - Autoxide documentation v0.12.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-14f0b3a4.js";
+            window.path_to_searchindex_js = "../searchindex-2f80afae.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-12c3a150.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.11.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.12.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -191,9 +191,9 @@ Working examples, built and tested by CI on both databases:</p>
 <tr><th>Example</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.11.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.11.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, limits, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.12.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.12.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.12.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, limits, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
 </tbody>
 </table>
 </div>
@@ -395,7 +395,8 @@ context.contribute::&lt;dyn SettingGuard&gt;(Arc::new(SectionExists))?;
 <span class="boring">}</span></code></pre>
 <p>It runs inside the write transaction: read only, no network call; the guards of one save get 2 seconds together
 (then 503 <code>kernel.setting_check_timeout</code>). It cannot see a change made at the same moment or later: also refuse to
-delete the section a setting names, or ignore a value that no longer fits when you read it. Values changed
+delete the section a setting names (read the setting last in that transaction, with <code>TenantSettings::get_locked</code>: it waits
+for a save in progress), or ignore a value that no longer fits when you read it. Values changed
 because a unit moved are not checked. The guard may hold your service, also one that holds <code>TenantSettings</code>: the core
 drops everything modules registered when the program stops (in tests, when the <code>TestApp</code> is dropped), so there is no
 cycle to break with <code>Weak</code>. A request still running then is refused (503 <code>shutting_down</code>), never saved unchecked.</p>
@@ -849,13 +850,13 @@ do without: if a module publishes it after you asked and found nothing, the star
 with <code>handle.get()?</code> while serving (<code>None</code>: nobody publishes the trait). <code>context.later_contributions::&lt;dyn Trait&gt;()</code>
 is the same for contributed traits.</p>
 <p><strong>Records others attach things to</strong> (<code>autoxide_kernel::unstable::resource</code>): <code>context.resource_type("shop.item", resolver)</code> (exists, public, title, path, <code>Resource::image</code>; <code>resolve_many</code>, <code>has_children</code>, <code>children</code> have defaults;
-override <code>resolve_many_for</code> when not every caller may know the titles, such as people’s names);
+override <code>resolve_many_for</code> when not every caller may know the titles, such as people’s names, or that the record exists);
 <code>Manifest::resource_events</code> maps your events to <code>ResourceChange::Closed</code> / <code>Removed</code>;
 <code>context.badge_source(kind, &amp;["seller"], resolver)</code> gives author badges (stable codes).</p>
 <p><strong>Files on your records</strong> (<code>autoxide_files::api</code>, stable). <code>Attachments</code> links uploaded files to a record
 (<code>&lt;module&gt;.&lt;kind&gt;:&lt;id&gt;</code>). <code>Files::public_files</code> gives the addresses of public ones, up to 200 per call; for an image also
-its width and height and the thumbnails that exist, narrowest first, enough for a <code>srcset</code> (do not guess <code>?variant=</code>
-addresses: a small or animated image has none). When the record goes, or its content
+its width and height, the thumbnails that exist, narrowest first, enough for a <code>srcset</code> (do not guess <code>?variant=</code>
+addresses: a small or animated image has none), and <code>alt_text</code>, plain text a user typed: escape it in HTML. When the record goes, or its content
 must come down, detaching is not enough: a public file stays open at its address. Keep a <code>RecordFiles</code> in the service
 (<code>RecordFiles::new(context)</code> in <code>start</code>, <code>RecordFiles::dormant(context)</code> in <code>dormant</code>):</p>
 <div class="table-wrapper">
@@ -913,11 +914,20 @@ itself lives on as if nothing happened: its uploader deletes it and it is gone f
 job (it copies the content), with a date whenever the law or your terms give one; <code>None</code> means until you release it, and
 neither <code>withdraw</code> nor <code>Removed</code> does. <code>Held::not_held</code> names what could not be held. It counts against the storage quota but is held even over it. When a person asks for
 erasure, tell them what you keep and why.</li>
+<li><strong>A file that leaves the system</strong> (sent to a partner, a moderation service): <code>Attachments::open_cleaned</code> in a job, for a file
+attached to your record; <code>Files::open_cleaned</code> for a user who may view the file. An image comes without its metadata, which
+may tell where it was taken; <code>Attachments::open</code> gives the original.</li>
 <li>Attach every file a record shows, at every write: a record that only stores a file’s id does not keep it public.</li>
+<li><code>GET /api/v1/files/{id}/usages</code> tells people which records use a file. It names yours only if you register the kind
+(<code>resource_type</code>, above), to callers who hold <code>&lt;module&gt;.read</code> across the tenant and whom <code>resolve_many_for</code> answers;
+otherwise it says “a record you may not see”. <code>GET /api/v1/files?attached_to=…</code> follows the same rule, and lists nothing for a
+record the caller may not see. So for a confidential kind (a complaint) override <code>resolve_many_for</code> to answer by caller. The
+ids it gets may be typed by the caller: leave out the malformed, the missing and the forbidden alike, never answer an error.
+For callers whose right is narrower than the tenant, list the files in your own route with <code>Attachments::list</code>.</li>
 <li>Mark the route or tool that takes content down <code>allowed_while_read_only()</code> (<a href="#work-that-must-run-while-a-tenant-is-read-only">below</a>),
 not the one that shows it again.</li>
 <li>This server refuses the file at once; a CDN and signed download addresses take a little longer. Limits and the rest of
-the rules: the documentation of <code>RecordFiles</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/modules/files/src/api.rs">modules/files/src/api.rs</a>).</li>
+the rules: the documentation of <code>RecordFiles</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.12.0/modules/files/src/api.rs">modules/files/src/api.rs</a>).</li>
 </ul>
 <p><strong>Telling people</strong> (<code>autoxide_notifications::api</code>, stable). Declare each kind in <code>start</code> with <code>Notifier::declare</code>, then call
 <code>notify</code> from a job or an event receiver, never inside your write transaction. <code>Recipient::Holders</code> reaches everyone who
@@ -1133,6 +1143,10 @@ them <code>allowed_while_read_only()</code>:</p>
 that also does ordinary work (give <strong>or</strong> withdraw) calls <code>TenantDirectory::ensure_writable</code> for the rest.</li>
 <li>A route that takes the tenant from a token does not call <code>ensure_writable</code>; still mark it, because the request may name
 the tenant too.</li>
+<li>An AI agent’s call of a marked command that waits for approval can be asked, approved and run in that state; without the
+mark, approving it answers <code>403 tenant_read_only</code> and the request keeps waiting. What the handler itself refuses
+(<code>ensure_writable</code>) is refused only as the approved command runs, and the approval is used up. The marks combine on one tool
+(<code>.allowed_while_read_only().requires_approval_over_mcp()</code>), in any order.</li>
 <li>It lifts read-only alone: sign-in, permissions, limits, and a suspended tenant still refuse.</li>
 <li>Mark a tool only when its REST endpoint is marked and it calls the same service with the same permission.</li>
 </ul>
@@ -1370,6 +1384,8 @@ never read-only).</li>
 <li>Events and jobs run only when the test asks: <code>app.deliver_events()</code> is one delivery round, <code>app.run_jobs()</code> one round
 of due jobs (schedules queued first), <strong>at most one job per module</strong>. To finish everything, call
 both until they return 0.</li>
+<li>Content for a scanner: <code>app.contents()</code> is the handle a scanner gets, without a scanner module: load a saved record, ask
+what may be sent outside and who may read it (<a href="guides/content-scanning.html#test">guide</a>).</li>
 <li>Personal data: <code>app.personal_data_modules()</code> / <code>app.subject_data_modules()</code> name the modules that registered
 <code>PersonalData</code> / <code>SubjectData</code>. Assert yours is there, also with <code>.module_turned_off(…)</code>.
 <code>app.people_with_data(&amp;tenant)</code> lists whom the modules say they hold data about (<code>PersonalData::people</code>): assert the
@@ -1379,7 +1395,8 @@ data through the same registry and event as the server, without an account modul
 <code>app.export_subject_data(…)</code> / <code>app.erase_subject_data(…)</code> do it for a person without an account.</li>
 <li>Re-confirmation: <code>signed_in_long_ago(principal, &amp;["shop.read"])</code> gives a caller whose next destructive, money or
 tenant-marked action answers <code>step_up_required</code>; hand it to <code>.principal(token, …)</code> on the builder.</li>
-<li>Migrations on real data: <code>app.migrate_down("shop", 2)</code> then <code>app.migrate_up()</code>, as <code>autoxide migrate down</code> / <code>up</code> do.
+<li>Migrations on real data: <code>app.migrate_down("shop", 2)</code> then <code>app.migrate_up()</code>, as <code>autoxide migrate down</code> / <code>up</code> do;
+<code>app.migrate_up_steps("shop", 1)</code> applies only the next one of your module, to write or check rows between two.
 Example of this and the two bullets above: <code>crates/testkit/tests/integration/person.rs</code>.</li>
 <li>Time: each test has its own clock, <code>test.clock()</code> / <code>app.clock()</code> (<code>TestClock</code>). <code>set(at)</code> stops it, <code>advance(d)</code>
 moves it; <code>Timestamp::now()</code> in services, handlers and jobs reads it, and <code>app.run_jobs()</code> runs a job once its
@@ -1419,10 +1436,10 @@ concurrently (unique values, single-use tokens, counters), a tenant leak test, t
 </ol>
 <p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
 means <code>./gate.sh --quick</code> green before each commit; CI runs both databases before a release
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.12.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
 <h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
 <p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
-for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.11.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.12.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
 (when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
 <code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag; the way to build on a version that has no release yet:
 <a href="GETTING-STARTED.html#3-your-own-module-cargo-autoxide-new">Getting started</a>).</p>

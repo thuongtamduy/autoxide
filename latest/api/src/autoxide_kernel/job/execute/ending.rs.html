@@ -253,56 +253,54 @@
 <a href=#253 id=253 data-nosnippet>253</a>        &amp;&amp; <span class="kw">let </span><span class="prelude-val">Ok</span>(payload) = serde_json::from_str(<span class="kw-2">&amp;</span>job.payload)
 <a href=#254 id=254 data-nosnippet>254</a>    {
 <a href=#255 id=255 data-nosnippet>255</a>        <span class="kw">let </span>context = JobContext::claimed(
-<a href=#256 id=256 data-nosnippet>256</a>            job.id,
-<a href=#257 id=257 data-nosnippet>257</a>            job.kind.clone(),
-<a href=#258 id=258 data-nosnippet>258</a>            payload,
-<a href=#259 id=259 data-nosnippet>259</a>            job.attempts,
-<a href=#260 id=260 data-nosnippet>260</a>            tenant.clone(),
-<a href=#261 id=261 data-nosnippet>261</a>            database.clone(),
-<a href=#262 id=262 data-nosnippet>262</a>            Sweeps::of_kind(kind, ending.sweeps),
-<a href=#263 id=263 data-nosnippet>263</a>        );
-<a href=#264 id=264 data-nosnippet>264</a>        <span class="comment">// Móc của bên chạy không làm hỏng việc dọn / ghi kết quả: panic hay quá giờ chỉ ghi log.
-<a href=#265 id=265 data-nosnippet>265</a>        </span><span class="kw">let </span>hook = AssertUnwindSafe(handler.gave_up(<span class="kw-2">&amp;</span>context, error)).catch_unwind();
-<a href=#266 id=266 data-nosnippet>266</a>        <span class="kw">match </span>tokio::time::timeout(GAVE_UP_LIMIT, hook).<span class="kw">await </span>{
-<a href=#267 id=267 data-nosnippet>267</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(())) =&gt; {}
-<a href=#268 id=268 data-nosnippet>268</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Err</span>(<span class="kw">_</span>)) =&gt; <span class="macro">tracing::error!</span>(job_id = %job.id, kind = %job.kind, <span class="string">"gave_up panicked"</span>),
-<a href=#269 id=269 data-nosnippet>269</a>            <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; <span class="macro">tracing::error!</span>(job_id = %job.id, kind = %job.kind, <span class="string">"gave_up timed out"</span>),
-<a href=#270 id=270 data-nosnippet>270</a>        }
-<a href=#271 id=271 data-nosnippet>271</a>    }
-<a href=#272 id=272 data-nosnippet>272</a>    <span class="kw">let </span>transaction = database.begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#273 id=273 data-nosnippet>273</a>    <span class="comment">// Người vận hành có thể đã đưa job lại hàng đợi lúc móc chạy: kết quả của lần chạy đó mới là kết quả của job.
-<a href=#274 id=274 data-nosnippet>274</a>    </span><span class="kw">if </span>!let_go(<span class="kw-2">&amp;</span>transaction, table, holder, job.id).<span class="kw">await</span><span class="question-mark">? </span>{
-<a href=#275 id=275 data-nosnippet>275</a>        transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#276 id=276 data-nosnippet>276</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
-<a href=#277 id=277 data-nosnippet>277</a>    }
-<a href=#278 id=278 data-nosnippet>278</a>    <span class="kw">crate</span>::job::runs::finish(<span class="kw-2">&amp;</span>transaction, job.id, <span class="prelude-val">Some</span>(error)).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#279 id=279 data-nosnippet>279</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(tenant) = <span class="kw-2">&amp;</span>tenant {
-<a href=#280 id=280 data-nosnippet>280</a>        <span class="kw">crate</span>::job::runs::announce(<span class="kw-2">&amp;</span>transaction, tenant, job.id, <span class="bool-val">true</span>).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#281 id=281 data-nosnippet>281</a>    }
-<a href=#282 id=282 data-nosnippet>282</a>    transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#283 id=283 data-nosnippet>283</a>    <span class="prelude-val">Ok</span>(())
-<a href=#284 id=284 data-nosnippet>284</a>}
-<a href=#285 id=285 data-nosnippet>285</a>
-<a href=#286 id=286 data-nosnippet>286</a><span class="doccomment">/// Finishes the tracking row of job `job`, which succeeded, if any, and tells the requester. A failure to record the event
-<a href=#287 id=287 data-nosnippet>287</a>/// does not run the job again: the job is over.
-<a href=#288 id=288 data-nosnippet>288</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>succeeded(
-<a href=#289 id=289 data-nosnippet>289</a>    database: <span class="kw-2">&amp;</span>Database,
-<a href=#290 id=290 data-nosnippet>290</a>    registry: <span class="kw-2">&amp;</span>DatabaseRegistry,
-<a href=#291 id=291 data-nosnippet>291</a>    job: <span class="kw-2">&amp;</span>ClaimedJob,
-<a href=#292 id=292 data-nosnippet>292</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#293 id=293 data-nosnippet>293</a>    <span class="kw">crate</span>::job::runs::finish(database.write(), job.id, <span class="prelude-val">None</span>).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#294 id=294 data-nosnippet>294</a>    <span class="kw">if </span>job.tenant == NO_TENANT {
-<a href=#295 id=295 data-nosnippet>295</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
-<a href=#296 id=296 data-nosnippet>296</a>    }
-<a href=#297 id=297 data-nosnippet>297</a>    <span class="kw">let </span>told = <span class="kw">async </span>{
-<a href=#298 id=298 data-nosnippet>298</a>        <span class="kw">let </span>tenant = registry.tenant(job.tenant).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#299 id=299 data-nosnippet>299</a>        <span class="kw">let </span>transaction = tenant.database().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#300 id=300 data-nosnippet>300</a>        <span class="kw">crate</span>::job::runs::announce(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>tenant, job.id, <span class="bool-val">false</span>).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#301 id=301 data-nosnippet>301</a>        <span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, Error&gt;(transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>)
-<a href=#302 id=302 data-nosnippet>302</a>    };
-<a href=#303 id=303 data-nosnippet>303</a>    <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = told.<span class="kw">await </span>{
-<a href=#304 id=304 data-nosnippet>304</a>        <span class="macro">tracing::warn!</span>(job_id = %job.id, error = %error, <span class="string">"job_finished event not recorded"</span>);
-<a href=#305 id=305 data-nosnippet>305</a>    }
-<a href=#306 id=306 data-nosnippet>306</a>    <span class="prelude-val">Ok</span>(())
-<a href=#307 id=307 data-nosnippet>307</a>}
+<a href=#256 id=256 data-nosnippet>256</a>            job,
+<a href=#257 id=257 data-nosnippet>257</a>            payload,
+<a href=#258 id=258 data-nosnippet>258</a>            tenant.clone(),
+<a href=#259 id=259 data-nosnippet>259</a>            database.clone(),
+<a href=#260 id=260 data-nosnippet>260</a>            Sweeps::of_kind(kind, ending.sweeps),
+<a href=#261 id=261 data-nosnippet>261</a>        );
+<a href=#262 id=262 data-nosnippet>262</a>        <span class="comment">// Móc của bên chạy không làm hỏng việc dọn / ghi kết quả: panic hay quá giờ chỉ ghi log.
+<a href=#263 id=263 data-nosnippet>263</a>        </span><span class="kw">let </span>hook = AssertUnwindSafe(handler.gave_up(<span class="kw-2">&amp;</span>context, error)).catch_unwind();
+<a href=#264 id=264 data-nosnippet>264</a>        <span class="kw">match </span>tokio::time::timeout(GAVE_UP_LIMIT, hook).<span class="kw">await </span>{
+<a href=#265 id=265 data-nosnippet>265</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Ok</span>(())) =&gt; {}
+<a href=#266 id=266 data-nosnippet>266</a>            <span class="prelude-val">Ok</span>(<span class="prelude-val">Err</span>(<span class="kw">_</span>)) =&gt; <span class="macro">tracing::error!</span>(job_id = %job.id, kind = %job.kind, <span class="string">"gave_up panicked"</span>),
+<a href=#267 id=267 data-nosnippet>267</a>            <span class="prelude-val">Err</span>(<span class="kw">_</span>) =&gt; <span class="macro">tracing::error!</span>(job_id = %job.id, kind = %job.kind, <span class="string">"gave_up timed out"</span>),
+<a href=#268 id=268 data-nosnippet>268</a>        }
+<a href=#269 id=269 data-nosnippet>269</a>    }
+<a href=#270 id=270 data-nosnippet>270</a>    <span class="kw">let </span>transaction = database.begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#271 id=271 data-nosnippet>271</a>    <span class="comment">// Người vận hành có thể đã đưa job lại hàng đợi lúc móc chạy: kết quả của lần chạy đó mới là kết quả của job.
+<a href=#272 id=272 data-nosnippet>272</a>    </span><span class="kw">if </span>!let_go(<span class="kw-2">&amp;</span>transaction, table, holder, job.id).<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#273 id=273 data-nosnippet>273</a>        transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#274 id=274 data-nosnippet>274</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#275 id=275 data-nosnippet>275</a>    }
+<a href=#276 id=276 data-nosnippet>276</a>    <span class="kw">crate</span>::job::runs::finish(<span class="kw-2">&amp;</span>transaction, job.id, <span class="prelude-val">Some</span>(error)).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#277 id=277 data-nosnippet>277</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(tenant) = <span class="kw-2">&amp;</span>tenant {
+<a href=#278 id=278 data-nosnippet>278</a>        <span class="kw">crate</span>::job::runs::announce(<span class="kw-2">&amp;</span>transaction, tenant, job.id, <span class="bool-val">true</span>).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#279 id=279 data-nosnippet>279</a>    }
+<a href=#280 id=280 data-nosnippet>280</a>    transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#281 id=281 data-nosnippet>281</a>    <span class="prelude-val">Ok</span>(())
+<a href=#282 id=282 data-nosnippet>282</a>}
+<a href=#283 id=283 data-nosnippet>283</a>
+<a href=#284 id=284 data-nosnippet>284</a><span class="doccomment">/// Finishes the tracking row of job `job`, which succeeded, if any, and tells the requester. A failure to record the event
+<a href=#285 id=285 data-nosnippet>285</a>/// does not run the job again: the job is over.
+<a href=#286 id=286 data-nosnippet>286</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>succeeded(
+<a href=#287 id=287 data-nosnippet>287</a>    database: <span class="kw-2">&amp;</span>Database,
+<a href=#288 id=288 data-nosnippet>288</a>    registry: <span class="kw-2">&amp;</span>DatabaseRegistry,
+<a href=#289 id=289 data-nosnippet>289</a>    job: <span class="kw-2">&amp;</span>ClaimedJob,
+<a href=#290 id=290 data-nosnippet>290</a>) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#291 id=291 data-nosnippet>291</a>    <span class="kw">crate</span>::job::runs::finish(database.write(), job.id, <span class="prelude-val">None</span>).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#292 id=292 data-nosnippet>292</a>    <span class="kw">if </span>job.tenant == NO_TENANT {
+<a href=#293 id=293 data-nosnippet>293</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#294 id=294 data-nosnippet>294</a>    }
+<a href=#295 id=295 data-nosnippet>295</a>    <span class="kw">let </span>told = <span class="kw">async </span>{
+<a href=#296 id=296 data-nosnippet>296</a>        <span class="kw">let </span>tenant = registry.tenant(job.tenant).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#297 id=297 data-nosnippet>297</a>        <span class="kw">let </span>transaction = tenant.database().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#298 id=298 data-nosnippet>298</a>        <span class="kw">crate</span>::job::runs::announce(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>tenant, job.id, <span class="bool-val">false</span>).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#299 id=299 data-nosnippet>299</a>        <span class="prelude-val">Ok</span>::&lt;<span class="kw">_</span>, Error&gt;(transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>)
+<a href=#300 id=300 data-nosnippet>300</a>    };
+<a href=#301 id=301 data-nosnippet>301</a>    <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = told.<span class="kw">await </span>{
+<a href=#302 id=302 data-nosnippet>302</a>        <span class="macro">tracing::warn!</span>(job_id = %job.id, error = %error, <span class="string">"job_finished event not recorded"</span>);
+<a href=#303 id=303 data-nosnippet>303</a>    }
+<a href=#304 id=304 data-nosnippet>304</a>    <span class="prelude-val">Ok</span>(())
+<a href=#305 id=305 data-nosnippet>305</a>}
 </code></pre></div></section></main></body></html>

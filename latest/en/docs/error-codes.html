@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Error codes - Autoxide documentation v0.11.0</title>
+        <title>Error codes - Autoxide documentation v0.12.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-14f0b3a4.js";
+            window.path_to_searchindex_js = "../searchindex-2f80afae.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-12c3a150.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.11.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.12.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -483,6 +483,7 @@
 <tr><th>Code</th><th>HTTP</th><th>Message</th></tr>
 </thead>
 <tbody>
+<tr><td><a id="auth.access_changed"></a><code>auth.access_changed</code></td><td><a href="#status-409">409</a></td><td>Your own access was reduced while this command ran, so nothing was changed. Send it again: it is then judged by the access you have now.</td></tr>
 <tr><td><a id="auth.account_not_found"></a><code>auth.account_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no account with the email {email}.</td></tr>
 <tr><td><a id="auth.admin_needs_second_factor"></a><code>auth.admin_needs_second_factor</code></td><td><a href="#status-409">409</a></td><td>The <code>admin</code> role would require two-step sign-in while no active administrator has it (one whose <code>admin</code> membership has conditions does not count), so every administrator would lose their permissions. First turn on two-step sign-in for another administrator, or add a second method to the same account (<code>POST /api/v1/auth/me/mfa/totp</code>, or a passkey with <code>POST /api/v1/auth/me/passkeys/registration</code>), then try again. An administrator who lost their device needs the server operator: <code>{program} user reset-mfa</code> or <code>{program} user remove-passkeys</code>.</td></tr>
 <tr><td><a id="auth.api_key_cannot_approve_keys"></a><code>auth.api_key_cannot_approve_keys</code></td><td><a href="#status-403">403</a></td><td>An API key cannot approve API keys. Sign in to approve keys.</td></tr>
@@ -553,7 +554,7 @@
 <tr><td><a id="auth.oidc_email_unverified"></a><code>auth.oidc_email_unverified</code></td><td><a href="#status-403">403</a></td><td>The sign-in provider has not verified your email, so it cannot be used to sign in.</td></tr>
 <tr><td><a id="auth.oidc_link_required"></a><code>auth.oidc_link_required</code></td><td><a href="#status-409">409</a></td><td>This sign-in cannot open the account with this email by itself. Sign in another way, then link this provider from your account settings; if you have no other way, ask an administrator to confirm the provider.</td></tr>
 <tr><td><a id="auth.oidc_provider_not_found"></a><code>auth.oidc_provider_not_found</code></td><td><a href="#status-404">404</a></td><td>There is no sign-in provider <code>{slug}</code>. See the list at <code>GET /api/v1/auth/oidc/providers</code>.</td></tr>
-<tr><td><a id="auth.oidc_provider_unavailable"></a><code>auth.oidc_provider_unavailable</code></td><td><a href="#status-503">503</a></td><td>The sign-in provider could not be reached. Try again later.</td></tr>
+<tr><td><a id="auth.oidc_provider_unavailable"></a><code>auth.oidc_provider_unavailable</code></td><td><a href="#status-503">503</a></td><td>Busy.<br>The sign-in provider could not be reached. Try again later.</td></tr>
 <tr><td><a id="auth.oidc_redirect_not_allowed"></a><code>auth.oidc_redirect_not_allowed</code></td><td><a href="#status-422">422</a></td><td>The return address <code>{redirect_uri}</code> is not in the list of this provider.</td></tr>
 <tr><td><a id="auth.oidc_signup_closed"></a><code>auth.oidc_signup_closed</code></td><td><a href="#status-403">403</a></td><td>There is no account for this sign-in, and creating one yourself is not allowed.</td></tr>
 <tr><td><a id="auth.oidc_slug_taken"></a><code>auth.oidc_slug_taken</code></td><td><a href="#status-409">409</a></td><td>There is already a sign-in provider named <code>{slug}</code>.</td></tr>
@@ -632,7 +633,7 @@
 <tbody>
 <tr><td><a id="files.download_link_expired"></a><code>files.download_link_expired</code></td><td><a href="#status-403">403</a></td><td>This download address has expired. Get a fresh one with <code>GET /api/v1/files/{id}/download-url</code>.</td></tr>
 <tr><td><a id="files.download_link_invalid"></a><code>files.download_link_invalid</code></td><td><a href="#status-403">403</a></td><td>This download address is not valid. Get a fresh one with <code>GET /api/v1/files/{id}/download-url</code>.</td></tr>
-<tr><td><a id="files.file_kept"></a><code>files.file_kept</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> cannot be deleted: it is needed by a record of kind {kinds}. It can be deleted once that record no longer needs it.</td></tr>
+<tr><td><a id="files.file_kept"></a><code>files.file_kept</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> cannot be deleted: a record needs it. It can be deleted once that record no longer needs it. The usages of the file (<code>GET /api/v1/files/{id}/usages</code>) name the record if you may see it.</td></tr>
 <tr><td><a id="files.file_not_found"></a><code>files.file_not_found</code></td><td><a href="#status-404">404</a></td><td>File <code>{id}</code> does not exist.</td></tr>
 <tr><td><a id="files.file_unowned"></a><code>files.file_unowned</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> cannot be restored: its uploader’s account was deleted and no record holds it any more. It stays in the trash until it is deleted for good.</td></tr>
 <tr><td><a id="files.file_withheld"></a><code>files.file_withheld</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> cannot be made public or shared by link now: a record it is attached to is hidden (for example after a complaint). It can be again once that record is shown.</td></tr>
@@ -652,6 +653,7 @@
 <tr><td><a id="files.share_link_revoked"></a><code>files.share_link_revoked</code></td><td><a href="#status-410">410</a></td><td>This share link was revoked; ask whoever shared it for a new one.</td></tr>
 <tr><td><a id="files.share_link_used_up"></a><code>files.share_link_used_up</code></td><td><a href="#status-410">410</a></td><td>This share link has been used as many times as it allows; ask whoever shared it for a new one.</td></tr>
 <tr><td><a id="files.too_large_for_tool"></a><code>files.too_large_for_tool</code></td><td><a href="#status-413">413</a></td><td>This file is larger than {max} bytes, the most a tool returns. Download it with <code>GET /api/v1/files/{id}/content</code>.</td></tr>
+<tr><td><a id="files.too_many_labels"></a><code>files.too_many_labels</code></td><td><a href="#status-409">409</a></td><td>File <code>{id}</code> would have more than {max} labels, the most a file can have. Remove some in the same request.</td></tr>
 <tr><td><a id="files.type_mismatch"></a><code>files.type_mismatch</code></td><td><a href="#status-422">422</a></td><td>The content is <code>{real}</code>, not the <code>{declared}</code> declared. The upload failed and its content was removed; start a new upload with the right type.</td></tr>
 <tr><td><a id="files.type_not_allowed"></a><code>files.type_not_allowed</code></td><td><a href="#status-415">415</a></td><td>Files of type <code>{type}</code> cannot be uploaded here (read from the content). The upload failed and its content was removed.</td></tr>
 <tr><td><a id="files.upload_completed"></a><code>files.upload_completed</code></td><td><a href="#status-409">409</a></td><td>Upload <code>{id}</code> is already completed: it takes no more content and cannot be cancelled. Delete its file instead.</td></tr>

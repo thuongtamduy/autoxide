@@ -4,7 +4,7 @@
 <a href=#4 id=4 data-nosnippet>4</a>//! Mọi đường làm mất một file, và chỗ chặn:
 <a href=#5 id=5 data-nosnippet>5</a>//!
 <a href=#6 id=6 data-nosnippet>6</a>//! - Đưa vào thùng rác (`DELETE /files/{id}`, tool `delete_file`) và xoá hẳn (`DELETE /files/trash/{id}`, tool
-<a href=#7 id=7 data-nosnippet>7</a>//!   `purge_file`): [`ensure_deletable`], 409 nêu loại bản ghi. Dấu đặt dưới khoá dòng file và chỉ trên file còn sống, nên
+<a href=#7 id=7 data-nosnippet>7</a>//!   `purge_file`): [`ensure_deletable`], 409 không nêu bản ghi nào. Dấu đặt dưới khoá dòng file và chỉ trên file còn sống, nên
 <a href=#8 id=8 data-nosnippet>8</a>//!   file mang dấu không bao giờ nằm trong thùng rác; job dọn thùng rác vẫn bỏ qua file mang dấu ([`kept_among`]) cho chắc.
 <a href=#9 id=9 data-nosnippet>9</a>//! - Xoá tài khoản người tải lên: liên kết đã giữ file (`service/privacy.rs`). Riêng liên kết tới bản ghi mang chính ID người
 <a href=#10 id=10 data-nosnippet>10</a>//!   đó bị gỡ cả dấu: đó là dữ liệu về họ, quyền xoá của họ thắng (hợp đồng nói rõ cho module).
@@ -14,7 +14,7 @@
 <a href=#14 id=14 data-nosnippet>14</a>//! File chỉ MƯỢN (`AttachmentRow::is_borrowed`) thì không đánh dấu được: không ai giữ mãi file của người khác bằng cách
 <a href=#15 id=15 data-nosnippet>15</a>//! gắn nó lúc nó đang công khai.
 <a href=#16 id=16 data-nosnippet>16</a>
-<a href=#17 id=17 data-nosnippet>17</a></span><span class="kw">use </span>std::collections::{BTreeSet, HashSet};
+<a href=#17 id=17 data-nosnippet>17</a></span><span class="kw">use </span>std::collections::HashSet;
 <a href=#18 id=18 data-nosnippet>18</a>
 <a href=#19 id=19 data-nosnippet>19</a><span class="kw">use </span>autoxide_kernel::db::{Queries <span class="kw">as _</span>, TenantTx};
 <a href=#20 id=20 data-nosnippet>20</a><span class="kw">use </span>autoxide_kernel::error::Error;
@@ -31,7 +31,7 @@
 <a href=#31 id=31 data-nosnippet>31</a><span class="kw">impl </span>RecordFiles {
 <a href=#32 id=32 data-nosnippet>32</a>    <span class="doccomment">/// Marks `files` of `record` as files the record must keep: until [`unkeep`](Self::unkeep), or until the file is
 <a href=#33 id=33 data-nosnippet>33</a>    /// detached from the record, nobody moves them to the trash or deletes them, their uploader and `files.manage`
-<a href=#34 id=34 data-nosnippet>34</a>    /// included (`409 files.file_kept`, which names the kind of the record). Marking again changes nothing.
+<a href=#34 id=34 data-nosnippet>34</a>    /// included (`409 files.file_kept`). Marking again changes nothing.
 <a href=#35 id=35 data-nosnippet>35</a>    ///
 <a href=#36 id=36 data-nosnippet>36</a>    /// Only files the record holds in its own right: one [`borrowed`](Kept::borrowed) from its uploader, or already in the
 <a href=#37 id=37 data-nosnippet>37</a>    /// trash, is not kept. Read the answer before relying on it.
@@ -166,35 +166,28 @@
 <a href=#166 id=166 data-nosnippet>166</a>        .<span class="kw">await
 <a href=#167 id=167 data-nosnippet>167</a></span>}
 <a href=#168 id=168 data-nosnippet>168</a>
-<a href=#169 id=169 data-nosnippet>169</a><span class="doccomment">/// Trong `transaction` đã khoá dòng file `id`: không bản ghi nào phải giữ nó, không thì 409 nêu các loại bản ghi. Chỉ nêu
-<a href=#170 id=170 data-nosnippet>170</a>/// loại, không nêu ID: người xoá file có thể không được biết bản ghi nào.
+<a href=#169 id=169 data-nosnippet>169</a><span class="doccomment">/// Trong `transaction` đã khoá dòng file `id`: không bản ghi nào phải giữ nó, không thì 409. Không nêu gì về bản ghi, kể cả loại:
+<a href=#170 id=170 data-nosnippet>170</a>/// người tải ảnh có thể không được biết ảnh của mình nằm trong hồ sơ khiếu nại. Ai xem được bản ghi thì thấy nó ở `usages.rs`.
 <a href=#171 id=171 data-nosnippet>171</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>ensure_deletable(transaction: <span class="kw-2">&amp;</span>TenantTx, id: Uuid) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#172 id=172 data-nosnippet>172</a>    <span class="kw">let </span>kinds: BTreeSet&lt;String&gt; = keepers(transaction, <span class="kw-2">&amp;</span>[id])
-<a href=#173 id=173 data-nosnippet>173</a>        .<span class="kw">await</span><span class="question-mark">?
-<a href=#174 id=174 data-nosnippet>174</a>        </span>.iter()
-<a href=#175 id=175 data-nosnippet>175</a>        .map(|link| link.record.split(<span class="string">':'</span>).next().unwrap_or_default().to_owned())
-<a href=#176 id=176 data-nosnippet>176</a>        .collect();
-<a href=#177 id=177 data-nosnippet>177</a>    <span class="kw">if </span>kinds.is_empty() {
-<a href=#178 id=178 data-nosnippet>178</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
-<a href=#179 id=179 data-nosnippet>179</a>    }
-<a href=#180 id=180 data-nosnippet>180</a>    <span class="kw">let </span>kinds: Vec&lt;String&gt; = kinds.into_iter().collect();
-<a href=#181 id=181 data-nosnippet>181</a>    <span class="prelude-val">Err</span>(Error::conflict(
-<a href=#182 id=182 data-nosnippet>182</a>        <span class="string">"files.file_kept"</span>,
-<a href=#183 id=183 data-nosnippet>183</a>        <span class="string">"File `{id}` cannot be deleted: it is needed by a record of kind {kinds}. It can be deleted once that record no \
-<a href=#184 id=184 data-nosnippet>184</a>         longer needs it."</span>,
-<a href=#185 id=185 data-nosnippet>185</a>    )
-<a href=#186 id=186 data-nosnippet>186</a>    .with_param(<span class="string">"id"</span>, id)
-<a href=#187 id=187 data-nosnippet>187</a>    .with_param(<span class="string">"kinds"</span>, kinds.join(<span class="string">", "</span>)))
-<a href=#188 id=188 data-nosnippet>188</a>}
-<a href=#189 id=189 data-nosnippet>189</a>
-<a href=#190 id=190 data-nosnippet>190</a><span class="doccomment">/// Những file trong `ids` mà một bản ghi phải giữ.
-<a href=#191 id=191 data-nosnippet>191</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>kept_among(
-<a href=#192 id=192 data-nosnippet>192</a>    transaction: <span class="kw-2">&amp;</span>TenantTx,
-<a href=#193 id=193 data-nosnippet>193</a>    ids: <span class="kw-2">&amp;</span>[Uuid],
-<a href=#194 id=194 data-nosnippet>194</a>) -&gt; <span class="prelude-ty">Result</span>&lt;HashSet&lt;Uuid&gt;, Error&gt; {
-<a href=#195 id=195 data-nosnippet>195</a>    <span class="prelude-val">Ok</span>(keepers(transaction, ids).<span class="kw">await</span><span class="question-mark">?</span>.into_iter().map(|link| link.file_id).collect())
-<a href=#196 id=196 data-nosnippet>196</a>}
-<a href=#197 id=197 data-nosnippet>197</a>
-<a href=#198 id=198 data-nosnippet>198</a><span class="attr">#[cfg(test)]
-<a href=#199 id=199 data-nosnippet>199</a></span><span class="kw">mod </span>tests;
+<a href=#172 id=172 data-nosnippet>172</a>    <span class="kw">if </span>keepers(transaction, <span class="kw-2">&amp;</span>[id]).<span class="kw">await</span><span class="question-mark">?</span>.is_empty() {
+<a href=#173 id=173 data-nosnippet>173</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#174 id=174 data-nosnippet>174</a>    }
+<a href=#175 id=175 data-nosnippet>175</a>    <span class="prelude-val">Err</span>(Error::conflict(
+<a href=#176 id=176 data-nosnippet>176</a>        <span class="string">"files.file_kept"</span>,
+<a href=#177 id=177 data-nosnippet>177</a>        <span class="string">"File `{id}` cannot be deleted: a record needs it. It can be deleted once that record no longer needs it. The usages \
+<a href=#178 id=178 data-nosnippet>178</a>         of the file (`GET /api/v1/files/{id}/usages`) name the record if you may see it."</span>,
+<a href=#179 id=179 data-nosnippet>179</a>    )
+<a href=#180 id=180 data-nosnippet>180</a>    .with_param(<span class="string">"id"</span>, id))
+<a href=#181 id=181 data-nosnippet>181</a>}
+<a href=#182 id=182 data-nosnippet>182</a>
+<a href=#183 id=183 data-nosnippet>183</a><span class="doccomment">/// Những file trong `ids` mà một bản ghi phải giữ.
+<a href=#184 id=184 data-nosnippet>184</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>kept_among(
+<a href=#185 id=185 data-nosnippet>185</a>    transaction: <span class="kw-2">&amp;</span>TenantTx,
+<a href=#186 id=186 data-nosnippet>186</a>    ids: <span class="kw-2">&amp;</span>[Uuid],
+<a href=#187 id=187 data-nosnippet>187</a>) -&gt; <span class="prelude-ty">Result</span>&lt;HashSet&lt;Uuid&gt;, Error&gt; {
+<a href=#188 id=188 data-nosnippet>188</a>    <span class="prelude-val">Ok</span>(keepers(transaction, ids).<span class="kw">await</span><span class="question-mark">?</span>.into_iter().map(|link| link.file_id).collect())
+<a href=#189 id=189 data-nosnippet>189</a>}
+<a href=#190 id=190 data-nosnippet>190</a>
+<a href=#191 id=191 data-nosnippet>191</a><span class="attr">#[cfg(test)]
+<a href=#192 id=192 data-nosnippet>192</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"struct":["Trash","Trashed"],"trait":["Purge","SoftDelete"]};

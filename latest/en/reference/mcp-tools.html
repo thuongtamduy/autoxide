@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>MCP tools - Autoxide documentation v0.11.0</title>
+        <title>MCP tools - Autoxide documentation v0.12.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-14f0b3a4.js";
+            window.path_to_searchindex_js = "../searchindex-2f80afae.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-12c3a150.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.11.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.12.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -264,14 +264,18 @@
 <li><strong><code>auth.verify_user_identity_in_person</code></strong> (changes data): Record that you, a person on staff, compared a user’s identity documents with the person in front of you. Takes only the kind of document. Not for yourself. Needs a password session and every permission the user has.</li>
 <li><strong><code>auth.whoami</code></strong> (read-only): Get the calling user (id, email, name) and the permissions they hold. Start here to learn what you may do.</li>
 <li><strong><code>files.cancel_upload</code></strong> (destructive): Cancel an upload that is not completed; what was sent is removed. Same access as <code>files.get_upload</code>.</li>
+<li><strong><code>files.change_file_labels</code></strong> (changes data): Add labels to a file, or remove some; the others stay. At most 20 labels per file (<code>files.too_many_labels</code>). Answers with the file. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.complete_upload</code></strong> (changes data): Complete an upload once its bytes were sent: the server checks the size, the SHA-256 (if declared) and the real type read from the content, then creates the file. A one-part upload answers with <code>status</code> <code>completed</code> and the <code>file</code>; a larger one with <code>completing</code> — call <code>files.get_upload</code> until it is <code>completed</code> or <code>failed</code>. Calling it again does not do it twice. Same access as <code>files.get_upload</code>.</li>
 <li><strong><code>files.create_share_link</code></strong> (changes data): Share a file with a public link (no sign-in needed to download) until <code>expires_at</code>, optionally for at most <code>max_downloads</code> downloads; <code>permanent: true</code> (no <code>expires_at</code>) makes a link with no end date, which also needs <code>files.share_permanent</code>. Images are sent without their metadata (location, camera). The answer holds the <code>url</code> once. Needs <code>files.share</code> and seeing the file (<code>files.upload</code> for your own, <code>files.manage</code> for anyone’s); refused while the file is hidden with a record it is attached to (<code>files.file_withheld</code>).</li>
 <li><strong><code>files.delete_file</code></strong> (changes data): Move a file to the trash; restore it with <code>restore_file</code> until the daily purge deletes it for good (30 days by default). Refused with <code>files.file_kept</code> while a record must keep the file. Same access as <code>get_file</code>.</li>
+<li><strong><code>files.delete_files</code></strong> (changes data): Move up to 100 files to the trash at once, each under the rules of <code>delete_file</code>. Answers one result per file (<code>changed</code>, <code>unchanged</code> when it was there already, or <code>refused</code> with a <code>code</code>); one refused does not stop the others. Undo with <code>restore_files</code>.</li>
 <li><strong><code>files.get_download_url</code></strong> (read-only): Get an address to download a file (or, with <code>variant</code>, one of its thumbnails) without signing in, valid for a few minutes: for files of any size, and straight from S3-compatible storage when files are kept there. An image comes without its metadata (location, camera), through this API. Same access as <code>get_file</code>.</li>
-<li><strong><code>files.get_file</code></strong> (read-only): Get the details of a file (name, type, size, SHA-256). Your own files need <code>files.upload</code>; anyone’s need <code>files.manage</code>.</li>
+<li><strong><code>files.get_file</code></strong> (read-only): Get the details of a file (name, type, size, width and height of an image, alternative text, labels, SHA-256). Your own files need <code>files.upload</code>; anyone’s need <code>files.manage</code>.</li>
 <li><strong><code>files.get_upload</code></strong> (read-only): See an upload: <code>status</code> (<code>pending</code>, <code>completing</code>, <code>completed</code> with the <code>file</code>, or <code>failed</code> with <code>error</code>) and <code>expires_at</code>. Your own uploads need <code>files.upload</code>; anyone’s need <code>files.manage</code>.</li>
+<li><strong><code>files.list_file_usages</code></strong> (read-only): List the records of other modules a file is attached to, last attached first: look here before deleting or replacing it. A record you may not see is listed without saying which it is. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.list_file_variants</code></strong> (read-only): List the thumbnails made for an image file (size, type, dimensions); get one with <code>files.get_download_url</code> and its <code>variant</code>. Same access as <code>get_file</code>.</li>
-<li><strong><code>files.list_files</code></strong> (read-only): List files, newest first (with <code>q</code>, best name matches first); follow <code>pagination.next_cursor</code> for more. Your own files; with <code>files.manage</code>, every file of the tenant, and <code>owner_id</code> narrows them to one uploader (another user’s id needs <code>files.manage</code>). Narrow further by name (<code>q</code>), media type, creation time, scan state and the record a file is attached to (<code>attached_to</code>).</li>
+<li><strong><code>files.list_files</code></strong> (read-only): List files, newest first (with <code>q</code>, best name matches first); follow <code>pagination.next_cursor</code> for more. Your own files; with <code>files.manage</code>, every file of the tenant, and <code>owner_id</code> narrows them to one uploader (another user’s id needs <code>files.manage</code>). Narrow further by name (<code>q</code>), media type, creation time, scan state, label and the record a file is attached to (<code>attached_to</code>).</li>
+<li><strong><code>files.list_labels</code></strong> (read-only): List the labels in use on the files you may see, with how many files carry each, the most used first; follow <code>pagination.next_cursor</code> for more. Give one as <code>label</code> to <code>files.list_files</code>.</li>
 <li><strong><code>files.list_quarantined_files</code></strong> (read-only): List the files of every user in which the virus scanner found a threat (nobody can download them); follow <code>pagination.next_cursor</code> for more.</li>
 <li><strong><code>files.list_share_links</code></strong> (read-only): List the share links of a file (dead ones too), newest first, with their status and download count; follow <code>pagination.next_cursor</code> for more. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.list_trashed_files</code></strong> (read-only): List the files in the trash you may see, with when each is deleted for good; follow <code>pagination.next_cursor</code> for more.</li>
@@ -282,10 +286,12 @@
 <li><strong><code>files.rename_file</code></strong> (changes data): Rename a file (the content and its type do not change). The name is cleaned like at upload and becomes the name in <code>Content-Disposition</code> on download. Send the <code>version</code> you read so that you do not overwrite a rename someone else made since (<code>precondition_failed</code>). Same access as <code>get_file</code>.</li>
 <li><strong><code>files.rescan_files</code></strong> (changes data): Scan again, in the background, every file in some virus scan states (<code>scan_status</code>: <code>unscanned</code>, <code>scan_failed</code>, <code>clean</code>, <code>infected</code>): they are <code>pending_scan</code> (not downloadable) until scanned; follow them with <code>list_files</code> and <code>scan_status</code> <code>pending_scan</code>.</li>
 <li><strong><code>files.restore_file</code></strong> (changes data): Restore a file from the trash, with its content. Same access as <code>get_file</code>.</li>
+<li><strong><code>files.restore_files</code></strong> (changes data): Restore up to 100 files from the trash at once, each under the rules of <code>restore_file</code>. Answers one result per file, like <code>delete_files</code>.</li>
 <li><strong><code>files.revoke_share_link</code></strong> (changes data): Revoke a share link of a file: it stops working at once. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.scan_file</code></strong> (changes data): Scan a file for viruses again, in the background: it is <code>pending_scan</code> (not downloadable) until the scan ends; check it with <code>get_file</code>.</li>
 <li><strong><code>files.start_upload</code></strong> (changes data): Start uploading a file (the only way to add one): give its name, media type, exact size and, if you have it, its SHA-256 (hex). A file of up to <code>part_size</code> bytes comes back with <code>target</code>: send its bytes yourself with that method, URL and headers exactly. A larger one has <code>part_count</code> parts: get each part’s address with <code>files.list_upload_parts</code>. Then call <code>files.complete_upload</code>. Works the same whether files are kept on disk or on S3.</li>
 <li><strong><code>files.unpublish_file</code></strong> (changes data): Stop a file being public: its public address answers 404 at once. Same access as <code>get_file</code>.</li>
+<li><strong><code>files.update_file</code></strong> (changes data): Change the name or the alternative text of a file; what you leave out stays. Send the <code>version</code> you read so that you do not overwrite a change someone else made since (<code>precondition_failed</code>). Labels: <code>files.change_file_labels</code>. Same access as <code>get_file</code>.</li>
 <li><strong><code>files.upload_file</code></strong> (changes data): Add a small file (up to 512 KiB) in one call: give its name, media type and content as base64. Checked, scanned and counted against the quota exactly like an upload started with <code>files.start_upload</code>; larger files need <code>files.start_upload</code>. Answers like <code>files.complete_upload</code>: <code>status</code> <code>completed</code> with the <code>file</code> (a server set to cut uploads into small parts answers <code>completing</code>: poll <code>files.get_upload</code>). Needs <code>files.upload</code>.</li>
 <li><strong><code>kernel.add_domain</code></strong> (changes data): Add a domain (e.g. <code>shop.example</code>) to the current tenant. Returns it <code>pending</code> with the DNS TXT record to set; then call <code>kernel.verify_domain</code>. Adding a domain the tenant already has returns it unchanged. At most 50 domains can be <code>pending</code> at once.</li>
 <li><strong><code>kernel.cancel_import</code></strong> (changes data): Cancel a bulk import that has not ended: it stops before its next batch (rows already written stay).</li>

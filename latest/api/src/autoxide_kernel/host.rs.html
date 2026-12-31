@@ -127,32 +127,38 @@
 <a href=#127 id=127 data-nosnippet>127</a>        ControlPlane::new(database.clone(), module)
 <a href=#128 id=128 data-nosnippet>128</a>    }
 <a href=#129 id=129 data-nosnippet>129</a>
-<a href=#130 id=130 data-nosnippet>130</a>    <span class="doccomment">/// Registers tenant tables without building modules.
-<a href=#131 id=131 data-nosnippet>131</a>    </span><span class="kw">pub fn </span>register_tenant_tables(tables: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str]) {
-<a href=#132 id=132 data-nosnippet>132</a>        <span class="kw">crate</span>::db::register_tenant_tables(tables.iter().copied());
-<a href=#133 id=133 data-nosnippet>133</a>    }
-<a href=#134 id=134 data-nosnippet>134</a>
-<a href=#135 id=135 data-nosnippet>135</a>    <span class="doccomment">/// Registers control-plane tables without building modules (a test table of a global record).
-<a href=#136 id=136 data-nosnippet>136</a>    </span><span class="kw">pub fn </span>register_control_plane(tables: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str]) {
-<a href=#137 id=137 data-nosnippet>137</a>        <span class="kw">crate</span>::db::register_control_plane(tables.iter().copied());
-<a href=#138 id=138 data-nosnippet>138</a>    }
-<a href=#139 id=139 data-nosnippet>139</a>
-<a href=#140 id=140 data-nosnippet>140</a>    <span class="doccomment">/// From now on the reads of `database` (`read()`, every read handle) go to the database at `url` — a still copy
-<a href=#141 id=141 data-nosnippet>141</a>    /// the test kit made — while writes, `read_latest()` and the kernel's reads of the latest commit stay on the main
-<a href=#142 id=142 data-nosnippet>142</a>    /// database: a read replica that stopped replicating. Applies to every clone of `database`. Once per database.
-<a href=#143 id=143 data-nosnippet>143</a>    </span><span class="kw">pub async fn </span>serve_reads_from(
-<a href=#144 id=144 data-nosnippet>144</a>        database: <span class="kw-2">&amp;</span>Database,
-<a href=#145 id=145 data-nosnippet>145</a>        url: <span class="kw-2">&amp;</span>str,
-<a href=#146 id=146 data-nosnippet>146</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), <span class="kw">crate</span>::database::DatabaseError&gt; {
-<a href=#147 id=147 data-nosnippet>147</a>        database.serve_reads_from(url).<span class="kw">await
-<a href=#148 id=148 data-nosnippet>148</a>    </span>}
-<a href=#149 id=149 data-nosnippet>149</a>
-<a href=#150 id=150 data-nosnippet>150</a>    <span class="doccomment">/// From now on the read replica of `database` does not answer (`Database::ping_read_replica` fails, reads on
-<a href=#151 id=151 data-nosnippet>151</a>    /// `read()` fail), while the main database works: a replica that died. Applies to every clone. Once per database.
-<a href=#152 id=152 data-nosnippet>152</a>    </span><span class="kw">pub async fn </span>break_read_replica(
-<a href=#153 id=153 data-nosnippet>153</a>        database: <span class="kw-2">&amp;</span>Database,
-<a href=#154 id=154 data-nosnippet>154</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), <span class="kw">crate</span>::database::DatabaseError&gt; {
-<a href=#155 id=155 data-nosnippet>155</a>        database.break_read_replica().<span class="kw">await
-<a href=#156 id=156 data-nosnippet>156</a>    </span>}
-<a href=#157 id=157 data-nosnippet>157</a>}
+<a href=#130 id=130 data-nosnippet>130</a>    <span class="doccomment">/// Whether the work of `scope` ([`database::in_statement_scope`](super::database::in_statement_scope)) has asked
+<a href=#131 id=131 data-nosnippet>131</a>    /// `database` (any clone of it) for the write connection: a write transaction or a single statement.
+<a href=#132 id=132 data-nosnippet>132</a>    </span><span class="kw">pub fn </span>asked_to_write(database: <span class="kw-2">&amp;</span>Database, scope: u64) -&gt; bool {
+<a href=#133 id=133 data-nosnippet>133</a>        database.asked_to_write(scope)
+<a href=#134 id=134 data-nosnippet>134</a>    }
+<a href=#135 id=135 data-nosnippet>135</a>
+<a href=#136 id=136 data-nosnippet>136</a>    <span class="doccomment">/// Registers tenant tables without building modules.
+<a href=#137 id=137 data-nosnippet>137</a>    </span><span class="kw">pub fn </span>register_tenant_tables(tables: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str]) {
+<a href=#138 id=138 data-nosnippet>138</a>        <span class="kw">crate</span>::db::register_tenant_tables(tables.iter().copied());
+<a href=#139 id=139 data-nosnippet>139</a>    }
+<a href=#140 id=140 data-nosnippet>140</a>
+<a href=#141 id=141 data-nosnippet>141</a>    <span class="doccomment">/// Registers control-plane tables without building modules (a test table of a global record).
+<a href=#142 id=142 data-nosnippet>142</a>    </span><span class="kw">pub fn </span>register_control_plane(tables: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str]) {
+<a href=#143 id=143 data-nosnippet>143</a>        <span class="kw">crate</span>::db::register_control_plane(tables.iter().copied());
+<a href=#144 id=144 data-nosnippet>144</a>    }
+<a href=#145 id=145 data-nosnippet>145</a>
+<a href=#146 id=146 data-nosnippet>146</a>    <span class="doccomment">/// From now on the reads of `database` (`read()`, every read handle) go to the database at `url` — a still copy
+<a href=#147 id=147 data-nosnippet>147</a>    /// the test kit made — while writes, `read_latest()` and the kernel's reads of the latest commit stay on the main
+<a href=#148 id=148 data-nosnippet>148</a>    /// database: a read replica that stopped replicating. Applies to every clone of `database`. Once per database.
+<a href=#149 id=149 data-nosnippet>149</a>    </span><span class="kw">pub async fn </span>serve_reads_from(
+<a href=#150 id=150 data-nosnippet>150</a>        database: <span class="kw-2">&amp;</span>Database,
+<a href=#151 id=151 data-nosnippet>151</a>        url: <span class="kw-2">&amp;</span>str,
+<a href=#152 id=152 data-nosnippet>152</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), <span class="kw">crate</span>::database::DatabaseError&gt; {
+<a href=#153 id=153 data-nosnippet>153</a>        database.serve_reads_from(url).<span class="kw">await
+<a href=#154 id=154 data-nosnippet>154</a>    </span>}
+<a href=#155 id=155 data-nosnippet>155</a>
+<a href=#156 id=156 data-nosnippet>156</a>    <span class="doccomment">/// From now on the read replica of `database` does not answer (`Database::ping_read_replica` fails, reads on
+<a href=#157 id=157 data-nosnippet>157</a>    /// `read()` fail), while the main database works: a replica that died. Applies to every clone. Once per database.
+<a href=#158 id=158 data-nosnippet>158</a>    </span><span class="kw">pub async fn </span>break_read_replica(
+<a href=#159 id=159 data-nosnippet>159</a>        database: <span class="kw-2">&amp;</span>Database,
+<a href=#160 id=160 data-nosnippet>160</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), <span class="kw">crate</span>::database::DatabaseError&gt; {
+<a href=#161 id=161 data-nosnippet>161</a>        database.break_read_replica().<span class="kw">await
+<a href=#162 id=162 data-nosnippet>162</a>    </span>}
+<a href=#163 id=163 data-nosnippet>163</a>}
 </code></pre></div></section></main></body></html>

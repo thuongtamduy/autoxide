@@ -128,7 +128,7 @@
 <a href=#128 id=128 data-nosnippet>128</a>
 <a href=#129 id=129 data-nosnippet>129</a>    <span class="doccomment">/// Dọn trên database của `sweep` (mọi khách), từng lô tới hết: lượt `pending` quá hạn (như huỷ), lượt `completing`
 <a href=#130 id=130 data-nosnippet>130</a>    /// quá hạn hoàn tất (thành `failed`), dòng của lượt đã kết thúc cũ, file chờ quét quá lâu (`scan.rs`), chứng cứ quá ngày
-<a href=#131 id=131 data-nosnippet>131</a>    /// giữ (`evidence.rs`). Một lượt lỗi
+<a href=#131 id=131 data-nosnippet>131</a>    /// giữ (`evidence.rs`), ảnh chưa đo kích thước (`dimensions/backfill.rs`). Một lượt lỗi
 <a href=#132 id=132 data-nosnippet>132</a>    /// (khách không mở được, database bận) không chặn lượt khác: đi tiếp theo con trỏ (`expires_at`, `id`), lần chạy
 <a href=#133 id=133 data-nosnippet>133</a>    /// sau thử lại. Chạy lại được. Trả số lượt bỏ dở / kẹt đã dọn.
 <a href=#134 id=134 data-nosnippet>134</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>sweep_uploads(
@@ -137,344 +137,347 @@
 <a href=#137 id=137 data-nosnippet>137</a>        sweep: AllTenants&lt;<span class="lifetime">'_</span>&gt;,
 <a href=#138 id=138 data-nosnippet>138</a>        now: Timestamp,
 <a href=#139 id=139 data-nosnippet>139</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;u64, Error&gt; {
-<a href=#140 id=140 data-nosnippet>140</a>        <span class="kw">let </span><span class="kw-2">mut </span>removed = <span class="number">0</span>;
-<a href=#141 id=141 data-nosnippet>141</a>        <span class="kw">let </span><span class="kw-2">mut </span>failed = <span class="number">0</span>;
-<a href=#142 id=142 data-nosnippet>142</a>        <span class="kw">let </span><span class="kw-2">mut </span>after: <span class="prelude-ty">Option</span>&lt;(Timestamp, Uuid)&gt; = <span class="prelude-val">None</span>;
-<a href=#143 id=143 data-nosnippet>143</a>        <span class="comment">// Handle đọc sống suốt vòng lặp: câu truy vấn mượn nó.
-<a href=#144 id=144 data-nosnippet>144</a>        </span><span class="kw">let </span>read = sweep.read_latest();
-<a href=#145 id=145 data-nosnippet>145</a>        <span class="kw">loop </span>{
-<a href=#146 id=146 data-nosnippet>146</a>            <span class="kw">let </span><span class="kw-2">mut </span>page = read
-<a href=#147 id=147 data-nosnippet>147</a>                .find::&lt;UploadRow&gt;()
-<a href=#148 id=148 data-nosnippet>148</a>                .filter(
-<a href=#149 id=149 data-nosnippet>149</a>                    UploadRow::STATUS
-<a href=#150 id=150 data-nosnippet>150</a>                        .is_in([UPLOAD_PENDING.to_owned(), UPLOAD_COMPLETING.to_owned()]),
-<a href=#151 id=151 data-nosnippet>151</a>                )
-<a href=#152 id=152 data-nosnippet>152</a>                .filter(UploadRow::EXPIRES_AT.lt(now));
-<a href=#153 id=153 data-nosnippet>153</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>((expires_at, id)) = after {
-<a href=#154 id=154 data-nosnippet>154</a>                page = page.filter(
-<a href=#155 id=155 data-nosnippet>155</a>                    Cond::any().with(UploadRow::EXPIRES_AT.gt(expires_at)).with(
-<a href=#156 id=156 data-nosnippet>156</a>                        Cond::all()
-<a href=#157 id=157 data-nosnippet>157</a>                            .with(UploadRow::EXPIRES_AT.eq(expires_at))
-<a href=#158 id=158 data-nosnippet>158</a>                            .with(UploadRow::ID.gt(id)),
-<a href=#159 id=159 data-nosnippet>159</a>                    ),
-<a href=#160 id=160 data-nosnippet>160</a>                );
-<a href=#161 id=161 data-nosnippet>161</a>            }
-<a href=#162 id=162 data-nosnippet>162</a>            <span class="comment">// tenant-scope: job dọn quét lượt quá hạn của mọi khách trên database này.
-<a href=#163 id=163 data-nosnippet>163</a>            </span><span class="kw">let </span>expired: Vec&lt;(TenantKey, Uuid, Timestamp, String)&gt; = page
-<a href=#164 id=164 data-nosnippet>164</a>                .order_asc(UploadRow::EXPIRES_AT)
-<a href=#165 id=165 data-nosnippet>165</a>                .order_asc(UploadRow::ID)
-<a href=#166 id=166 data-nosnippet>166</a>                .select((
-<a href=#167 id=167 data-nosnippet>167</a>                    UploadRow::TENANT_ID,
-<a href=#168 id=168 data-nosnippet>168</a>                    UploadRow::ID,
-<a href=#169 id=169 data-nosnippet>169</a>                    UploadRow::EXPIRES_AT,
-<a href=#170 id=170 data-nosnippet>170</a>                    UploadRow::STATUS,
-<a href=#171 id=171 data-nosnippet>171</a>                ))
-<a href=#172 id=172 data-nosnippet>172</a>                .limit(SWEEP_BATCH)
-<a href=#173 id=173 data-nosnippet>173</a>                .all()
-<a href=#174 id=174 data-nosnippet>174</a>                .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#175 id=175 data-nosnippet>175</a>            <span class="kw">let </span>full = expired.len() <span class="kw">as </span>u64 == SWEEP_BATCH;
-<a href=#176 id=176 data-nosnippet>176</a>            <span class="kw">for </span>(tenant_id, id, expires_at, status) <span class="kw">in </span>expired {
-<a href=#177 id=177 data-nosnippet>177</a>                after = <span class="prelude-val">Some</span>((expires_at, id));
-<a href=#178 id=178 data-nosnippet>178</a>                <span class="kw">let </span>tenant = TenantId::from_uuid(tenant_id.as_uuid());
-<a href=#179 id=179 data-nosnippet>179</a>                <span class="kw">let </span>stuck = status == UPLOAD_COMPLETING;
-<a href=#180 id=180 data-nosnippet>180</a>                <span class="kw">match </span><span class="self">self</span>.sweep_one(tenants, tenant, id, stuck, now).<span class="kw">await </span>{
-<a href=#181 id=181 data-nosnippet>181</a>                    <span class="prelude-val">Ok</span>(<span class="bool-val">true</span>) =&gt; removed += <span class="number">1</span>,
-<a href=#182 id=182 data-nosnippet>182</a>                    <span class="prelude-val">Ok</span>(<span class="bool-val">false</span>) =&gt; {}
-<a href=#183 id=183 data-nosnippet>183</a>                    <span class="prelude-val">Err</span>(error) =&gt; {
-<a href=#184 id=184 data-nosnippet>184</a>                        failed += <span class="number">1</span>;
-<a href=#185 id=185 data-nosnippet>185</a>                        <span class="macro">tracing::warn!</span>(upload_id = %id, error = %error, <span class="string">"cannot remove an expired upload"</span>);
-<a href=#186 id=186 data-nosnippet>186</a>                    }
-<a href=#187 id=187 data-nosnippet>187</a>                }
-<a href=#188 id=188 data-nosnippet>188</a>            }
-<a href=#189 id=189 data-nosnippet>189</a>            <span class="kw">if </span>!full {
-<a href=#190 id=190 data-nosnippet>190</a>                <span class="kw">break</span>;
-<a href=#191 id=191 data-nosnippet>191</a>            }
-<a href=#192 id=192 data-nosnippet>192</a>        }
-<a href=#193 id=193 data-nosnippet>193</a>        <span class="kw">let </span>ended = <span class="self">self</span>.sweep_ended(tenants, <span class="kw-2">&amp;</span>sweep, now).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#194 id=194 data-nosnippet>194</a>        <span class="kw">let </span>stale = <span class="self">self</span>.sweep_stale_scans(tenants, <span class="kw-2">&amp;</span>sweep, now).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#195 id=195 data-nosnippet>195</a>        <span class="kw">let </span>evidence = <span class="self">self</span>.sweep_evidence(tenants, <span class="kw-2">&amp;</span>sweep, now).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#196 id=196 data-nosnippet>196</a>        <span class="kw">let </span>unscanned = <span class="self">self</span>.sweep_unscanned(tenants, <span class="kw-2">&amp;</span>sweep, now).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#197 id=197 data-nosnippet>197</a>        <span class="kw">let </span>expired = <span class="self">self</span>.sweep_expired(tenants, <span class="kw-2">&amp;</span>sweep, now).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#198 id=198 data-nosnippet>198</a>        <span class="kw">let </span>parts = [<span class="kw-2">&amp;</span>ended, <span class="kw-2">&amp;</span>stale, <span class="kw-2">&amp;</span>evidence, <span class="kw-2">&amp;</span>unscanned, <span class="kw-2">&amp;</span>expired];
-<a href=#199 id=199 data-nosnippet>199</a>        failed += parts.iter().map(|part| part.failed).sum::&lt;u64&gt;();
-<a href=#200 id=200 data-nosnippet>200</a>        <span class="kw">if </span>removed &gt; <span class="number">0 </span>|| failed &gt; <span class="number">0 </span>|| parts.iter().any(|part| part.done &gt; <span class="number">0</span>) {
-<a href=#201 id=201 data-nosnippet>201</a>            <span class="macro">tracing::info!</span>(
-<a href=#202 id=202 data-nosnippet>202</a>                uploads = removed,
-<a href=#203 id=203 data-nosnippet>203</a>                failed,
-<a href=#204 id=204 data-nosnippet>204</a>                ended_uploads = ended.done,
-<a href=#205 id=205 data-nosnippet>205</a>                stale_scans = stale.done,
-<a href=#206 id=206 data-nosnippet>206</a>                evidence = evidence.done,
-<a href=#207 id=207 data-nosnippet>207</a>                scans = unscanned.done,
-<a href=#208 id=208 data-nosnippet>208</a>                expired = expired.done,
-<a href=#209 id=209 data-nosnippet>209</a>                <span class="string">"uploads swept"
-<a href=#210 id=210 data-nosnippet>210</a>            </span>);
-<a href=#211 id=211 data-nosnippet>211</a>        }
-<a href=#212 id=212 data-nosnippet>212</a>        <span class="prelude-val">Ok</span>(removed)
-<a href=#213 id=213 data-nosnippet>213</a>    }
-<a href=#214 id=214 data-nosnippet>214</a>
-<a href=#215 id=215 data-nosnippet>215</a>    <span class="doccomment">/// Xoá dòng của lượt đã kết thúc quá [`KEEP_ENDED`], mỗi khách một transaction: khách đang nâng cấp thì để lần sau ([`open_to_sweep`]), khách lỗi
-<a href=#216 id=216 data-nosnippet>216</a>    /// không chặn khách khác.
-<a href=#217 id=217 data-nosnippet>217</a>    </span><span class="kw">async fn </span>sweep_ended(
-<a href=#218 id=218 data-nosnippet>218</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#219 id=219 data-nosnippet>219</a>        tenants: <span class="kw-2">&amp;</span>TenantDirectory,
-<a href=#220 id=220 data-nosnippet>220</a>        sweep: <span class="kw-2">&amp;</span>AllTenants&lt;<span class="lifetime">'_</span>&gt;,
-<a href=#221 id=221 data-nosnippet>221</a>        now: Timestamp,
-<a href=#222 id=222 data-nosnippet>222</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Swept, Error&gt; {
-<a href=#223 id=223 data-nosnippet>223</a>        <span class="kw">let </span>old = || {
-<a href=#224 id=224 data-nosnippet>224</a>            Cond::all()
-<a href=#225 id=225 data-nosnippet>225</a>                .with(
-<a href=#226 id=226 data-nosnippet>226</a>                    UploadRow::STATUS
-<a href=#227 id=227 data-nosnippet>227</a>                        .is_in([UPLOAD_COMPLETED.to_owned(), UPLOAD_FAILED.to_owned()]),
-<a href=#228 id=228 data-nosnippet>228</a>                )
-<a href=#229 id=229 data-nosnippet>229</a>                .with(UploadRow::EXPIRES_AT.lt(now - KEEP_ENDED))
-<a href=#230 id=230 data-nosnippet>230</a>        };
-<a href=#231 id=231 data-nosnippet>231</a>        <span class="comment">// tenant-scope: job dọn tìm khách có lượt đã kết thúc từ lâu, trên database này.
-<a href=#232 id=232 data-nosnippet>232</a>        </span><span class="kw">let </span>read = sweep.read_latest();
-<a href=#233 id=233 data-nosnippet>233</a>        <span class="kw">let </span>held = read.find::&lt;UploadRow&gt;().filter(old()).select((UploadRow::TENANT_ID,));
-<a href=#234 id=234 data-nosnippet>234</a>        <span class="kw">let </span>held: Vec&lt;(TenantKey,)&gt; = held.group_by(UploadRow::TENANT_ID).all().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#235 id=235 data-nosnippet>235</a>        <span class="kw">let </span><span class="kw-2">mut </span>swept = Swept::default();
-<a href=#236 id=236 data-nosnippet>236</a>        <span class="kw">for </span>(tenant,) <span class="kw">in </span>held {
-<a href=#237 id=237 data-nosnippet>237</a>            <span class="kw">let </span>id = TenantId::from_uuid(tenant.as_uuid());
-<a href=#238 id=238 data-nosnippet>238</a>            <span class="kw">let </span>removed = <span class="kw">async </span>{
-<a href=#239 id=239 data-nosnippet>239</a>                <span class="kw">let </span><span class="prelude-val">Some</span>(tenant) = open_to_sweep(tenants, id).<span class="kw">await</span><span class="question-mark">? </span><span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>) };
-<a href=#240 id=240 data-nosnippet>240</a>                <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#241 id=241 data-nosnippet>241</a>                transaction.delete::&lt;UploadRow&gt;().filter(old()).exec().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#242 id=242 data-nosnippet>242</a>                transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#243 id=243 data-nosnippet>243</a>                <span class="prelude-val">Ok</span>(<span class="bool-val">true</span>)
-<a href=#244 id=244 data-nosnippet>244</a>            };
-<a href=#245 id=245 data-nosnippet>245</a>            <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = swept.count(removed.<span class="kw">await</span>) {
-<a href=#246 id=246 data-nosnippet>246</a>                <span class="macro">tracing::warn!</span>(tenant_id = %id, error = %error, <span class="string">"cannot remove the ended uploads of a tenant"</span>);
-<a href=#247 id=247 data-nosnippet>247</a>            }
-<a href=#248 id=248 data-nosnippet>248</a>        }
-<a href=#249 id=249 data-nosnippet>249</a>        <span class="prelude-val">Ok</span>(swept)
-<a href=#250 id=250 data-nosnippet>250</a>    }
-<a href=#251 id=251 data-nosnippet>251</a>
-<a href=#252 id=252 data-nosnippet>252</a>    <span class="doccomment">/// Dọn lượt `id` của khách `tenant_id` nếu nó vẫn `pending` và quá hạn; `stuck`: lượt `completing` quá hạn hoàn
-<a href=#253 id=253 data-nosnippet>253</a>    /// tất (job đã bỏ cuộc mà không kịp đánh dấu), thành `failed`.
-<a href=#254 id=254 data-nosnippet>254</a>    </span><span class="kw">async fn </span>sweep_one(
-<a href=#255 id=255 data-nosnippet>255</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#256 id=256 data-nosnippet>256</a>        tenants: <span class="kw-2">&amp;</span>TenantDirectory,
-<a href=#257 id=257 data-nosnippet>257</a>        tenant_id: TenantId,
-<a href=#258 id=258 data-nosnippet>258</a>        id: Uuid,
-<a href=#259 id=259 data-nosnippet>259</a>        stuck: bool,
-<a href=#260 id=260 data-nosnippet>260</a>        now: Timestamp,
-<a href=#261 id=261 data-nosnippet>261</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
-<a href=#262 id=262 data-nosnippet>262</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(tenant) = open_to_sweep(tenants, tenant_id).<span class="kw">await</span><span class="question-mark">? </span><span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>) };
-<a href=#263 id=263 data-nosnippet>263</a>        <span class="kw">if </span>stuck {
-<a href=#264 id=264 data-nosnippet>264</a>            <span class="kw">return </span><span class="self">self</span>.fail_upload(<span class="kw-2">&amp;</span>tenant, id, FAILED_CODE).<span class="kw">await</span>;
-<a href=#265 id=265 data-nosnippet>265</a>        }
-<a href=#266 id=266 data-nosnippet>266</a>        <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#267 id=267 data-nosnippet>267</a>        <span class="kw">let </span>locked =
-<a href=#268 id=268 data-nosnippet>268</a>            transaction.find::&lt;UploadRow&gt;().for_update().filter(UploadRow::ID.eq(id)).one().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#269 id=269 data-nosnippet>269</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(upload) =
-<a href=#270 id=270 data-nosnippet>270</a>            locked.filter(|upload| upload.status == UPLOAD_PENDING &amp;&amp; upload.expires_at &lt; now)
-<a href=#271 id=271 data-nosnippet>271</a>        <span class="kw">else </span>{
-<a href=#272 id=272 data-nosnippet>272</a>            transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#273 id=273 data-nosnippet>273</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>);
-<a href=#274 id=274 data-nosnippet>274</a>        };
-<a href=#275 id=275 data-nosnippet>275</a>        <span class="self">self</span>.end_upload(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>upload).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#276 id=276 data-nosnippet>276</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#277 id=277 data-nosnippet>277</a>        <span class="self">self</span>.release_hold(<span class="kw-2">&amp;</span>tenant, id).<span class="kw">await</span>;
-<a href=#278 id=278 data-nosnippet>278</a>        <span class="prelude-val">Ok</span>(<span class="bool-val">true</span>)
-<a href=#279 id=279 data-nosnippet>279</a>    }
-<a href=#280 id=280 data-nosnippet>280</a>}
-<a href=#281 id=281 data-nosnippet>281</a>
-<a href=#282 id=282 data-nosnippet>282</a><span class="doccomment">/// Kết quả một phần của lượt dọn: số thứ đã xử lý, số thứ lỗi (lần chạy sau thử lại).
-<a href=#283 id=283 data-nosnippet>283</a></span><span class="attr">#[derive(Debug, Default, PartialEq, Eq)]
-<a href=#284 id=284 data-nosnippet>284</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>Swept {
-<a href=#285 id=285 data-nosnippet>285</a>    <span class="kw">pub </span>done: u64,
-<a href=#286 id=286 data-nosnippet>286</a>    <span class="kw">pub </span>failed: u64,
-<a href=#287 id=287 data-nosnippet>287</a>}
-<a href=#288 id=288 data-nosnippet>288</a>
-<a href=#289 id=289 data-nosnippet>289</a><span class="kw">impl </span>Swept {
-<a href=#290 id=290 data-nosnippet>290</a>    <span class="doccomment">/// Đếm một thứ: `true` đã xử lý, `false` không còn gì phải làm. Trả lại lỗi để nơi gọi ghi log.
-<a href=#291 id=291 data-nosnippet>291</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>count(<span class="kw-2">&amp;mut </span><span class="self">self</span>, outcome: <span class="prelude-ty">Result</span>&lt;bool, Error&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#292 id=292 data-nosnippet>292</a>        <span class="kw">match </span>outcome {
-<a href=#293 id=293 data-nosnippet>293</a>            <span class="prelude-val">Ok</span>(done) =&gt; <span class="self">self</span>.done += u64::from(done),
-<a href=#294 id=294 data-nosnippet>294</a>            <span class="prelude-val">Err</span>(error) =&gt; {
-<a href=#295 id=295 data-nosnippet>295</a>                <span class="self">self</span>.failed += <span class="number">1</span>;
-<a href=#296 id=296 data-nosnippet>296</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(error);
-<a href=#297 id=297 data-nosnippet>297</a>            }
-<a href=#298 id=298 data-nosnippet>298</a>        }
-<a href=#299 id=299 data-nosnippet>299</a>        <span class="prelude-val">Ok</span>(())
-<a href=#300 id=300 data-nosnippet>300</a>    }
-<a href=#301 id=301 data-nosnippet>301</a>}
-<a href=#302 id=302 data-nosnippet>302</a>
-<a href=#303 id=303 data-nosnippet>303</a><span class="doccomment">/// Khách `tenant` để một lượt dọn của cả máy chủ ghi vào. `None`: để lần sau, khách đang tạo dở hay database của nó đang
-<a href=#304 id=304 data-nosnippet>304</a>/// nâng cấp. Khách tạm khoá thì vẫn dọn. Lỗi: khách không còn trong sổ, hay chưa mở được
-<a href=#305 id=305 data-nosnippet>305</a>/// database của nó.
-<a href=#306 id=306 data-nosnippet>306</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>open_to_sweep(
-<a href=#307 id=307 data-nosnippet>307</a>    tenants: <span class="kw-2">&amp;</span>TenantDirectory,
-<a href=#308 id=308 data-nosnippet>308</a>    tenant: TenantId,
-<a href=#309 id=309 data-nosnippet>309</a>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;TenantContext&gt;, Error&gt; {
-<a href=#310 id=310 data-nosnippet>310</a>    <span class="kw">let </span>tenant = tenants.open_other_tenant(tenant, <span class="kw-2">&amp;</span><span class="kw">crate</span>::SWEEP_UPLOADS_REASON).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#311 id=311 data-nosnippet>311</a>    <span class="kw">let </span>away = ensure_serving(<span class="kw-2">&amp;</span>tenant).is_err_and(|error| error.kind().status() &gt;= <span class="number">500</span>);
-<a href=#312 id=312 data-nosnippet>312</a>    <span class="prelude-val">Ok</span>((!away).then_some(tenant))
-<a href=#313 id=313 data-nosnippet>313</a>}
-<a href=#314 id=314 data-nosnippet>314</a>
-<a href=#315 id=315 data-nosnippet>315</a><span class="doccomment">/// Trả chỗ giữ của lượt `id` qua `entitlements` (không có: module đang tắt, job đối soát sửa sau).
-<a href=#316 id=316 data-nosnippet>316</a></span><span class="kw">async fn </span>release_hold(entitlements: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>EntitlementsHandle&gt;, tenant: <span class="kw-2">&amp;</span>TenantContext, id: Uuid) {
-<a href=#317 id=317 data-nosnippet>317</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(entitlements) = entitlements <span class="kw">else </span>{ <span class="kw">return </span>};
-<a href=#318 id=318 data-nosnippet>318</a>    <span class="kw">if let </span><span class="prelude-val">Err</span>(error) =
-<a href=#319 id=319 data-nosnippet>319</a>        entitlements.release(tenant.id(), <span class="kw-2">&amp;</span>STORAGE_LIMIT, <span class="kw-2">&amp;</span>storage_reference(id)).<span class="kw">await
-<a href=#320 id=320 data-nosnippet>320</a>    </span>{
-<a href=#321 id=321 data-nosnippet>321</a>        <span class="macro">tracing::warn!</span>(upload_id = %id, error = %error, <span class="string">"cannot release the storage held by an upload"</span>);
-<a href=#322 id=322 data-nosnippet>322</a>    }
-<a href=#323 id=323 data-nosnippet>323</a>}
-<a href=#324 id=324 data-nosnippet>324</a>
-<a href=#325 id=325 data-nosnippet>325</a><span class="doccomment">/// Xoá nội dung tạm của lượt `upload` ở nơi lưu `store`: huỷ multipart upload (nếu có) rồi xoá từng trang khoá dưới
-<a href=#326 id=326 data-nosnippet>326</a>/// `files-parts/&lt;lượt&gt;/` (cả khoá không còn dòng nào trỏ tới). Chạy lại được.
-<a href=#327 id=327 data-nosnippet>327</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>remove_content(
-<a href=#328 id=328 data-nosnippet>328</a>    store: <span class="kw-2">&amp;</span>TenantStorage,
-<a href=#329 id=329 data-nosnippet>329</a>    upload: Uuid,
-<a href=#330 id=330 data-nosnippet>330</a>    multipart: <span class="prelude-ty">Option</span>&lt;(<span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span>str)&gt;,
-<a href=#331 id=331 data-nosnippet>331</a>) -&gt; <span class="prelude-ty">Result</span>&lt;u64, Error&gt; {
-<a href=#332 id=332 data-nosnippet>332</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>((key, multipart_id)) = multipart {
-<a href=#333 id=333 data-nosnippet>333</a>        store.abort_multipart_upload(key, multipart_id).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#334 id=334 data-nosnippet>334</a>    }
-<a href=#335 id=335 data-nosnippet>335</a>    <span class="kw">let </span>prefix = parts_prefix(upload);
-<a href=#336 id=336 data-nosnippet>336</a>    <span class="kw">let </span><span class="kw-2">mut </span>removed = <span class="number">0</span>;
-<a href=#337 id=337 data-nosnippet>337</a>    <span class="kw">let </span><span class="kw-2">mut </span>after: <span class="prelude-ty">Option</span>&lt;String&gt; = <span class="prelude-val">None</span>;
-<a href=#338 id=338 data-nosnippet>338</a>    <span class="kw">loop </span>{
-<a href=#339 id=339 data-nosnippet>339</a>        <span class="kw">let </span>page = store.list_keys(<span class="kw-2">&amp;</span>prefix, after.as_deref(), REMOVE_BATCH).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#340 id=340 data-nosnippet>340</a>        <span class="kw">for </span>key <span class="kw">in </span><span class="kw-2">&amp;</span>page.keys {
-<a href=#341 id=341 data-nosnippet>341</a>            store.delete(key).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#342 id=342 data-nosnippet>342</a>            removed += <span class="number">1</span>;
-<a href=#343 id=343 data-nosnippet>343</a>        }
-<a href=#344 id=344 data-nosnippet>344</a>        <span class="kw">match </span>page.next {
-<a href=#345 id=345 data-nosnippet>345</a>            <span class="prelude-val">Some</span>(next) =&gt; after = <span class="prelude-val">Some</span>(next),
-<a href=#346 id=346 data-nosnippet>346</a>            <span class="prelude-val">None </span>=&gt; <span class="kw">return </span><span class="prelude-val">Ok</span>(removed),
-<a href=#347 id=347 data-nosnippet>347</a>        }
-<a href=#348 id=348 data-nosnippet>348</a>    }
-<a href=#349 id=349 data-nosnippet>349</a>}
-<a href=#350 id=350 data-nosnippet>350</a>
-<a href=#351 id=351 data-nosnippet>351</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>Sweep {
-<a href=#352 id=352 data-nosnippet>352</a>    <span class="kw">pub </span>service: Arc&lt;FileService&gt;,
-<a href=#353 id=353 data-nosnippet>353</a>    <span class="kw">pub </span>tenants: TenantDirectory,
-<a href=#354 id=354 data-nosnippet>354</a>}
-<a href=#355 id=355 data-nosnippet>355</a>
-<a href=#356 id=356 data-nosnippet>356</a><span class="attr">#[autoxide_kernel::async_trait]
-<a href=#357 id=357 data-nosnippet>357</a></span><span class="kw">impl </span>JobHandler <span class="kw">for </span>Sweep {
-<a href=#358 id=358 data-nosnippet>358</a>    <span class="kw">async fn </span>run(<span class="kw-2">&amp;</span><span class="self">self</span>, job: <span class="kw-2">&amp;</span>JobContext) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#359 id=359 data-nosnippet>359</a>        <span class="self">self</span>.service
-<a href=#360 id=360 data-nosnippet>360</a>            .sweep_uploads(
-<a href=#361 id=361 data-nosnippet>361</a>                <span class="kw-2">&amp;</span><span class="self">self</span>.tenants,
-<a href=#362 id=362 data-nosnippet>362</a>                job.sweep_all_tenants(<span class="kw-2">&amp;</span><span class="kw">crate</span>::SWEEP_UPLOADS_REASON)<span class="question-mark">?</span>,
-<a href=#363 id=363 data-nosnippet>363</a>                Timestamp::now(),
-<a href=#364 id=364 data-nosnippet>364</a>            )
-<a href=#365 id=365 data-nosnippet>365</a>            .<span class="kw">await
-<a href=#366 id=366 data-nosnippet>366</a>            </span>.map(drop)
-<a href=#367 id=367 data-nosnippet>367</a>    }
-<a href=#368 id=368 data-nosnippet>368</a>}
-<a href=#369 id=369 data-nosnippet>369</a>
-<a href=#370 id=370 data-nosnippet>370</a><span class="doccomment">/// Chạy job [`REMOVE_CONTENT`].
-<a href=#371 id=371 data-nosnippet>371</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>RemoveContent {
-<a href=#372 id=372 data-nosnippet>372</a>    <span class="kw">pub </span>service: Arc&lt;FileService&gt;,
-<a href=#373 id=373 data-nosnippet>373</a>}
-<a href=#374 id=374 data-nosnippet>374</a>
-<a href=#375 id=375 data-nosnippet>375</a><span class="attr">#[autoxide_kernel::async_trait]
-<a href=#376 id=376 data-nosnippet>376</a></span><span class="kw">impl </span>JobHandler <span class="kw">for </span>RemoveContent {
-<a href=#377 id=377 data-nosnippet>377</a>    <span class="kw">async fn </span>run(<span class="kw-2">&amp;</span><span class="self">self</span>, job: <span class="kw-2">&amp;</span>JobContext) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#378 id=378 data-nosnippet>378</a>        <span class="kw">let </span>payload: RemoveContentJob =
-<a href=#379 id=379 data-nosnippet>379</a>            serde_json::from_value(job.payload.clone()).map_err(Error::internal)<span class="question-mark">?</span>;
-<a href=#380 id=380 data-nosnippet>380</a>        <span class="kw">let </span>tenant =
-<a href=#381 id=381 data-nosnippet>381</a>            job.tenant.as_ref().ok_or_else(|| Error::internal(<span class="string">"an upload job without tenant"</span>))<span class="question-mark">?</span>;
-<a href=#382 id=382 data-nosnippet>382</a>        <span class="comment">// Phòng hờ: lượt còn sống (không bao giờ có job cho nó) thì không đụng tới nội dung của nó.
-<a href=#383 id=383 data-nosnippet>383</a>        </span><span class="kw">let </span>live = tenant
-<a href=#384 id=384 data-nosnippet>384</a>            .db()
-<a href=#385 id=385 data-nosnippet>385</a>            .read_latest()
-<a href=#386 id=386 data-nosnippet>386</a>            .find::&lt;UploadRow&gt;()
-<a href=#387 id=387 data-nosnippet>387</a>            .filter(UploadRow::ID.eq(payload.upload_id))
-<a href=#388 id=388 data-nosnippet>388</a>            .filter(
-<a href=#389 id=389 data-nosnippet>389</a>                UploadRow::STATUS.is_in([UPLOAD_PENDING.to_owned(), UPLOAD_COMPLETING.to_owned()]),
-<a href=#390 id=390 data-nosnippet>390</a>            )
-<a href=#391 id=391 data-nosnippet>391</a>            .one()
-<a href=#392 id=392 data-nosnippet>392</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#393 id=393 data-nosnippet>393</a>        <span class="kw">if </span>live.is_some() {
-<a href=#394 id=394 data-nosnippet>394</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(());
-<a href=#395 id=395 data-nosnippet>395</a>        }
-<a href=#396 id=396 data-nosnippet>396</a>        <span class="kw">let </span>multipart = payload.storage_key.as_deref().zip(payload.multipart_id.as_deref());
-<a href=#397 id=397 data-nosnippet>397</a>        <span class="kw">let </span>store = <span class="self">self</span>.service.store(tenant);
-<a href=#398 id=398 data-nosnippet>398</a>        <span class="kw">let </span>removed = remove_content(<span class="kw-2">&amp;</span>store, payload.upload_id, multipart).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#399 id=399 data-nosnippet>399</a>        <span class="macro">tracing::debug!</span>(upload_id = %payload.upload_id, removed, <span class="string">"upload content removed"</span>);
-<a href=#400 id=400 data-nosnippet>400</a>        <span class="prelude-val">Ok</span>(())
-<a href=#401 id=401 data-nosnippet>401</a>    }
-<a href=#402 id=402 data-nosnippet>402</a>}
-<a href=#403 id=403 data-nosnippet>403</a>
-<a href=#404 id=404 data-nosnippet>404</a><span class="doccomment">/// Lượt tải lên của người dùng `user_id` cho bản xuất dữ liệu cá nhân (không kèm nội dung).
-<a href=#405 id=405 data-nosnippet>405</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>export_uploads(
-<a href=#406 id=406 data-nosnippet>406</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#407 id=407 data-nosnippet>407</a>    user_id: Uuid,
-<a href=#408 id=408 data-nosnippet>408</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;serde_json::Value&gt;, Error&gt; {
-<a href=#409 id=409 data-nosnippet>409</a>    <span class="kw">let </span>uploads = tenant
-<a href=#410 id=410 data-nosnippet>410</a>        .db()
-<a href=#411 id=411 data-nosnippet>411</a>        .read()
-<a href=#412 id=412 data-nosnippet>412</a>        .find::&lt;UploadRow&gt;()
-<a href=#413 id=413 data-nosnippet>413</a>        .filter(UploadRow::OWNER_ID.eq(user_id))
-<a href=#414 id=414 data-nosnippet>414</a>        .order_asc(UploadRow::ID)
-<a href=#415 id=415 data-nosnippet>415</a>        .all()
-<a href=#416 id=416 data-nosnippet>416</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#417 id=417 data-nosnippet>417</a>    <span class="prelude-val">Ok</span>(uploads
-<a href=#418 id=418 data-nosnippet>418</a>        .iter()
-<a href=#419 id=419 data-nosnippet>419</a>        .map(|upload| {
-<a href=#420 id=420 data-nosnippet>420</a>            <span class="macro">serde_json::json!</span>({
-<a href=#421 id=421 data-nosnippet>421</a>                <span class="string">"id"</span>: upload.id,
-<a href=#422 id=422 data-nosnippet>422</a>                <span class="string">"name"</span>: upload.name,
-<a href=#423 id=423 data-nosnippet>423</a>                <span class="string">"content_type"</span>: upload.content_type,
-<a href=#424 id=424 data-nosnippet>424</a>                <span class="string">"size"</span>: upload.size,
-<a href=#425 id=425 data-nosnippet>425</a>                <span class="string">"status"</span>: upload.status,
-<a href=#426 id=426 data-nosnippet>426</a>                <span class="string">"file_id"</span>: upload.file_id,
-<a href=#427 id=427 data-nosnippet>427</a>                <span class="string">"created_at"</span>: upload.created_at,
-<a href=#428 id=428 data-nosnippet>428</a>                <span class="string">"expires_at"</span>: upload.expires_at,
-<a href=#429 id=429 data-nosnippet>429</a>            })
-<a href=#430 id=430 data-nosnippet>430</a>        })
-<a href=#431 id=431 data-nosnippet>431</a>        .collect())
-<a href=#432 id=432 data-nosnippet>432</a>}
-<a href=#433 id=433 data-nosnippet>433</a>
-<a href=#434 id=434 data-nosnippet>434</a><span class="doccomment">/// Tài khoản `user_id` bị xoá: xoá mọi lượt của người đó — nội dung tạm TRƯỚC (huỷ multipart upload), dòng sau, trả
-<a href=#435 id=435 data-nosnippet>435</a>/// chỗ giữ. Lỗi xoá nội dung thì trả lỗi khi dòng còn nguyên: event được thử lại. File đã tạo từ lượt do phần xoá file
-<a href=#436 id=436 data-nosnippet>436</a>/// của người dùng lo (chạy sau, nên file một lệnh hoàn tất vừa tạo cũng bị xoá).
-<a href=#437 id=437 data-nosnippet>437</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>erase_user_uploads(
-<a href=#438 id=438 data-nosnippet>438</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#439 id=439 data-nosnippet>439</a>    store: <span class="kw-2">&amp;</span>TenantStorage,
-<a href=#440 id=440 data-nosnippet>440</a>    entitlements: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>EntitlementsHandle&gt;,
-<a href=#441 id=441 data-nosnippet>441</a>    user_id: Uuid,
-<a href=#442 id=442 data-nosnippet>442</a>) -&gt; <span class="prelude-ty">Result</span>&lt;u64, Error&gt; {
-<a href=#443 id=443 data-nosnippet>443</a>    <span class="kw">let </span>uploads = tenant
-<a href=#444 id=444 data-nosnippet>444</a>        .db()
-<a href=#445 id=445 data-nosnippet>445</a>        .read_latest()
-<a href=#446 id=446 data-nosnippet>446</a>        .find::&lt;UploadRow&gt;()
-<a href=#447 id=447 data-nosnippet>447</a>        .filter(UploadRow::OWNER_ID.eq(user_id))
-<a href=#448 id=448 data-nosnippet>448</a>        .all()
-<a href=#449 id=449 data-nosnippet>449</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#450 id=450 data-nosnippet>450</a>    <span class="kw">for </span>upload <span class="kw">in </span><span class="kw-2">&amp;</span>uploads {
-<a href=#451 id=451 data-nosnippet>451</a>        <span class="kw">if </span>upload.status != UPLOAD_COMPLETED {
-<a href=#452 id=452 data-nosnippet>452</a>            <span class="kw">let </span>multipart = upload.storage_key.as_deref().zip(upload.multipart_id.as_deref());
-<a href=#453 id=453 data-nosnippet>453</a>            remove_content(store, upload.id, multipart).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#454 id=454 data-nosnippet>454</a>        }
-<a href=#455 id=455 data-nosnippet>455</a>    }
-<a href=#456 id=456 data-nosnippet>456</a>    <span class="comment">// Từng lô, mỗi lô một transaction ngắn: một người có thể có rất nhiều lượt; danh sách `IN` dài vượt giới hạn tham
-<a href=#457 id=457 data-nosnippet>457</a>    // số của một câu.
-<a href=#458 id=458 data-nosnippet>458</a>    </span><span class="kw">for </span>batch <span class="kw">in </span>uploads.chunks(ERASE_BATCH) {
-<a href=#459 id=459 data-nosnippet>459</a>        <span class="kw">let </span>ids: Vec&lt;Uuid&gt; = batch.iter().map(|upload| upload.id).collect();
-<a href=#460 id=460 data-nosnippet>460</a>        <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#461 id=461 data-nosnippet>461</a>        transaction
-<a href=#462 id=462 data-nosnippet>462</a>            .delete::&lt;PartRow&gt;()
-<a href=#463 id=463 data-nosnippet>463</a>            .filter(PartRow::UPLOAD_ID.is_in(ids.clone()))
-<a href=#464 id=464 data-nosnippet>464</a>            .exec()
-<a href=#465 id=465 data-nosnippet>465</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#466 id=466 data-nosnippet>466</a>        transaction.delete::&lt;UploadRow&gt;().filter(UploadRow::ID.is_in(ids)).exec().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#467 id=467 data-nosnippet>467</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#468 id=468 data-nosnippet>468</a>    }
-<a href=#469 id=469 data-nosnippet>469</a>    <span class="kw">for </span>upload <span class="kw">in </span><span class="kw-2">&amp;</span>uploads {
-<a href=#470 id=470 data-nosnippet>470</a>        <span class="kw">if </span><span class="macro">matches!</span>(upload.status.as_str(), UPLOAD_PENDING | UPLOAD_COMPLETING) {
-<a href=#471 id=471 data-nosnippet>471</a>            release_hold(entitlements, tenant, upload.id).<span class="kw">await</span>;
-<a href=#472 id=472 data-nosnippet>472</a>        }
-<a href=#473 id=473 data-nosnippet>473</a>    }
-<a href=#474 id=474 data-nosnippet>474</a>    <span class="prelude-val">Ok</span>(uploads.len() <span class="kw">as </span>u64)
-<a href=#475 id=475 data-nosnippet>475</a>}
-<a href=#476 id=476 data-nosnippet>476</a>
-<a href=#477 id=477 data-nosnippet>477</a><span class="attr">#[cfg(test)]
-<a href=#478 id=478 data-nosnippet>478</a>#[path = <span class="string">"cleanup_tests.rs"</span>]
-<a href=#479 id=479 data-nosnippet>479</a></span><span class="kw">mod </span>tests;
+<a href=#140 id=140 data-nosnippet>140</a>        <span class="kw">let </span>started = std::time::Instant::now();
+<a href=#141 id=141 data-nosnippet>141</a>        <span class="kw">let </span><span class="kw-2">mut </span>removed = <span class="number">0</span>;
+<a href=#142 id=142 data-nosnippet>142</a>        <span class="kw">let </span><span class="kw-2">mut </span>failed = <span class="number">0</span>;
+<a href=#143 id=143 data-nosnippet>143</a>        <span class="kw">let </span><span class="kw-2">mut </span>after: <span class="prelude-ty">Option</span>&lt;(Timestamp, Uuid)&gt; = <span class="prelude-val">None</span>;
+<a href=#144 id=144 data-nosnippet>144</a>        <span class="comment">// Handle đọc sống suốt vòng lặp: câu truy vấn mượn nó.
+<a href=#145 id=145 data-nosnippet>145</a>        </span><span class="kw">let </span>read = sweep.read_latest();
+<a href=#146 id=146 data-nosnippet>146</a>        <span class="kw">loop </span>{
+<a href=#147 id=147 data-nosnippet>147</a>            <span class="kw">let </span><span class="kw-2">mut </span>page = read
+<a href=#148 id=148 data-nosnippet>148</a>                .find::&lt;UploadRow&gt;()
+<a href=#149 id=149 data-nosnippet>149</a>                .filter(
+<a href=#150 id=150 data-nosnippet>150</a>                    UploadRow::STATUS
+<a href=#151 id=151 data-nosnippet>151</a>                        .is_in([UPLOAD_PENDING.to_owned(), UPLOAD_COMPLETING.to_owned()]),
+<a href=#152 id=152 data-nosnippet>152</a>                )
+<a href=#153 id=153 data-nosnippet>153</a>                .filter(UploadRow::EXPIRES_AT.lt(now));
+<a href=#154 id=154 data-nosnippet>154</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>((expires_at, id)) = after {
+<a href=#155 id=155 data-nosnippet>155</a>                page = page.filter(
+<a href=#156 id=156 data-nosnippet>156</a>                    Cond::any().with(UploadRow::EXPIRES_AT.gt(expires_at)).with(
+<a href=#157 id=157 data-nosnippet>157</a>                        Cond::all()
+<a href=#158 id=158 data-nosnippet>158</a>                            .with(UploadRow::EXPIRES_AT.eq(expires_at))
+<a href=#159 id=159 data-nosnippet>159</a>                            .with(UploadRow::ID.gt(id)),
+<a href=#160 id=160 data-nosnippet>160</a>                    ),
+<a href=#161 id=161 data-nosnippet>161</a>                );
+<a href=#162 id=162 data-nosnippet>162</a>            }
+<a href=#163 id=163 data-nosnippet>163</a>            <span class="comment">// tenant-scope: job dọn quét lượt quá hạn của mọi khách trên database này.
+<a href=#164 id=164 data-nosnippet>164</a>            </span><span class="kw">let </span>expired: Vec&lt;(TenantKey, Uuid, Timestamp, String)&gt; = page
+<a href=#165 id=165 data-nosnippet>165</a>                .order_asc(UploadRow::EXPIRES_AT)
+<a href=#166 id=166 data-nosnippet>166</a>                .order_asc(UploadRow::ID)
+<a href=#167 id=167 data-nosnippet>167</a>                .select((
+<a href=#168 id=168 data-nosnippet>168</a>                    UploadRow::TENANT_ID,
+<a href=#169 id=169 data-nosnippet>169</a>                    UploadRow::ID,
+<a href=#170 id=170 data-nosnippet>170</a>                    UploadRow::EXPIRES_AT,
+<a href=#171 id=171 data-nosnippet>171</a>                    UploadRow::STATUS,
+<a href=#172 id=172 data-nosnippet>172</a>                ))
+<a href=#173 id=173 data-nosnippet>173</a>                .limit(SWEEP_BATCH)
+<a href=#174 id=174 data-nosnippet>174</a>                .all()
+<a href=#175 id=175 data-nosnippet>175</a>                .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#176 id=176 data-nosnippet>176</a>            <span class="kw">let </span>full = expired.len() <span class="kw">as </span>u64 == SWEEP_BATCH;
+<a href=#177 id=177 data-nosnippet>177</a>            <span class="kw">for </span>(tenant_id, id, expires_at, status) <span class="kw">in </span>expired {
+<a href=#178 id=178 data-nosnippet>178</a>                after = <span class="prelude-val">Some</span>((expires_at, id));
+<a href=#179 id=179 data-nosnippet>179</a>                <span class="kw">let </span>tenant = TenantId::from_uuid(tenant_id.as_uuid());
+<a href=#180 id=180 data-nosnippet>180</a>                <span class="kw">let </span>stuck = status == UPLOAD_COMPLETING;
+<a href=#181 id=181 data-nosnippet>181</a>                <span class="kw">match </span><span class="self">self</span>.sweep_one(tenants, tenant, id, stuck, now).<span class="kw">await </span>{
+<a href=#182 id=182 data-nosnippet>182</a>                    <span class="prelude-val">Ok</span>(<span class="bool-val">true</span>) =&gt; removed += <span class="number">1</span>,
+<a href=#183 id=183 data-nosnippet>183</a>                    <span class="prelude-val">Ok</span>(<span class="bool-val">false</span>) =&gt; {}
+<a href=#184 id=184 data-nosnippet>184</a>                    <span class="prelude-val">Err</span>(error) =&gt; {
+<a href=#185 id=185 data-nosnippet>185</a>                        failed += <span class="number">1</span>;
+<a href=#186 id=186 data-nosnippet>186</a>                        <span class="macro">tracing::warn!</span>(upload_id = %id, error = %error, <span class="string">"cannot remove an expired upload"</span>);
+<a href=#187 id=187 data-nosnippet>187</a>                    }
+<a href=#188 id=188 data-nosnippet>188</a>                }
+<a href=#189 id=189 data-nosnippet>189</a>            }
+<a href=#190 id=190 data-nosnippet>190</a>            <span class="kw">if </span>!full {
+<a href=#191 id=191 data-nosnippet>191</a>                <span class="kw">break</span>;
+<a href=#192 id=192 data-nosnippet>192</a>            }
+<a href=#193 id=193 data-nosnippet>193</a>        }
+<a href=#194 id=194 data-nosnippet>194</a>        <span class="kw">let </span>ended = <span class="self">self</span>.sweep_ended(tenants, <span class="kw-2">&amp;</span>sweep, now).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#195 id=195 data-nosnippet>195</a>        <span class="kw">let </span>stale = <span class="self">self</span>.sweep_stale_scans(tenants, <span class="kw-2">&amp;</span>sweep, now).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#196 id=196 data-nosnippet>196</a>        <span class="kw">let </span>evidence = <span class="self">self</span>.sweep_evidence(tenants, <span class="kw-2">&amp;</span>sweep, now).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#197 id=197 data-nosnippet>197</a>        <span class="kw">let </span>unscanned = <span class="self">self</span>.sweep_unscanned(tenants, <span class="kw-2">&amp;</span>sweep, now).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#198 id=198 data-nosnippet>198</a>        <span class="kw">let </span>expired = <span class="self">self</span>.sweep_expired(tenants, <span class="kw-2">&amp;</span>sweep, now).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#199 id=199 data-nosnippet>199</a>        <span class="kw">let </span>measured = <span class="self">self</span>.sweep_unmeasured(tenants, <span class="kw-2">&amp;</span>sweep, started, now).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#200 id=200 data-nosnippet>200</a>        <span class="kw">let </span>parts = [<span class="kw-2">&amp;</span>ended, <span class="kw-2">&amp;</span>stale, <span class="kw-2">&amp;</span>evidence, <span class="kw-2">&amp;</span>unscanned, <span class="kw-2">&amp;</span>expired, <span class="kw-2">&amp;</span>measured];
+<a href=#201 id=201 data-nosnippet>201</a>        failed += parts.iter().map(|part| part.failed).sum::&lt;u64&gt;();
+<a href=#202 id=202 data-nosnippet>202</a>        <span class="kw">if </span>removed &gt; <span class="number">0 </span>|| failed &gt; <span class="number">0 </span>|| parts.iter().any(|part| part.done &gt; <span class="number">0</span>) {
+<a href=#203 id=203 data-nosnippet>203</a>            <span class="macro">tracing::info!</span>(
+<a href=#204 id=204 data-nosnippet>204</a>                uploads = removed,
+<a href=#205 id=205 data-nosnippet>205</a>                failed,
+<a href=#206 id=206 data-nosnippet>206</a>                ended_uploads = ended.done,
+<a href=#207 id=207 data-nosnippet>207</a>                stale_scans = stale.done,
+<a href=#208 id=208 data-nosnippet>208</a>                evidence = evidence.done,
+<a href=#209 id=209 data-nosnippet>209</a>                scans = unscanned.done,
+<a href=#210 id=210 data-nosnippet>210</a>                expired = expired.done,
+<a href=#211 id=211 data-nosnippet>211</a>                measured_images = measured.done,
+<a href=#212 id=212 data-nosnippet>212</a>                <span class="string">"uploads swept"
+<a href=#213 id=213 data-nosnippet>213</a>            </span>);
+<a href=#214 id=214 data-nosnippet>214</a>        }
+<a href=#215 id=215 data-nosnippet>215</a>        <span class="prelude-val">Ok</span>(removed)
+<a href=#216 id=216 data-nosnippet>216</a>    }
+<a href=#217 id=217 data-nosnippet>217</a>
+<a href=#218 id=218 data-nosnippet>218</a>    <span class="doccomment">/// Xoá dòng của lượt đã kết thúc quá [`KEEP_ENDED`], mỗi khách một transaction: khách đang nâng cấp thì để lần sau ([`open_to_sweep`]), khách lỗi
+<a href=#219 id=219 data-nosnippet>219</a>    /// không chặn khách khác.
+<a href=#220 id=220 data-nosnippet>220</a>    </span><span class="kw">async fn </span>sweep_ended(
+<a href=#221 id=221 data-nosnippet>221</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#222 id=222 data-nosnippet>222</a>        tenants: <span class="kw-2">&amp;</span>TenantDirectory,
+<a href=#223 id=223 data-nosnippet>223</a>        sweep: <span class="kw-2">&amp;</span>AllTenants&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#224 id=224 data-nosnippet>224</a>        now: Timestamp,
+<a href=#225 id=225 data-nosnippet>225</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Swept, Error&gt; {
+<a href=#226 id=226 data-nosnippet>226</a>        <span class="kw">let </span>old = || {
+<a href=#227 id=227 data-nosnippet>227</a>            Cond::all()
+<a href=#228 id=228 data-nosnippet>228</a>                .with(
+<a href=#229 id=229 data-nosnippet>229</a>                    UploadRow::STATUS
+<a href=#230 id=230 data-nosnippet>230</a>                        .is_in([UPLOAD_COMPLETED.to_owned(), UPLOAD_FAILED.to_owned()]),
+<a href=#231 id=231 data-nosnippet>231</a>                )
+<a href=#232 id=232 data-nosnippet>232</a>                .with(UploadRow::EXPIRES_AT.lt(now - KEEP_ENDED))
+<a href=#233 id=233 data-nosnippet>233</a>        };
+<a href=#234 id=234 data-nosnippet>234</a>        <span class="comment">// tenant-scope: job dọn tìm khách có lượt đã kết thúc từ lâu, trên database này.
+<a href=#235 id=235 data-nosnippet>235</a>        </span><span class="kw">let </span>read = sweep.read_latest();
+<a href=#236 id=236 data-nosnippet>236</a>        <span class="kw">let </span>held = read.find::&lt;UploadRow&gt;().filter(old()).select((UploadRow::TENANT_ID,));
+<a href=#237 id=237 data-nosnippet>237</a>        <span class="kw">let </span>held: Vec&lt;(TenantKey,)&gt; = held.group_by(UploadRow::TENANT_ID).all().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#238 id=238 data-nosnippet>238</a>        <span class="kw">let </span><span class="kw-2">mut </span>swept = Swept::default();
+<a href=#239 id=239 data-nosnippet>239</a>        <span class="kw">for </span>(tenant,) <span class="kw">in </span>held {
+<a href=#240 id=240 data-nosnippet>240</a>            <span class="kw">let </span>id = TenantId::from_uuid(tenant.as_uuid());
+<a href=#241 id=241 data-nosnippet>241</a>            <span class="kw">let </span>removed = <span class="kw">async </span>{
+<a href=#242 id=242 data-nosnippet>242</a>                <span class="kw">let </span><span class="prelude-val">Some</span>(tenant) = open_to_sweep(tenants, id).<span class="kw">await</span><span class="question-mark">? </span><span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>) };
+<a href=#243 id=243 data-nosnippet>243</a>                <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#244 id=244 data-nosnippet>244</a>                transaction.delete::&lt;UploadRow&gt;().filter(old()).exec().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#245 id=245 data-nosnippet>245</a>                transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#246 id=246 data-nosnippet>246</a>                <span class="prelude-val">Ok</span>(<span class="bool-val">true</span>)
+<a href=#247 id=247 data-nosnippet>247</a>            };
+<a href=#248 id=248 data-nosnippet>248</a>            <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = swept.count(removed.<span class="kw">await</span>) {
+<a href=#249 id=249 data-nosnippet>249</a>                <span class="macro">tracing::warn!</span>(tenant_id = %id, error = %error, <span class="string">"cannot remove the ended uploads of a tenant"</span>);
+<a href=#250 id=250 data-nosnippet>250</a>            }
+<a href=#251 id=251 data-nosnippet>251</a>        }
+<a href=#252 id=252 data-nosnippet>252</a>        <span class="prelude-val">Ok</span>(swept)
+<a href=#253 id=253 data-nosnippet>253</a>    }
+<a href=#254 id=254 data-nosnippet>254</a>
+<a href=#255 id=255 data-nosnippet>255</a>    <span class="doccomment">/// Dọn lượt `id` của khách `tenant_id` nếu nó vẫn `pending` và quá hạn; `stuck`: lượt `completing` quá hạn hoàn
+<a href=#256 id=256 data-nosnippet>256</a>    /// tất (job đã bỏ cuộc mà không kịp đánh dấu), thành `failed`.
+<a href=#257 id=257 data-nosnippet>257</a>    </span><span class="kw">async fn </span>sweep_one(
+<a href=#258 id=258 data-nosnippet>258</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#259 id=259 data-nosnippet>259</a>        tenants: <span class="kw-2">&amp;</span>TenantDirectory,
+<a href=#260 id=260 data-nosnippet>260</a>        tenant_id: TenantId,
+<a href=#261 id=261 data-nosnippet>261</a>        id: Uuid,
+<a href=#262 id=262 data-nosnippet>262</a>        stuck: bool,
+<a href=#263 id=263 data-nosnippet>263</a>        now: Timestamp,
+<a href=#264 id=264 data-nosnippet>264</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
+<a href=#265 id=265 data-nosnippet>265</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(tenant) = open_to_sweep(tenants, tenant_id).<span class="kw">await</span><span class="question-mark">? </span><span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>) };
+<a href=#266 id=266 data-nosnippet>266</a>        <span class="kw">if </span>stuck {
+<a href=#267 id=267 data-nosnippet>267</a>            <span class="kw">return </span><span class="self">self</span>.fail_upload(<span class="kw-2">&amp;</span>tenant, id, FAILED_CODE).<span class="kw">await</span>;
+<a href=#268 id=268 data-nosnippet>268</a>        }
+<a href=#269 id=269 data-nosnippet>269</a>        <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#270 id=270 data-nosnippet>270</a>        <span class="kw">let </span>locked =
+<a href=#271 id=271 data-nosnippet>271</a>            transaction.find::&lt;UploadRow&gt;().for_update().filter(UploadRow::ID.eq(id)).one().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#272 id=272 data-nosnippet>272</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(upload) =
+<a href=#273 id=273 data-nosnippet>273</a>            locked.filter(|upload| upload.status == UPLOAD_PENDING &amp;&amp; upload.expires_at &lt; now)
+<a href=#274 id=274 data-nosnippet>274</a>        <span class="kw">else </span>{
+<a href=#275 id=275 data-nosnippet>275</a>            transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#276 id=276 data-nosnippet>276</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>);
+<a href=#277 id=277 data-nosnippet>277</a>        };
+<a href=#278 id=278 data-nosnippet>278</a>        <span class="self">self</span>.end_upload(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>upload).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#279 id=279 data-nosnippet>279</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#280 id=280 data-nosnippet>280</a>        <span class="self">self</span>.release_hold(<span class="kw-2">&amp;</span>tenant, id).<span class="kw">await</span>;
+<a href=#281 id=281 data-nosnippet>281</a>        <span class="prelude-val">Ok</span>(<span class="bool-val">true</span>)
+<a href=#282 id=282 data-nosnippet>282</a>    }
+<a href=#283 id=283 data-nosnippet>283</a>}
+<a href=#284 id=284 data-nosnippet>284</a>
+<a href=#285 id=285 data-nosnippet>285</a><span class="doccomment">/// Kết quả một phần của lượt dọn: số thứ đã xử lý, số thứ lỗi (lần chạy sau thử lại).
+<a href=#286 id=286 data-nosnippet>286</a></span><span class="attr">#[derive(Debug, Default, PartialEq, Eq)]
+<a href=#287 id=287 data-nosnippet>287</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>Swept {
+<a href=#288 id=288 data-nosnippet>288</a>    <span class="kw">pub </span>done: u64,
+<a href=#289 id=289 data-nosnippet>289</a>    <span class="kw">pub </span>failed: u64,
+<a href=#290 id=290 data-nosnippet>290</a>}
+<a href=#291 id=291 data-nosnippet>291</a>
+<a href=#292 id=292 data-nosnippet>292</a><span class="kw">impl </span>Swept {
+<a href=#293 id=293 data-nosnippet>293</a>    <span class="doccomment">/// Đếm một thứ: `true` đã xử lý, `false` không còn gì phải làm. Trả lại lỗi để nơi gọi ghi log.
+<a href=#294 id=294 data-nosnippet>294</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>count(<span class="kw-2">&amp;mut </span><span class="self">self</span>, outcome: <span class="prelude-ty">Result</span>&lt;bool, Error&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#295 id=295 data-nosnippet>295</a>        <span class="kw">match </span>outcome {
+<a href=#296 id=296 data-nosnippet>296</a>            <span class="prelude-val">Ok</span>(done) =&gt; <span class="self">self</span>.done += u64::from(done),
+<a href=#297 id=297 data-nosnippet>297</a>            <span class="prelude-val">Err</span>(error) =&gt; {
+<a href=#298 id=298 data-nosnippet>298</a>                <span class="self">self</span>.failed += <span class="number">1</span>;
+<a href=#299 id=299 data-nosnippet>299</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(error);
+<a href=#300 id=300 data-nosnippet>300</a>            }
+<a href=#301 id=301 data-nosnippet>301</a>        }
+<a href=#302 id=302 data-nosnippet>302</a>        <span class="prelude-val">Ok</span>(())
+<a href=#303 id=303 data-nosnippet>303</a>    }
+<a href=#304 id=304 data-nosnippet>304</a>}
+<a href=#305 id=305 data-nosnippet>305</a>
+<a href=#306 id=306 data-nosnippet>306</a><span class="doccomment">/// Khách `tenant` để một lượt dọn của cả máy chủ ghi vào. `None`: để lần sau, khách đang tạo dở hay database của nó đang
+<a href=#307 id=307 data-nosnippet>307</a>/// nâng cấp. Khách tạm khoá thì vẫn dọn. Lỗi: khách không còn trong sổ, hay chưa mở được
+<a href=#308 id=308 data-nosnippet>308</a>/// database của nó.
+<a href=#309 id=309 data-nosnippet>309</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>open_to_sweep(
+<a href=#310 id=310 data-nosnippet>310</a>    tenants: <span class="kw-2">&amp;</span>TenantDirectory,
+<a href=#311 id=311 data-nosnippet>311</a>    tenant: TenantId,
+<a href=#312 id=312 data-nosnippet>312</a>) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;TenantContext&gt;, Error&gt; {
+<a href=#313 id=313 data-nosnippet>313</a>    <span class="kw">let </span>tenant = tenants.open_other_tenant(tenant, <span class="kw-2">&amp;</span><span class="kw">crate</span>::SWEEP_UPLOADS_REASON).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#314 id=314 data-nosnippet>314</a>    <span class="kw">let </span>away = ensure_serving(<span class="kw-2">&amp;</span>tenant).is_err_and(|error| error.kind().status() &gt;= <span class="number">500</span>);
+<a href=#315 id=315 data-nosnippet>315</a>    <span class="prelude-val">Ok</span>((!away).then_some(tenant))
+<a href=#316 id=316 data-nosnippet>316</a>}
+<a href=#317 id=317 data-nosnippet>317</a>
+<a href=#318 id=318 data-nosnippet>318</a><span class="doccomment">/// Trả chỗ giữ của lượt `id` qua `entitlements` (không có: module đang tắt, job đối soát sửa sau).
+<a href=#319 id=319 data-nosnippet>319</a></span><span class="kw">async fn </span>release_hold(entitlements: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>EntitlementsHandle&gt;, tenant: <span class="kw-2">&amp;</span>TenantContext, id: Uuid) {
+<a href=#320 id=320 data-nosnippet>320</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(entitlements) = entitlements <span class="kw">else </span>{ <span class="kw">return </span>};
+<a href=#321 id=321 data-nosnippet>321</a>    <span class="kw">if let </span><span class="prelude-val">Err</span>(error) =
+<a href=#322 id=322 data-nosnippet>322</a>        entitlements.release(tenant.id(), <span class="kw-2">&amp;</span>STORAGE_LIMIT, <span class="kw-2">&amp;</span>storage_reference(id)).<span class="kw">await
+<a href=#323 id=323 data-nosnippet>323</a>    </span>{
+<a href=#324 id=324 data-nosnippet>324</a>        <span class="macro">tracing::warn!</span>(upload_id = %id, error = %error, <span class="string">"cannot release the storage held by an upload"</span>);
+<a href=#325 id=325 data-nosnippet>325</a>    }
+<a href=#326 id=326 data-nosnippet>326</a>}
+<a href=#327 id=327 data-nosnippet>327</a>
+<a href=#328 id=328 data-nosnippet>328</a><span class="doccomment">/// Xoá nội dung tạm của lượt `upload` ở nơi lưu `store`: huỷ multipart upload (nếu có) rồi xoá từng trang khoá dưới
+<a href=#329 id=329 data-nosnippet>329</a>/// `files-parts/&lt;lượt&gt;/` (cả khoá không còn dòng nào trỏ tới). Chạy lại được.
+<a href=#330 id=330 data-nosnippet>330</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>remove_content(
+<a href=#331 id=331 data-nosnippet>331</a>    store: <span class="kw-2">&amp;</span>TenantStorage,
+<a href=#332 id=332 data-nosnippet>332</a>    upload: Uuid,
+<a href=#333 id=333 data-nosnippet>333</a>    multipart: <span class="prelude-ty">Option</span>&lt;(<span class="kw-2">&amp;</span>str, <span class="kw-2">&amp;</span>str)&gt;,
+<a href=#334 id=334 data-nosnippet>334</a>) -&gt; <span class="prelude-ty">Result</span>&lt;u64, Error&gt; {
+<a href=#335 id=335 data-nosnippet>335</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>((key, multipart_id)) = multipart {
+<a href=#336 id=336 data-nosnippet>336</a>        store.abort_multipart_upload(key, multipart_id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#337 id=337 data-nosnippet>337</a>    }
+<a href=#338 id=338 data-nosnippet>338</a>    <span class="kw">let </span>prefix = parts_prefix(upload);
+<a href=#339 id=339 data-nosnippet>339</a>    <span class="kw">let </span><span class="kw-2">mut </span>removed = <span class="number">0</span>;
+<a href=#340 id=340 data-nosnippet>340</a>    <span class="kw">let </span><span class="kw-2">mut </span>after: <span class="prelude-ty">Option</span>&lt;String&gt; = <span class="prelude-val">None</span>;
+<a href=#341 id=341 data-nosnippet>341</a>    <span class="kw">loop </span>{
+<a href=#342 id=342 data-nosnippet>342</a>        <span class="kw">let </span>page = store.list_keys(<span class="kw-2">&amp;</span>prefix, after.as_deref(), REMOVE_BATCH).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#343 id=343 data-nosnippet>343</a>        <span class="kw">for </span>key <span class="kw">in </span><span class="kw-2">&amp;</span>page.keys {
+<a href=#344 id=344 data-nosnippet>344</a>            store.delete(key).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#345 id=345 data-nosnippet>345</a>            removed += <span class="number">1</span>;
+<a href=#346 id=346 data-nosnippet>346</a>        }
+<a href=#347 id=347 data-nosnippet>347</a>        <span class="kw">match </span>page.next {
+<a href=#348 id=348 data-nosnippet>348</a>            <span class="prelude-val">Some</span>(next) =&gt; after = <span class="prelude-val">Some</span>(next),
+<a href=#349 id=349 data-nosnippet>349</a>            <span class="prelude-val">None </span>=&gt; <span class="kw">return </span><span class="prelude-val">Ok</span>(removed),
+<a href=#350 id=350 data-nosnippet>350</a>        }
+<a href=#351 id=351 data-nosnippet>351</a>    }
+<a href=#352 id=352 data-nosnippet>352</a>}
+<a href=#353 id=353 data-nosnippet>353</a>
+<a href=#354 id=354 data-nosnippet>354</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>Sweep {
+<a href=#355 id=355 data-nosnippet>355</a>    <span class="kw">pub </span>service: Arc&lt;FileService&gt;,
+<a href=#356 id=356 data-nosnippet>356</a>    <span class="kw">pub </span>tenants: TenantDirectory,
+<a href=#357 id=357 data-nosnippet>357</a>}
+<a href=#358 id=358 data-nosnippet>358</a>
+<a href=#359 id=359 data-nosnippet>359</a><span class="attr">#[autoxide_kernel::async_trait]
+<a href=#360 id=360 data-nosnippet>360</a></span><span class="kw">impl </span>JobHandler <span class="kw">for </span>Sweep {
+<a href=#361 id=361 data-nosnippet>361</a>    <span class="kw">async fn </span>run(<span class="kw-2">&amp;</span><span class="self">self</span>, job: <span class="kw-2">&amp;</span>JobContext) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#362 id=362 data-nosnippet>362</a>        <span class="self">self</span>.service
+<a href=#363 id=363 data-nosnippet>363</a>            .sweep_uploads(
+<a href=#364 id=364 data-nosnippet>364</a>                <span class="kw-2">&amp;</span><span class="self">self</span>.tenants,
+<a href=#365 id=365 data-nosnippet>365</a>                job.sweep_all_tenants(<span class="kw-2">&amp;</span><span class="kw">crate</span>::SWEEP_UPLOADS_REASON)<span class="question-mark">?</span>,
+<a href=#366 id=366 data-nosnippet>366</a>                Timestamp::now(),
+<a href=#367 id=367 data-nosnippet>367</a>            )
+<a href=#368 id=368 data-nosnippet>368</a>            .<span class="kw">await
+<a href=#369 id=369 data-nosnippet>369</a>            </span>.map(drop)
+<a href=#370 id=370 data-nosnippet>370</a>    }
+<a href=#371 id=371 data-nosnippet>371</a>}
+<a href=#372 id=372 data-nosnippet>372</a>
+<a href=#373 id=373 data-nosnippet>373</a><span class="doccomment">/// Chạy job [`REMOVE_CONTENT`].
+<a href=#374 id=374 data-nosnippet>374</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>RemoveContent {
+<a href=#375 id=375 data-nosnippet>375</a>    <span class="kw">pub </span>service: Arc&lt;FileService&gt;,
+<a href=#376 id=376 data-nosnippet>376</a>}
+<a href=#377 id=377 data-nosnippet>377</a>
+<a href=#378 id=378 data-nosnippet>378</a><span class="attr">#[autoxide_kernel::async_trait]
+<a href=#379 id=379 data-nosnippet>379</a></span><span class="kw">impl </span>JobHandler <span class="kw">for </span>RemoveContent {
+<a href=#380 id=380 data-nosnippet>380</a>    <span class="kw">async fn </span>run(<span class="kw-2">&amp;</span><span class="self">self</span>, job: <span class="kw-2">&amp;</span>JobContext) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#381 id=381 data-nosnippet>381</a>        <span class="kw">let </span>payload: RemoveContentJob =
+<a href=#382 id=382 data-nosnippet>382</a>            serde_json::from_value(job.payload.clone()).map_err(Error::internal)<span class="question-mark">?</span>;
+<a href=#383 id=383 data-nosnippet>383</a>        <span class="kw">let </span>tenant =
+<a href=#384 id=384 data-nosnippet>384</a>            job.tenant.as_ref().ok_or_else(|| Error::internal(<span class="string">"an upload job without tenant"</span>))<span class="question-mark">?</span>;
+<a href=#385 id=385 data-nosnippet>385</a>        <span class="comment">// Phòng hờ: lượt còn sống (không bao giờ có job cho nó) thì không đụng tới nội dung của nó.
+<a href=#386 id=386 data-nosnippet>386</a>        </span><span class="kw">let </span>live = tenant
+<a href=#387 id=387 data-nosnippet>387</a>            .db()
+<a href=#388 id=388 data-nosnippet>388</a>            .read_latest()
+<a href=#389 id=389 data-nosnippet>389</a>            .find::&lt;UploadRow&gt;()
+<a href=#390 id=390 data-nosnippet>390</a>            .filter(UploadRow::ID.eq(payload.upload_id))
+<a href=#391 id=391 data-nosnippet>391</a>            .filter(
+<a href=#392 id=392 data-nosnippet>392</a>                UploadRow::STATUS.is_in([UPLOAD_PENDING.to_owned(), UPLOAD_COMPLETING.to_owned()]),
+<a href=#393 id=393 data-nosnippet>393</a>            )
+<a href=#394 id=394 data-nosnippet>394</a>            .one()
+<a href=#395 id=395 data-nosnippet>395</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#396 id=396 data-nosnippet>396</a>        <span class="kw">if </span>live.is_some() {
+<a href=#397 id=397 data-nosnippet>397</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#398 id=398 data-nosnippet>398</a>        }
+<a href=#399 id=399 data-nosnippet>399</a>        <span class="kw">let </span>multipart = payload.storage_key.as_deref().zip(payload.multipart_id.as_deref());
+<a href=#400 id=400 data-nosnippet>400</a>        <span class="kw">let </span>store = <span class="self">self</span>.service.store(tenant);
+<a href=#401 id=401 data-nosnippet>401</a>        <span class="kw">let </span>removed = remove_content(<span class="kw-2">&amp;</span>store, payload.upload_id, multipart).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#402 id=402 data-nosnippet>402</a>        <span class="macro">tracing::debug!</span>(upload_id = %payload.upload_id, removed, <span class="string">"upload content removed"</span>);
+<a href=#403 id=403 data-nosnippet>403</a>        <span class="prelude-val">Ok</span>(())
+<a href=#404 id=404 data-nosnippet>404</a>    }
+<a href=#405 id=405 data-nosnippet>405</a>}
+<a href=#406 id=406 data-nosnippet>406</a>
+<a href=#407 id=407 data-nosnippet>407</a><span class="doccomment">/// Lượt tải lên của người dùng `user_id` cho bản xuất dữ liệu cá nhân (không kèm nội dung).
+<a href=#408 id=408 data-nosnippet>408</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>export_uploads(
+<a href=#409 id=409 data-nosnippet>409</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#410 id=410 data-nosnippet>410</a>    user_id: Uuid,
+<a href=#411 id=411 data-nosnippet>411</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;serde_json::Value&gt;, Error&gt; {
+<a href=#412 id=412 data-nosnippet>412</a>    <span class="kw">let </span>uploads = tenant
+<a href=#413 id=413 data-nosnippet>413</a>        .db()
+<a href=#414 id=414 data-nosnippet>414</a>        .read()
+<a href=#415 id=415 data-nosnippet>415</a>        .find::&lt;UploadRow&gt;()
+<a href=#416 id=416 data-nosnippet>416</a>        .filter(UploadRow::OWNER_ID.eq(user_id))
+<a href=#417 id=417 data-nosnippet>417</a>        .order_asc(UploadRow::ID)
+<a href=#418 id=418 data-nosnippet>418</a>        .all()
+<a href=#419 id=419 data-nosnippet>419</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#420 id=420 data-nosnippet>420</a>    <span class="prelude-val">Ok</span>(uploads
+<a href=#421 id=421 data-nosnippet>421</a>        .iter()
+<a href=#422 id=422 data-nosnippet>422</a>        .map(|upload| {
+<a href=#423 id=423 data-nosnippet>423</a>            <span class="macro">serde_json::json!</span>({
+<a href=#424 id=424 data-nosnippet>424</a>                <span class="string">"id"</span>: upload.id,
+<a href=#425 id=425 data-nosnippet>425</a>                <span class="string">"name"</span>: upload.name,
+<a href=#426 id=426 data-nosnippet>426</a>                <span class="string">"content_type"</span>: upload.content_type,
+<a href=#427 id=427 data-nosnippet>427</a>                <span class="string">"size"</span>: upload.size,
+<a href=#428 id=428 data-nosnippet>428</a>                <span class="string">"status"</span>: upload.status,
+<a href=#429 id=429 data-nosnippet>429</a>                <span class="string">"file_id"</span>: upload.file_id,
+<a href=#430 id=430 data-nosnippet>430</a>                <span class="string">"created_at"</span>: upload.created_at,
+<a href=#431 id=431 data-nosnippet>431</a>                <span class="string">"expires_at"</span>: upload.expires_at,
+<a href=#432 id=432 data-nosnippet>432</a>            })
+<a href=#433 id=433 data-nosnippet>433</a>        })
+<a href=#434 id=434 data-nosnippet>434</a>        .collect())
+<a href=#435 id=435 data-nosnippet>435</a>}
+<a href=#436 id=436 data-nosnippet>436</a>
+<a href=#437 id=437 data-nosnippet>437</a><span class="doccomment">/// Tài khoản `user_id` bị xoá: xoá mọi lượt của người đó — nội dung tạm TRƯỚC (huỷ multipart upload), dòng sau, trả
+<a href=#438 id=438 data-nosnippet>438</a>/// chỗ giữ. Lỗi xoá nội dung thì trả lỗi khi dòng còn nguyên: event được thử lại. File đã tạo từ lượt do phần xoá file
+<a href=#439 id=439 data-nosnippet>439</a>/// của người dùng lo (chạy sau, nên file một lệnh hoàn tất vừa tạo cũng bị xoá).
+<a href=#440 id=440 data-nosnippet>440</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>erase_user_uploads(
+<a href=#441 id=441 data-nosnippet>441</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#442 id=442 data-nosnippet>442</a>    store: <span class="kw-2">&amp;</span>TenantStorage,
+<a href=#443 id=443 data-nosnippet>443</a>    entitlements: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>EntitlementsHandle&gt;,
+<a href=#444 id=444 data-nosnippet>444</a>    user_id: Uuid,
+<a href=#445 id=445 data-nosnippet>445</a>) -&gt; <span class="prelude-ty">Result</span>&lt;u64, Error&gt; {
+<a href=#446 id=446 data-nosnippet>446</a>    <span class="kw">let </span>uploads = tenant
+<a href=#447 id=447 data-nosnippet>447</a>        .db()
+<a href=#448 id=448 data-nosnippet>448</a>        .read_latest()
+<a href=#449 id=449 data-nosnippet>449</a>        .find::&lt;UploadRow&gt;()
+<a href=#450 id=450 data-nosnippet>450</a>        .filter(UploadRow::OWNER_ID.eq(user_id))
+<a href=#451 id=451 data-nosnippet>451</a>        .all()
+<a href=#452 id=452 data-nosnippet>452</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#453 id=453 data-nosnippet>453</a>    <span class="kw">for </span>upload <span class="kw">in </span><span class="kw-2">&amp;</span>uploads {
+<a href=#454 id=454 data-nosnippet>454</a>        <span class="kw">if </span>upload.status != UPLOAD_COMPLETED {
+<a href=#455 id=455 data-nosnippet>455</a>            <span class="kw">let </span>multipart = upload.storage_key.as_deref().zip(upload.multipart_id.as_deref());
+<a href=#456 id=456 data-nosnippet>456</a>            remove_content(store, upload.id, multipart).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#457 id=457 data-nosnippet>457</a>        }
+<a href=#458 id=458 data-nosnippet>458</a>    }
+<a href=#459 id=459 data-nosnippet>459</a>    <span class="comment">// Từng lô, mỗi lô một transaction ngắn: một người có thể có rất nhiều lượt; danh sách `IN` dài vượt giới hạn tham
+<a href=#460 id=460 data-nosnippet>460</a>    // số của một câu.
+<a href=#461 id=461 data-nosnippet>461</a>    </span><span class="kw">for </span>batch <span class="kw">in </span>uploads.chunks(ERASE_BATCH) {
+<a href=#462 id=462 data-nosnippet>462</a>        <span class="kw">let </span>ids: Vec&lt;Uuid&gt; = batch.iter().map(|upload| upload.id).collect();
+<a href=#463 id=463 data-nosnippet>463</a>        <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#464 id=464 data-nosnippet>464</a>        transaction
+<a href=#465 id=465 data-nosnippet>465</a>            .delete::&lt;PartRow&gt;()
+<a href=#466 id=466 data-nosnippet>466</a>            .filter(PartRow::UPLOAD_ID.is_in(ids.clone()))
+<a href=#467 id=467 data-nosnippet>467</a>            .exec()
+<a href=#468 id=468 data-nosnippet>468</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#469 id=469 data-nosnippet>469</a>        transaction.delete::&lt;UploadRow&gt;().filter(UploadRow::ID.is_in(ids)).exec().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#470 id=470 data-nosnippet>470</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#471 id=471 data-nosnippet>471</a>    }
+<a href=#472 id=472 data-nosnippet>472</a>    <span class="kw">for </span>upload <span class="kw">in </span><span class="kw-2">&amp;</span>uploads {
+<a href=#473 id=473 data-nosnippet>473</a>        <span class="kw">if </span><span class="macro">matches!</span>(upload.status.as_str(), UPLOAD_PENDING | UPLOAD_COMPLETING) {
+<a href=#474 id=474 data-nosnippet>474</a>            release_hold(entitlements, tenant, upload.id).<span class="kw">await</span>;
+<a href=#475 id=475 data-nosnippet>475</a>        }
+<a href=#476 id=476 data-nosnippet>476</a>    }
+<a href=#477 id=477 data-nosnippet>477</a>    <span class="prelude-val">Ok</span>(uploads.len() <span class="kw">as </span>u64)
+<a href=#478 id=478 data-nosnippet>478</a>}
+<a href=#479 id=479 data-nosnippet>479</a>
+<a href=#480 id=480 data-nosnippet>480</a><span class="attr">#[cfg(test)]
+<a href=#481 id=481 data-nosnippet>481</a>#[path = <span class="string">"cleanup_tests.rs"</span>]
+<a href=#482 id=482 data-nosnippet>482</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

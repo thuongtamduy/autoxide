@@ -241,7 +241,7 @@
 <a href=#241 id=241 data-nosnippet>241</a>        sniffer.feed(<span class="kw-2">&amp;</span>new.content);
 <a href=#242 id=242 data-nosnippet>242</a>        <span class="kw">let </span>content_type =
 <a href=#243 id=243 data-nosnippet>243</a>            sniffer.judge(<span class="kw-2">&amp;</span>declared, <span class="kw-2">&amp;</span>limits).map_err(<span class="kw">crate</span>::uploads::type_refused)<span class="question-mark">?</span>;
-<a href=#244 id=244 data-nosnippet>244</a>        <span class="kw">let </span>file = FileRow {
+<a href=#244 id=244 data-nosnippet>244</a>        <span class="kw">let </span><span class="kw-2">mut </span>file = FileRow {
 <a href=#245 id=245 data-nosnippet>245</a>            id: Uuid::now_v7(),
 <a href=#246 id=246 data-nosnippet>246</a>            tenant_id: TenantKey::new(tenant.id()),
 <a href=#247 id=247 data-nosnippet>247</a>            owner_id: new.uploaded_by.unwrap_or(NO_OWNER),
@@ -263,222 +263,229 @@
 <a href=#263 id=263 data-nosnippet>263</a>            width: <span class="prelude-val">None</span>,
 <a href=#264 id=264 data-nosnippet>264</a>            height: <span class="prelude-val">None</span>,
 <a href=#265 id=265 data-nosnippet>265</a>            expires_at: new.expires_at,
-<a href=#266 id=266 data-nosnippet>266</a>        };
-<a href=#267 id=267 data-nosnippet>267</a>        <span class="prelude-val">Ok</span>((file, new.content))
-<a href=#268 id=268 data-nosnippet>268</a>    }
-<a href=#269 id=269 data-nosnippet>269</a>
-<a href=#270 id=270 data-nosnippet>270</a>    <span class="doccomment">/// Một transaction: dòng file, liên kết với `record`, hàng quét, event. `false`: lần gọi khác đã lưu file mang khoá này
-<a href=#271 id=271 data-nosnippet>271</a>    /// trước, không ghi gì.
-<a href=#272 id=272 data-nosnippet>272</a>    </span><span class="kw">async fn </span>save_stored(
-<a href=#273 id=273 data-nosnippet>273</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#274 id=274 data-nosnippet>274</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#275 id=275 data-nosnippet>275</a>        actor: Actor,
-<a href=#276 id=276 data-nosnippet>276</a>        record: <span class="kw-2">&amp;</span>RecordKey,
-<a href=#277 id=277 data-nosnippet>277</a>        new: <span class="kw-2">&amp;</span>NewFile,
-<a href=#278 id=278 data-nosnippet>278</a>        file: <span class="kw-2">&amp;</span>FileRow,
-<a href=#279 id=279 data-nosnippet>279</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
-<a href=#280 id=280 data-nosnippet>280</a>        <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#281 id=281 data-nosnippet>281</a>        transaction.lock_key(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"files.stored:{record}:{}"</span>, new.key)).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#282 id=282 data-nosnippet>282</a>        <span class="kw">if </span>transaction.find::&lt;AttachmentRow&gt;().filter(stored_as(record, <span class="kw-2">&amp;</span>new.key)).exists().<span class="kw">await</span><span class="question-mark">? </span>{
-<a href=#283 id=283 data-nosnippet>283</a>            transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#284 id=284 data-nosnippet>284</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>);
-<a href=#285 id=285 data-nosnippet>285</a>        }
-<a href=#286 id=286 data-nosnippet>286</a>        <span class="comment">// Ghi nội dung lâu hơn hạn: lưu bây giờ thì lượt dọn kế xoá ngay, mà module tưởng đã có file.
-<a href=#287 id=287 data-nosnippet>287</a>        </span><span class="kw">if let </span><span class="prelude-val">Some</span>(problem) = past_date(file.expires_at, Timestamp::now()) {
-<a href=#288 id=288 data-nosnippet>288</a>            transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#289 id=289 data-nosnippet>289</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(Error::validation(<span class="macro">vec!</span>[problem]));
-<a href=#290 id=290 data-nosnippet>290</a>        }
-<a href=#291 id=291 data-nosnippet>291</a>        transaction.insert(file.clone()).exec().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#292 id=292 data-nosnippet>292</a>        <span class="kw">let </span>link = AttachmentRow {
-<a href=#293 id=293 data-nosnippet>293</a>            tenant_id: TenantKey::new(tenant.id()),
-<a href=#294 id=294 data-nosnippet>294</a>            record: record.as_str().to_owned(),
-<a href=#295 id=295 data-nosnippet>295</a>            file_id: file.id,
-<a href=#296 id=296 data-nosnippet>296</a>            created_at: file.created_at,
-<a href=#297 id=297 data-nosnippet>297</a>            hidden: <span class="prelude-val">None</span>,
-<a href=#298 id=298 data-nosnippet>298</a>            kept: <span class="prelude-val">None</span>,
-<a href=#299 id=299 data-nosnippet>299</a>            borrowed: <span class="prelude-val">None</span>,
-<a href=#300 id=300 data-nosnippet>300</a>            stored_key: <span class="prelude-val">Some</span>(new.key.clone()),
-<a href=#301 id=301 data-nosnippet>301</a>        };
-<a href=#302 id=302 data-nosnippet>302</a>        transaction.insert(link).exec().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#303 id=303 data-nosnippet>303</a>        <span class="self">self</span>.queue_scan(<span class="kw-2">&amp;</span>transaction, tenant, file).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#304 id=304 data-nosnippet>304</a>        <span class="kw">if </span><span class="kw">crate</span>::scan::ensure_downloadable(file).is_ok() {
-<a href=#305 id=305 data-nosnippet>305</a>            <span class="self">self</span>.queue_variants(<span class="kw-2">&amp;</span>transaction, tenant, file).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#306 id=306 data-nosnippet>306</a>        }
-<a href=#307 id=307 data-nosnippet>307</a>        <span class="kw">let </span>subject = || events::file_subject(file.id);
-<a href=#308 id=308 data-nosnippet>308</a>        <span class="kw">let </span>uploaded = events::FileUploaded(Change::created(details(file)));
-<a href=#309 id=309 data-nosnippet>309</a>        <span class="self">self</span>.outbox.record(<span class="kw-2">&amp;</span>transaction, tenant, actor, subject(), <span class="kw-2">&amp;</span>uploaded).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#310 id=310 data-nosnippet>310</a>        <span class="kw">let </span>attached = events::FileAttached(<span class="kw">crate</span>::attachments::snapshot(record.as_str(), file.id));
-<a href=#311 id=311 data-nosnippet>311</a>        <span class="self">self</span>.outbox.record(<span class="kw-2">&amp;</span>transaction, tenant, actor, subject(), <span class="kw-2">&amp;</span>attached).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#312 id=312 data-nosnippet>312</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#313 id=313 data-nosnippet>313</a>        <span class="prelude-val">Ok</span>(<span class="bool-val">true</span>)
-<a href=#314 id=314 data-nosnippet>314</a>    }
-<a href=#315 id=315 data-nosnippet>315</a>
-<a href=#316 id=316 data-nosnippet>316</a>    <span class="doccomment">/// Bỏ nội dung đã ghi của một file không có dòng, trả chỗ trong hạn mức. Chỉ khi chắc chắn không có dòng: lỗi ở lệnh
-<a href=#317 id=317 data-nosnippet>317</a>    /// commit có thể là mất câu trả lời của một commit đã xong.
-<a href=#318 id=318 data-nosnippet>318</a>    </span><span class="kw">async fn </span>forget_stored(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: <span class="kw-2">&amp;</span>TenantContext, id: Uuid) {
-<a href=#319 id=319 data-nosnippet>319</a>        <span class="kw">let </span>latest = tenant.db().read_latest();
-<a href=#320 id=320 data-nosnippet>320</a>        <span class="kw">let </span>saved = latest.find::&lt;FileRow&gt;().with_deleted().filter(FileRow::ID.eq(id)).one().<span class="kw">await</span>;
-<a href=#321 id=321 data-nosnippet>321</a>        <span class="kw">if </span>!<span class="macro">matches!</span>(saved, <span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>)) {
-<a href=#322 id=322 data-nosnippet>322</a>            <span class="kw">return</span>;
-<a href=#323 id=323 data-nosnippet>323</a>        }
-<a href=#324 id=324 data-nosnippet>324</a>        <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = <span class="self">self</span>.store(tenant).delete(<span class="kw-2">&amp;</span>storage_key(id)).<span class="kw">await </span>{
-<a href=#325 id=325 data-nosnippet>325</a>            <span class="macro">tracing::warn!</span>(file_id = %id, error = %error, <span class="string">"unsaved file content remains"</span>);
-<a href=#326 id=326 data-nosnippet>326</a>        }
-<a href=#327 id=327 data-nosnippet>327</a>        <span class="self">self</span>.release_hold(tenant, id).<span class="kw">await</span>;
-<a href=#328 id=328 data-nosnippet>328</a>    }
-<a href=#329 id=329 data-nosnippet>329</a>
-<a href=#330 id=330 data-nosnippet>330</a>    <span class="doccomment">/// Xoá hẳn file quá hạn tự xoá trên database của `sweep` (mọi khách), từng lô theo ID tới hết. Một file lỗi không chặn
-<a href=#331 id=331 data-nosnippet>331</a>    /// file khác; lượt sau thử lại. Trả số file đã xoá.
-<a href=#332 id=332 data-nosnippet>332</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>sweep_expired(
-<a href=#333 id=333 data-nosnippet>333</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#334 id=334 data-nosnippet>334</a>        tenants: <span class="kw-2">&amp;</span>TenantDirectory,
-<a href=#335 id=335 data-nosnippet>335</a>        sweep: <span class="kw-2">&amp;</span>AllTenants&lt;<span class="lifetime">'_</span>&gt;,
-<a href=#336 id=336 data-nosnippet>336</a>        now: Timestamp,
-<a href=#337 id=337 data-nosnippet>337</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Swept, Error&gt; {
-<a href=#338 id=338 data-nosnippet>338</a>        <span class="kw">let </span>read = sweep.read_latest();
-<a href=#339 id=339 data-nosnippet>339</a>        <span class="kw">let </span>(<span class="kw-2">mut </span>swept, <span class="kw-2">mut </span>after) = (Swept::default(), <span class="prelude-val">None</span>::&lt;Uuid&gt;);
-<a href=#340 id=340 data-nosnippet>340</a>        <span class="kw">loop </span>{
-<a href=#341 id=341 data-nosnippet>341</a>            <span class="kw">let </span><span class="kw-2">mut </span>page =
-<a href=#342 id=342 data-nosnippet>342</a>                read.find::&lt;FileRow&gt;().with_deleted().filter(FileRow::EXPIRES_AT.lte(<span class="prelude-val">Some</span>(now)));
-<a href=#343 id=343 data-nosnippet>343</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(after) = after {
-<a href=#344 id=344 data-nosnippet>344</a>                page = page.filter(FileRow::ID.gt(after));
-<a href=#345 id=345 data-nosnippet>345</a>            }
-<a href=#346 id=346 data-nosnippet>346</a>            <span class="comment">// tenant-scope: job dọn quét file quá hạn tự xoá của mọi khách trên database này.
-<a href=#347 id=347 data-nosnippet>347</a>            </span><span class="kw">let </span>due: Vec&lt;(TenantKey, Uuid)&gt; = page
-<a href=#348 id=348 data-nosnippet>348</a>                .order_asc(FileRow::ID)
-<a href=#349 id=349 data-nosnippet>349</a>                .select((FileRow::TENANT_ID, FileRow::ID))
-<a href=#350 id=350 data-nosnippet>350</a>                .limit(SWEEP_BATCH)
-<a href=#351 id=351 data-nosnippet>351</a>                .all()
-<a href=#352 id=352 data-nosnippet>352</a>                .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#353 id=353 data-nosnippet>353</a>            <span class="kw">let </span>full = due.len() <span class="kw">as </span>u64 == SWEEP_BATCH;
-<a href=#354 id=354 data-nosnippet>354</a>            <span class="kw">for </span>(tenant, id) <span class="kw">in </span>due {
-<a href=#355 id=355 data-nosnippet>355</a>                after = <span class="prelude-val">Some</span>(id);
-<a href=#356 id=356 data-nosnippet>356</a>                <span class="kw">let </span>tenant = TenantId::from_uuid(tenant.as_uuid());
-<a href=#357 id=357 data-nosnippet>357</a>                <span class="kw">let </span>expired = <span class="kw">async </span>{
-<a href=#358 id=358 data-nosnippet>358</a>                    <span class="kw">let </span><span class="prelude-val">Some</span>(tenant) = open_to_sweep(tenants, tenant).<span class="kw">await</span><span class="question-mark">? </span><span class="kw">else </span>{
-<a href=#359 id=359 data-nosnippet>359</a>                        <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>);
-<a href=#360 id=360 data-nosnippet>360</a>                    };
-<a href=#361 id=361 data-nosnippet>361</a>                    <span class="self">self</span>.expire(<span class="kw-2">&amp;</span>tenant, id, now).<span class="kw">await
-<a href=#362 id=362 data-nosnippet>362</a>                </span>};
-<a href=#363 id=363 data-nosnippet>363</a>                <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = swept.count(expired.<span class="kw">await</span>) {
-<a href=#364 id=364 data-nosnippet>364</a>                    <span class="macro">tracing::warn!</span>(file_id = %id, error = %error, <span class="string">"cannot delete a file past its date"</span>);
-<a href=#365 id=365 data-nosnippet>365</a>                }
-<a href=#366 id=366 data-nosnippet>366</a>            }
-<a href=#367 id=367 data-nosnippet>367</a>            <span class="kw">if </span>!full {
-<a href=#368 id=368 data-nosnippet>368</a>                <span class="kw">return </span><span class="prelude-val">Ok</span>(swept);
-<a href=#369 id=369 data-nosnippet>369</a>            }
-<a href=#370 id=370 data-nosnippet>370</a>        }
-<a href=#371 id=371 data-nosnippet>371</a>    }
-<a href=#372 id=372 data-nosnippet>372</a>
-<a href=#373 id=373 data-nosnippet>373</a>    <span class="doccomment">/// Xoá hẳn file `id` nếu nó vẫn quá hạn và không bản ghi nào phải giữ nó.
-<a href=#374 id=374 data-nosnippet>374</a>    </span><span class="kw">async fn </span>expire(
-<a href=#375 id=375 data-nosnippet>375</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#376 id=376 data-nosnippet>376</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#377 id=377 data-nosnippet>377</a>        id: Uuid,
-<a href=#378 id=378 data-nosnippet>378</a>        now: Timestamp,
-<a href=#379 id=379 data-nosnippet>379</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
-<a href=#380 id=380 data-nosnippet>380</a>        <span class="comment">// File quá hạn mà một bản ghi còn giữ được lượt dọn gặp lại mỗi giờ: thấy dấu giữ thì thôi, không mở transaction ghi.
-<a href=#381 id=381 data-nosnippet>381</a>        // Chưa thấy thì kiểm lại dưới khoá.
-<a href=#382 id=382 data-nosnippet>382</a>        </span><span class="kw">let </span>read = tenant.db().read_latest();
-<a href=#383 id=383 data-nosnippet>383</a>        <span class="kw">let </span>kept = read.find::&lt;AttachmentRow&gt;().filter(AttachmentRow::FILE_ID.eq(id));
-<a href=#384 id=384 data-nosnippet>384</a>        <span class="kw">if </span>kept.filter(AttachmentRow::KEPT.eq(<span class="prelude-val">Some</span>(<span class="bool-val">true</span>))).exists().<span class="kw">await</span><span class="question-mark">? </span>{
-<a href=#385 id=385 data-nosnippet>385</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>);
-<a href=#386 id=386 data-nosnippet>386</a>        }
-<a href=#387 id=387 data-nosnippet>387</a>        <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#388 id=388 data-nosnippet>388</a>        <span class="kw">let </span>due = FileRow::EXPIRES_AT.lte(<span class="prelude-val">Some</span>(now));
-<a href=#389 id=389 data-nosnippet>389</a>        <span class="kw">let </span>locked = transaction
-<a href=#390 id=390 data-nosnippet>390</a>            .find::&lt;FileRow&gt;()
-<a href=#391 id=391 data-nosnippet>391</a>            .with_deleted()
-<a href=#392 id=392 data-nosnippet>392</a>            .filter(FileRow::ID.eq(id))
-<a href=#393 id=393 data-nosnippet>393</a>            .filter(due)
-<a href=#394 id=394 data-nosnippet>394</a>            .for_update()
-<a href=#395 id=395 data-nosnippet>395</a>            .one()
-<a href=#396 id=396 data-nosnippet>396</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#397 id=397 data-nosnippet>397</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(file) = locked <span class="kw">else </span>{
-<a href=#398 id=398 data-nosnippet>398</a>            transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#399 id=399 data-nosnippet>399</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>);
-<a href=#400 id=400 data-nosnippet>400</a>        };
-<a href=#401 id=401 data-nosnippet>401</a>        <span class="kw">if </span>!<span class="kw">crate</span>::keep::kept_among(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>[id]).<span class="kw">await</span><span class="question-mark">?</span>.is_empty() {
-<a href=#402 id=402 data-nosnippet>402</a>            transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#403 id=403 data-nosnippet>403</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>);
-<a href=#404 id=404 data-nosnippet>404</a>        }
-<a href=#405 id=405 data-nosnippet>405</a>        <span class="kw">let </span>variants = <span class="self">self</span>.delete_row(<span class="kw-2">&amp;</span>transaction, tenant, <span class="kw-2">&amp;</span>file).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#406 id=406 data-nosnippet>406</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#407 id=407 data-nosnippet>407</a>        <span class="self">self</span>.forget_variants(tenant, <span class="kw-2">&amp;</span>variants).<span class="kw">await</span>;
-<a href=#408 id=408 data-nosnippet>408</a>        <span class="self">self</span>.forget_content(tenant, <span class="kw-2">&amp;</span>file).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#409 id=409 data-nosnippet>409</a>        <span class="prelude-val">Ok</span>(<span class="bool-val">true</span>)
-<a href=#410 id=410 data-nosnippet>410</a>    }
-<a href=#411 id=411 data-nosnippet>411</a>
-<a href=#412 id=412 data-nosnippet>412</a>    <span class="kw">async fn </span>delete_row(
-<a href=#413 id=413 data-nosnippet>413</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#414 id=414 data-nosnippet>414</a>        transaction: <span class="kw-2">&amp;</span>TenantTx,
-<a href=#415 id=415 data-nosnippet>415</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#416 id=416 data-nosnippet>416</a>        file: <span class="kw-2">&amp;</span>FileRow,
-<a href=#417 id=417 data-nosnippet>417</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;<span class="kw">crate</span>::entity::VariantRow&gt;, Error&gt; {
-<a href=#418 id=418 data-nosnippet>418</a>        <span class="comment">// `delete` xoá cả dòng còn sống lẫn trong thùng rác.
-<a href=#419 id=419 data-nosnippet>419</a>        </span>transaction.delete::&lt;FileRow&gt;().filter(FileRow::ID.eq(file.id)).exec().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#420 id=420 data-nosnippet>420</a>        <span class="kw">let </span>variants = <span class="kw">crate</span>::variants::drop_dependents(transaction, <span class="kw-2">&amp;</span>[file.id]).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#421 id=421 data-nosnippet>421</a>        <span class="kw">crate</span>::attachments::drop_links(transaction, <span class="kw-2">&amp;</span>[file.id]).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#422 id=422 data-nosnippet>422</a>        <span class="self">self</span>.record_purged(transaction, tenant, Actor::system(), file).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#423 id=423 data-nosnippet>423</a>        <span class="prelude-val">Ok</span>(variants)
-<a href=#424 id=424 data-nosnippet>424</a>    }
-<a href=#425 id=425 data-nosnippet>425</a>
-<a href=#426 id=426 data-nosnippet>426</a>    <span class="doccomment">/// Event của file vừa xoá hẳn — trừ file về một người đã xoá tài khoản ([`is_erased`]).
-<a href=#427 id=427 data-nosnippet>427</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>record_purged(
-<a href=#428 id=428 data-nosnippet>428</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
-<a href=#429 id=429 data-nosnippet>429</a>        transaction: <span class="kw-2">&amp;</span>TenantTx,
-<a href=#430 id=430 data-nosnippet>430</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#431 id=431 data-nosnippet>431</a>        actor: Actor,
-<a href=#432 id=432 data-nosnippet>432</a>        file: <span class="kw-2">&amp;</span>FileRow,
-<a href=#433 id=433 data-nosnippet>433</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#434 id=434 data-nosnippet>434</a>        <span class="kw">if </span>is_erased(file) {
-<a href=#435 id=435 data-nosnippet>435</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(());
-<a href=#436 id=436 data-nosnippet>436</a>        }
-<a href=#437 id=437 data-nosnippet>437</a>        <span class="kw">let </span>event = events::FilePurged(Change::deleted(details(file)));
-<a href=#438 id=438 data-nosnippet>438</a>        <span class="self">self</span>.outbox
-<a href=#439 id=439 data-nosnippet>439</a>            .record(transaction, tenant, actor, events::file_subject(file.id), <span class="kw-2">&amp;</span>event)
-<a href=#440 id=440 data-nosnippet>440</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#441 id=441 data-nosnippet>441</a>        <span class="prelude-val">Ok</span>(())
-<a href=#442 id=442 data-nosnippet>442</a>    }
-<a href=#443 id=443 data-nosnippet>443</a>}
-<a href=#444 id=444 data-nosnippet>444</a>
-<a href=#445 id=445 data-nosnippet>445</a><span class="doccomment">/// Hạn tự xoá của file về một người đã xoá tài khoản: từ lâu rồi, nên lượt dọn mỗi giờ xoá nốt nếu lượt xoá tài khoản hỏng giữa
-<a href=#446 id=446 data-nosnippet>446</a>/// chừng. Module không đặt được hạn đã qua, nên không file nào khác mang giá trị này.
-<a href=#447 id=447 data-nosnippet>447</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>erased_with_account() -&gt; Timestamp {
-<a href=#448 id=448 data-nosnippet>448</a>    Timestamp::from_unix_seconds(<span class="number">0</span>).unwrap_or(Timestamp::MIN)
-<a href=#449 id=449 data-nosnippet>449</a>}
-<a href=#450 id=450 data-nosnippet>450</a>
-<a href=#451 id=451 data-nosnippet>451</a><span class="doccomment">/// File đang chờ xoá hẳn theo một người đã xoá tài khoản (`privacy.rs`; lượt xoá hỏng giữa chừng thì nó nằm lại một lúc): không event nào nêu
-<a href=#452 id=452 data-nosnippet>452</a>/// nó nữa, vì tên file là dữ liệu của người đó.
-<a href=#453 id=453 data-nosnippet>453</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>is_erased(file: <span class="kw-2">&amp;</span>FileRow) -&gt; bool {
-<a href=#454 id=454 data-nosnippet>454</a>    file.expires_at == <span class="prelude-val">Some</span>(erased_with_account())
-<a href=#455 id=455 data-nosnippet>455</a>}
-<a href=#456 id=456 data-nosnippet>456</a>
-<a href=#457 id=457 data-nosnippet>457</a><span class="doccomment">/// Lỗi của hạn tự xoá đã qua.
-<a href=#458 id=458 data-nosnippet>458</a></span><span class="kw">fn </span>past_date(at: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;, now: Timestamp) -&gt; <span class="prelude-ty">Option</span>&lt;FieldError&gt; {
-<a href=#459 id=459 data-nosnippet>459</a>    at.filter(|at| <span class="kw-2">*</span>at &lt;= now)
-<a href=#460 id=460 data-nosnippet>460</a>        .map(|<span class="kw">_</span>| FieldError::new(<span class="string">"delete_after"</span>, <span class="string">"invalid"</span>, <span class="string">"must be in the future"</span>))
-<a href=#461 id=461 data-nosnippet>461</a>}
-<a href=#462 id=462 data-nosnippet>462</a>
-<a href=#463 id=463 data-nosnippet>463</a><span class="kw">fn </span>stored_as(record: <span class="kw-2">&amp;</span>RecordKey, key: <span class="kw-2">&amp;</span>str) -&gt; Cond&lt;AttachmentRow&gt; {
-<a href=#464 id=464 data-nosnippet>464</a>    Cond::all()
-<a href=#465 id=465 data-nosnippet>465</a>        .with(AttachmentRow::RECORD.eq(record.as_str().to_owned()))
-<a href=#466 id=466 data-nosnippet>466</a>        .with(AttachmentRow::STORED_KEY.eq(<span class="prelude-val">Some</span>(key.to_owned())))
-<a href=#467 id=467 data-nosnippet>467</a>}
-<a href=#468 id=468 data-nosnippet>468</a>
-<a href=#469 id=469 data-nosnippet>469</a><span class="kw">fn </span>check_key(key: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
-<a href=#470 id=470 data-nosnippet>470</a>    <span class="kw">let </span>valid =
-<a href=#471 id=471 data-nosnippet>471</a>        (<span class="number">1</span>..=KEY_MAX).contains(<span class="kw-2">&amp;</span>key.len()) &amp;&amp; key.bytes().all(|byte| byte.is_ascii_graphic());
-<a href=#472 id=472 data-nosnippet>472</a>    <span class="kw">if </span>valid {
-<a href=#473 id=473 data-nosnippet>473</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
-<a href=#474 id=474 data-nosnippet>474</a>    }
-<a href=#475 id=475 data-nosnippet>475</a>    <span class="prelude-val">Err</span>(Error::validation(<span class="macro">vec!</span>[
-<a href=#476 id=476 data-nosnippet>476</a>        FieldError::new(<span class="string">"key"</span>, <span class="string">"invalid"</span>, <span class="string">"must be 1 to {max} visible ASCII characters"</span>)
-<a href=#477 id=477 data-nosnippet>477</a>            .with_param(<span class="string">"max"</span>, KEY_MAX),
-<a href=#478 id=478 data-nosnippet>478</a>    ]))
-<a href=#479 id=479 data-nosnippet>479</a>}
-<a href=#480 id=480 data-nosnippet>480</a>
-<a href=#481 id=481 data-nosnippet>481</a><span class="attr">#[cfg(test)]
-<a href=#482 id=482 data-nosnippet>482</a>#[path = <span class="string">"stored_tests.rs"</span>]
-<a href=#483 id=483 data-nosnippet>483</a></span><span class="kw">mod </span>tests;
+<a href=#266 id=266 data-nosnippet>266</a>            measured: <span class="prelude-val">None</span>,
+<a href=#267 id=267 data-nosnippet>267</a>            measure_again_at: <span class="prelude-val">None</span>,
+<a href=#268 id=268 data-nosnippet>268</a>            alt_text: <span class="prelude-val">None</span>,
+<a href=#269 id=269 data-nosnippet>269</a>            labels: <span class="prelude-val">None</span>,
+<a href=#270 id=270 data-nosnippet>270</a>        };
+<a href=#271 id=271 data-nosnippet>271</a>        <span class="kw">let </span>reader = <span class="kw">crate</span>::cleaned::Reader::memory(new.content.clone());
+<a href=#272 id=272 data-nosnippet>272</a>        <span class="kw">let </span>size = <span class="kw">crate</span>::dimensions::read(reader, <span class="kw-2">&amp;</span>file.content_type).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#273 id=273 data-nosnippet>273</a>        <span class="kw">crate</span>::dimensions::record(<span class="kw-2">&amp;mut </span>file, size);
+<a href=#274 id=274 data-nosnippet>274</a>        <span class="prelude-val">Ok</span>((file, new.content))
+<a href=#275 id=275 data-nosnippet>275</a>    }
+<a href=#276 id=276 data-nosnippet>276</a>
+<a href=#277 id=277 data-nosnippet>277</a>    <span class="doccomment">/// Một transaction: dòng file, liên kết với `record`, hàng quét, event. `false`: lần gọi khác đã lưu file mang khoá này
+<a href=#278 id=278 data-nosnippet>278</a>    /// trước, không ghi gì.
+<a href=#279 id=279 data-nosnippet>279</a>    </span><span class="kw">async fn </span>save_stored(
+<a href=#280 id=280 data-nosnippet>280</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#281 id=281 data-nosnippet>281</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#282 id=282 data-nosnippet>282</a>        actor: Actor,
+<a href=#283 id=283 data-nosnippet>283</a>        record: <span class="kw-2">&amp;</span>RecordKey,
+<a href=#284 id=284 data-nosnippet>284</a>        new: <span class="kw-2">&amp;</span>NewFile,
+<a href=#285 id=285 data-nosnippet>285</a>        file: <span class="kw-2">&amp;</span>FileRow,
+<a href=#286 id=286 data-nosnippet>286</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
+<a href=#287 id=287 data-nosnippet>287</a>        <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#288 id=288 data-nosnippet>288</a>        transaction.lock_key(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"files.stored:{record}:{}"</span>, new.key)).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#289 id=289 data-nosnippet>289</a>        <span class="kw">if </span>transaction.find::&lt;AttachmentRow&gt;().filter(stored_as(record, <span class="kw-2">&amp;</span>new.key)).exists().<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#290 id=290 data-nosnippet>290</a>            transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#291 id=291 data-nosnippet>291</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>);
+<a href=#292 id=292 data-nosnippet>292</a>        }
+<a href=#293 id=293 data-nosnippet>293</a>        <span class="comment">// Ghi nội dung lâu hơn hạn: lưu bây giờ thì lượt dọn kế xoá ngay, mà module tưởng đã có file.
+<a href=#294 id=294 data-nosnippet>294</a>        </span><span class="kw">if let </span><span class="prelude-val">Some</span>(problem) = past_date(file.expires_at, Timestamp::now()) {
+<a href=#295 id=295 data-nosnippet>295</a>            transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#296 id=296 data-nosnippet>296</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(Error::validation(<span class="macro">vec!</span>[problem]));
+<a href=#297 id=297 data-nosnippet>297</a>        }
+<a href=#298 id=298 data-nosnippet>298</a>        transaction.insert(file.clone()).exec().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#299 id=299 data-nosnippet>299</a>        <span class="kw">let </span>link = AttachmentRow {
+<a href=#300 id=300 data-nosnippet>300</a>            tenant_id: TenantKey::new(tenant.id()),
+<a href=#301 id=301 data-nosnippet>301</a>            record: record.as_str().to_owned(),
+<a href=#302 id=302 data-nosnippet>302</a>            file_id: file.id,
+<a href=#303 id=303 data-nosnippet>303</a>            created_at: file.created_at,
+<a href=#304 id=304 data-nosnippet>304</a>            hidden: <span class="prelude-val">None</span>,
+<a href=#305 id=305 data-nosnippet>305</a>            kept: <span class="prelude-val">None</span>,
+<a href=#306 id=306 data-nosnippet>306</a>            borrowed: <span class="prelude-val">None</span>,
+<a href=#307 id=307 data-nosnippet>307</a>            stored_key: <span class="prelude-val">Some</span>(new.key.clone()),
+<a href=#308 id=308 data-nosnippet>308</a>        };
+<a href=#309 id=309 data-nosnippet>309</a>        transaction.insert(link).exec().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#310 id=310 data-nosnippet>310</a>        <span class="self">self</span>.queue_scan(<span class="kw-2">&amp;</span>transaction, tenant, file).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#311 id=311 data-nosnippet>311</a>        <span class="kw">if </span><span class="kw">crate</span>::scan::ensure_downloadable(file).is_ok() {
+<a href=#312 id=312 data-nosnippet>312</a>            <span class="self">self</span>.queue_variants(<span class="kw-2">&amp;</span>transaction, tenant, file).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#313 id=313 data-nosnippet>313</a>        }
+<a href=#314 id=314 data-nosnippet>314</a>        <span class="kw">let </span>subject = || events::file_subject(file.id);
+<a href=#315 id=315 data-nosnippet>315</a>        <span class="kw">let </span>uploaded = events::FileUploaded(Change::created(details(file)));
+<a href=#316 id=316 data-nosnippet>316</a>        <span class="self">self</span>.outbox.record(<span class="kw-2">&amp;</span>transaction, tenant, actor, subject(), <span class="kw-2">&amp;</span>uploaded).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#317 id=317 data-nosnippet>317</a>        <span class="kw">let </span>attached = events::FileAttached(<span class="kw">crate</span>::attachments::snapshot(record.as_str(), file.id));
+<a href=#318 id=318 data-nosnippet>318</a>        <span class="self">self</span>.outbox.record(<span class="kw-2">&amp;</span>transaction, tenant, actor, subject(), <span class="kw-2">&amp;</span>attached).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#319 id=319 data-nosnippet>319</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#320 id=320 data-nosnippet>320</a>        <span class="prelude-val">Ok</span>(<span class="bool-val">true</span>)
+<a href=#321 id=321 data-nosnippet>321</a>    }
+<a href=#322 id=322 data-nosnippet>322</a>
+<a href=#323 id=323 data-nosnippet>323</a>    <span class="doccomment">/// Bỏ nội dung đã ghi của một file không có dòng, trả chỗ trong hạn mức. Chỉ khi chắc chắn không có dòng: lỗi ở lệnh
+<a href=#324 id=324 data-nosnippet>324</a>    /// commit có thể là mất câu trả lời của một commit đã xong.
+<a href=#325 id=325 data-nosnippet>325</a>    </span><span class="kw">async fn </span>forget_stored(<span class="kw-2">&amp;</span><span class="self">self</span>, tenant: <span class="kw-2">&amp;</span>TenantContext, id: Uuid) {
+<a href=#326 id=326 data-nosnippet>326</a>        <span class="kw">let </span>latest = tenant.db().read_latest();
+<a href=#327 id=327 data-nosnippet>327</a>        <span class="kw">let </span>saved = latest.find::&lt;FileRow&gt;().with_deleted().filter(FileRow::ID.eq(id)).one().<span class="kw">await</span>;
+<a href=#328 id=328 data-nosnippet>328</a>        <span class="kw">if </span>!<span class="macro">matches!</span>(saved, <span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>)) {
+<a href=#329 id=329 data-nosnippet>329</a>            <span class="kw">return</span>;
+<a href=#330 id=330 data-nosnippet>330</a>        }
+<a href=#331 id=331 data-nosnippet>331</a>        <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = <span class="self">self</span>.store(tenant).delete(<span class="kw-2">&amp;</span>storage_key(id)).<span class="kw">await </span>{
+<a href=#332 id=332 data-nosnippet>332</a>            <span class="macro">tracing::warn!</span>(file_id = %id, error = %error, <span class="string">"unsaved file content remains"</span>);
+<a href=#333 id=333 data-nosnippet>333</a>        }
+<a href=#334 id=334 data-nosnippet>334</a>        <span class="self">self</span>.release_hold(tenant, id).<span class="kw">await</span>;
+<a href=#335 id=335 data-nosnippet>335</a>    }
+<a href=#336 id=336 data-nosnippet>336</a>
+<a href=#337 id=337 data-nosnippet>337</a>    <span class="doccomment">/// Xoá hẳn file quá hạn tự xoá trên database của `sweep` (mọi khách), từng lô theo ID tới hết. Một file lỗi không chặn
+<a href=#338 id=338 data-nosnippet>338</a>    /// file khác; lượt sau thử lại. Trả số file đã xoá.
+<a href=#339 id=339 data-nosnippet>339</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>sweep_expired(
+<a href=#340 id=340 data-nosnippet>340</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#341 id=341 data-nosnippet>341</a>        tenants: <span class="kw-2">&amp;</span>TenantDirectory,
+<a href=#342 id=342 data-nosnippet>342</a>        sweep: <span class="kw-2">&amp;</span>AllTenants&lt;<span class="lifetime">'_</span>&gt;,
+<a href=#343 id=343 data-nosnippet>343</a>        now: Timestamp,
+<a href=#344 id=344 data-nosnippet>344</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Swept, Error&gt; {
+<a href=#345 id=345 data-nosnippet>345</a>        <span class="kw">let </span>read = sweep.read_latest();
+<a href=#346 id=346 data-nosnippet>346</a>        <span class="kw">let </span>(<span class="kw-2">mut </span>swept, <span class="kw-2">mut </span>after) = (Swept::default(), <span class="prelude-val">None</span>::&lt;Uuid&gt;);
+<a href=#347 id=347 data-nosnippet>347</a>        <span class="kw">loop </span>{
+<a href=#348 id=348 data-nosnippet>348</a>            <span class="kw">let </span><span class="kw-2">mut </span>page =
+<a href=#349 id=349 data-nosnippet>349</a>                read.find::&lt;FileRow&gt;().with_deleted().filter(FileRow::EXPIRES_AT.lte(<span class="prelude-val">Some</span>(now)));
+<a href=#350 id=350 data-nosnippet>350</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(after) = after {
+<a href=#351 id=351 data-nosnippet>351</a>                page = page.filter(FileRow::ID.gt(after));
+<a href=#352 id=352 data-nosnippet>352</a>            }
+<a href=#353 id=353 data-nosnippet>353</a>            <span class="comment">// tenant-scope: job dọn quét file quá hạn tự xoá của mọi khách trên database này.
+<a href=#354 id=354 data-nosnippet>354</a>            </span><span class="kw">let </span>due: Vec&lt;(TenantKey, Uuid)&gt; = page
+<a href=#355 id=355 data-nosnippet>355</a>                .order_asc(FileRow::ID)
+<a href=#356 id=356 data-nosnippet>356</a>                .select((FileRow::TENANT_ID, FileRow::ID))
+<a href=#357 id=357 data-nosnippet>357</a>                .limit(SWEEP_BATCH)
+<a href=#358 id=358 data-nosnippet>358</a>                .all()
+<a href=#359 id=359 data-nosnippet>359</a>                .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#360 id=360 data-nosnippet>360</a>            <span class="kw">let </span>full = due.len() <span class="kw">as </span>u64 == SWEEP_BATCH;
+<a href=#361 id=361 data-nosnippet>361</a>            <span class="kw">for </span>(tenant, id) <span class="kw">in </span>due {
+<a href=#362 id=362 data-nosnippet>362</a>                after = <span class="prelude-val">Some</span>(id);
+<a href=#363 id=363 data-nosnippet>363</a>                <span class="kw">let </span>tenant = TenantId::from_uuid(tenant.as_uuid());
+<a href=#364 id=364 data-nosnippet>364</a>                <span class="kw">let </span>expired = <span class="kw">async </span>{
+<a href=#365 id=365 data-nosnippet>365</a>                    <span class="kw">let </span><span class="prelude-val">Some</span>(tenant) = open_to_sweep(tenants, tenant).<span class="kw">await</span><span class="question-mark">? </span><span class="kw">else </span>{
+<a href=#366 id=366 data-nosnippet>366</a>                        <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>);
+<a href=#367 id=367 data-nosnippet>367</a>                    };
+<a href=#368 id=368 data-nosnippet>368</a>                    <span class="self">self</span>.expire(<span class="kw-2">&amp;</span>tenant, id, now).<span class="kw">await
+<a href=#369 id=369 data-nosnippet>369</a>                </span>};
+<a href=#370 id=370 data-nosnippet>370</a>                <span class="kw">if let </span><span class="prelude-val">Err</span>(error) = swept.count(expired.<span class="kw">await</span>) {
+<a href=#371 id=371 data-nosnippet>371</a>                    <span class="macro">tracing::warn!</span>(file_id = %id, error = %error, <span class="string">"cannot delete a file past its date"</span>);
+<a href=#372 id=372 data-nosnippet>372</a>                }
+<a href=#373 id=373 data-nosnippet>373</a>            }
+<a href=#374 id=374 data-nosnippet>374</a>            <span class="kw">if </span>!full {
+<a href=#375 id=375 data-nosnippet>375</a>                <span class="kw">return </span><span class="prelude-val">Ok</span>(swept);
+<a href=#376 id=376 data-nosnippet>376</a>            }
+<a href=#377 id=377 data-nosnippet>377</a>        }
+<a href=#378 id=378 data-nosnippet>378</a>    }
+<a href=#379 id=379 data-nosnippet>379</a>
+<a href=#380 id=380 data-nosnippet>380</a>    <span class="doccomment">/// Xoá hẳn file `id` nếu nó vẫn quá hạn và không bản ghi nào phải giữ nó.
+<a href=#381 id=381 data-nosnippet>381</a>    </span><span class="kw">async fn </span>expire(
+<a href=#382 id=382 data-nosnippet>382</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#383 id=383 data-nosnippet>383</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#384 id=384 data-nosnippet>384</a>        id: Uuid,
+<a href=#385 id=385 data-nosnippet>385</a>        now: Timestamp,
+<a href=#386 id=386 data-nosnippet>386</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;bool, Error&gt; {
+<a href=#387 id=387 data-nosnippet>387</a>        <span class="comment">// File quá hạn mà một bản ghi còn giữ được lượt dọn gặp lại mỗi giờ: thấy dấu giữ thì thôi, không mở transaction ghi.
+<a href=#388 id=388 data-nosnippet>388</a>        // Chưa thấy thì kiểm lại dưới khoá.
+<a href=#389 id=389 data-nosnippet>389</a>        </span><span class="kw">let </span>read = tenant.db().read_latest();
+<a href=#390 id=390 data-nosnippet>390</a>        <span class="kw">let </span>kept = read.find::&lt;AttachmentRow&gt;().filter(AttachmentRow::FILE_ID.eq(id));
+<a href=#391 id=391 data-nosnippet>391</a>        <span class="kw">if </span>kept.filter(AttachmentRow::KEPT.eq(<span class="prelude-val">Some</span>(<span class="bool-val">true</span>))).exists().<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#392 id=392 data-nosnippet>392</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>);
+<a href=#393 id=393 data-nosnippet>393</a>        }
+<a href=#394 id=394 data-nosnippet>394</a>        <span class="kw">let </span>transaction = tenant.db().begin_write().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#395 id=395 data-nosnippet>395</a>        <span class="kw">let </span>due = FileRow::EXPIRES_AT.lte(<span class="prelude-val">Some</span>(now));
+<a href=#396 id=396 data-nosnippet>396</a>        <span class="kw">let </span>locked = transaction
+<a href=#397 id=397 data-nosnippet>397</a>            .find::&lt;FileRow&gt;()
+<a href=#398 id=398 data-nosnippet>398</a>            .with_deleted()
+<a href=#399 id=399 data-nosnippet>399</a>            .filter(FileRow::ID.eq(id))
+<a href=#400 id=400 data-nosnippet>400</a>            .filter(due)
+<a href=#401 id=401 data-nosnippet>401</a>            .for_update()
+<a href=#402 id=402 data-nosnippet>402</a>            .one()
+<a href=#403 id=403 data-nosnippet>403</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#404 id=404 data-nosnippet>404</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(file) = locked <span class="kw">else </span>{
+<a href=#405 id=405 data-nosnippet>405</a>            transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#406 id=406 data-nosnippet>406</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>);
+<a href=#407 id=407 data-nosnippet>407</a>        };
+<a href=#408 id=408 data-nosnippet>408</a>        <span class="kw">if </span>!<span class="kw">crate</span>::keep::kept_among(<span class="kw-2">&amp;</span>transaction, <span class="kw-2">&amp;</span>[id]).<span class="kw">await</span><span class="question-mark">?</span>.is_empty() {
+<a href=#409 id=409 data-nosnippet>409</a>            transaction.rollback().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#410 id=410 data-nosnippet>410</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="bool-val">false</span>);
+<a href=#411 id=411 data-nosnippet>411</a>        }
+<a href=#412 id=412 data-nosnippet>412</a>        <span class="kw">let </span>variants = <span class="self">self</span>.delete_row(<span class="kw-2">&amp;</span>transaction, tenant, <span class="kw-2">&amp;</span>file).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#413 id=413 data-nosnippet>413</a>        transaction.commit().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#414 id=414 data-nosnippet>414</a>        <span class="self">self</span>.forget_variants(tenant, <span class="kw-2">&amp;</span>variants).<span class="kw">await</span>;
+<a href=#415 id=415 data-nosnippet>415</a>        <span class="self">self</span>.forget_content(tenant, <span class="kw-2">&amp;</span>file).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#416 id=416 data-nosnippet>416</a>        <span class="prelude-val">Ok</span>(<span class="bool-val">true</span>)
+<a href=#417 id=417 data-nosnippet>417</a>    }
+<a href=#418 id=418 data-nosnippet>418</a>
+<a href=#419 id=419 data-nosnippet>419</a>    <span class="kw">async fn </span>delete_row(
+<a href=#420 id=420 data-nosnippet>420</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#421 id=421 data-nosnippet>421</a>        transaction: <span class="kw-2">&amp;</span>TenantTx,
+<a href=#422 id=422 data-nosnippet>422</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#423 id=423 data-nosnippet>423</a>        file: <span class="kw-2">&amp;</span>FileRow,
+<a href=#424 id=424 data-nosnippet>424</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;<span class="kw">crate</span>::entity::VariantRow&gt;, Error&gt; {
+<a href=#425 id=425 data-nosnippet>425</a>        <span class="comment">// `delete` xoá cả dòng còn sống lẫn trong thùng rác.
+<a href=#426 id=426 data-nosnippet>426</a>        </span>transaction.delete::&lt;FileRow&gt;().filter(FileRow::ID.eq(file.id)).exec().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#427 id=427 data-nosnippet>427</a>        <span class="kw">let </span>variants = <span class="kw">crate</span>::variants::drop_dependents(transaction, <span class="kw-2">&amp;</span>[file.id]).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#428 id=428 data-nosnippet>428</a>        <span class="kw">crate</span>::attachments::drop_links(transaction, <span class="kw-2">&amp;</span>[file.id]).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#429 id=429 data-nosnippet>429</a>        <span class="self">self</span>.record_purged(transaction, tenant, Actor::system(), file).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#430 id=430 data-nosnippet>430</a>        <span class="prelude-val">Ok</span>(variants)
+<a href=#431 id=431 data-nosnippet>431</a>    }
+<a href=#432 id=432 data-nosnippet>432</a>
+<a href=#433 id=433 data-nosnippet>433</a>    <span class="doccomment">/// Event của file vừa xoá hẳn — trừ file về một người đã xoá tài khoản ([`is_erased`]).
+<a href=#434 id=434 data-nosnippet>434</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>record_purged(
+<a href=#435 id=435 data-nosnippet>435</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#436 id=436 data-nosnippet>436</a>        transaction: <span class="kw-2">&amp;</span>TenantTx,
+<a href=#437 id=437 data-nosnippet>437</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#438 id=438 data-nosnippet>438</a>        actor: Actor,
+<a href=#439 id=439 data-nosnippet>439</a>        file: <span class="kw-2">&amp;</span>FileRow,
+<a href=#440 id=440 data-nosnippet>440</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#441 id=441 data-nosnippet>441</a>        <span class="kw">if </span>is_erased(file) {
+<a href=#442 id=442 data-nosnippet>442</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#443 id=443 data-nosnippet>443</a>        }
+<a href=#444 id=444 data-nosnippet>444</a>        <span class="kw">let </span>event = events::FilePurged(Change::deleted(details(file)));
+<a href=#445 id=445 data-nosnippet>445</a>        <span class="self">self</span>.outbox
+<a href=#446 id=446 data-nosnippet>446</a>            .record(transaction, tenant, actor, events::file_subject(file.id), <span class="kw-2">&amp;</span>event)
+<a href=#447 id=447 data-nosnippet>447</a>            .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#448 id=448 data-nosnippet>448</a>        <span class="prelude-val">Ok</span>(())
+<a href=#449 id=449 data-nosnippet>449</a>    }
+<a href=#450 id=450 data-nosnippet>450</a>}
+<a href=#451 id=451 data-nosnippet>451</a>
+<a href=#452 id=452 data-nosnippet>452</a><span class="doccomment">/// Hạn tự xoá của file về một người đã xoá tài khoản: từ lâu rồi, nên lượt dọn mỗi giờ xoá nốt nếu lượt xoá tài khoản hỏng giữa
+<a href=#453 id=453 data-nosnippet>453</a>/// chừng. Module không đặt được hạn đã qua, nên không file nào khác mang giá trị này.
+<a href=#454 id=454 data-nosnippet>454</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>erased_with_account() -&gt; Timestamp {
+<a href=#455 id=455 data-nosnippet>455</a>    Timestamp::from_unix_seconds(<span class="number">0</span>).unwrap_or(Timestamp::MIN)
+<a href=#456 id=456 data-nosnippet>456</a>}
+<a href=#457 id=457 data-nosnippet>457</a>
+<a href=#458 id=458 data-nosnippet>458</a><span class="doccomment">/// File đang chờ xoá hẳn theo một người đã xoá tài khoản (`privacy.rs`; lượt xoá hỏng giữa chừng thì nó nằm lại một lúc): không event nào nêu
+<a href=#459 id=459 data-nosnippet>459</a>/// nó nữa, vì tên file là dữ liệu của người đó.
+<a href=#460 id=460 data-nosnippet>460</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>is_erased(file: <span class="kw-2">&amp;</span>FileRow) -&gt; bool {
+<a href=#461 id=461 data-nosnippet>461</a>    file.expires_at == <span class="prelude-val">Some</span>(erased_with_account())
+<a href=#462 id=462 data-nosnippet>462</a>}
+<a href=#463 id=463 data-nosnippet>463</a>
+<a href=#464 id=464 data-nosnippet>464</a><span class="doccomment">/// Lỗi của hạn tự xoá đã qua.
+<a href=#465 id=465 data-nosnippet>465</a></span><span class="kw">fn </span>past_date(at: <span class="prelude-ty">Option</span>&lt;Timestamp&gt;, now: Timestamp) -&gt; <span class="prelude-ty">Option</span>&lt;FieldError&gt; {
+<a href=#466 id=466 data-nosnippet>466</a>    at.filter(|at| <span class="kw-2">*</span>at &lt;= now)
+<a href=#467 id=467 data-nosnippet>467</a>        .map(|<span class="kw">_</span>| FieldError::new(<span class="string">"delete_after"</span>, <span class="string">"invalid"</span>, <span class="string">"must be in the future"</span>))
+<a href=#468 id=468 data-nosnippet>468</a>}
+<a href=#469 id=469 data-nosnippet>469</a>
+<a href=#470 id=470 data-nosnippet>470</a><span class="kw">fn </span>stored_as(record: <span class="kw-2">&amp;</span>RecordKey, key: <span class="kw-2">&amp;</span>str) -&gt; Cond&lt;AttachmentRow&gt; {
+<a href=#471 id=471 data-nosnippet>471</a>    Cond::all()
+<a href=#472 id=472 data-nosnippet>472</a>        .with(AttachmentRow::RECORD.eq(record.as_str().to_owned()))
+<a href=#473 id=473 data-nosnippet>473</a>        .with(AttachmentRow::STORED_KEY.eq(<span class="prelude-val">Some</span>(key.to_owned())))
+<a href=#474 id=474 data-nosnippet>474</a>}
+<a href=#475 id=475 data-nosnippet>475</a>
+<a href=#476 id=476 data-nosnippet>476</a><span class="kw">fn </span>check_key(key: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+<a href=#477 id=477 data-nosnippet>477</a>    <span class="kw">let </span>valid =
+<a href=#478 id=478 data-nosnippet>478</a>        (<span class="number">1</span>..=KEY_MAX).contains(<span class="kw-2">&amp;</span>key.len()) &amp;&amp; key.bytes().all(|byte| byte.is_ascii_graphic());
+<a href=#479 id=479 data-nosnippet>479</a>    <span class="kw">if </span>valid {
+<a href=#480 id=480 data-nosnippet>480</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#481 id=481 data-nosnippet>481</a>    }
+<a href=#482 id=482 data-nosnippet>482</a>    <span class="prelude-val">Err</span>(Error::validation(<span class="macro">vec!</span>[
+<a href=#483 id=483 data-nosnippet>483</a>        FieldError::new(<span class="string">"key"</span>, <span class="string">"invalid"</span>, <span class="string">"must be 1 to {max} visible ASCII characters"</span>)
+<a href=#484 id=484 data-nosnippet>484</a>            .with_param(<span class="string">"max"</span>, KEY_MAX),
+<a href=#485 id=485 data-nosnippet>485</a>    ]))
+<a href=#486 id=486 data-nosnippet>486</a>}
+<a href=#487 id=487 data-nosnippet>487</a>
+<a href=#488 id=488 data-nosnippet>488</a><span class="attr">#[cfg(test)]
+<a href=#489 id=489 data-nosnippet>489</a>#[path = <span class="string">"stored_tests.rs"</span>]
+<a href=#490 id=490 data-nosnippet>490</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Mail: delivery, bounces, suppression and test mails - Autoxide documentation v0.11.0</title>
+        <title>Mail: delivery, bounces, suppression and test mails - Autoxide documentation v0.12.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-14f0b3a4.js";
+            window.path_to_searchindex_js = "../../searchindex-2f80afae.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-12c3a150.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.11.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.12.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -250,6 +250,9 @@ and counted (<code>skipped</code>, <code>last_skipped_source</code>). Event <cod
 <li><strong>Event <code>mail.delivery_failed</code></strong> (a recipient refused for good) carries <code>message_id</code> (the mail log row), <code>user_id</code>
 (when the mail went to an account), the sender’s <code>dedupe_key</code> and the SMTP codes, never the address. A module finds
 which of its recipients bounced from the key it gave.</li>
+<li><strong><code>dedupe_key</code>:</strong> a second mail with the key of one that waits or was sent is dropped. A mail that ends without being
+sent at its first try (<code>failed</code>, <code>bounced</code>, <code>skipped</code>) gives its key back: put the cause right and send it again. One that
+was tried before keeps the key, because an earlier try may have reached the recipient although the answer was lost.</li>
 <li><code>GET /api/v1/mail/bounces?email=…</code> answers “why no mail?”; <code>POST …/bounces/{id}/release</code> resets strikes;
 <code>DELETE …/bounces/{id}</code> erases what is kept (data subject request). Records expire
 <code>AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS</code> after their last event, except <code>complaint</code> / <code>manual</code> suppressions, kept until
@@ -268,7 +271,7 @@ plain <code>smtp://user:password@…</code> and <code>?tls=opportunistic</code> 
 <code>List-Id</code> and <code>Auto-Submitted</code> are allowed. The core sends only security and transaction mail; <code>notifications</code> adds
 these headers to email of kinds people may turn off (<a href="../NOTIFICATIONS.html#turning-email-off-from-the-mail">NOTIFICATIONS.md</a>).</li>
 <li>Permissions: <code>mail.bounces.read</code> (list, stats), <code>mail.bounces.manage</code> (suppress, release, delete). MCP tools:
-<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.11.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
+<code>mail.*</code> in <a href="https://github.com/thuongtamduy/autoxide/blob/v0.12.0/docs/mcp-tools.json"><code>mcp-tools.json</code></a>.</li>
 </ul>
 <h2 id="example"><a class="header" href="#example">Example</a></h2>
 <!-- example: sign-in -->

@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Content scanning - Autoxide documentation v0.11.0</title>
+        <title>Content scanning - Autoxide documentation v0.12.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../../searchindex-14f0b3a4.js";
+            window.path_to_searchindex_js = "../../searchindex-2f80afae.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../../toc-12c3a150.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.11.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.12.0</h1>
 
                     <div class="right-buttons">
                         <a href="../../print.html" title="Print this book" aria-label="Print this book">
@@ -287,6 +287,14 @@ answered <code>true</code> for, and walk your own rows on a schedule, dropping t
 assert_eq!(app.unloaded_content(&amp;tenant, "shop").await.unwrap(), Vec::&lt;String&gt;::new());
 <span class="boring">}</span></code></pre>
 <p>A new input field then fails the test until someone decides how it may be read.</p>
+<p><code>app.contents()</code> is the handle a scanner gets. Check what leaves the server and who may be shown the record:</p>
+<pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
+</span><span class="boring">fn main() {
+</span>let contents = app.contents();
+let records = contents.load(&amp;tenant, "shop.item", &amp;[id], Want::TextsAndPictures).await.unwrap();
+let sent = contents.outside_part("shop.item", &amp;records[0]);   // `None`: nothing may be sent
+assert!(!contents.may_read(&amp;tenant, &amp;clerk, "shop.item", &amp;records[0]).await.unwrap());
+<span class="boring">}</span></code></pre>
 <p>For a scanner, after it stored a result about a record of <code>person</code>, the account was deleted and all events and jobs ran:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {

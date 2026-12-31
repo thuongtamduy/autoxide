@@ -1,0 +1,398 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/kernel/src/http/client.rs`."><title>client.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../" data-static-root-path="../../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../static.files/src-script-813739b1.js"></script><script defer src="../../../src-files.js"></script><script defer src="../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_kernel/http/</div>client.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-3"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="doccomment">//! Who the caller is, at the network level: the real IP address (even behind a reverse proxy), user agent,
+<a href=#2 id=2 data-nosnippet>2</a>//! `Origin`, `Referer`. A single computation, shared by rate limiting and by handlers
+<a href=#3 id=3 data-nosnippet>3</a>//! (the [`ClientInfo`] extractor).
+<a href=#4 id=4 data-nosnippet>4</a>//!
+<a href=#5 id=5 data-nosnippet>5</a>//! Behind a proxy, the address is in the header configured in `AUTOXIDE_HTTP_CLIENT_IP_HEADER` (usually
+<a href=#6 id=6 data-nosnippet>6</a>//! `X-Forwarded-For`). Each proxy APPENDS the address of whoever just connected to it to the end of the list;
+<a href=#7 id=7 data-nosnippet>7</a>//! the start of the list is sent by the client itself and can be forged. With `N` trusted proxies
+<a href=#8 id=8 data-nosnippet>8</a>//! (`AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT`), the real address is the `N`th element counted from the right:
+<a href=#9 id=9 data-nosnippet>9</a>//!
+<a href=#10 id=10 data-nosnippet>10</a>//! ```text
+<a href=#11 id=11 data-nosnippet>11</a>//! browser ─▶ CDN ─▶ Next.js ─▶ API        X-Forwarded-For: &lt;fake&gt;, &lt;browser&gt;, &lt;CDN&gt;
+<a href=#12 id=12 data-nosnippet>12</a>//!                                              N = 2 ──────────────────▲
+<a href=#13 id=13 data-nosnippet>13</a>//! ```
+<a href=#14 id=14 data-nosnippet>14</a>//!
+<a href=#15 id=15 data-nosnippet>15</a>//! With `AUTOXIDE_HTTP_CLIENT_IP_HEADER=Forwarded` (RFC 7239), the list is the `for=` values of the elements. The
+<a href=#16 id=16 data-nosnippet>16</a>//! client's source port (stored with events, `RequestOrigin`) comes from the same chosen element (`for="ip:port"`,
+<a href=#17 id=17 data-nosnippet>17</a>//! `ip:port`), or from the connection when the client connected directly; never from another header.
+<a href=#18 id=18 data-nosnippet>18</a>//!
+<a href=#19 id=19 data-nosnippet>19</a>//! The returned address is always in canonical form: an IPv4 address written in IPv6 form
+<a href=#20 id=20 data-nosnippet>20</a>//! (`::ffff:a.b.c.d`) becomes IPv4.
+<a href=#21 id=21 data-nosnippet>21</a>//!
+<a href=#22 id=22 data-nosnippet>22</a>//! Multiple header lines are merged into one list in order (RFC 9110). If the list is shorter than `N` (the
+<a href=#23 id=23 data-nosnippet>23</a>//! request did not pass through enough proxies), the first element is used. If the value is not an IP
+<a href=#24 id=24 data-nosnippet>24</a>//! address, the connection address is used.
+<a href=#25 id=25 data-nosnippet>25</a>//!
+<a href=#26 id=26 data-nosnippet>26</a>//! Counting proxies is only correct when every request passes through all `N` proxies: a client calling the
+<a href=#27 id=27 data-nosnippet>27</a>//! last proxy directly can choose its own address. Declaring the proxies' address ranges
+<a href=#28 id=28 data-nosnippet>28</a>//! (`AUTOXIDE_HTTP_TRUSTED_PROXIES`) replaces counting: the header is read only when the CONNECTION
+<a href=#29 id=29 data-nosnippet>29</a>//! comes from a trusted proxy, then walked from right to left, skipping trusted proxy addresses; the first
+<a href=#30 id=30 data-nosnippet>30</a>//! address outside the ranges is the client.
+<a href=#31 id=31 data-nosnippet>31</a>//!
+<a href=#32 id=32 data-nosnippet>32</a>//! ```text
+<a href=#33 id=33 data-nosnippet>33</a>//! browser ─▶ CDN ─▶ Next.js ─▶ API     X-Forwarded-For: &lt;fake&gt;, &lt;browser&gt;, &lt;CDN&gt;
+<a href=#34 id=34 data-nosnippet>34</a>//! ranges: CDN, Next.js                      skip &lt;CDN&gt; ─────────────▲  (connection: Next.js)
+<a href=#35 id=35 data-nosnippet>35</a>//! browser ─────────▶ Next.js ─▶ API     X-Forwarded-For: &lt;fake&gt;, &lt;browser&gt;
+<a href=#36 id=36 data-nosnippet>36</a>//!                                           ─────────────────────────▲
+<a href=#37 id=37 data-nosnippet>37</a>//! ```
+<a href=#38 id=38 data-nosnippet>38</a>
+<a href=#39 id=39 data-nosnippet>39</a></span><span class="kw">use </span>std::net::{IpAddr, SocketAddr};
+<a href=#40 id=40 data-nosnippet>40</a><span class="kw">use </span>std::sync::Arc;
+<a href=#41 id=41 data-nosnippet>41</a>
+<a href=#42 id=42 data-nosnippet>42</a><span class="kw">use </span>axum::extract::{ConnectInfo, FromRequestParts, Request};
+<a href=#43 id=43 data-nosnippet>43</a><span class="kw">use </span>axum::http::request::Parts;
+<a href=#44 id=44 data-nosnippet>44</a><span class="kw">use </span>axum::http::{HeaderMap, HeaderName, HeaderValue, header};
+<a href=#45 id=45 data-nosnippet>45</a><span class="kw">use </span>axum::middleware::Next;
+<a href=#46 id=46 data-nosnippet>46</a><span class="kw">use </span>axum::response::Response;
+<a href=#47 id=47 data-nosnippet>47</a>
+<a href=#48 id=48 data-nosnippet>48</a><span class="kw">use </span><span class="kw">crate</span>::config::IpRange;
+<a href=#49 id=49 data-nosnippet>49</a>
+<a href=#50 id=50 data-nosnippet>50</a><span class="doccomment">/// Maximum retained length of the user agent, `Origin`, `Referer` (longer parts are truncated).
+<a href=#51 id=51 data-nosnippet>51</a></span><span class="kw">const </span>MAX_TEXT: usize = <span class="number">1024</span>;
+<a href=#52 id=52 data-nosnippet>52</a>
+<a href=#53 id=53 data-nosnippet>53</a><span class="doccomment">/// How to find the client address, per configuration.
+<a href=#54 id=54 data-nosnippet>54</a></span><span class="attr">#[derive(Debug, Clone)]
+<a href=#55 id=55 data-nosnippet>55</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">struct </span>ClientAddress {
+<a href=#56 id=56 data-nosnippet>56</a>    header: <span class="prelude-ty">Option</span>&lt;HeaderName&gt;,
+<a href=#57 id=57 data-nosnippet>57</a>    trusted_proxies: usize,
+<a href=#58 id=58 data-nosnippet>58</a>    <span class="doccomment">/// Address ranges of trusted proxies; when non-empty, used in place of `trusted_proxies`.
+<a href=#59 id=59 data-nosnippet>59</a>    </span>trusted_ranges: Vec&lt;IpRange&gt;,
+<a href=#60 id=60 data-nosnippet>60</a>}
+<a href=#61 id=61 data-nosnippet>61</a>
+<a href=#62 id=62 data-nosnippet>62</a><span class="doccomment">/// The resolved client address, attached to the request's extensions (the [`attach`] layer).
+<a href=#63 id=63 data-nosnippet>63</a></span><span class="attr">#[derive(Debug, Clone, Copy)]
+<a href=#64 id=64 data-nosnippet>64</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>ClientIp(<span class="kw">pub</span>(<span class="kw">crate</span>) <span class="prelude-ty">Option</span>&lt;IpAddr&gt;);
+<a href=#65 id=65 data-nosnippet>65</a>
+<a href=#66 id=66 data-nosnippet>66</a><span class="doccomment">/// The domain name the client typed, per the trusted proxy's `Forwarded: host=...` / `X-Forwarded-Host` (the
+<a href=#67 id=67 data-nosnippet>67</a>/// [`attach`] layer). Present only when the connection comes from an `AUTOXIDE_HTTP_TRUSTED_PROXIES` range: a
+<a href=#68 id=68 data-nosnippet>68</a>/// client calling directly writes that header itself. When absent, `Host` is used (proxies like Caddy pass
+<a href=#69 id=69 data-nosnippet>69</a>/// `Host` through unchanged).
+<a href=#70 id=70 data-nosnippet>70</a></span><span class="attr">#[derive(Debug, Clone)]
+<a href=#71 id=71 data-nosnippet>71</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>ForwardedHost(<span class="kw">pub</span>(<span class="kw">crate</span>) String);
+<a href=#72 id=72 data-nosnippet>72</a>
+<a href=#73 id=73 data-nosnippet>73</a><span class="kw">const </span>X_FORWARDED_HOST: HeaderName = HeaderName::from_static(<span class="string">"x-forwarded-host"</span>);
+<a href=#74 id=74 data-nosnippet>74</a>
+<a href=#75 id=75 data-nosnippet>75</a><span class="kw">impl </span>ClientAddress {
+<a href=#76 id=76 data-nosnippet>76</a>    <span class="doccomment">/// `header`: name already checked when the configuration was read (`HttpConfig::client_ip_header`).
+<a href=#77 id=77 data-nosnippet>77</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>new(
+<a href=#78 id=78 data-nosnippet>78</a>        header: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;,
+<a href=#79 id=79 data-nosnippet>79</a>        trusted_proxies: usize,
+<a href=#80 id=80 data-nosnippet>80</a>        trusted_ranges: Vec&lt;IpRange&gt;,
+<a href=#81 id=81 data-nosnippet>81</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#82 id=82 data-nosnippet>82</a>        <span class="kw">let </span>header = header.and_then(|name| HeaderName::try_from(name).ok());
+<a href=#83 id=83 data-nosnippet>83</a>        ClientAddress { header, trusted_proxies: trusted_proxies.max(<span class="number">1</span>), trusted_ranges }
+<a href=#84 id=84 data-nosnippet>84</a>    }
+<a href=#85 id=85 data-nosnippet>85</a>
+<a href=#86 id=86 data-nosnippet>86</a>    <span class="kw">fn </span>is_trusted(<span class="kw-2">&amp;</span><span class="self">self</span>, address: IpAddr) -&gt; bool {
+<a href=#87 id=87 data-nosnippet>87</a>        <span class="self">self</span>.trusted_ranges.iter().any(|range| range.contains(address))
+<a href=#88 id=88 data-nosnippet>88</a>    }
+<a href=#89 id=89 data-nosnippet>89</a>
+<a href=#90 id=90 data-nosnippet>90</a>    <span class="doccomment">/// The domain name the trusted proxy forwarded (`Forwarded: host=...`, then `X-Forwarded-Host`); `None`
+<a href=#91 id=91 data-nosnippet>91</a>    /// when the connection does not come from a trusted proxy range or there is no header. Takes the last
+<a href=#92 id=92 data-nosnippet>92</a>    /// value: written by the nearest (trusted) proxy.
+<a href=#93 id=93 data-nosnippet>93</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>forwarded_host(
+<a href=#94 id=94 data-nosnippet>94</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#95 id=95 data-nosnippet>95</a>        headers: <span class="kw-2">&amp;</span>HeaderMap,
+<a href=#96 id=96 data-nosnippet>96</a>        connection: <span class="prelude-ty">Option</span>&lt;IpAddr&gt;,
+<a href=#97 id=97 data-nosnippet>97</a>    ) -&gt; <span class="prelude-ty">Option</span>&lt;String&gt; {
+<a href=#98 id=98 data-nosnippet>98</a>        <span class="kw">let </span>connection = connection.map(|ip| ip.to_canonical());
+<a href=#99 id=99 data-nosnippet>99</a>        <span class="kw">if </span><span class="self">self</span>.trusted_ranges.is_empty() || !connection.is_some_and(|ip| <span class="self">self</span>.is_trusted(ip)) {
+<a href=#100 id=100 data-nosnippet>100</a>            <span class="kw">return </span><span class="prelude-val">None</span>;
+<a href=#101 id=101 data-nosnippet>101</a>        }
+<a href=#102 id=102 data-nosnippet>102</a>        <span class="kw">let </span>forwarded = elements(headers, <span class="kw-2">&amp;</span>header::FORWARDED)
+<a href=#103 id=103 data-nosnippet>103</a>            .last()
+<a href=#104 id=104 data-nosnippet>104</a>            .and_then(|element| pairs(element).find(|(key, <span class="kw">_</span>)| key.eq_ignore_ascii_case(<span class="string">b"host"</span>)))
+<a href=#105 id=105 data-nosnippet>105</a>            .map(|(<span class="kw">_</span>, host)| host);
+<a href=#106 id=106 data-nosnippet>106</a>        <span class="comment">// `host=` không đọc được (byte ngoài ASCII) thì hỏi `X-Forwarded-Host`, như khi không có nó: proxy chỉ ghi header kia
+<a href=#107 id=107 data-nosnippet>107</a>        // có thể đã chuyển nguyên `Forwarded` của client. Trong MỘT header thì không lùi về phần tử bên trái (client viết).
+<a href=#108 id=108 data-nosnippet>108</a>        </span><span class="kw">let </span>host = forwarded
+<a href=#109 id=109 data-nosnippet>109</a>            .and_then(ascii)
+<a href=#110 id=110 data-nosnippet>110</a>            .or_else(|| elements(headers, <span class="kw-2">&amp;</span>X_FORWARDED_HOST).last().and_then(ascii))<span class="question-mark">?</span>;
+<a href=#111 id=111 data-nosnippet>111</a>        <span class="prelude-val">Some</span>(host.trim_matches(<span class="string">'"'</span>).to_owned()).filter(|host| !host.is_empty())
+<a href=#112 id=112 data-nosnippet>112</a>    }
+<a href=#113 id=113 data-nosnippet>113</a>
+<a href=#114 id=114 data-nosnippet>114</a>    <span class="doccomment">/// Which part of a request with `headers`, arriving from connection address `connection`, names the client.
+<a href=#115 id=115 data-nosnippet>115</a>    </span><span class="kw">fn </span>choose&lt;<span class="lifetime">'h</span>&gt;(<span class="kw-2">&amp;</span><span class="self">self</span>, headers: <span class="kw-2">&amp;</span><span class="lifetime">'h </span>HeaderMap, connection: <span class="prelude-ty">Option</span>&lt;IpAddr&gt;) -&gt; Choice&lt;<span class="lifetime">'h</span>&gt; {
+<a href=#116 id=116 data-nosnippet>116</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(name) = <span class="kw-2">&amp;</span><span class="self">self</span>.header <span class="kw">else </span>{
+<a href=#117 id=117 data-nosnippet>117</a>            <span class="kw">return </span>Choice::Direct;
+<a href=#118 id=118 data-nosnippet>118</a>        };
+<a href=#119 id=119 data-nosnippet>119</a>        <span class="comment">// Có dải proxy: kết nối không đến từ proxy tin cậy thì header là do client tự viết.
+<a href=#120 id=120 data-nosnippet>120</a>        </span><span class="kw">if </span>!<span class="self">self</span>.trusted_ranges.is_empty() &amp;&amp; !connection.is_some_and(|ip| <span class="self">self</span>.is_trusted(ip)) {
+<a href=#121 id=121 data-nosnippet>121</a>            <span class="kw">return </span>Choice::Direct;
+<a href=#122 id=122 data-nosnippet>122</a>        }
+<a href=#123 id=123 data-nosnippet>123</a>        <span class="comment">// Mọi dòng của header, nối theo thứ tự thành một danh sách. `Forwarded` (RFC 7239): giá trị `for=` của mỗi
+<a href=#124 id=124 data-nosnippet>124</a>        // phần tử, như `X-Forwarded-For` mang địa chỉ.
+<a href=#125 id=125 data-nosnippet>125</a>        </span><span class="kw">let </span>forwarded = name == header::FORWARDED;
+<a href=#126 id=126 data-nosnippet>126</a>        <span class="kw">let </span>entries: Vec&lt;<span class="kw-2">&amp;</span>str&gt; = elements(headers, name)
+<a href=#127 id=127 data-nosnippet>127</a>            .map(|element| <span class="kw">if </span>forwarded { forwarded_for(element) } <span class="kw">else </span>{ readable(element) })
+<a href=#128 id=128 data-nosnippet>128</a>            .filter(|entry| !entry.is_empty())
+<a href=#129 id=129 data-nosnippet>129</a>            .collect();
+<a href=#130 id=130 data-nosnippet>130</a>        <span class="kw">if </span>entries.is_empty() {
+<a href=#131 id=131 data-nosnippet>131</a>            <span class="kw">return </span>Choice::ProxyConnection;
+<a href=#132 id=132 data-nosnippet>132</a>        }
+<a href=#133 id=133 data-nosnippet>133</a>        <span class="kw">let </span>chosen = <span class="kw">if </span><span class="self">self</span>.trusted_ranges.is_empty() {
+<a href=#134 id=134 data-nosnippet>134</a>            entries[entries.len().saturating_sub(<span class="self">self</span>.trusted_proxies)]
+<a href=#135 id=135 data-nosnippet>135</a>        } <span class="kw">else </span>{
+<a href=#136 id=136 data-nosnippet>136</a>            <span class="comment">// Từ phải sang: bỏ qua proxy tin cậy, dừng ở địa chỉ đầu tiên không thuộc dải (hay
+<a href=#137 id=137 data-nosnippet>137</a>            // không đọc được — phần trước nó không đáng tin). Toàn proxy tin cậy: phần tử đầu.
+<a href=#138 id=138 data-nosnippet>138</a>            </span>entries
+<a href=#139 id=139 data-nosnippet>139</a>                .iter()
+<a href=#140 id=140 data-nosnippet>140</a>                .rev()
+<a href=#141 id=141 data-nosnippet>141</a>                .copied()
+<a href=#142 id=142 data-nosnippet>142</a>                .find(|entry| !parse_address(entry).is_some_and(|ip| <span class="self">self</span>.is_trusted(ip)))
+<a href=#143 id=143 data-nosnippet>143</a>                .unwrap_or(entries[<span class="number">0</span>])
+<a href=#144 id=144 data-nosnippet>144</a>        };
+<a href=#145 id=145 data-nosnippet>145</a>        Choice::Entry(chosen)
+<a href=#146 id=146 data-nosnippet>146</a>    }
+<a href=#147 id=147 data-nosnippet>147</a>
+<a href=#148 id=148 data-nosnippet>148</a>    <span class="doccomment">/// The client address of a request with `headers`, arriving on connection `connection`.
+<a href=#149 id=149 data-nosnippet>149</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>resolve(
+<a href=#150 id=150 data-nosnippet>150</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#151 id=151 data-nosnippet>151</a>        headers: <span class="kw-2">&amp;</span>HeaderMap,
+<a href=#152 id=152 data-nosnippet>152</a>        connection: <span class="prelude-ty">Option</span>&lt;IpAddr&gt;,
+<a href=#153 id=153 data-nosnippet>153</a>    ) -&gt; <span class="prelude-ty">Option</span>&lt;IpAddr&gt; {
+<a href=#154 id=154 data-nosnippet>154</a>        <span class="kw">let </span>connection = connection.map(|ip| ip.to_canonical());
+<a href=#155 id=155 data-nosnippet>155</a>        <span class="kw">match </span><span class="self">self</span>.choose(headers, connection) {
+<a href=#156 id=156 data-nosnippet>156</a>            Choice::Direct | Choice::ProxyConnection =&gt; connection,
+<a href=#157 id=157 data-nosnippet>157</a>            Choice::Entry(chosen) =&gt; <span class="kw">match </span>parse_address(chosen) {
+<a href=#158 id=158 data-nosnippet>158</a>                <span class="prelude-val">Some</span>(address) =&gt; <span class="prelude-val">Some</span>(address.to_canonical()),
+<a href=#159 id=159 data-nosnippet>159</a>                <span class="comment">// Proxy cố ý ẩn client (`unknown`, `_obfuscated` của RFC 7239): không phải lỗi cấu hình, không cảnh báo.
+<a href=#160 id=160 data-nosnippet>160</a>                </span><span class="prelude-val">None </span><span class="kw">if </span>chosen == <span class="string">"unknown" </span>|| chosen.starts_with(<span class="string">'_'</span>) =&gt; connection,
+<a href=#161 id=161 data-nosnippet>161</a>                <span class="prelude-val">None </span>=&gt; {
+<a href=#162 id=162 data-nosnippet>162</a>                    <span class="comment">// Giá trị do client gửi được: chỉ ghi phần đầu, không để log phình theo header.
+<a href=#163 id=163 data-nosnippet>163</a>                    </span><span class="kw">let </span>shown: String = chosen.chars().take(<span class="number">64</span>).collect();
+<a href=#164 id=164 data-nosnippet>164</a>                    <span class="macro">tracing::warn!</span>(
+<a href=#165 id=165 data-nosnippet>165</a>                        header = <span class="self">self</span>.header.as_ref().map_or(<span class="string">""</span>, HeaderName::as_str),
+<a href=#166 id=166 data-nosnippet>166</a>                        value = %shown,
+<a href=#167 id=167 data-nosnippet>167</a>                        <span class="string">"cannot read the client address from the configured header; using the connection address"
+<a href=#168 id=168 data-nosnippet>168</a>                    </span>);
+<a href=#169 id=169 data-nosnippet>169</a>                    connection
+<a href=#170 id=170 data-nosnippet>170</a>                }
+<a href=#171 id=171 data-nosnippet>171</a>            },
+<a href=#172 id=172 data-nosnippet>172</a>        }
+<a href=#173 id=173 data-nosnippet>173</a>    }
+<a href=#174 id=174 data-nosnippet>174</a>
+<a href=#175 id=175 data-nosnippet>175</a>    <span class="doccomment">/// The client's source port, for a request with `headers` arriving on connection `connection`. The connection's
+<a href=#176 id=176 data-nosnippet>176</a>    /// port when the client connected directly (no proxy header configured, or a connection from outside the trusted
+<a href=#177 id=177 data-nosnippet>177</a>    /// proxy ranges). Behind proxies, the port of the very header element that gave the address ([`resolve`](
+<a href=#178 id=178 data-nosnippet>178</a>    /// Self::resolve)), so the same trust rule picks both: `Forwarded: for="203.0.113.9:4711"` (with
+<a href=#179 id=179 data-nosnippet>179</a>    /// `AUTOXIDE_HTTP_CLIENT_IP_HEADER=Forwarded`) or an `X-Forwarded-For` element `203.0.113.9:4711`; `None` when that
+<a href=#180 id=180 data-nosnippet>180</a>    /// element has no port.
+<a href=#181 id=181 data-nosnippet>181</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>resolve_port(
+<a href=#182 id=182 data-nosnippet>182</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#183 id=183 data-nosnippet>183</a>        headers: <span class="kw-2">&amp;</span>HeaderMap,
+<a href=#184 id=184 data-nosnippet>184</a>        connection: <span class="prelude-ty">Option</span>&lt;SocketAddr&gt;,
+<a href=#185 id=185 data-nosnippet>185</a>    ) -&gt; <span class="prelude-ty">Option</span>&lt;u16&gt; {
+<a href=#186 id=186 data-nosnippet>186</a>        <span class="kw">let </span>connection_ip = connection.map(|address| address.ip().to_canonical());
+<a href=#187 id=187 data-nosnippet>187</a>        <span class="kw">match </span><span class="self">self</span>.choose(headers, connection_ip) {
+<a href=#188 id=188 data-nosnippet>188</a>            Choice::Direct =&gt; connection.map(|address| address.port()),
+<a href=#189 id=189 data-nosnippet>189</a>            Choice::ProxyConnection =&gt; <span class="prelude-val">None</span>,
+<a href=#190 id=190 data-nosnippet>190</a>            Choice::Entry(chosen) =&gt; {
+<a href=#191 id=191 data-nosnippet>191</a>                chosen.parse::&lt;SocketAddr&gt;().ok().map(|address| address.port())
+<a href=#192 id=192 data-nosnippet>192</a>            }
+<a href=#193 id=193 data-nosnippet>193</a>        }
+<a href=#194 id=194 data-nosnippet>194</a>    }
+<a href=#195 id=195 data-nosnippet>195</a>}
+<a href=#196 id=196 data-nosnippet>196</a>
+<a href=#197 id=197 data-nosnippet>197</a><span class="doccomment">/// The part of a request that names the client ([`ClientAddress::choose`]).
+<a href=#198 id=198 data-nosnippet>198</a></span><span class="kw">enum </span>Choice&lt;<span class="lifetime">'h</span>&gt; {
+<a href=#199 id=199 data-nosnippet>199</a>    <span class="doccomment">/// The connection itself: no proxy header is configured, or the connection is not from a trusted proxy range.
+<a href=#200 id=200 data-nosnippet>200</a>    </span>Direct,
+<a href=#201 id=201 data-nosnippet>201</a>    <span class="doccomment">/// The connection, which is a proxy, but its header names nobody.
+<a href=#202 id=202 data-nosnippet>202</a>    </span>ProxyConnection,
+<a href=#203 id=203 data-nosnippet>203</a>    <span class="doccomment">/// The chosen element of the configured header.
+<a href=#204 id=204 data-nosnippet>204</a>    </span>Entry(<span class="kw-2">&amp;</span><span class="lifetime">'h </span>str),
+<a href=#205 id=205 data-nosnippet>205</a>}
+<a href=#206 id=206 data-nosnippet>206</a>
+<a href=#207 id=207 data-nosnippet>207</a><span class="doccomment">/// `text` split at `separator`, left to right; with `quotes`, one inside a quoted string does not split.
+<a href=#208 id=208 data-nosnippet>208</a></span><span class="comment">// Quét từ PHẢI sang: phần bên phải do proxy tin cậy viết nên đúng cú pháp, phần bên trái có thể do client viết. Quét từ
+<a href=#209 id=209 data-nosnippet>209</a>// trái thì một dấu ngoặc kép client không đóng nuốt luôn phần tử của proxy. Ngoặc kép có `\` đứng trước (số lẻ) là chữ
+<a href=#210 id=210 data-nosnippet>210</a>// trong chuỗi, không phải đầu chuỗi (RFC 9110, `quoted-pair`).
+<a href=#211 id=211 data-nosnippet>211</a></span><span class="kw">fn </span>split_list(text: <span class="kw-2">&amp;</span>[u8], separator: u8, quotes: bool) -&gt; <span class="kw">impl </span>Iterator&lt;Item = <span class="kw-2">&amp;</span>[u8]&gt; {
+<a href=#212 id=212 data-nosnippet>212</a>    <span class="kw">let </span><span class="kw-2">mut </span>parts = Vec::new();
+<a href=#213 id=213 data-nosnippet>213</a>    <span class="kw">let </span><span class="kw-2">mut </span>end = text.len();
+<a href=#214 id=214 data-nosnippet>214</a>    <span class="kw">let </span><span class="kw-2">mut </span>quoted = <span class="bool-val">false</span>;
+<a href=#215 id=215 data-nosnippet>215</a>    <span class="kw">for </span>(at, byte) <span class="kw">in </span>text.iter().enumerate().rev() {
+<a href=#216 id=216 data-nosnippet>216</a>        <span class="kw">if </span>quotes &amp;&amp; <span class="kw-2">*</span>byte == <span class="string">b'"' </span>{
+<a href=#217 id=217 data-nosnippet>217</a>            <span class="kw">let </span>escapes = text[..at].iter().rev().take_while(|byte| <span class="kw-2">**</span>byte == <span class="string">b'\\'</span>).count();
+<a href=#218 id=218 data-nosnippet>218</a>            quoted = !quoted || escapes % <span class="number">2 </span>== <span class="number">1</span>;
+<a href=#219 id=219 data-nosnippet>219</a>        } <span class="kw">else if </span><span class="kw-2">*</span>byte == separator &amp;&amp; !quoted {
+<a href=#220 id=220 data-nosnippet>220</a>            parts.push(<span class="kw-2">&amp;</span>text[at + <span class="number">1</span>..end]);
+<a href=#221 id=221 data-nosnippet>221</a>            end = at;
+<a href=#222 id=222 data-nosnippet>222</a>        }
+<a href=#223 id=223 data-nosnippet>223</a>    }
+<a href=#224 id=224 data-nosnippet>224</a>    parts.push(<span class="kw-2">&amp;</span>text[..end]);
+<a href=#225 id=225 data-nosnippet>225</a>    parts.into_iter().rev()
+<a href=#226 id=226 data-nosnippet>226</a>}
+<a href=#227 id=227 data-nosnippet>227</a>
+<a href=#228 id=228 data-nosnippet>228</a><span class="doccomment">/// The elements of a list header: every line, in order, split at `,`; empty ones left out. Only `Forwarded` has quoted
+<a href=#229 id=229 data-nosnippet>229</a>/// strings.
+<a href=#230 id=230 data-nosnippet>230</a></span><span class="comment">// Tách trên BYTE, không qua `to_str`: client gửi được byte ngoài ASCII, và proxy nối phần của nó vào cùng dòng. Đọc cả
+<a href=#231 id=231 data-nosnippet>231</a>// dòng thành chữ thì một byte lạ của client làm mất luôn phần tử của proxy.
+<a href=#232 id=232 data-nosnippet>232</a></span><span class="kw">fn </span>elements&lt;<span class="lifetime">'h</span>&gt;(headers: <span class="kw-2">&amp;</span><span class="lifetime">'h </span>HeaderMap, name: <span class="kw-2">&amp;</span>HeaderName) -&gt; <span class="kw">impl </span>Iterator&lt;Item = <span class="kw-2">&amp;</span><span class="lifetime">'h </span>[u8]&gt; {
+<a href=#233 id=233 data-nosnippet>233</a>    <span class="kw">let </span>quotes = name == header::FORWARDED;
+<a href=#234 id=234 data-nosnippet>234</a>    headers
+<a href=#235 id=235 data-nosnippet>235</a>        .get_all(name)
+<a href=#236 id=236 data-nosnippet>236</a>        .iter()
+<a href=#237 id=237 data-nosnippet>237</a>        .flat_map(<span class="kw">move </span>|line| split_list(line.as_bytes(), <span class="string">b','</span>, quotes))
+<a href=#238 id=238 data-nosnippet>238</a>        .map(&lt;[u8]&gt;::trim_ascii)
+<a href=#239 id=239 data-nosnippet>239</a>        .filter(|element| !element.is_empty())
+<a href=#240 id=240 data-nosnippet>240</a>}
+<a href=#241 id=241 data-nosnippet>241</a>
+<a href=#242 id=242 data-nosnippet>242</a><span class="doccomment">/// The `key=value` pairs of one `Forwarded` element (RFC 7239), values still quoted.
+<a href=#243 id=243 data-nosnippet>243</a></span><span class="kw">fn </span>pairs(element: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="kw">impl </span>Iterator&lt;Item = (<span class="kw-2">&amp;</span>[u8], <span class="kw-2">&amp;</span>[u8])&gt; {
+<a href=#244 id=244 data-nosnippet>244</a>    split_list(element, <span class="string">b';'</span>, <span class="bool-val">true</span>).filter_map(|pair| {
+<a href=#245 id=245 data-nosnippet>245</a>        <span class="kw">let </span>equals = pair.iter().position(|byte| <span class="kw-2">*</span>byte == <span class="string">b'='</span>)<span class="question-mark">?</span>;
+<a href=#246 id=246 data-nosnippet>246</a>        <span class="prelude-val">Some</span>((pair[..equals].trim_ascii(), pair[equals + <span class="number">1</span>..].trim_ascii()))
+<a href=#247 id=247 data-nosnippet>247</a>    })
+<a href=#248 id=248 data-nosnippet>248</a>}
+<a href=#249 id=249 data-nosnippet>249</a>
+<a href=#250 id=250 data-nosnippet>250</a><span class="doccomment">/// `bytes` as text when it is ASCII.
+<a href=#251 id=251 data-nosnippet>251</a></span><span class="kw">fn </span>ascii(bytes: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt; {
+<a href=#252 id=252 data-nosnippet>252</a>    std::str::from_utf8(bytes).ok().filter(|text| text.is_ascii())
+<a href=#253 id=253 data-nosnippet>253</a>}
+<a href=#254 id=254 data-nosnippet>254</a>
+<a href=#255 id=255 data-nosnippet>255</a><span class="doccomment">/// What stands for an element that is not ASCII: it is no address, so it still counts, stops the walk, and choosing it
+<a href=#256 id=256 data-nosnippet>256</a>/// gives the connection address with a warning, like any other unreadable value.
+<a href=#257 id=257 data-nosnippet>257</a></span><span class="kw">const </span>NOT_ASCII: <span class="kw-2">&amp;</span>str = <span class="string">"(not ASCII)"</span>;
+<a href=#258 id=258 data-nosnippet>258</a>
+<a href=#259 id=259 data-nosnippet>259</a><span class="doccomment">/// An element as text; [`NOT_ASCII`] when it is not.
+<a href=#260 id=260 data-nosnippet>260</a></span><span class="kw">fn </span>readable(element: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="kw-2">&amp;</span>str {
+<a href=#261 id=261 data-nosnippet>261</a>    ascii(element).unwrap_or(NOT_ASCII)
+<a href=#262 id=262 data-nosnippet>262</a>}
+<a href=#263 id=263 data-nosnippet>263</a>
+<a href=#264 id=264 data-nosnippet>264</a><span class="doccomment">/// The `for=` value of one `Forwarded` element (RFC 7239), unquoted, `[…]` of a portless IPv6 address removed;
+<a href=#265 id=265 data-nosnippet>265</a>/// `_missing` (an unreadable entry) when the element has none or an empty one, so the element still counts and stops the walk.
+<a href=#266 id=266 data-nosnippet>266</a></span><span class="kw">fn </span>forwarded_for(element: <span class="kw-2">&amp;</span>[u8]) -&gt; <span class="kw-2">&amp;</span>str {
+<a href=#267 id=267 data-nosnippet>267</a>    <span class="comment">// Chỉ giá trị `for=` phải đọc được: proxy chép `Host` của client vào `host=` của chính phần tử nó ghi.
+<a href=#268 id=268 data-nosnippet>268</a>    </span><span class="kw">let </span>value =
+<a href=#269 id=269 data-nosnippet>269</a>        pairs(element).find(|(key, <span class="kw">_</span>)| key.eq_ignore_ascii_case(<span class="string">b"for"</span>)).map(|(<span class="kw">_</span>, value)| {
+<a href=#270 id=270 data-nosnippet>270</a>            <span class="kw">let </span>value = readable(value).trim_matches(<span class="string">'"'</span>);
+<a href=#271 id=271 data-nosnippet>271</a>            value.strip_prefix(<span class="string">'['</span>).and_then(|inner| inner.strip_suffix(<span class="string">']'</span>)).unwrap_or(value)
+<a href=#272 id=272 data-nosnippet>272</a>        });
+<a href=#273 id=273 data-nosnippet>273</a>    <span class="comment">// Phần tử không có `for=` vẫn là một phần tử (đếm proxy không lệch) và không đọc được (dừng ở đó, như giá trị rác
+<a href=#274 id=274 data-nosnippet>274</a>    // của `X-Forwarded-For`): bỏ nó đi thì phần tử bên trái — có thể do client viết — thành phần tử được chọn.
+<a href=#275 id=275 data-nosnippet>275</a>    </span>value.filter(|value| !value.is_empty()).unwrap_or(<span class="string">"_missing"</span>)
+<a href=#276 id=276 data-nosnippet>276</a>}
+<a href=#277 id=277 data-nosnippet>277</a>
+<a href=#278 id=278 data-nosnippet>278</a><span class="doccomment">/// An IP address in a proxy header: `203.0.113.9`, `203.0.113.9:4711`, `2001:db8::1`
+<a href=#279 id=279 data-nosnippet>279</a>/// or `[2001:db8::1]:4711` (some load balancers append the port).
+<a href=#280 id=280 data-nosnippet>280</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>parse_address(text: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Option</span>&lt;IpAddr&gt; {
+<a href=#281 id=281 data-nosnippet>281</a>    text.parse::&lt;IpAddr&gt;()
+<a href=#282 id=282 data-nosnippet>282</a>        .ok()
+<a href=#283 id=283 data-nosnippet>283</a>        .or_else(|| text.parse::&lt;SocketAddr&gt;().ok().map(|address| address.ip()))
+<a href=#284 id=284 data-nosnippet>284</a>}
+<a href=#285 id=285 data-nosnippet>285</a>
+<a href=#286 id=286 data-nosnippet>286</a><span class="doccomment">/// HTTP/2 names the host in `:authority` (the request's URI) and usually sends no `Host`: writes the header from it
+<a href=#287 id=287 data-nosnippet>287</a>/// (RFC 9113 §8.3.1), so that everything choosing by `Host` — the tenant of a domain — works the same as over HTTP/1.1.
+<a href=#288 id=288 data-nosnippet>288</a>/// A `Host` the client sent is kept.
+<a href=#289 id=289 data-nosnippet>289</a></span><span class="kw">fn </span>name_host(request: <span class="kw-2">&amp;mut </span>Request) {
+<a href=#290 id=290 data-nosnippet>290</a>    <span class="kw">if </span>request.headers().contains_key(header::HOST) {
+<a href=#291 id=291 data-nosnippet>291</a>        <span class="kw">return</span>;
+<a href=#292 id=292 data-nosnippet>292</a>    }
+<a href=#293 id=293 data-nosnippet>293</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(authority) = request.uri().authority() <span class="kw">else </span>{
+<a href=#294 id=294 data-nosnippet>294</a>        <span class="kw">return</span>;
+<a href=#295 id=295 data-nosnippet>295</a>    };
+<a href=#296 id=296 data-nosnippet>296</a>    <span class="comment">// Không chép cả authority: nó có thể mang `user:password@`.
+<a href=#297 id=297 data-nosnippet>297</a>    </span><span class="kw">let </span>host = <span class="kw">match </span>authority.port_u16() {
+<a href=#298 id=298 data-nosnippet>298</a>        <span class="prelude-val">Some</span>(port) =&gt; <span class="macro">format!</span>(<span class="string">"{}:{port}"</span>, authority.host()),
+<a href=#299 id=299 data-nosnippet>299</a>        <span class="prelude-val">None </span>=&gt; authority.host().to_owned(),
+<a href=#300 id=300 data-nosnippet>300</a>    };
+<a href=#301 id=301 data-nosnippet>301</a>    <span class="kw">if let </span><span class="prelude-val">Ok</span>(value) = HeaderValue::from_str(<span class="kw-2">&amp;</span>host) {
+<a href=#302 id=302 data-nosnippet>302</a>        request.headers_mut().insert(header::HOST, value);
+<a href=#303 id=303 data-nosnippet>303</a>    }
+<a href=#304 id=304 data-nosnippet>304</a>}
+<a href=#305 id=305 data-nosnippet>305</a>
+<a href=#306 id=306 data-nosnippet>306</a><span class="doccomment">/// HTTP layer: resolves the client address once per request and attaches it to the extensions.
+<a href=#307 id=307 data-nosnippet>307</a></span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>attach(
+<a href=#308 id=308 data-nosnippet>308</a>    resolver: Arc&lt;ClientAddress&gt;,
+<a href=#309 id=309 data-nosnippet>309</a>    <span class="kw-2">mut </span>request: Request,
+<a href=#310 id=310 data-nosnippet>310</a>    next: Next,
+<a href=#311 id=311 data-nosnippet>311</a>) -&gt; Response {
+<a href=#312 id=312 data-nosnippet>312</a>    name_host(<span class="kw-2">&amp;mut </span>request);
+<a href=#313 id=313 data-nosnippet>313</a>    <span class="kw">let </span>socket = request.extensions().get::&lt;ConnectInfo&lt;SocketAddr&gt;&gt;().map(|info| info.<span class="number">0</span>);
+<a href=#314 id=314 data-nosnippet>314</a>    <span class="kw">let </span>connection = socket.map(|socket| socket.ip());
+<a href=#315 id=315 data-nosnippet>315</a>    <span class="kw">let </span>address = resolver.resolve(request.headers(), connection);
+<a href=#316 id=316 data-nosnippet>316</a>    request.extensions_mut().insert(ClientIp(address));
+<a href=#317 id=317 data-nosnippet>317</a>    <span class="kw">if let </span><span class="prelude-val">Some</span>(host) = resolver.forwarded_host(request.headers(), connection) {
+<a href=#318 id=318 data-nosnippet>318</a>        request.extensions_mut().insert(ForwardedHost(host));
+<a href=#319 id=319 data-nosnippet>319</a>    }
+<a href=#320 id=320 data-nosnippet>320</a>    <span class="comment">// Nguồn request cho event ghi trong lúc xử lý (`Outbox::record`): id (lớp request id ngoài lớp này đã đặt), IP vừa
+<a href=#321 id=321 data-nosnippet>321</a>    // giải, cổng nguồn. REST và MCP đều đi qua đây.
+<a href=#322 id=322 data-nosnippet>322</a>    </span><span class="kw">let </span>request_id = request
+<a href=#323 id=323 data-nosnippet>323</a>        .headers()
+<a href=#324 id=324 data-nosnippet>324</a>        .get(<span class="kw">super</span>::request_id::REQUEST_ID_HEADER)
+<a href=#325 id=325 data-nosnippet>325</a>        .and_then(|value| value.to_str().ok())
+<a href=#326 id=326 data-nosnippet>326</a>        .unwrap_or_default()
+<a href=#327 id=327 data-nosnippet>327</a>        .to_owned();
+<a href=#328 id=328 data-nosnippet>328</a>    <span class="kw">let </span>port = resolver.resolve_port(request.headers(), socket);
+<a href=#329 id=329 data-nosnippet>329</a>    <span class="kw">let </span>origin = <span class="kw">crate</span>::event::RequestOrigin::new(request_id, address, port);
+<a href=#330 id=330 data-nosnippet>330</a>    <span class="kw">let </span><span class="kw-2">mut </span>response = <span class="kw">crate</span>::event::origin::scope(origin, next.run(request)).<span class="kw">await</span>;
+<a href=#331 id=331 data-nosnippet>331</a>    <span class="kw">if </span>!resolver.trusted_ranges.is_empty() {
+<a href=#332 id=332 data-nosnippet>332</a>        <span class="comment">// Có proxy tin cậy thì tên miền chuyển tiếp có thể chọn khách thay cho `Host`: một CDN phía trước lưu đọc công khai
+<a href=#333 id=333 data-nosnippet>333</a>        // theo `Host` sẽ đưa nội dung của khách này cho người hỏi khách khác nếu không biết response đổi theo các header
+<a href=#334 id=334 data-nosnippet>334</a>        // đó — kể cả response của request không mang header (cache sẽ trả nó cho request có header).
+<a href=#335 id=335 data-nosnippet>335</a>        </span>response
+<a href=#336 id=336 data-nosnippet>336</a>            .headers_mut()
+<a href=#337 id=337 data-nosnippet>337</a>            .append(header::VARY, HeaderValue::from_static(<span class="string">"forwarded, x-forwarded-host"</span>));
+<a href=#338 id=338 data-nosnippet>338</a>    }
+<a href=#339 id=339 data-nosnippet>339</a>    response
+<a href=#340 id=340 data-nosnippet>340</a>}
+<a href=#341 id=341 data-nosnippet>341</a>
+<a href=#342 id=342 data-nosnippet>342</a><span class="doccomment">/// Network information about the caller. A handler gets it by declaring `client: ClientInfo`; it never fails.
+<a href=#343 id=343 data-nosnippet>343</a>///
+<a href=#344 id=344 data-nosnippet>344</a>/// Do not store the raw `ip`: hash it first (see `autoxide_kernel::http::ip_hash` when available).
+<a href=#345 id=345 data-nosnippet>345</a></span><span class="attr">#[derive(Debug, Clone, Default, PartialEq, Eq)]
+<a href=#346 id=346 data-nosnippet>346</a>#[non_exhaustive]
+<a href=#347 id=347 data-nosnippet>347</a></span><span class="kw">pub struct </span>ClientInfo {
+<a href=#348 id=348 data-nosnippet>348</a>    <span class="doccomment">/// The address resolved according to the number of trusted proxies; `None` when unknown (e.g. a request
+<a href=#349 id=349 data-nosnippet>349</a>    /// that did not come through a socket, in tests).
+<a href=#350 id=350 data-nosnippet>350</a>    </span><span class="kw">pub </span>ip: <span class="prelude-ty">Option</span>&lt;IpAddr&gt;,
+<a href=#351 id=351 data-nosnippet>351</a>    <span class="kw">pub </span>user_agent: <span class="prelude-ty">Option</span>&lt;String&gt;,
+<a href=#352 id=352 data-nosnippet>352</a>    <span class="doccomment">/// The `Origin` header (sent by browsers when calling from another page or submitting a form).
+<a href=#353 id=353 data-nosnippet>353</a>    </span><span class="kw">pub </span>origin: <span class="prelude-ty">Option</span>&lt;String&gt;,
+<a href=#354 id=354 data-nosnippet>354</a>    <span class="kw">pub </span>referer: <span class="prelude-ty">Option</span>&lt;String&gt;,
+<a href=#355 id=355 data-nosnippet>355</a>}
+<a href=#356 id=356 data-nosnippet>356</a>
+<a href=#357 id=357 data-nosnippet>357</a><span class="kw">impl </span>ClientInfo {
+<a href=#358 id=358 data-nosnippet>358</a>    <span class="doccomment">/// A caller known only by its address (no `User-Agent`, `Origin` or `Referer`).
+<a href=#359 id=359 data-nosnippet>359</a>    </span><span class="kw">pub const fn </span>from_ip(ip: IpAddr) -&gt; <span class="self">Self </span>{
+<a href=#360 id=360 data-nosnippet>360</a>        ClientInfo { ip: <span class="prelude-val">Some</span>(ip), user_agent: <span class="prelude-val">None</span>, origin: <span class="prelude-val">None</span>, referer: <span class="prelude-val">None </span>}
+<a href=#361 id=361 data-nosnippet>361</a>    }
+<a href=#362 id=362 data-nosnippet>362</a>}
+<a href=#363 id=363 data-nosnippet>363</a>
+<a href=#364 id=364 data-nosnippet>364</a><span class="kw">impl</span>&lt;S: Send + Sync&gt; FromRequestParts&lt;S&gt; <span class="kw">for </span>ClientInfo {
+<a href=#365 id=365 data-nosnippet>365</a>    <span class="kw">type </span>Rejection = std::convert::Infallible;
+<a href=#366 id=366 data-nosnippet>366</a>
+<a href=#367 id=367 data-nosnippet>367</a>    <span class="kw">async fn </span>from_request_parts(parts: <span class="kw-2">&amp;mut </span>Parts, _state: <span class="kw-2">&amp;</span>S) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="self">Self</span>, <span class="self">Self</span>::Rejection&gt; {
+<a href=#368 id=368 data-nosnippet>368</a>        <span class="kw">let </span>text = |name: header::HeaderName| {
+<a href=#369 id=369 data-nosnippet>369</a>            parts.headers.get(name).and_then(|value| value.to_str().ok()).map(|value| {
+<a href=#370 id=370 data-nosnippet>370</a>                <span class="kw">let </span>value = value.trim();
+<a href=#371 id=371 data-nosnippet>371</a>                <span class="comment">// Cắt theo ký tự (không cắt giữa một ký tự nhiều byte).
+<a href=#372 id=372 data-nosnippet>372</a>                </span>value
+<a href=#373 id=373 data-nosnippet>373</a>                    .char_indices()
+<a href=#374 id=374 data-nosnippet>374</a>                    .nth(MAX_TEXT)
+<a href=#375 id=375 data-nosnippet>375</a>                    .map_or(value, |(end, <span class="kw">_</span>)| <span class="kw-2">&amp;</span>value[..end])
+<a href=#376 id=376 data-nosnippet>376</a>                    .to_owned()
+<a href=#377 id=377 data-nosnippet>377</a>            })
+<a href=#378 id=378 data-nosnippet>378</a>        };
+<a href=#379 id=379 data-nosnippet>379</a>        <span class="kw">let </span>ip = <span class="kw">match </span>parts.extensions.get::&lt;ClientIp&gt;() {
+<a href=#380 id=380 data-nosnippet>380</a>            <span class="prelude-val">Some</span>(resolved) =&gt; resolved.<span class="number">0</span>,
+<a href=#381 id=381 data-nosnippet>381</a>            <span class="comment">// Router không đi qua lớp `attach` (vd test dựng router riêng): địa chỉ kết nối.
+<a href=#382 id=382 data-nosnippet>382</a>            </span><span class="prelude-val">None </span>=&gt; parts
+<a href=#383 id=383 data-nosnippet>383</a>                .extensions
+<a href=#384 id=384 data-nosnippet>384</a>                .get::&lt;ConnectInfo&lt;SocketAddr&gt;&gt;()
+<a href=#385 id=385 data-nosnippet>385</a>                .map(|info| info.<span class="number">0</span>.ip().to_canonical()),
+<a href=#386 id=386 data-nosnippet>386</a>        };
+<a href=#387 id=387 data-nosnippet>387</a>        <span class="prelude-val">Ok</span>(ClientInfo {
+<a href=#388 id=388 data-nosnippet>388</a>            ip,
+<a href=#389 id=389 data-nosnippet>389</a>            user_agent: text(header::USER_AGENT),
+<a href=#390 id=390 data-nosnippet>390</a>            origin: text(header::ORIGIN),
+<a href=#391 id=391 data-nosnippet>391</a>            referer: text(header::REFERER),
+<a href=#392 id=392 data-nosnippet>392</a>        })
+<a href=#393 id=393 data-nosnippet>393</a>    }
+<a href=#394 id=394 data-nosnippet>394</a>}
+<a href=#395 id=395 data-nosnippet>395</a>
+<a href=#396 id=396 data-nosnippet>396</a><span class="attr">#[cfg(test)]
+<a href=#397 id=397 data-nosnippet>397</a></span><span class="kw">mod </span>tests;
+</code></pre></div></section></main></body></html>
