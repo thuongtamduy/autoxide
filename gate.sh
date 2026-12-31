@@ -506,7 +506,8 @@ if runs lint; then
 # còn sót và gate sẽ kiểm bằng luật cũ.
 stable_signatures_start() {
   local xtask
-  xtask="$(cargo build --quiet --package xtask --message-format=json | sed -n 's/.*"executable":"\([^"]*\)".*/\1/p')"
+  xtask="$(cargo build --quiet --package xtask --message-format=json-render-diagnostics |
+    sed -n 's/.*"executable":"\([^"]*\)".*/\1/p')" || fail "cargo build -p xtask failed (see above)"
   [ -x "$xtask" ] || fail "cargo build -p xtask did not report an executable"
   STABLE_LOG="$(mktemp)"
   # `set -m`: tiến trình nền có nhóm riêng, để `cleanup` dừng được cả cây con của nó.
@@ -575,11 +576,17 @@ if [ "$RUST_CHANGED" = true ]; then
   # Hai biến dưới là đúng thứ `cargo clippy` đặt cho cargo: nhờ chúng `cargo doc` nhận metadata của kernel và module mà
   # clippy cả workspace vừa dựng, thay vì check lại từng crate (~100 giây khi kernel đổi). rustdoc không đi qua wrapper nên
   # phép kiểm link không đổi. Cargo tự so feature, cờ và mã nguồn: không khớp (clippy đổi cách truyền cờ) thì nó check
-  # lại như trước, chỉ chậm hơn.
+  # lại như trước, chỉ chậm hơn. Clippy cài tách khỏi toolchain (không qua rustup) thì không đặt biến, cũng chỉ chậm hơn.
   step "API documentation: links (scripts/build-docs-site.py --check-api)"
-  RUSTC_WORKSPACE_WRAPPER="$(rustc --print sysroot)/bin/clippy-driver" \
-    CLIPPY_ARGS="$(printf '%s__CLIPPY_HACKERY__' "${CLIPPY_FLAGS[@]}")" \
-    python3 -I scripts/build-docs-site.py --check-api
+  clippy_driver="$(rustc --print sysroot)/bin/clippy-driver"
+  CLIPPY_METADATA=()
+  if [ -x "$clippy_driver" ]; then
+    CLIPPY_METADATA=(
+      "RUSTC_WORKSPACE_WRAPPER=$clippy_driver"
+      "CLIPPY_ARGS=$(printf '%s__CLIPPY_HACKERY__' "${CLIPPY_FLAGS[@]}")"
+    )
+  fi
+  env ${CLIPPY_METADATA[@]+"${CLIPPY_METADATA[@]}"} python3 -I scripts/build-docs-site.py --check-api
 else
   skip "lint (cargo clippy, stable API signatures, generated files)"
 fi
