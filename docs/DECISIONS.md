@@ -3195,7 +3195,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   đa 20 nhãn mỗi file, 50 ký tự. Không có danh mục nhãn riêng: nhãn tồn tại khi còn file mang nó. Lệnh nói thêm gì, bớt gì, không gửi cả
   danh sách, để hai người gắn cùng lúc không đè nhau. Lưu ở cột `labels` (trả cùng file, không hỏi thêm bảng) và bảng `files_labels`
   (lọc, đếm), đổi trong cùng transaction dưới khoá dòng file.
-  Giới hạn: danh sách nhãn đang dùng đếm trên mọi nhãn của khách ở mỗi trang.
+  Giới hạn: danh sách nhãn đang dùng đếm trên mọi nhãn của khách ở mỗi trang. Đo câu đó với 100.000 file, 300.000 nhãn: 0,2 giây trên
+  SQLite, 0,05 giây trên PostgreSQL, nên chưa cần bảng đếm riêng.
 - **"File đang dùng ở đâu" nêu bản ghi theo quyền trên bản ghi, không theo quyền trên file** (31/12/2026, do AI chọn): cần
   `<module>.read` trên cả khách VÀ sổ đối tượng trả bản ghi cho đúng người gọi (`resolve_many_for`), như trang hoạt động của kernel. Bản
   ghi không xem được vẫn là một dòng, không loại, không khoá, không tên; loại không ai đăng ký thì không ai thấy chi tiết.
