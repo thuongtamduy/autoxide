@@ -26,7 +26,7 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
     lại); `regen --check` gõ tay vẫn dựng bản phát hành.
   - `stable-signatures` chạy nền song song với clippy: gate báo "running in the background" trước clippy, kết quả in ở bước
     "stable API signatures (… started with clippy)" sau bước link tài liệu; clippy đỏ trước thì gate dừng luôn, chưa có
-    kết quả bước này. Sửa kernel: gate `off` ~9 phút, RAM đỉnh ~7,4 GB trên máy 4 nhân —
+    kết quả bước này. Sửa kernel: gate `off` ~13 phút, RAM đỉnh gần 8 GB trên máy 4 nhân —
     đừng chạy cùng bản dựng lớn khác; máy 8 GB thì thêm `CARGO_BUILD_JOBS=2`.
   - Gate nhanh bỏ `cargo clippy -p autoxide` khi `cargo xtask release-clippy --needed-since` in `false`: bản dựng binary
     không thấy token nào đổi (chỉ comment / khoảng trắng, mã test hay mã sau `feature = "testing"`, file ngoài bản binary;

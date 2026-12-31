@@ -128,8 +128,8 @@
 #   GATE_TARGET_MAX_GB   trần dung lượng của target/ (mặc định 40): vượt thì gate dọn trước khi build
 #                        (cache incremental trước, vẫn vượt thì `cargo clean`). 0: không dọn.
 #
-# RAM: kernel đổi thì đỉnh khoảng 7,4 GB cả máy (đo trên máy 4 nhân), vì `stable-signatures` chạy cùng lúc với clippy. Máy
-# 8 GB: `CARGO_BUILD_JOBS=2 ./gate.sh --quick` (đo 5,5 GB, chậm hơn). Hết RAM thì bước nền chết, gate đỏ và nêu tên bước.
+# RAM: kernel đổi thì đỉnh gần 8 GB cả máy (đo trên máy 4 nhân), vì `stable-signatures` chạy cùng lúc với clippy. Máy
+# 8 GB: `CARGO_BUILD_JOBS=2 ./gate.sh --quick` (đo 5,5 GB, chậm hơn). Hết RAM thì clippy hay bước nền chết và gate đỏ ở bước đó.
 #
 # Gate build không incremental (CARGO_INCREMENTAL=0, như CI): cache incremental chỉ giúp sửa rồi
 # build lại một crate trong lúc làm, còn gate build lại nhiều crate và cache đó phình theo mỗi nhánh.
