@@ -21,8 +21,8 @@ impl TestApp {
     /// Reverts the newest `steps` migrations (and data upgrades) of `module` on the app's database, rows and all, as
     /// `autoxide migrate down <module> --steps <steps>` does; `"kernel"` is a module too. Returns their names,
     /// `<module>/<migration>`, newest first. A `down` that refuses (data it would lose) is an error and reverts
-    /// nothing further. The app keeps running: apply them again with [`migrate_up`](Self::migrate_up) before using
-    /// what needs them.
+    /// nothing further. The app keeps running: apply them again with [`migrate_up`](Self::migrate_up) or
+    /// [`migrate_up_steps`](Self::migrate_up_steps) before using what needs them.
     pub async fn migrate_down(
         &self,
         module: &str,
@@ -42,6 +42,49 @@ impl TestApp {
         let migrator = self.modules.migrator().map_err(|error| fail("migrations", error))?;
         let applied =
             migrator.up(&self.database).await.map_err(|error| fail("migrate_up", error))?;
+        Ok(applied.into_iter().map(|state| format!("{}/{}", state.module, state.name)).collect())
+    }
+
+    /// Applies the oldest `steps` pending migrations (and data upgrades) of `module` only, the counterpart of
+    /// [`migrate_down`](Self::migrate_down): a test stops between two migrations to write rows in the shape of that
+    /// moment. Returns their names, `<module>/<migration>`, in the order applied; fewer than `steps` when fewer are
+    /// pending. Migrations of other modules stay as they are.
+    ///
+    /// ```no_run
+    /// # async fn example(app: autoxide_testkit::TestApp) {
+    /// app.migrate_down("shop", 2).await.unwrap();
+    /// // … write rows as the release before both left them …
+    /// assert_eq!(app.migrate_up_steps("shop", 1).await.unwrap(), ["shop/m0004_split_names"]);
+    /// // … check them, write rows only this step allows …
+    /// app.migrate_up().await.unwrap();
+    /// # }
+    /// ```
+    pub async fn migrate_up_steps(
+        &self,
+        module: &str,
+        steps: u32,
+    ) -> Result<Vec<String>, TestAppError> {
+        let migrator = self.modules.migrator().map_err(|error| fail("migrations", error))?;
+        let own = format!("{module}/");
+        // Gõ sai tên module mà trả danh sách rỗng thì test tưởng là không còn bước nào chờ: báo lỗi như `migrate_down`.
+        if !migrator.names().iter().any(|name| name.starts_with(&own)) {
+            return Err(fail("migrate_up_steps", format!("unknown module `{module}`")));
+        }
+        let pending = migrator
+            .pending(&self.database)
+            .await
+            .map_err(|error| fail("migrate_up_steps", error))?;
+        let next: Vec<String> = pending
+            .into_iter()
+            .filter(|state| state.module == module)
+            .map(|state| state.name)
+            .take(usize::try_from(steps).unwrap_or(usize::MAX))
+            .collect();
+        let wanted = |of: &str, name: &str| of == module && next.iter().any(|next| next == name);
+        let applied = migrator
+            .up_where(&self.database, &wanted)
+            .await
+            .map_err(|error| fail("migrate_up_steps", error))?;
         Ok(applied.into_iter().map(|state| format!("{}/{}", state.module, state.name)).collect())
     }
 

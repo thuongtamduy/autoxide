@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod app;
+mod contents;
 mod directory;
 mod isolation;
 mod module_probes;

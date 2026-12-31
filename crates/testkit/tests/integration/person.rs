@@ -320,6 +320,31 @@ async fn lui_roi_nang_lai_migration_tren_du_lieu_that() {
     .unwrap();
 }
 
+/// Nâng từng bước của một module: dừng được giữa hai migration để ghi dữ liệu đúng dạng lúc đó, module khác không bị đụng.
+#[tokio::test]
+async fn nang_dung_mot_so_buoc_cua_mot_module() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).module(Wallet).build().await.unwrap();
+        let tenant = app.default_tenant();
+        app.migrate_down("testkit", 2).await.unwrap();
+        let kernel = app.migrate_down("kernel", 1).await.unwrap();
+
+        assert_eq!(app.migrate_up_steps("testkit", 0).await.unwrap(), Vec::<String>::new());
+        let first = app.migrate_up_steps("testkit", 1).await.unwrap();
+        assert_eq!(first, ["testkit/m0001_create_card"]);
+        fill(&tenant).await;
+        // Xin nhiều hơn số còn chờ: áp hết phần của module đó, và chỉ của nó.
+        let rest = app.migrate_up_steps("testkit", 9).await.unwrap();
+        assert_eq!(rest, ["testkit/m0002_card_colour"]);
+        assert_eq!(count(&tenant).await, 3, "dữ liệu ghi giữa hai bước còn nguyên");
+        assert_eq!(app.migrate_up_steps("testkit", 1).await.unwrap(), Vec::<String>::new());
+        assert_eq!(app.migrate_up().await.unwrap(), kernel);
+        assert!(app.migrate_up_steps("nothing", 1).await.is_err());
+    })
+    .await
+    .unwrap();
+}
+
 /// Phiên đã lâu: permission phá huỷ và permission khách đánh dấu nhạy cảm đòi xác nhận lại, còn lại chạy.
 #[tokio::test]
 async fn phien_dang_nhap_da_lau_phai_xac_nhan_lai() {
