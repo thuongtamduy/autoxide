@@ -104,15 +104,14 @@ pub(super) fn due(now: Timestamp) -> Cond<ActivationRow> {
 
 /// (role, nút) đang có hiệu lực nhờ kích hoạt của người `user_id` lúc này — câu nạp quyền chỉ gọi khi người đó có
 /// membership đủ điều kiện. Index `auth_role_activations_user_idx`.
-pub(super) async fn active_pairs(
-    tenant: &TenantContext,
+// `read`: handle của bên gọi, đọc bản vừa commit (`read_latest()`) hay transaction ghi — kết thúc sớm có hiệu lực ngay ở request
+// kế, không chờ bản sao đọc.
+pub(super) async fn active_pairs<H: Handle<Access = InTenant>>(
+    read: &H,
     user_id: Uuid,
 ) -> Result<std::collections::HashMap<(Uuid, Uuid), Timestamp>, Error> {
     let now = Timestamp::now();
-    // `read_latest`: kết thúc sớm có hiệu lực ngay ở request kế, không chờ bản sao đọc.
-    Ok(tenant
-        .db()
-        .read_latest()
+    Ok(read
         .find::<ActivationRow>()
         .filter(ActivationRow::USER_ID.eq(user_id))
         .filter(ActivationRow::STATUS.eq(ACTIVE.to_owned()))
@@ -217,6 +216,7 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(error);
         }
+        self.require_still_held(&transaction, tenant, actor).await?;
         // Đổi luật kích hoạt của role rủi ro cao (vd bỏ "cần duyệt") là nới quyền cho mọi người đủ điều kiện: người đặt
         // vừa xác nhận lại (step-up).
         if let Err(error) = self.require_fresh_grant(&transaction, actor, [role_id], []).await {

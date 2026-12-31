@@ -1001,9 +1001,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **`Idempotency-Key` cho `POST/PUT/PATCH/DELETE` mọi endpoint, ở lớp HTTP, chỉ request đã xác thực;** phạm vi = khách +
   người gọi (user, API key) + key; giữ 24 giờ qua trait `IdempotencyStore` của module `idempotency`. Lỗi máy chủ (5xx) khi lệnh chưa commit gì, 429 / 408, lệnh agent đang chờ duyệt, response
   `no-store` và lời từ chối vì trạng thái khách sẽ qua (`tenant_read_only`) hay
-  vì chuyện xảy ra đúng lúc đó (`kernel.share_busy`, `kernel.share_access_ended`) không lưu; lỗi 4xx được lưu và phát lại 24 giờ (sửa nguyên nhân thì dùng key mới).
+  vì chuyện xảy ra đúng lúc đó (`kernel.share_busy`, `kernel.share_access_ended`) không lưu, lỗi nêu lúc gửi lại (`Retry-After`, vd `auth.access_changed`) cũng vậy; lỗi 4xx khác được lưu và phát lại 24 giờ (sửa nguyên nhân thì dùng key mới).
   Lệnh đã commit rồi mới lỗi máy chủ, hay không rõ commit xong chưa: giữ `idempotency_result_unknown`, gửi lại không chạy lại
   (đếm ở `Tx::commit`, `database/commits.rs`; 31/12/2026, do AI chọn). Chi tiết: `http/idempotency.rs`, `docs/guides/web-app.md#saving-errors-retries`.
+  Credential của khách tạm khoá không xác thực được ai nên không giữ key: endpoint cần đăng nhập thì từ chối, endpoint công khai
+  chạy như khi không có key. Với `/oauth/token`, `/oauth/revoke`, `/oauth/register` đó là đúng RFC (client công khai không xác thực
+  bằng `Authorization`): mã và refresh token dùng một lần, thu hồi lặp lại được (RFC 7009 §2.2) và phải làm được cả lúc khách tạm
+  khoá; từ chối ở lớp idempotency thì token bị lộ không thu hồi được.
 - **Key bắt buộc với `POST` của người đã đăng nhập** (`400 idempotency_key_required`) ở thao tác có `x-permissions`;
   endpoint công khai (OAuth, webhook…) giữ key tuỳ chọn. SDK tự sinh key cho mỗi `POST`.
   Vì: `POST` là method duy nhất không idempotent (RFC 9110 §9.2.2); `PATCH` ở đây đặt giá trị và nhận `If-Match`.
@@ -1550,7 +1554,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Không mất quản trị viên cuối cùng** (`auth.last_admin`), và khi role `admin` đòi MFA (`requires_mfa` của nó hay
   `auth.require_mfa`) thì không mất người cuối cùng có MFA, membership không điều kiện (`auth.admin_needs_second_factor`).
   Một chỗ quyết cho mọi đường (`AdminsBefore`, `role/service/admins.rs`), đếm dưới khoá role toàn quyền để hai lệnh đồng
-  thời, hay lệnh bật `requires_mfa`, không cùng lọt. Người vận hành qua CLI không bị chặn: đó là đường cứu hộ khi mất
+  thời, hay lệnh bật `requires_mfa`, không cùng lọt; với lệnh bật `auth.require_mfa` thì nối đuôi ở khoá cài đặt của khách, đọc
+  giá trị đang lưu chứ không đọc bản nhớ (`TenantSettings::get_locked`, lấy sau khoá role toàn quyền; lần lưu cài đặt chỉ giữ đúng khoá này). Người vận hành qua CLI không bị chặn: đó là đường cứu hộ khi mất
   thiết bị. Vì: người cuối cùng mất yếu tố thứ hai thì mọi quản trị viên mất quyền cùng lúc. Module `auth` có MỘT thứ tự
   khoá dòng (tránh deadlock Postgres), ghi ở `lock_admin_roles`.
 - **Ghi mật khẩu (mọi đường) kết thúc mọi cửa mở bằng mật khẩu cũ** trong cùng transaction: phiên khác, mọi grant OAuth /
@@ -1879,12 +1884,18 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Gỡ / xoá role là bỏ lệnh cấm** nên cần mọi permission role cấm, ở độ sâu `tenant`, không rào nút (`lifts_ban`).
 - **Tạo role mới không kiểm vượt quyền, không đòi step-up:** role chưa trao cho ai; mọi đường trao (gán, lời mời, role mặc
   định của OIDC) qua `grant_problems` và step-up.
-- **Không tác động lên người quyền cao hơn** (`require_covers`, `auth.target_has_more_permissions`).
+- **Không tác động lên người quyền cao hơn** (`require_covers`, `auth.target_has_more_permissions`), kiểm hai lần: trước
+  transaction, và lần nữa trong transaction ghi sau khi khoá dòng tài khoản đó (`By::recheck`).
+- **Người gọi bị rút quyền giữa lúc xác thực và lúc ghi thì cả lệnh bị từ chối** (409 `auth.access_changed`, 31/12/2026, do AI
+  chọn): mọi lệnh trên tài khoản, API key người khác (kể cả duyệt key, dấu khẩn cấp), mọi lệnh gán / sửa / xoá role và luật kích hoạt so quyền hiện tại với quyền request
+  mang theo (`RoleService::require_still_held`). Vì: một luật chung, không phải nhớ xét lại đúng permission nào ở từng lệnh; gửi lại
+  thì nhận câu trả lời đúng theo quyền mới. Mất một quyền không liên quan cũng bị từ chối một lần — chấp nhận, hiếm và gửi lại
+  được. Không xét nhân sự nền tảng vào bằng lần cấp hỗ trợ (không có role ở khách này; lần cấp kiểm mỗi request).
 - **API key gắn đơn vị chỉ tới tài khoản mà MỌI membership nằm trong nhánh của key** (`role/service/branch.rs`), kể cả
   membership có điều kiện, chỉ đủ điều kiện, role chỉ cấm hay không có permission. Một luật cho cả bốn loại đường: danh
   sách và số đếm lọc theo nó; đọc một tài khoản → `org_out_of_scope`; tác động, kể cả gán role →
-  `auth.target_has_more_permissions` (mọi lệnh ghi xét lại dưới khoá dòng tài khoản,
-  `By::recheck`), đứng trước mọi câu trả lời khác nên ID
+  `auth.target_has_more_permissions` (mọi lệnh ghi xét lại dưới khoá dòng tài khoản và khoá chia sẻ ở nút gốc của cây, nên lần dời
+  cả đơn vị ra khỏi nhánh cũng nối đuôi; `By::recheck`), đứng trước mọi câu trả lời khác nên ID
   không có thật cũng nhận đúng mã đó; nhãn tên trong yêu cầu duyệt cũng lọc theo nó; tên người làm
   trong nhật ký cũng lọc theo nó (`ResourceResolver::resolve_many_for`): ngoài nhánh thì như không tìm thấy, ID vẫn còn; thứ của cả khách (người dùng cuối,
   tài khoản mới, tạo / sửa / xoá role và luật kích hoạt của nó, tài khoản khẩn cấp, xoá nhà cung cấp OIDC, mọi lệnh và
@@ -1896,7 +1907,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   chưa có MFA, nên người chỉ có `auth.roles.manage` làm mọi quản trị viên chưa có MFA mất quyền. Role `admin` còn đòi ít
   nhất một quản trị viên đang hoạt động đã có MFA (409 `auth.admin_needs_second_factor`; membership kèm điều kiện không
   tính, vì ngoài điều kiện đó họ không có quyền): không thì mọi quản trị viên mất quyền cùng lúc, kể cả quyền tắt lại,
-  tới khi có người bật được MFA.
+  tới khi có người bật được MFA. Bật `auth.require_mfa` cũng vậy (`SettingGuard` của `auth`), trừ khi role `admin` đã tự đòi MFA
+  (cài đặt không đổi gì với quản trị viên) hay khách chưa có quản trị viên nào.
 - **Role có permission độ sâu `tenant` gán ở nhánh: cảnh báo, không chặn** — `MembershipResponse.tenant_wide_permissions`
   liệt kê permission có hiệu lực cho cả khách. Vì: role trộn permission theo nút và không theo nút là cách dùng hợp lệ;
   chặn (422) phá luồng gán đang có.
@@ -2368,8 +2380,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   dòng mới ghi event. Thu hồi commit ngay trước câu thu hồi của lượt gửi lại (`revoke_in` trả `false`) cũng đi đường này.
   Không cảnh báo: mã uỷ quyền dùng lại (client gửi lại lệnh đổi mã khi mạng chập chờn là chuyện thường, mã sống 60 giây).
   Thu hồi đúng lúc client đang làm mới: dấu vết đọc bằng `UPDATE … RETURNING` (khoá dòng token) nên không ghi "chưa
-  dùng" cho token vừa xoay vòng; token đã đánh dấu dùng mà client không nhận được cặp mới (grant bị thu hồi trước khi
-  cấp) được ghi lại "chưa dùng". Thư "đã thu hồi" có khoá giới hạn riêng (không đốt suất của thư dùng lại thật).
+  dùng" cho token vừa xoay vòng. Đánh dấu mã / refresh token đã dùng và ghi token mới nằm trong MỘT transaction, giữ dòng grant
+  trước (cùng thứ tự với thu hồi: grant, rồi token): grant bị thu hồi trước hay lỗi máy chủ giữa chừng thì chưa có gì bị đánh
+  dấu, client gửi lại được. Lần đổi mã sai (PKCE, client, `redirect_uri`…) vẫn đốt mã. Thư "đã thu hồi" có khoá giới hạn riêng (không đốt suất của thư dùng lại thật).
   Giới hạn (giữ có chủ ý): token đã hết hạn, grant thu hồi vì chính lần dùng lại, hay lần gửi lại thứ hai trở đi của
   một grant không ra thư mới — token hết hạn không dùng được nữa và dấu vết bị xoá theo hạn để bảng không phình; grant
   thu hồi vì dùng lại đã ra thư; thư thứ hai không cho người dùng việc gì mới. Gửi lại token đã dùng của grant đã thu
@@ -2392,6 +2405,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   hết hạn mức. Tổng lưu lượng đã có trần theo khách (`AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE`) và theo địa chỉ; một
   người vốn giữ được 100 API key (100 hạn mức). Không gộp `credential_id`: nó cũng là phạm vi của idempotency key, gộp
   thì agent con nhận được câu trả lời đã lưu của agent khác.
+- **Máy chủ chưa hỏi được database thì trả 503 `temporarily_unavailable`,** không `invalid_grant` hay 200: `invalid_grant` làm client
+  bỏ token còn tốt, 200 ở `/oauth/revoke` là nói đã thu hồi trong khi token còn sống (RFC 7009 §2.2.1). Access token cũng vậy: 503, không 401. Nguyên nhân chỉ vào log.
 - **Wire format RFC** cho endpoint OAuth và `/.well-known/*` thay envelope chung.
 
 ### HTTP và hạ tầng
@@ -2450,6 +2465,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `DatabaseRegistry::single`, và `crates/app` (`keys`, `upgrade`, `rollback`, `backup`), `host::tenancy`,
   `Modules::tenancy()` cần kiểu này; `JobContext::database` thô; danh sách ở `docs/COMPATIBILITY.md`.
 - **Một database, một schema, một `Migrator`**; bảng control plane nằm cùng database với bảng cấp khách.
+- **Bản nhớ của sổ khách** (`DatabaseRegistry`, `AUTOXIDE_TENANCY_CACHE_SECONDS`): đọc bản vừa commit, không đọc bản sao; dòng đọc
+  trước một lần sửa khách trên máy này không được cất (đếm lần sửa). Vì: khách vừa bị khoá không được phục vụ tiếp tới hết hạn bản
+  nhớ. Máy chủ khác thấy sau tối đa hạn đó.
 - **ID cố định** (ngoại lệ có chủ đích của UUIDv7): `DEFAULT_TENANT` (cũng là khách nền tảng),
   `NO_TENANT` cho job cả database (không `NULL` vì unique coi `NULL` khác nhau).
 - **`tenant_id` không có `DEFAULT`**: `INSERT` quên khách phải lỗi ngay.
@@ -2860,6 +2878,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   - Căn cứ (do AI rà 24/12/2026): NĐ 91/2020/NĐ-CP Điều 13 khoản 4 và Điều 20 khoản 3 (chấm dứt gửi thư quảng cáo ngay khi
     nhận yêu cầu từ chối); còn hiệu lực, nghị định thay thế mới là dự thảo (dự kiến 01/01/2027, xem "Căn cứ chống thư rác").
     Nguồn đọc: bản chữ qtsc.com.vn/uploads/files/2020/09/07/91_2020_ND-CP.pdf; tìm trên web chưa thấy số hiệu văn bản thay thế.
+- **`dedupe_key` được nhả khi thư chắc chắn không đi** (31/12/2026, do AI chọn): ngay lần chạy đầu của job đã kết thúc `failed` vì
+  lỗi vĩnh viễn, `bounced` hay `skipped`. Vì: giữ khoá thì lần gửi lại sau khi sửa nguyên nhân bị bỏ mà bên gửi vẫn được trả lời
+  như đã nhận. Thư từng thử lại thì giữ khoá: lần trước có thể đã trao được thư mà mất câu trả lời, gửi nữa là người nhận nhận hai
+  lần. Thư hết lượt thử, đã gửi hay đã rút (`withdrawn`) cũng giữ. Khoá nhả cùng câu ghi job xong (`JobContext::release_unique_key`):
+  không lúc nào khoá đã trống mà job cũ còn chạy lại được.
 - **`Mailer::rate` chỉ trả con số đang áp** (24/12/2026, do AI chọn): mức mỗi phút, mỗi giờ của thư thường, không nói mức
   đó do nền tảng, do khách hay do máy chủ đặt. Vì: module chỉ cần chia đợt; nguồn của mức là cấu hình của người vận hành.
 - **`mail.delivery_failed` không mang địa chỉ hay mã băm địa chỉ** (22/12/2026, do AI chọn): bên gửi nhận lại `dedupe_key`

@@ -58,7 +58,6 @@ impl Invitations {
     ) -> Result<Accepted, Error> {
         let Accepting { raw, new_account, user_id, pass } = account;
         let id = invitation.id;
-        let all_staff = self.roles.mfa_policy().all_staff(&tenant).await?;
         let transaction = tenant.db().begin_write().await?;
         // Token form chống spam dùng một lần, giữ trong CÙNG transaction: lệnh hỏng thì token còn dùng lại được.
         if !pass.claim_in(&transaction).await? {
@@ -145,11 +144,12 @@ impl Invitations {
         let admins = if accepter.is_none() || roles.is_empty() {
             None
         } else {
-            Some(crate::role::AdminsBefore::before(&transaction, all_staff).await?)
+            Some(crate::role::AdminsBefore::before(&transaction).await?)
         };
         crate::role::add_roles(&transaction, &tenant, user_id, invitation.org_id, roles).await?;
         if let Some(admins) = admins
-            && let Err(error) = admins.ensure_kept(&transaction).await
+            && let Err(error) =
+                admins.ensure_kept(&transaction, &tenant, self.roles.mfa_policy()).await
         {
             transaction.rollback().await?;
             return Err(error);

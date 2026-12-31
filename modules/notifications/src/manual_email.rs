@@ -147,6 +147,8 @@ impl NotificationsService {
             reason: Some(Reason::Manual),
         };
         problems.extend(notification_problems(&self.links, &notification));
+        // Danh sách file như người gọi gửi (`extras` bỏ file trùng): lỗi trỏ theo số ô của danh sách này.
+        let named = request.extras.attachments.clone();
         let extras = MailExtras::from_request(request.extras, principal, &mut problems);
         // Loại tin cần đồng ý: chỉ kiểm được đồng ý của người nhận chính (tài khoản), không của địa chỉ bản sao.
         if let Some(kind) = &kind
@@ -199,12 +201,14 @@ impl NotificationsService {
         {
             return Ok(outcome);
         }
-        problems.extend(extras.file_problems(self.files.as_deref(), tenant, principal).await?);
+        problems
+            .extend(extras.file_problems(&named, self.files.as_deref(), tenant, principal).await?);
         // Giới hạn và quyền đọc file theo luật của module `mail` (khi có), chỉ khi mọi thứ khác đã đúng.
         if problems.is_empty()
             && let (Some(check), Some(to)) = (&self.mail_check, &to)
         {
-            let mail = extras.clone().apply(Mail::new(to.clone(), "", ""));
+            let mut mail = extras.clone().apply(Mail::new(to.clone(), "", ""));
+            mail.attachments = named;
             match check.check(tenant, &mail).await {
                 Ok(()) => {}
                 Err(error) if error.kind() == ErrorKind::Validation => {

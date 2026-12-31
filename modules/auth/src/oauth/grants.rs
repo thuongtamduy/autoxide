@@ -137,6 +137,9 @@ impl OAuthService {
             return Ok(row.into());
         }
         let transaction = tenant.db().begin_write().await?;
+        if row.user_id != principal.user_id() {
+            self.roles.by(principal).recheck(&transaction, tenant, row.user_id).await?;
+        }
         revoke_in(&transaction, tenant, &self.outbox, Actor::from(principal), id, "revoked")
             .await?;
         transaction.commit().await?;
@@ -236,6 +239,8 @@ pub(crate) async fn revoke_user_grants_in(
         .find::<GrantRow>()
         .filter(GrantRow::USER_ID.eq(user_id))
         .filter(GrantRow::REVOKED_AT.is_null())
+        // Cha trước con (ID theo thời gian), như `revoke_in`: hai lần thu hồi cùng lúc không khoá chéo trên Postgres.
+        .order_asc(GrantRow::ID)
         .all()
         .await?
         .into_iter()
@@ -299,7 +304,7 @@ async fn keep_refresh_traces(
     now: Timestamp,
 ) -> Result<(), Error> {
     // Đọc bằng một câu `UPDATE … RETURNING` không đổi gì (`kind = kind`) thay vì `SELECT`: câu ghi khoá dòng token, nên
-    // một lần xoay vòng đồng thời (đánh dấu `used_at` trong transaction riêng) hoặc commit trước — Postgres đọc lại bản
+    // một lần xoay vòng đồng thời (đánh dấu `used_at`) hoặc commit trước — Postgres đọc lại bản
     // vừa commit — hoặc chờ tới khi lần thu hồi xong; dấu vết không bao giờ ghi "chưa dùng" cho token vừa được dùng.
     // SQLite chỉ có một người ghi, không có kẽ hở này.
     let traces: Vec<RevokedTokenRow> = transaction

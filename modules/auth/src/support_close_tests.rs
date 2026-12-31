@@ -123,29 +123,6 @@ async fn write_disabled(setup: &crate::support_tests::Setup) {
     write.commit().await.unwrap();
 }
 
-/// Postgres: chờ tới khi có ít nhất `waiting` phiên của database test này (`current_database()`, không tính test khác
-/// chạy song song trên cùng máy chủ) đang đợi khoá — các bên chạy song song đã tới đúng chỗ tranh khoá. Đếm lượt thử,
-/// không đo giờ.
-async fn until_waiting(database: &autoxide_kernel::database::Database, waiting: i64) {
-    for _ in 0..2_000 {
-        let rows = autoxide_testkit::all_tenants(database)
-            .read_latest()
-            .sql(
-                "SELECT COUNT(*) FROM pg_stat_activity \
-                 WHERE datname = current_database() AND wait_event_type = 'Lock' \
-                 AND wait_event IN ('transactionid', 'tuple')",
-            )
-            .all::<(i64,)>()
-            .await
-            .unwrap();
-        if rows.first().is_some_and(|(count,)| *count >= waiting) {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-    }
-    panic!("no {waiting} sessions waiting for a lock");
-}
-
 /// Postgres: một transaction ghi giữ khoá dòng yêu cầu `id` (`FOR UPDATE`) để các bên chạy sau phải tranh nhau ở đó;
 /// thả bằng [`release`]. SQLite ghi tuần tự (`BEGIN IMMEDIATE`): không giữ gì, test cho các bên chạy nối nhau.
 async fn hold(
@@ -240,13 +217,13 @@ async fn duyet_khoa_truoc_tat_thi_lan_cap_bi_thu_hoi() {
                     let (support, shop) = (support.clone(), setup.shop.clone());
                     tokio::spawn(async move { support.decided(&shop, &decision, false).await })
                 };
-                until_waiting(setup.app.database(), 1).await;
+                test.until_waiting(setup.app.database(), 1).await.unwrap();
                 write_disabled(&setup).await;
                 let closed = {
                     let (support, shop) = (support.clone(), setup.shop.clone());
                     tokio::spawn(async move { support.close_all_support(&shop, &principal).await })
                 };
-                until_waiting(setup.app.database(), 2).await;
+                test.until_waiting(setup.app.database(), 2).await.unwrap();
                 release(holder).await;
                 decided.await.unwrap().unwrap();
                 closed.await.unwrap().unwrap();
@@ -280,12 +257,12 @@ async fn tat_khoa_truoc_duyet_thi_khong_cap() {
                     let (support, shop) = (support.clone(), setup.shop.clone());
                     tokio::spawn(async move { support.close_all_support(&shop, &principal).await })
                 };
-                until_waiting(setup.app.database(), 1).await;
+                test.until_waiting(setup.app.database(), 1).await.unwrap();
                 let decided = {
                     let (support, shop) = (support.clone(), setup.shop.clone());
                     tokio::spawn(async move { support.decided(&shop, &decision, false).await })
                 };
-                until_waiting(setup.app.database(), 2).await;
+                test.until_waiting(setup.app.database(), 2).await.unwrap();
                 write_disabled(&setup).await;
                 release(holder).await;
                 closed.await.unwrap().unwrap();
@@ -332,9 +309,9 @@ async fn sweep_and_close(test: &TestDatabase, sweep_first: bool) {
     match hold(test, &setup, ids[0]).await {
         Some(holder) => {
             let first = tokio::spawn(first);
-            until_waiting(setup.app.database(), 1).await;
+            test.until_waiting(setup.app.database(), 1).await.unwrap();
             let second = tokio::spawn(second);
-            until_waiting(setup.app.database(), 2).await;
+            test.until_waiting(setup.app.database(), 2).await.unwrap();
             release(holder).await;
             first.await.unwrap().unwrap();
             second.await.unwrap().unwrap();

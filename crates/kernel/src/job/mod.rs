@@ -96,6 +96,10 @@ pub struct JobContext {
     // Module của job và lý do xuyên khách nó khai (`Manifest::cross_tenant`), kiểm ở `sweep_all_tenants`. Worker điền
     // từ sổ dựng lúc khởi động; ngữ cảnh test dựng tay không nhận lý do nào cho tới khi nạp manifest (`declared_by`).
     sweeps: Sweeps,
+    // Job từng chạy hỏng rồi được người vận hành cho chạy lại: `attempt` đếm lại từ 1 nhưng lỗi cũ vẫn ở dòng job.
+    ran_before: bool,
+    // Bên chạy xin nhả khoá chống trùng (`release_unique_key`). `Arc`: worker giữ một bản để đọc sau khi bên chạy xong.
+    releases_key: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// The module of a job and the cross-tenant reasons it declares: what [`JobContext::sweep_all_tenants`] checks.
@@ -132,17 +136,25 @@ impl Sweeps {
 }
 
 impl JobContext {
-    /// The context the worker hands to a runner.
+    /// The context the worker hands to a runner of `job`, whose payload is `payload`.
     pub(crate) fn claimed(
-        id: Uuid,
-        kind: String,
+        job: &claim::ClaimedJob,
         payload: Value,
-        attempt: i32,
         tenant: Option<TenantContext>,
         database: Database,
         sweeps: Sweeps,
     ) -> Self {
-        JobContext { id, kind, payload, attempt, tenant, database, sweeps }
+        JobContext {
+            id: job.id,
+            kind: job.kind.clone(),
+            payload,
+            attempt: job.attempts,
+            tenant,
+            database,
+            sweeps,
+            ran_before: job.last_error.is_some(),
+            releases_key: std::sync::Arc::default(),
+        }
     }
 
     /// Run number `attempt` (from 1) of a job of kind `kind` for `tenant`, with `payload`, under a
@@ -164,6 +176,8 @@ impl JobContext {
             tenant: Some(tenant),
             database,
             sweeps: Sweeps::none(kind),
+            ran_before: false,
+            releases_key: std::sync::Arc::default(),
         }
     }
 
@@ -185,6 +199,8 @@ impl JobContext {
             tenant: None,
             database,
             sweeps: Sweeps::none(kind),
+            ran_before: false,
+            releases_key: std::sync::Arc::default(),
         }
     }
 
@@ -207,10 +223,34 @@ impl JobContext {
         self
     }
 
+    /// Whether the runner asked to give the unique key up ([`release_unique_key`](Self::release_unique_key)).
+    pub(crate) fn key_release(&self) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+        std::sync::Arc::clone(&self.releases_key)
+    }
+
     /// Sets the job id.
     pub const fn id(mut self, id: Uuid) -> Self {
         self.id = id;
         self
+    }
+
+    /// Gives up this job's [`EnqueueOptions::unique_key`] when this run ends well (`Ok`): the same work may then be queued
+    /// again although this job stays (as completed) for a while. For a runner that ends without having done the work, for
+    /// good, so the one who asked can put the cause right and ask again. The key goes in the same statement that marks the
+    /// job completed, so it is never free while the job may still run; a run that ends in an error, or is cut off, keeps it.
+    /// When the work leaves the server (a mail, a call), ask only on the [first run](Self::is_first_run).
+    #[autoxide_macros::unstable_pub]
+    pub fn release_unique_key(&self) {
+        self.releases_key.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Whether no run of this job started before this one: an earlier run, even one that ended in an error or was cut off,
+    /// may have done its work outside the database. A job an operator retries from the dead-letter queue is not on its first
+    /// run, although [`attempt`](Self::attempt) starts from 1 again; a run that only asked to wait
+    /// (`Deferred`) does not count.
+    #[autoxide_macros::unstable_pub]
+    pub fn is_first_run(&self) -> bool {
+        self.attempt == 1 && !self.ran_before
     }
 
     /// Handles of `db` that read and write tenant records of **every** tenant on [`database`](Self::database),

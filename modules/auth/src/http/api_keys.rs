@@ -157,6 +157,7 @@ pub(crate) async fn list_all(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.api_keys.manage` (code `permission_denied`), or the key's owner has permissions you do not have, or your API key is bound to a unit and the owner does not have all their roles there (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No key has this id; code `auth.api_key_not_found`.", body = Problem),
+        (status = 409, description = "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
     )
 )]
 async fn revoke_any_api_key(
@@ -255,7 +256,7 @@ impl From<ApiKey> for ApiKeyResponse {
         (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), the session ended meanwhile (code `auth.session_ended`), or the sign-in is not recent enough: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `auth.api_keys.approve` (code `permission_denied`) or the request used an API key (code `auth.api_key_cannot_approve_keys`).", body = Problem),
         (status = 404, description = "No key has this id; code `auth.api_key_not_found`.", body = Problem),
-        (status = 409, description = "The key does not wait for approval; code `auth.api_key_not_pending`.", body = Problem),
+        (status = 409, description = "The key does not wait for approval; code `auth.api_key_not_pending`. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
     )
 )]
 async fn approve_api_key(

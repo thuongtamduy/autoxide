@@ -253,10 +253,8 @@ pub(super) async fn failed_for_good(
         && let Ok(payload) = serde_json::from_str(&job.payload)
     {
         let context = JobContext::claimed(
-            job.id,
-            job.kind.clone(),
+            job,
             payload,
-            job.attempts,
             tenant.clone(),
             database.clone(),
             Sweeps::of_kind(kind, ending.sweeps),

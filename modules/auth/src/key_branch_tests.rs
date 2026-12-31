@@ -69,6 +69,11 @@ fn person(name: &str) -> NewUser {
 }
 
 impl Shop {
+    /// Database mà app trả lời request dùng: kết nối riêng, khác của `services`.
+    fn served(&self) -> &autoxide_kernel::database::Database {
+        self.app.database()
+    }
+
     async fn open(test: &TestDatabase) -> Shop {
         // Test gọi mọi endpoint, mọi tool cho từng tài khoản bằng một key: vượt mức mặc định của mỗi key.
         let (app, services) = app_built(test, false, |builder| {

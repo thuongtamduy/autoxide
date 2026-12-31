@@ -169,6 +169,7 @@ async fn get_user_identity_verification(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes. Or you did not sign in or confirm it is you recently (code `step_up_required`).", body = Problem),
         (status = 403, description = "Missing permission `auth.identity_verifications.manage` (code `permission_denied`), or the user has permissions you lack, or your API key is bound to a unit and the user does not have all their roles there, as an end user never has (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id (code `auth.user_not_found`), or the user has no verification by `method` (code `auth.identity_verification_not_found`).", body = Problem),
+        (status = 409, description = "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
     )
 )]
 async fn remove_user_identity_verification(
@@ -201,7 +202,7 @@ async fn remove_user_identity_verification(
         (status = 401, description = "Not signed in, or your session ended (see `GET /api/v1/auth/me` for the codes); or you did not sign in or confirm it is you recently (code `step_up_required`).", body = Problem),
         (status = 403, description = "Missing permission `auth.identity_verifications.verify` (code `permission_denied`), called with an API key (code `auth.session_required`), you have no account in this tenant (code `auth.home_account_required`), it is your own account or has your email (code `auth.identity_self_verification`), the user has permissions you lack (code `auth.target_has_more_permissions`), or the user signed up by themselves and did not confirm their email yet (code `auth.email_verification_required`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
-        (status = 409, description = "The user is a service account; code `auth.not_a_person`.", body = Problem),
+        (status = 409, description = "The user is a service account; code `auth.not_a_person`. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
         (status = 422, description = "`document` is missing or not one of the values; see `errors`.", body = Problem),
     )
 )]
@@ -256,7 +257,7 @@ pub(crate) async fn verify_in_person(
     crate::access::require_session(principal)?;
     let document = IdentityDocument::parse(document)?;
     check_target(state, tenant, principal, id).await?;
-    state.identities.verify_in_person(tenant, principal, id, document).await?;
+    state.identities.verify_in_person(tenant, &state.roles, principal, id, document).await?;
     Ok(IdentityVerificationResponse::of(latest_rows(tenant, id).await?, true))
 }
 
@@ -282,7 +283,10 @@ pub(crate) async fn remove_of_user(
 ) -> Result<bool, Error> {
     principal.require(&IDENTITY_VERIFICATIONS_MANAGE)?;
     check_target(state, tenant, principal, id).await?;
-    let removed = state.identities.remove_by_administrator(tenant, principal, id, method).await?;
+    let removed = state
+        .identities
+        .remove_by_administrator(tenant, state.roles.by(principal), id, method)
+        .await?;
     match method {
         // Nêu đích danh mà không có: nói ra, không để người gõ sai tưởng đã gỡ.
         Some(method) if !removed => {

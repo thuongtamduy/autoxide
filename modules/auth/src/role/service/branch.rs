@@ -67,21 +67,24 @@ impl RoleService {
     }
 }
 
-/// Bên ra một lệnh ghi lên MỘT tài khoản. Service ghi nhận nó thay cho [`Actor`] trần để tự xét lại phạm vi của key dưới
-/// khoá ([`recheck`](Self::recheck)): bước kiểm ở tầng trên chạy trước transaction, tài khoản có thể rời nhánh giữa hai lúc.
-// `From` cho cả hai kiểu: bên gọi viết `principal` hay `Actor::user(id)`, không phải dựng `By`.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum By<'a> {
-    /// Người gọi làm trên tài khoản người khác (REST, MCP).
-    Caller(&'a Principal),
-    /// Chủ tài khoản hay hệ thống (job, lệnh CLI): không có key nào để xét.
-    Actor(Actor),
+impl RoleService {
+    /// `caller` làm một lệnh ghi trên tài khoản người khác: service ghi xét lại quyền của họ trong transaction ([`By::recheck`]).
+    pub(crate) fn by<'a>(&'a self, caller: &'a Principal) -> By<'a> {
+        By::Caller(caller, self)
+    }
 }
 
-impl<'a> From<&'a Principal> for By<'a> {
-    fn from(caller: &'a Principal) -> Self {
-        By::Caller(caller)
-    }
+/// Bên ra một lệnh ghi lên MỘT tài khoản. Service ghi nhận nó thay cho [`Actor`] trần để tự xét lại phạm vi của key dưới
+/// khoá ([`recheck`](Self::recheck)): bước kiểm ở tầng trên chạy trước transaction; giữa hai lúc tài khoản có thể rời nhánh, được
+/// thêm quyền, và người gọi có thể bị rút quyền.
+// Chỉ `Actor` có `From`: bên gọi viết thẳng `Actor::user(id)`; người gọi thật phải qua `RoleService::by`, không quên được phần
+// xét quyền.
+#[derive(Clone, Copy)]
+pub(crate) enum By<'a> {
+    /// Người gọi làm trên tài khoản người khác (REST, MCP), dựng bằng [`RoleService::by`].
+    Caller(&'a Principal, &'a RoleService),
+    /// Chủ tài khoản hay hệ thống (job, lệnh CLI): không có key nào để xét.
+    Actor(Actor),
 }
 
 impl From<Actor> for By<'_> {
@@ -94,12 +97,12 @@ impl By<'_> {
     /// Người làm ghi vào event.
     pub(crate) fn actor(&self) -> Actor {
         match self {
-            By::Caller(caller) => Actor::from(*caller),
+            By::Caller(caller, _) => Actor::from(*caller),
             By::Actor(actor) => *actor,
         }
     }
 
-    /// Gọi ĐẦU transaction ghi, trước mọi khoá khác: xem [`recheck_own_branch`].
+    /// Gọi ĐẦU transaction ghi, trước mọi khoá khác: xem [`RoleService::recheck_covers`].
     pub(crate) async fn recheck(
         &self,
         transaction: &TenantTx,
@@ -107,16 +110,19 @@ impl By<'_> {
         target: Uuid,
     ) -> Result<(), Error> {
         match self {
-            By::Caller(caller) => recheck_own_branch(transaction, tenant, caller, target).await,
+            By::Caller(caller, roles) => {
+                roles.recheck_covers(transaction, tenant, caller, target).await
+            }
             By::Actor(_) => Ok(()),
         }
     }
 }
 
 /// [`require_own_branch`] dưới khoá: với key gắn đơn vị, khoá dòng người dùng `target` rồi role toàn quyền (thứ tự khoá
-/// chung, `lock_admin_roles`) — mọi lần đổi membership và lần xoá role (gỡ membership theo) lấy một trong hai — rồi mới xét
-/// nhánh, nên membership của tài khoản không đổi cho tới khi lệnh ghi commit. Dời cả đơn vị ra khỏi nhánh thì không chờ (nó khoá cây,
-/// không khoá người dùng): lệnh đã xét xong coi như chạy trước lần dời. Không có rào thì không khoá, không đọc gì.
+/// chung, `lock_admin_roles`) — mọi lần đổi membership và lần xoá role (gỡ membership theo) lấy một trong hai — rồi giữ cây đơn vị
+/// đứng yên (`FOR SHARE` ở nút gốc; lệnh dời đơn vị khoá chính dòng đó trước tiên), rồi mới xét nhánh. Nhờ vậy cả membership của tài
+/// khoản lẫn chỗ của đơn vị nó làm không đổi cho tới khi lệnh ghi commit: lần dời đang chạy thì chờ nó xong rồi xét trên cây mới,
+/// lần dời tới sau thì chờ lệnh này. Không có rào thì không khoá, không đọc gì.
 pub(super) async fn recheck_own_branch(
     transaction: &TenantTx,
     tenant: &TenantContext,
@@ -128,6 +134,8 @@ pub(super) async fn recheck_own_branch(
     }
     crate::user::lock_row_in(transaction, target).await?;
     lock_admin_roles(transaction).await?;
+    // Nút gốc không đóng băng được, nên câu này chỉ khoá; khách chưa có cây thì không khoá gì.
+    OrgTree::ensure_writable(transaction, tenant.id(), root_of(tenant.id())).await?;
     require_own_branch(transaction, tenant, caller, target).await
 }
 

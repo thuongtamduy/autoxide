@@ -8,14 +8,8 @@ use crate::user::{UserAdmin, UserChanges, lock_row_in};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 
-/// Đưa `user` tới nút `unit` trong một transaction khoá như lệnh gán membership, còn mở khi `command` bắt đầu: `command`
-/// kiểm trên bản đã commit (còn trong nhánh), rồi chờ khoá tới khi lần dời commit.
-async fn while_moving<T>(
-    shop: &Shop,
-    user: Uuid,
-    unit: OrgId,
-    command: impl Future<Output = T>,
-) -> T {
+/// Transaction còn mở đưa `user` tới nút `unit`, với khoá như lệnh gán membership.
+async fn moving(shop: &Shop, user: Uuid, unit: OrgId) -> autoxide_kernel::db::TenantTx {
     let write = shop.services.tenant.db().begin_write().await.unwrap();
     lock_row_in(&write, user).await.unwrap();
     write
@@ -25,12 +19,27 @@ async fn while_moving<T>(
         .exec()
         .await
         .unwrap();
-    let commit = async {
-        // Đủ lâu để lệnh qua bước kiểm trước khi ghi; chậm hơn thì bước đó từ chối, kết quả vẫn đúng.
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        write.commit().await.unwrap();
-    };
-    tokio::join!(commit, command).1
+    write
+}
+
+/// Chạy `command` trong lúc `user` đang được đưa tới nút `unit`: `command` kiểm trên bản đã commit (còn trong nhánh), rồi chờ khoá
+/// tới khi lần đưa đi commit. `database`: của bên chạy `command` (service gọi thẳng, hay app).
+async fn while_moving<T>(
+    test: &TestDatabase,
+    shop: &Shop,
+    user: Uuid,
+    unit: OrgId,
+    database: &autoxide_kernel::database::Database,
+    command: impl Future<Output = T>,
+) -> T {
+    let write = moving(shop, user, unit).await;
+    let commit = async { write.commit().await.unwrap() };
+    test.while_held(database, command, commit).await.unwrap()
+}
+
+/// Đưa `user` về nút `unit`, không ai chạy cùng lúc.
+async fn put_back(shop: &Shop, user: Uuid, unit: OrgId) {
+    moving(shop, user, unit).await.commit().await.unwrap();
 }
 
 fn code<T>(answer: Result<T, Error>) -> Option<String> {
@@ -64,20 +73,32 @@ async fn tai_khoan_roi_nhanh_giua_luc_kiem_va_luc_ghi() {
         let mut answers = Vec::new();
         for changes in [renamed, locked] {
             let command = admin.update_staff(tenant, &key, person, changes, None);
-            answers.push(("update", code(while_moving(&shop, person, shop.b, command).await)));
-            while_moving(&shop, person, shop.a, async {}).await;
+            answers.push((
+                "update",
+                code(while_moving(test, &shop, person, shop.b, &services.database, command).await),
+            ));
+            put_back(&shop, person, shop.a).await;
         }
         let command = admin.end_sessions(tenant, &key, person);
-        answers.push(("sessions", code(while_moving(&shop, person, shop.b, command).await)));
-        while_moving(&shop, person, shop.a, async {}).await;
+        answers.push((
+            "sessions",
+            code(while_moving(test, &shop, person, shop.b, &services.database, command).await),
+        ));
+        put_back(&shop, person, shop.a).await;
         for (name, disabled) in [(Some("Renamed".to_owned()), None), (None, Some(true))] {
             let changes = ServiceAccountChanges { name, disabled };
             let command = robots.update(tenant, &key, robot, changes, None);
-            answers.push(("robot", code(while_moving(&shop, robot, shop.b, command).await)));
-            while_moving(&shop, robot, shop.a, async {}).await;
+            answers.push((
+                "robot",
+                code(while_moving(test, &shop, robot, shop.b, &services.database, command).await),
+            ));
+            put_back(&shop, robot, shop.a).await;
         }
         let command = robots.delete(tenant, &key, robot, None);
-        answers.push(("delete robot", code(while_moving(&shop, robot, shop.b, command).await)));
+        answers.push((
+            "delete robot",
+            code(while_moving(test, &shop, robot, shop.b, &services.database, command).await),
+        ));
         for (what, code) in &answers {
             assert_eq!(code.as_deref(), Some(STRONGER.1), "{what}: {answers:?}");
         }
@@ -122,14 +143,17 @@ async fn roi_nhanh_giua_chung_qua_rest() {
             ("POST", format!("{user}/email/verification"), None),
             ("DELETE", format!("/all-api-keys/{key}"), None),
         ];
+        // Lần đầu dùng key ghi giờ dùng trước khi kiểm quyền: để qua trước, lệnh đầu tiên trong vòng mới chờ ở chỗ ghi của nó.
+        shop.allows(&bound, "GET", &user, None).await;
         let mut missed = Vec::new();
         for (method, path, body) in cases {
             let command = shop.send(&bound, method, &path, body);
-            let (status, (), answer) = while_moving(&shop, person, shop.b, command).await;
+            let (status, (), answer) =
+                while_moving(test, &shop, person, shop.b, shop.served(), command).await;
             if (status, answer["code"].as_str()) != (STRONGER.0, Some(STRONGER.1)) {
                 missed.push(format!("{method} {path}: {status} {answer}"));
             }
-            while_moving(&shop, person, shop.a, async {}).await;
+            put_back(&shop, person, shop.a).await;
         }
         assert!(missed.is_empty(), "{missed:#?}");
         // Không lệnh nào đổi gì.
@@ -163,16 +187,45 @@ async fn service_tu_xet_lai_pham_vi_cua_key() {
         let password = "violet harbor lantern gravel 2026".to_owned();
         let kind = crate::user::entity::PERSON;
         let answers = [
-            code(services.mfa.reset(tenant, &key, other).await),
-            code(services.passkeys.remove_for(tenant, &key, other, passkey).await),
-            code(services.passkeys.remove_all_for(tenant, &key, other).await),
-            code(services.users.update(tenant, &key, other, locked, None).await),
-            code(services.users.delete_account(tenant, &key, other, kind, None).await),
-            code(services.users.set_initial_password(tenant, &key, other, password).await),
-            code(services.sessions.revoke_sessions(tenant, &key, other, None).await),
-            code(phones.set_verified(tenant, &key, other, "+84901234567", missing).await),
-            code(phones.remove(tenant, &key, other, "administrator", missing).await),
-            code(identities.remove_by_administrator(tenant, &key, other, None).await),
+            code(services.mfa.reset(tenant, services.roles.by(&key), other).await),
+            code(
+                services.passkeys.remove_for(tenant, services.roles.by(&key), other, passkey).await,
+            ),
+            code(services.passkeys.remove_all_for(tenant, services.roles.by(&key), other).await),
+            code(services.users.update(tenant, services.roles.by(&key), other, locked, None).await),
+            code(
+                services
+                    .users
+                    .delete_account(tenant, services.roles.by(&key), other, kind, None)
+                    .await,
+            ),
+            code(
+                services
+                    .users
+                    .set_initial_password(tenant, services.roles.by(&key), other, password)
+                    .await,
+            ),
+            code(
+                services
+                    .sessions
+                    .revoke_sessions(tenant, services.roles.by(&key), other, None)
+                    .await,
+            ),
+            code(
+                phones
+                    .set_verified(tenant, services.roles.by(&key), other, "+84901234567", missing)
+                    .await,
+            ),
+            code(
+                phones
+                    .remove(tenant, services.roles.by(&key), other, "administrator", missing)
+                    .await,
+            ),
+            code(
+                identities
+                    .remove_by_administrator(tenant, services.roles.by(&key), other, None)
+                    .await,
+            ),
         ];
         let expected = vec![Some(STRONGER.1.to_owned()); answers.len()];
         assert_eq!(answers.to_vec(), expected);
@@ -180,8 +233,49 @@ async fn service_tu_xet_lai_pham_vi_cua_key() {
         // Quản trị viên trong phiên thì làm được.
         let root = services.users.find_by_email(tenant, "root@example.com").await.unwrap().unwrap();
         let root = services.roles.principal(tenant, root.id).await.unwrap();
-        services.mfa.reset(tenant, &root, other).await.unwrap();
-        services.passkeys.remove_all_for(tenant, &root, other).await.unwrap();
+        services.mfa.reset(tenant, services.roles.by(&root), other).await.unwrap();
+        services.passkeys.remove_all_for(tenant, services.roles.by(&root), other).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Cả đơn vị bị dời ra khỏi nhánh của key trong lúc lệnh bằng key đó chạy: lệnh chờ lần dời xong rồi xét trên cây mới, nên bị từ
+/// chối, không đổi gì. Ngược lại, lệnh dời chờ lệnh đang giữ chỗ của đơn vị.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn don_vi_bi_doi_ra_khoi_nhanh_giua_luc_kiem_va_luc_ghi() {
+    TestDatabase::run(async |test| {
+        let shop = Shop::open(test).await;
+        let bound = shop.key(Some(shop.a), &["auth.users.manage", "auth.users.read"]).await;
+        let key = caller(&shop, &bound).await;
+        let services = &shop.services;
+        let tenant = &services.tenant;
+        let admin = UserAdmin::new(&services.users, &services.roles, &services.sessions);
+        let person = shop.id("in-a1");
+        let move_a1 = async |to: OrgId| {
+            let write = tenant.db().begin_write().await.unwrap();
+            OrgTree::move_subtree(&write, tenant.id(), shop.a1, to, 8).await.unwrap();
+            write
+        };
+
+        let renamed = || UserChanges { name: Some("Renamed".to_owned()), ..Default::default() };
+        let moving = move_a1(shop.b).await;
+        let command = admin.update_staff(tenant, &key, person, renamed(), None);
+        let commit = async { moving.commit().await.unwrap() };
+        let answer = test.while_held(&services.database, command, commit).await.unwrap();
+        assert_eq!(code(answer).as_deref(), Some(STRONGER.1));
+        let kept = services.users.get_latest(tenant, person).await.unwrap().unwrap();
+        assert_eq!(kept.name, "in-a1");
+        move_a1(shop.a).await.commit().await.unwrap();
+
+        // Lệnh đã xét xong mà chưa commit: lần dời chờ nó.
+        let running = tenant.db().begin_write().await.unwrap();
+        services.roles.by(&key).recheck(&running, tenant, person).await.unwrap();
+        let commit = async { running.commit().await.unwrap() };
+        let moved = test.while_held(&services.database, move_a1(shop.b), commit).await.unwrap();
+        moved.commit().await.unwrap();
+        let answer = admin.update_staff(tenant, &key, person, renamed(), None).await;
+        assert_eq!(code(answer).as_deref(), Some(STRONGER.1));
     })
     .await
     .unwrap();
