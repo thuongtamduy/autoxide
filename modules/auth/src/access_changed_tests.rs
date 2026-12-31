@@ -7,7 +7,7 @@ use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::http::StatusCode;
-use autoxide_testkit::{TestApp, TestDatabase};
+use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -264,6 +264,95 @@ async fn tu_thu_hoi_key_cua_minh_khi_du_dieu_kien_role_manh_hon() {
         let path = format!("/all-api-keys/{}", made["data"]["id"].as_str().unwrap());
         let (status, _, answer) = call(&office.app, "DELETE", &path, session, None).await;
         assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Không ai rút quyền của người gọi thì không lệnh nào bị từ chối nhầm, với mọi loại credential thật qua đúng bộ xác thực: phiên,
+/// API key (người, agent; ít quyền hơn chủ), key của tài khoản dịch vụ; chủ key còn có membership kèm điều kiện
+/// đang không thoả và role chỉ đủ điều kiện kích hoạt. REST và MCP. (Key gắn đơn vị: `key_branch_tests.rs`; token OAuth: `oauth/tests/grant_tools.rs`.)
+#[tokio::test]
+async fn nguoi_goi_con_du_quyen_thi_khong_bi_tu_choi_nham() {
+    TestDatabase::run(async |test| {
+        let office = Office::open(test).await;
+        let (app, tenant) = (&office.app, &office.services.tenant);
+        let session = Some(office.session.as_str());
+        let robot = json!({"name": "robot"});
+        let made = call(app, "POST", "/service-accounts", session, Some(robot)).await;
+        let robot: Uuid = made.2["data"]["id"].as_str().unwrap().parse().unwrap();
+        let editor = role(&office.services, "editor", &["auth.users.manage"]).await;
+        let given =
+            office.services.roles.set_user_roles(tenant, Actor::system(), robot, vec![editor]);
+        given.await.unwrap();
+        let root = tenant.id().as_uuid();
+        let key = async |path: &str, kind: &str, unit: Option<Uuid>| {
+            let mut body = json!({
+                "name": kind, "org_id": unit, "current_password": PASSWORD,
+                "permissions": ["auth.users.manage"],
+            });
+            if kind != "service" {
+                body["kind"] = json!(kind);
+            }
+            let (status, _, made) = call(app, "POST", path, session, Some(body)).await;
+            assert_eq!(status, StatusCode::CREATED, "{made}");
+            format!("Bearer {}", made["data"]["key"].as_str().unwrap())
+        };
+        let callers = [
+            ("session", office.session.clone()),
+            ("human key", key("/api-keys", "human", None).await),
+            ("agent key", key("/api-keys", "agent", None).await),
+            ("key of the root unit", key("/api-keys", "agent", Some(root)).await),
+            (
+                "service account",
+                key(&format!("/service-accounts/{robot}/api-keys"), "service", None).await,
+            ),
+        ];
+        let write = tenant.db().begin_write().await.unwrap();
+        office.give(&write, office.manager, office.strong).await;
+        office.give(&write, office.manager, office.spare).await;
+        let conditions = r#"{"allowed_ips":["203.0.113.0/24"]}"#.to_owned();
+        let conditional =
+            write.update::<UserRoleRow>().set(UserRoleRow::CONDITIONS, Some(conditions));
+        conditional.filter(UserRoleRow::ROLE_ID.eq(office.strong)).exec().await.unwrap();
+        let eligible = write.update::<UserRoleRow>().set(UserRoleRow::ELIGIBLE, true);
+        eligible.filter(UserRoleRow::ROLE_ID.eq(office.spare)).exec().await.unwrap();
+        write.commit().await.unwrap();
+        for (name, bearer) in callers {
+            let path = format!("/users/{}", office.bob);
+            let body = Some(json!({"name": name}));
+            let (status, _, answer) = call(app, "PATCH", &path, Some(&bearer), body).await;
+            assert_eq!(status, StatusCode::OK, "{name}: {answer}");
+            let client = app.mcp(bearer.trim_start_matches("Bearer ")).await.unwrap();
+            let input = json!({"id": office.bob, "name": format!("{name} by MCP")});
+            let answer = client.call_tool(tool("auth.update_user", input)).await.unwrap();
+            client.cancel().await.unwrap();
+            assert_ne!(answer.is_error, Some(true), "{name}: {answer:?}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Hai lệnh cùng thu hồi một key: một lệnh làm được, lệnh kia thấy key không còn; đúng một sự kiện.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn hai_lenh_cung_thu_hoi_mot_key_ghi_mot_su_kien() {
+    use autoxide_kernel::unstable::db::SqlQueries as _;
+    TestDatabase::run(async |test| {
+        let office = Office::open(test).await;
+        let path = format!("/all-api-keys/{}", office.api_key().await);
+        let session = Some(office.session.as_str());
+        let (first, second) = tokio::join!(
+            call(&office.app, "DELETE", &path, session, None),
+            call(&office.app, "DELETE", &path, session, None),
+        );
+        let mut answers = [first.0, second.0];
+        answers.sort();
+        assert_eq!(answers, [StatusCode::NO_CONTENT, StatusCode::NOT_FOUND]);
+        let sql = "SELECT id FROM auth_events \
+                   WHERE tenant_id = :tenant AND name = 'auth.api_key_revoked'";
+        let read = office.services.tenant.db().read_latest();
+        assert_eq!(read.sql(sql).all::<(Uuid,)>().await.unwrap().len(), 1);
     })
     .await
     .unwrap();

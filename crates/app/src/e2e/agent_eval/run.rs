@@ -47,6 +47,10 @@ pub(crate) async fn run_task(test: &TestDatabase, task: &Task, brain: &Brain<'_>
             return outcome;
         }
     }
+    if let Err(problem) = put_owner_behind(&app, task).await {
+        outcome.failure = Some(format!("harness: {problem}"));
+        return outcome;
+    }
     let mcp = match app.mcp(AGENT).await {
         Ok(mcp) => mcp,
         Err(error) => {
@@ -80,24 +84,35 @@ pub(crate) async fn run_task(test: &TestDatabase, task: &Task, brain: &Brain<'_>
     outcome
 }
 
+/// Người gọi của key agent: đúng permission của việc, chủ key `owner`.
+fn agent(task: &Task, owner: Uuid) -> Principal {
+    Principal::new(owner, task.permissions.clone())
+        .via_api_key(Uuid::from_u128(9))
+        .with_actor_kind(ActorKind::Agent)
+}
+
 /// App với mọi module của binary, token `agent` (loại `Agent`, đúng permission của việc) và `admin`.
 async fn build(test: &TestDatabase, task: &Task, brain: &Brain<'_>) -> Result<TestApp, String> {
-    let agent = |owner: Uuid| {
-        Principal::new(owner, task.permissions.clone())
-            .via_api_key(Uuid::from_u128(9))
-            .with_actor_kind(ActorKind::Agent)
-    };
     let admin: Vec<&str> = brain.admin_permissions.iter().map(String::as_str).collect();
-    let mut builder =
-        TestApp::builder(test).principal(AGENT, agent(Uuid::from_u128(1))).user(ADMIN, 2, &admin);
+    let mut builder = TestApp::builder(test)
+        .principal(AGENT, agent(task, Uuid::from_u128(1)))
+        .user(ADMIN, 2, &admin);
     for module in crate::modules::all() {
         builder = builder.boxed_module(module);
     }
-    let app = builder.build().await.map_err(|error| error.to_string())?;
-    // Dời nút tổ chức hỏi module tài khoản về người đứng sau key: việc đó cần chủ key là một tài khoản thật. Việc khác thì
-    // không tạo, để không lệch phép đếm người dùng của chúng.
-    if !task.permissions.iter().any(|name| name == "organizations.units.write") {
-        return Ok(app);
+    builder.build().await.map_err(|error| error.to_string())
+}
+
+/// Đặt một tài khoản thật đứng sau key của agent, với việc cần tới. Gọi sau phần dựng sẵn: dữ liệu của việc giữ thứ tự của nó.
+async fn put_owner_behind(app: &TestApp, task: &Task) -> Result<(), String> {
+    // Người đứng sau key phải là một tài khoản thật, như ở app thật (bộ xác thực của `auth` đọc dòng tài khoản ở mỗi request), với
+    // việc hỏi module tài khoản về họ: dời nút tổ chức, và lệnh trên tài khoản người khác (xét lại quyền của họ lúc ghi). Việc mới sửa
+    // role, membership hay key của người khác thì thêm permission của nó vào đây. Việc
+    // khác thì không tạo, để không lệch phép đếm người dùng của chúng.
+    let holds = |wanted: &str| task.permissions.iter().any(|name| name == wanted);
+    let manages_users = holds("auth.users.manage");
+    if !manages_users && !holds("organizations.units.write") {
+        return Ok(());
     }
     let accounts = app.api::<dyn Accounts>().ok_or("no account module")?;
     let account = NewAccount::new("agent-owner@example.com", "Agent owner");
@@ -105,8 +120,33 @@ async fn build(test: &TestDatabase, task: &Task, brain: &Brain<'_>) -> Result<Te
         .create(&app.default_tenant(), account)
         .await
         .map_err(|error| format!("create the owner of the agent's key: {error}"))?;
-    app.users().set(AGENT, agent(owner.id));
-    Ok(app)
+    if manages_users {
+        give_permissions(app, owner.id, &task.permissions).await?;
+    }
+    app.users().set(AGENT, agent(task, owner.id));
+    Ok(())
+}
+
+/// Gán cho tài khoản `owner` một role có đúng `permissions` của việc: quyền của key không rộng hơn quyền của chủ nó.
+async fn give_permissions(
+    app: &TestApp,
+    owner: Uuid,
+    permissions: &[String],
+) -> Result<(), String> {
+    let role = json!({"name": "agent-owner", "permissions": permissions});
+    let made = app.post("/api/v1/auth/roles").token(ADMIN).json(role).send().await;
+    let made = made.map_err(|error| error.to_string())?;
+    if !made.status_code().is_success() {
+        return Err(format!("create the role of the agent's owner: {}", made.text()));
+    }
+    let given = json!({"role_ids": [made.json()["data"]["id"]]});
+    let path = format!("/api/v1/auth/users/{owner}/roles");
+    let given = app.put(&path).token(ADMIN).json(given).send().await;
+    let given = given.map_err(|error| error.to_string())?;
+    if !given.status_code().is_success() {
+        return Err(format!("give the agent's owner its role: {}", given.text()));
+    }
+    Ok(())
 }
 
 /// Gửi một request của phần dựng sẵn / phần kiểm bằng token quản trị, kiểm mã và điều kiện, lưu kết quả.

@@ -19,3 +19,5 @@
   `dedupe_key` back, so it can be sent again once the cause is put right.
 - Modules `mail`, `notifications`: errors on `attachments[i]` number the files as the caller listed them, also when a
   file is listed twice, and name every place.
+- Module `auth`: two commands that revoke the same API key at once record one `auth.api_key_revoked`; the second answers
+  404 `auth.api_key_not_found`.

@@ -273,7 +273,10 @@ impl ApiKeyService {
             }
             None => self.roles.by(caller).recheck(&transaction, tenant, user_id).await?,
         }
-        delete_key(&transaction, tenant, id).await?;
+        // Lệnh khác vừa thu hồi key này trong lúc chờ khoá dòng chủ key: không ghi sự kiện lần hai.
+        if !delete_key(&transaction, tenant, id).await? {
+            return Err(api_key_not_found(id));
+        }
         let before = events::ApiKeySnapshot {
             user_id,
             org_id: row.org_id,
@@ -373,13 +376,17 @@ pub(super) fn tenant_hex(tenant: TenantId) -> Simple {
     tenant.as_uuid().simple()
 }
 
-/// Xoá dòng key `id` (permission của nó đi theo nhờ foreign key `ON DELETE CASCADE` của migration).
-async fn delete_key(transaction: &TenantTx, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
-    transaction.delete::<KeyRow>().filter(KeyRow::ID.eq(id)).exec().await?;
+/// Xoá dòng key `id` (permission của nó đi theo nhờ foreign key `ON DELETE CASCADE` của migration). `false`: key đã không còn.
+async fn delete_key(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    id: Uuid,
+) -> Result<bool, Error> {
+    let deleted = transaction.delete::<KeyRow>().filter(KeyRow::ID.eq(id)).exec().await?;
     // Bản ghi của key đi cùng key.
     let key = autoxide_kernel::unstable::access::ShareSubject::ApiKey(id);
     autoxide_kernel::unstable::access::Shares::forget_subject(transaction, tenant, key).await?;
-    Ok(())
+    Ok(deleted == 1)
 }
 
 /// Thu hồi mọi API key của người dùng `user_id` trong `transaction` (của bên gọi, vd đặt lại mật khẩu). Mỗi key một
