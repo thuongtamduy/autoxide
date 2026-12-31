@@ -80,11 +80,14 @@ async fn xoa_tai_khoan_xoa_ghi_chu_va_ban_xuat_co_moi_module() {
             .admin(true);
         let accounts = app.api::<dyn Accounts>().unwrap();
         let user = accounts.create(&platform, account).await.unwrap().id;
-        // Người quản trị khác: xoá được người đang là quản trị (không phải quản trị cuối cùng).
-        let keeper =
-            NewAccount::new("keeper@example.com".to_owned(), "Keeper".to_owned()).admin(true);
+        // Quản trị viên khác, đã bật MFA: role `admin` đòi MFA nên người hợp lệ cuối cùng không xoá được; phải còn một người
+        // như vậy thì mới xoá được người đang là quản trị.
+        let keeper = NewAccount::new("keeper@example.com".to_owned(), "Keeper".to_owned())
+            .password(Some(password.to_owned()))
+            .admin(true);
         accounts.create(&platform, keeper).await.unwrap();
         let slug = platform.slug().to_owned();
+        super::usable::kit::admin_login_in(&app, &slug, "keeper@example.com", password).await;
         let token =
             super::usable::kit::admin_login_in(&app, &slug, "leaving@example.com", password).await;
         let body = json!({"title": "Diary", "body": "Private thoughts"});
