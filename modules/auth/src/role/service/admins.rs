@@ -64,11 +64,75 @@ fn active_admins<'h, H: Handle<Access = InTenant>>(
         .filter(!UserRoleRow::USER_ID.in_sub(holders_of_denies))
 }
 
-/// Số người dùng CÒN HOẠT ĐỘNG (chưa bị khoá) đang có một role mang mọi permission và không giữ
-/// role nào có permission cấm.
-pub(crate) async fn count_active_admins(transaction: &TenantTx) -> Result<u64, Error> {
-    lock_admin_roles(transaction).await?;
-    count_active_admins_unlocked(transaction).await
+/// Quản trị viên của khách NGAY TRƯỚC một thay đổi có thể làm mất người cuối cùng. Một cách cho mọi đường (gỡ role, đổi
+/// membership, khoá, xoá, gỡ yếu tố thứ hai…): [`before`](Self::before) hay
+/// [`before_losing_factor`](Self::before_losing_factor), đổi, rồi [`ensure_kept`](Self::ensure_kept) trước khi commit.
+/// Khoá role toàn quyền từ lúc xem tới hết transaction, nên các đường nối đuôi nhau, và nối đuôi lệnh bật `requires_mfa`
+/// (`update_checked` lấy cùng khoá).
+#[must_use]
+pub(crate) struct AdminsBefore {
+    /// Có người còn hoạt động giữ role toàn quyền.
+    active: bool,
+    /// Role toàn quyền đang đòi MFA và có người đủ điều kiện dùng nó ([`admin_with_second_factor`]).
+    enrolled: bool,
+}
+
+impl AdminsBefore {
+    /// Trước một thay đổi role, membership hay tài khoản. Bên gọi đã khoá dòng người dùng (nếu có): thứ tự khoá của
+    /// [`lock_admin_roles`]. `all_staff`: khách bắt mọi nhân sự bật MFA (`MfaPolicy::all_staff`), tức role toàn quyền
+    /// cũng đòi MFA dù cột `requires_mfa` của nó tắt.
+    pub(crate) async fn before(transaction: &TenantTx, all_staff: bool) -> Result<Self, Error> {
+        lock_admin_roles(transaction).await?;
+        // Chỉ chặn khi thay đổi này LẤY ĐI người cuối cùng: lúc mới cài chưa có ai thì không có gì để giữ.
+        let active = count_active_admins_unlocked(transaction).await? > 0;
+        let enrolled = active
+            && (all_staff || admin_role_requires_mfa(transaction).await?)
+            && admin_with_second_factor(transaction).await?;
+        Ok(AdminsBefore { active, enrolled })
+    }
+
+    /// Trước khi gỡ TOTP hay passkey của `user_id`, dòng người dùng ĐÃ khoá. Người không giữ role toàn quyền: không khoá
+    /// gì thêm, vì yếu tố của họ không đổi được ai là quản trị viên hợp lệ — khoá dòng người dùng giữ cho membership của
+    /// họ đứng yên (mọi đường gán role lấy nó trước).
+    pub(crate) async fn before_losing_factor(
+        transaction: &TenantTx,
+        user_id: Uuid,
+        all_staff: bool,
+    ) -> Result<Self, Error> {
+        let full = transaction.sub(RoleRow::ID).filter(RoleRow::ALL_PERMISSIONS.eq(true));
+        let holder = transaction
+            .find::<UserRoleRow>()
+            .filter(UserRoleRow::USER_ID.eq(user_id))
+            .filter(UserRoleRow::ROLE_ID.in_sub(full))
+            .exists()
+            .await?;
+        if !holder {
+            return Ok(AdminsBefore { active: false, enrolled: false });
+        }
+        Self::before(transaction, all_staff).await
+    }
+
+    /// Sau thay đổi, trong cùng `transaction`: lỗi (bên gọi huỷ transaction) khi thay đổi lấy đi quản trị viên cuối cùng, hay
+    /// người cuối cùng còn dùng được role toàn quyền đang đòi MFA.
+    pub(crate) async fn ensure_kept(self, transaction: &TenantTx) -> Result<(), Error> {
+        if self.active && count_active_admins_unlocked(transaction).await? == 0 {
+            return Err(last_admin());
+        }
+        if self.enrolled && !admin_with_second_factor(transaction).await? {
+            return Err(admins_need_second_factor());
+        }
+        Ok(())
+    }
+}
+
+/// Role toàn quyền có bật `requires_mfa` không.
+async fn admin_role_requires_mfa(transaction: &TenantTx) -> Result<bool, Error> {
+    transaction
+        .find::<RoleRow>()
+        .filter(RoleRow::ALL_PERMISSIONS.eq(true))
+        .filter(RoleRow::REQUIRES_MFA.eq(true))
+        .exists()
+        .await
 }
 
 /// Khoá các role toàn quyền tới hết `transaction` (câu `UPDATE` không đổi gì vẫn giữ khoá dòng): mọi thay đổi có thể
@@ -91,8 +155,9 @@ pub(crate) async fn lock_admin_roles(transaction: &TenantTx) -> Result<(), Error
     Ok(())
 }
 
-/// Như [`count_active_admins`] nhưng không khoá: chỉ đọc, dùng được trên kết nối đọc (vd lệnh
-/// `autoxide doctor`). Không dùng để quyết một thay đổi về quyền — đếm này có thể cũ ngay sau đó.
+/// Số người dùng CÒN HOẠT ĐỘNG (chưa bị khoá) đang có một role mang mọi permission và không giữ role nào có permission
+/// cấm. Không khoá: chỉ đọc, dùng được trên kết nối đọc (vd lệnh `autoxide doctor`). Không dùng một mình để quyết một
+/// thay đổi về quyền — đếm này có thể cũ ngay sau đó; dùng [`AdminsBefore`].
 pub(crate) async fn count_active_admins_unlocked<H: Handle<Access = InTenant>>(
     handle: &H,
 ) -> Result<u64, Error> {
@@ -121,7 +186,7 @@ pub(crate) fn last_admin() -> Error {
 
 /// Còn ít nhất một quản trị viên hoạt động đã bật MFA (TOTP hay passkey, như [`has_second_factor`]). Người giữ role `admin`
 /// kèm điều kiện (dải IP, khung giờ) không tính: ngoài điều kiện đó họ không có quyền nào.
-pub(super) async fn admin_with_second_factor(transaction: &TenantTx) -> Result<bool, Error> {
+pub(crate) async fn admin_with_second_factor(transaction: &TenantTx) -> Result<bool, Error> {
     use crate::mfa::entity::TotpRow;
     use crate::passkey::entity::PasskeyRow;
     let totp = transaction.sub(TotpRow::USER_ID).filter(TotpRow::CONFIRMED_AT.is_not_null());
@@ -136,13 +201,18 @@ pub(super) async fn admin_with_second_factor(transaction: &TenantTx) -> Result<b
         .await
 }
 
-/// Lỗi khi bật `requires_mfa` của role `admin` lúc chưa quản trị viên nào có yếu tố thứ hai.
+/// Lỗi khi một thay đổi (bật `requires_mfa` của role `admin`, hay lấy đi người cuối cùng) để role `admin` đòi MFA mà không
+/// quản trị viên nào có yếu tố thứ hai.
 pub(super) fn admins_need_second_factor() -> Error {
     Error::conflict(
         "auth.admin_needs_second_factor",
-        "No active administrator has two-step sign-in (one whose membership has conditions does not \
-         count), so every administrator could lose their permissions. Turn it on for your own account first with `POST /api/v1/auth/me/mfa/totp`, \
-         then make the `admin` role require it.",
+        "The `admin` role would require two-step sign-in while no active administrator has it (one \
+         whose `admin` membership has conditions does not count), so every administrator would lose \
+         their permissions. First turn on two-step sign-in for another administrator, or add a second \
+         method to the same account (`POST /api/v1/auth/me/mfa/totp`, or a passkey with \
+         `POST /api/v1/auth/me/passkeys/registration`), then try again. An administrator who lost \
+         their device needs the server operator: `autoxide user reset-mfa` \
+         or `autoxide user remove-passkeys`.",
     )
 }
 

@@ -101,7 +101,7 @@ async fn export_personal_data(
         (status = 400, description = "The current password is wrong; code `auth.wrong_password`. A user who forgot it resets it with `POST /api/v1/auth/password-reset`.", body = Problem),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "The request used an API key; code `auth.session_required`. Sign in with `POST /api/v1/auth/login` and use that access token.", body = Problem),
-        (status = 409, description = "You are the last active administrator; give the `admin` role to someone else first. Code `auth.last_admin`.", body = Problem),
+        (status = 409, description = "You are the last active administrator: give the `admin` role to someone else first (code `auth.last_admin`); or the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`).", body = Problem),
         (status = 422, description = "The body is missing a field or a value is invalid.", body = Problem),
         (status = 429, description = "Too many wrong passwords for this email; code `auth.login_throttled`. Wait the number of seconds in the `Retry-After` header.", body = Problem),
     )

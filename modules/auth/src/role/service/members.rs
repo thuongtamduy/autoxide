@@ -156,6 +156,7 @@ impl RoleService {
                 .with_param("max_roles_per_user", MAX_ROLES_PER_USER),
             ]));
         }
+        let all_staff = self.mfa_policy.all_staff(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
         // Cập nhật dòng người dùng trước: khoá dòng đó tới hết transaction, nên hai
         // request gán role cho cùng một người chạy lần lượt (Postgres); SQLite vốn
@@ -225,7 +226,7 @@ impl RoleService {
                 return Err(error);
             }
         }
-        let admins_before = count_active_admins(&transaction).await?;
+        let admins = AdminsBefore::before(&transaction, all_staff).await?;
         let before = role_names(&roles_of_user(&transaction, user_id).await?);
         let given = given_at(&transaction, root, user_id).await?;
         let conditions = unit_conditions(&transaction, user_id, root).await?;
@@ -252,11 +253,9 @@ impl RoleService {
                 .exec()
                 .await?;
         }
-        // Chỉ chặn khi thay đổi này lấy đi admin cuối cùng. Lúc mới cài chưa có admin
-        // nào thì việc gán role vẫn được phép.
-        if admins_before > 0 && count_active_admins(&transaction).await? == 0 {
+        if let Err(error) = admins.ensure_kept(&transaction).await {
             transaction.rollback().await?;
-            return Err(last_admin());
+            return Err(error);
         }
         // Membership đủ điều kiện bị gỡ: lần kích hoạt dựa trên nó kết thúc luôn.
         self.end_unbacked(&transaction, tenant, actor, None, Some(user_id), false).await?;
@@ -385,6 +384,7 @@ impl RoleService {
             wanted.push((org_id, roles));
         }
         // Lỗi ở trên chưa trả ngay: kiểm tiếp nút và role để báo mọi lỗi một lần.
+        let all_staff = self.mfa_policy.all_staff(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng người dùng (như `set_user_roles`): hai lần gán cho cùng người nối đuôi nhau.
         // Rồi role toàn quyền, trước khi xét role (như `set_user_roles`).
@@ -475,7 +475,7 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(error);
         }
-        let admins_before = count_active_admins(&transaction).await?;
+        let admins = AdminsBefore::before(&transaction, all_staff).await?;
         let before = memberships_json(&memberships_of(&transaction, tenant, user_id).await?);
         let given = given_times(&held, root);
         transaction.delete::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).exec().await?;
@@ -499,9 +499,9 @@ impl RoleService {
                     .await?;
             }
         }
-        if admins_before > 0 && count_active_admins(&transaction).await? == 0 {
+        if let Err(error) = admins.ensure_kept(&transaction).await {
             transaction.rollback().await?;
-            return Err(last_admin());
+            return Err(error);
         }
         // Membership đủ điều kiện bị gỡ: lần kích hoạt dựa trên nó kết thúc luôn.
         self.end_unbacked(&transaction, tenant, Actor::from(actor), None, Some(user_id), false)
@@ -721,9 +721,9 @@ pub(crate) async fn add_roles(
     Ok(())
 }
 
-/// Khoá dòng người dùng `user_id` rồi role toàn quyền; trả phiên bản mới của dòng. Key gắn đơn vị (`authority`) xét nhánh hai
-/// lần: trước khi tra dòng, để ID không có thật hay phiên bản sai không trả lời khác đi; và dưới khoá, vì lần gán chạy song
-/// song có thể vừa đưa người đó ra khỏi nhánh. Lỗi thì transaction bị bỏ (rollback khi drop).
+/// Khoá dòng người dùng `user_id` rồi role toàn quyền; trả phiên bản mới của dòng. Key gắn đơn vị (`authority`) xét nhánh
+/// dưới khoá, trước khi tra dòng: ID không có thật hay phiên bản sai không trả lời khác đi, và lần gán chạy song song có thể
+/// vừa đưa người đó ra khỏi nhánh. Lỗi thì transaction bị bỏ (rollback khi drop).
 async fn lock_target(
     transaction: &TenantTx,
     tenant: &TenantContext,
@@ -732,12 +732,9 @@ async fn lock_target(
     expected: Option<Timestamp>,
 ) -> Result<Timestamp, Error> {
     if let Some(authority) = authority {
-        branch::require_own_branch(transaction, tenant, authority, user_id).await?;
+        branch::recheck_own_branch(transaction, tenant, authority, user_id).await?;
     }
     let version = touch_staff(transaction, user_id, expected).await?;
     lock_admin_roles(transaction).await?;
-    if let Some(authority) = authority {
-        branch::require_own_branch(transaction, tenant, authority, user_id).await?;
-    }
     Ok(version)
 }

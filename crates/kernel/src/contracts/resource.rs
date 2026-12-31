@@ -7,7 +7,8 @@
 //! - Register: `context.resource_type("notes.note", resolver)?` in `Module::start`.
 //! - Resolve: `context.resources()` (obtained at startup and kept) then `resolve(kind, id)`. The registry also
 //!   contains kinds registered by modules that start AFTER.
-//! - Resolve many objects at once, by language: `resolve_many(kind, ids, locale)`; the children of a kind
+//! - Resolve many objects at once, by language, to show them to a caller: `resolve_many_for(kind, caller, ids, locale)`
+//!   (objects this caller may not know by name are absent); the children of a kind
 //!   that has a tree (e.g. organization units): `children(kind, id, locale, limit)`.
 //!
 //! Two companions, also business-neutral:
@@ -211,6 +212,21 @@ pub trait ResourceResolver: Send + Sync {
         Ok(found)
     }
 
+    /// Like [`resolve_many`](Self::resolve_many), to show the objects to `caller`: an object whose title `caller` may not
+    /// know is absent, exactly like one that does not exist. The default does NOT look at `caller`: it returns whatever
+    /// `resolve_many` returns. A kind whose titles are limited by caller (accounts outside the unit an API key is bound
+    /// to, records only some people see) must override this method.
+    async fn resolve_many_for(
+        &self,
+        tenant: &TenantContext,
+        caller: &Principal,
+        ids: &[String],
+        locale: Option<&str>,
+    ) -> Result<HashMap<String, Resource>, Error> {
+        let _ = caller;
+        self.resolve_many(tenant, ids, locale).await
+    }
+
     /// Whether this kind has a tree (e.g. categories with sub-categories): if so [`children`](Self::children)
     /// returns the children. Defaults to `false`.
     fn has_children(&self) -> bool {
@@ -337,20 +353,21 @@ impl ResourceDirectory {
         self.resolver(kind)?.resolve(tenant, id).await
     }
 
-    /// Many objects of kind `kind` at once, in language `locale`: ID -> object; IDs that do not exist are
-    /// absent. An error when there is no resolver for this kind. May call another module: call it OUTSIDE a
-    /// write transaction.
-    pub async fn resolve_many(
+    /// Many objects of kind `kind` at once, to show them to `caller`, in language `locale`: ID -> object. IDs that do not
+    /// exist, and those whose title `caller` may not know ([`ResourceResolver::resolve_many_for`]), are absent alike. An
+    /// error when there is no resolver for this kind. May call another module: call it OUTSIDE a write transaction.
+    pub async fn resolve_many_for(
         &self,
         tenant: &TenantContext,
         kind: &str,
+        caller: &Principal,
         ids: &[String],
         locale: Option<&str>,
     ) -> Result<HashMap<String, Resource>, Error> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        self.resolver(kind)?.resolve_many(tenant, ids, locale).await
+        self.resolver(kind)?.resolve_many_for(tenant, caller, ids, locale).await
     }
 
     /// Whether kind `kind` has a tree (has [`children`](Self::children)); `false` also when not registered.
@@ -589,26 +606,33 @@ mod tests {
     #[tokio::test]
     async fn tra_theo_lo_va_nhom_con() {
         let directory = ResourceDirectory::default();
+        let caller = Principal::with_all_permissions(Uuid::now_v7());
         directory.register("notes", "notes.note", Arc::new(Fixed)).unwrap();
         directory.register("shop", "shop.tree", Arc::new(Tree)).unwrap();
 
         // Mặc định: tra từng cái, bỏ ID không có, không trùng.
         let ids = vec!["1".to_owned(), "2".to_owned(), "1".to_owned()];
         let found = directory
-            .resolve_many(&crate::tenancy::test_tenant(), "notes.note", &ids, Some("vi"))
+            .resolve_many_for(
+                &crate::tenancy::test_tenant(),
+                "notes.note",
+                &caller,
+                &ids,
+                Some("vi"),
+            )
             .await
             .unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found["1"].title, "One");
         assert!(
             directory
-                .resolve_many(&crate::tenancy::test_tenant(), "forms.form", &ids, None)
+                .resolve_many_for(&crate::tenancy::test_tenant(), "forms.form", &caller, &ids, None)
                 .await
                 .is_err()
         );
         assert!(
             directory
-                .resolve_many(&crate::tenancy::test_tenant(), "forms.form", &[], None)
+                .resolve_many_for(&crate::tenancy::test_tenant(), "forms.form", &caller, &[], None)
                 .await
                 .unwrap()
                 .is_empty()
@@ -616,7 +640,13 @@ mod tests {
 
         // Cài riêng: theo ngôn ngữ.
         let found = directory
-            .resolve_many(&crate::tenancy::test_tenant(), "shop.tree", &ids, Some("vi"))
+            .resolve_many_for(
+                &crate::tenancy::test_tenant(),
+                "shop.tree",
+                &caller,
+                &ids,
+                Some("vi"),
+            )
             .await
             .unwrap();
         assert_eq!(found["2"].title, "2@vi");

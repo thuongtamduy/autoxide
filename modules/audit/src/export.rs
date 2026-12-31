@@ -33,7 +33,7 @@ pub(crate) async fn run(
 ) -> Result<Rendered, Error> {
     let pending = service.export(tenant, principal, filter, limits).await?;
     let page = Page { data: pending.rows, pagination: Pagination::new(0, None) };
-    let entries = respond(service, tenant, page, with_actor).await?.data;
+    let entries = respond(service, tenant, principal, page, with_actor).await?.data;
     let stamp = Timestamp::now().format("%Y%m%dT%H%M%SZ");
     let (content, media_type) = match format {
         ExportFormat::Ndjson => (ndjson(&entries)?, "application/x-ndjson"),

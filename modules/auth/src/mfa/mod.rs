@@ -11,7 +11,7 @@ pub(crate) mod service;
 
 pub(crate) use cascade::{remove_in, totp_enabled_in};
 pub(crate) use policy::{MfaPolicy, REQUIRE_MFA};
-pub(crate) use service::{MfaService, MfaStatus, TotpSetup};
+pub(crate) use service::{MfaService, MfaStatus, Remover, TotpSetup};
 
 #[cfg(test)]
 mod guard_tests;

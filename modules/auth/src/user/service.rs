@@ -17,6 +17,7 @@ use super::entity::{self, UserRow};
 use crate::api::{Accounts, NewAccount, User, Users};
 use crate::events;
 use crate::password::{self, Passwords, Verification};
+use crate::role::{AdminsBefore, By};
 use crate::session::SessionService;
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
@@ -229,14 +230,16 @@ impl UserService {
     /// Đổi tên và/hoặc khoá, mở khoá người dùng `id`. Khoá thì đăng xuất người đó ở
     /// mọi nơi; không khoá được admin cuối cùng còn hoạt động.
     /// `expected`: phiên bản (`updated_at`) người gọi đã đọc; khác thì lỗi 412.
-    pub(crate) async fn update(
+    pub(crate) async fn update<'a>(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        by: impl Into<By<'a>>,
         id: Uuid,
         changes: UserChanges,
         expected: Option<Timestamp>,
     ) -> Result<User, Error> {
+        let by = by.into();
+        let actor = by.actor();
         let name = changes.name.as_ref().map(|name| name.trim().to_owned());
         let mut problems: Vec<FieldError> =
             name.as_deref().and_then(check_name).into_iter().collect();
@@ -269,7 +272,11 @@ impl UserService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
+        // Đọc trước transaction, và chỉ khi khoá tài khoản (việc duy nhất ở đây có thể lấy đi một quản trị viên).
+        let locks = changes.disabled == Some(true);
+        let all_staff = locks && self.mfa_policy.all_staff(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
+        by.recheck(&transaction, tenant, id).await?;
         // Khoá dòng ngay khi đọc: `search_text` mới ghép tên mới với email của `before`; không khoá thì trên Postgres
         // một lần đổi email chạy song song bị ghi đè bằng email cũ trong `search_text`.
         let before = transaction
@@ -283,16 +290,12 @@ impl UserService {
             transaction.rollback().await?;
             return Err(autoxide_kernel::version::changed());
         }
-        // Chỉ việc khoá mới có thể làm mất admin cuối. Khoá dòng người dùng TRƯỚC rồi mới khoá
-        // các role toàn quyền (trong `count_active_admins`) — cùng thứ tự với
+        // Chỉ việc khoá mới có thể làm mất admin cuối. Dòng người dùng khoá TRƯỚC (câu đọc trên) rồi mới khoá
+        // các role toàn quyền (trong `AdminsBefore::before`) — cùng thứ tự với
         // `RoleService::set_user_roles`, nên hai việc chạy cùng lúc trên Postgres chờ nhau thay
         // vì deadlock.
-        let admins_before = if changes.disabled == Some(true) {
-            lock_row(&transaction, id).await?;
-            crate::role::count_active_admins(&transaction).await?
-        } else {
-            0
-        };
+        let admins =
+            if locks { Some(AdminsBefore::before(&transaction, all_staff).await?) } else { None };
         let now = Timestamp::now();
         let mut update = transaction.update::<UserRow>().set(UserRow::UPDATED_AT, now);
         if let Some(name) = name {
@@ -350,10 +353,12 @@ impl UserService {
                 crate::api_key::revoke_all_in(&transaction, tenant, &self.outbox, actor, id)
                     .await?;
             }
-            if admins_before > 0 && crate::role::count_active_admins(&transaction).await? == 0 {
-                transaction.rollback().await?;
-                return Err(crate::role::last_admin());
-            }
+        }
+        if let Some(admins) = admins
+            && let Err(error) = admins.ensure_kept(&transaction).await
+        {
+            transaction.rollback().await?;
+            return Err(error);
         }
         let row = transaction
             .find::<UserRow>()
@@ -739,12 +744,6 @@ pub(crate) fn user_disabled() -> Error {
         "auth.user_disabled",
         "This account is disabled. Ask an administrator to enable it.",
     )
-}
-
-/// Khoá dòng người dùng `id` tới hết transaction (`rows::lock_one`).
-async fn lock_row(transaction: &TenantTx, id: Uuid) -> Result<(), Error> {
-    transaction.find::<UserRow>().filter(UserRow::ID.eq(id)).for_update().one().await?;
-    Ok(())
 }
 
 /// Cờ "tài khoản có mật khẩu" chọn trong câu (không đọc hash ra): `x` hay `NULL`, chạy như nhau trên SQLite và

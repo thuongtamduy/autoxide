@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::{
     NoContent, Path, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
@@ -243,7 +242,7 @@ async fn regenerate_recovery_codes(
         (status = 200, description = "Two-step sign-in is off.", body = Data<MfaStatusResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "The request used an API key; code `auth.session_required`. Sign in with `POST /api/v1/auth/login` and use that access token.", body = Problem),
-        (status = 409, description = "Two-step sign-in is not on; code `auth.mfa_not_enabled`.", body = Problem),
+        (status = 409, description = "Two-step sign-in is not on (code `auth.mfa_not_enabled`), or you are the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`): add a passkey, or have another administrator turn it on, first.", body = Problem),
         (status = 422, description = "The code is wrong or expired; `errors` names the field `code`.", body = Problem),
         (status = 429, description = "Too many wrong codes for this account in a row; code `auth.mfa_locked`. Wait the number of seconds in the `Retry-After` header, or ask an administrator to reset two-step sign-in.", body = Problem),
     )
@@ -276,6 +275,7 @@ async fn disable_totp(
         (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
+        (status = 409, description = "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and has no passkey.", body = Problem),
     )
 )]
 async fn reset_user_mfa(
@@ -289,7 +289,7 @@ async fn reset_user_mfa(
     principal.require_fresh(&USERS_MANAGE)?;
     // `require_covers` đọc bản vừa commit và trả `auth.user_not_found` khi `id` không phải nhân sự của khách.
     state.roles.require_covers(&tenant, &principal, id).await?;
-    state.mfa.reset(&tenant, Actor::from(&principal), id).await?;
+    state.mfa.reset(&tenant, &principal, id).await?;
     Ok(NoContent)
 }
 

@@ -51,7 +51,7 @@ impl<'a> UserAdmin<'a> {
         self.require_fresh_to_enable(tenant, principal, &USERS_MANAGE, id, changes.disabled)
             .await?;
         require_personal_ready(principal, id)?;
-        self.users.update(tenant, Actor::from(principal), id, changes, expected).await
+        self.users.update(tenant, principal, id, changes, expected).await
     }
 
     /// Xoá hẳn tài khoản nhân sự `id` (`DELETE /users/{id}`, tool `delete_user`). Đòi xác nhận lại như đặt mật khẩu
@@ -69,7 +69,7 @@ impl<'a> UserAdmin<'a> {
         self.require_person(tenant, id).await?;
         principal.require_fresh(&USERS_MANAGE)?;
         self.roles.require_covers(tenant, principal, id).await?;
-        self.users.delete_account(tenant, Actor::from(principal), id, PERSON, expected).await
+        self.users.delete_account(tenant, principal, id, PERSON, expected).await
     }
 
     /// Đặt mật khẩu đầu cho tài khoản nhân sự `id` chưa có mật khẩu (`PUT /users/{id}/password`).
@@ -87,7 +87,7 @@ impl<'a> UserAdmin<'a> {
         // chỉ đăng nhập bằng OIDC): phiên vừa xác nhận lại (step-up), như trao quyền.
         principal.require_fresh(&USERS_MANAGE)?;
         self.roles.require_covers(tenant, principal, id).await?;
-        self.users.set_initial_password(tenant, Actor::from(principal), id, password).await
+        self.users.set_initial_password(tenant, principal, id, password).await
     }
 
     /// Kết thúc mọi phiên của nhân sự `id` (`DELETE /users/{id}/sessions`, tool `end_user_sessions`); trả số phiên.
@@ -100,7 +100,7 @@ impl<'a> UserAdmin<'a> {
         principal.require(&USERS_MANAGE)?;
         // `require_covers` trả `auth.user_not_found` khi `id` không phải nhân sự của khách.
         self.roles.require_covers(tenant, principal, id).await?;
-        self.sessions.revoke_sessions(tenant, Actor::from(principal), id, None).await
+        self.sessions.revoke_sessions(tenant, principal, id, None).await
     }
 
     /// Đổi tên và/hoặc khoá, mở tài khoản người dùng cuối `id` (`PATCH /end-users/{id}`, tool `update_end_user`).
@@ -119,7 +119,7 @@ impl<'a> UserAdmin<'a> {
         self.require_fresh_to_enable(tenant, principal, &END_USERS_MANAGE, id, changes.disabled)
             .await?;
         require_personal_ready(principal, id)?;
-        self.users.update(tenant, Actor::from(principal), id, changes, expected).await
+        self.users.update(tenant, principal, id, changes, expected).await
     }
 
     /// Xoá hẳn tài khoản người dùng cuối `id` (`DELETE /end-users/{id}`, tool `delete_end_user`): họ yêu cầu xoá dữ liệu

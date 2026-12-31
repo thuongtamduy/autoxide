@@ -194,14 +194,17 @@ impl SessionService {
 
     /// Kết thúc mọi phiên của người dùng `user_id`, trừ phiên `keep` (nếu có). Trả số
     /// phiên đã kết thúc. Dùng cho "đăng xuất mọi thiết bị khác" và cho quản trị viên.
-    pub(crate) async fn revoke_sessions(
+    pub(crate) async fn revoke_sessions<'a>(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        by: impl Into<By<'a>>,
         user_id: Uuid,
         keep: Option<Uuid>,
     ) -> Result<u64, Error> {
+        let by = by.into();
+        let actor = by.actor();
         let transaction = tenant.db().begin_write().await?;
+        by.recheck(&transaction, tenant, user_id).await?;
         lock_user(&transaction, user_id).await?;
         let ended =
             Self::revoke_sessions_in(&transaction, tenant, &self.outbox, actor, user_id, keep)

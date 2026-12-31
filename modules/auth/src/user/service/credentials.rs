@@ -168,14 +168,14 @@ impl UserService {
     /// Quản trị viên đặt mật khẩu cho tài khoản tạo không kèm mật khẩu. Tài khoản đã
     /// có mật khẩu thì từ chối (`auth.password_already_set`): người giữ quyền quản lý
     /// người dùng không được chiếm tài khoản của người khác bằng cách đổi mật khẩu của họ.
-    pub(crate) async fn set_initial_password(
+    pub(crate) async fn set_initial_password<'a>(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        by: impl Into<By<'a>>,
         id: Uuid,
         password: String,
     ) -> Result<(), Error> {
-        self.write_password(tenant, actor, id, "password", password, PasswordWrite::Initial).await
+        self.write_password(tenant, by, id, "password", password, PasswordWrite::Initial).await
     }
 
     /// Lỗi của trường `field` nếu `password` không đạt luật của khách `tenant` (độ dài tối thiểu theo
@@ -207,34 +207,37 @@ impl UserService {
     ///
     /// Cùng transaction với việc đổi mật khẩu, mọi thứ đã mở bằng mật khẩu cũ hết dùng được:
     /// phiên đăng nhập, quyền đã cấp cho client OAuth / MCP, mọi token đang chờ ([`super::revoke_pending_in`]).
-    pub(crate) async fn write_password(
+    pub(crate) async fn write_password<'a>(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        by: impl Into<By<'a>>,
         id: Uuid,
         field: &str,
         password: String,
         mode: PasswordWrite,
     ) -> Result<(), Error> {
-        self.write_password_if(tenant, actor, id, field, password, mode, None).await
+        self.write_password_if(tenant, by, id, field, password, mode, None).await
     }
 
     /// Như [`write_password`](Self::write_password); `current`: hash mật khẩu bên gọi vừa kiểm — chỉ ghi khi mật khẩu
     /// đang lưu VẪN là nó (so ngay trong câu `UPDATE`), không thì `auth.wrong_password`. Lần đổi / đặt lại mật khẩu
     /// khác commit giữa lúc kiểm và lúc ghi thì lần này không đè lên được bằng mật khẩu cũ đã kiểm.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) async fn write_password_if(
+    pub(crate) async fn write_password_if<'a>(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        by: impl Into<By<'a>>,
         id: Uuid,
         field: &str,
         password: String,
         mode: PasswordWrite,
         current: Option<&str>,
     ) -> Result<(), Error> {
+        let by = by.into();
+        let actor = by.actor();
         let hash = self.new_password_hash(tenant, id, field, password).await?;
         let transaction = tenant.db().begin_write().await?;
+        by.recheck(&transaction, tenant, id).await?;
         if !self.apply_password_in(&transaction, tenant, actor, id, hash, mode, current).await? {
             transaction.rollback().await?;
             if current.is_some() {
@@ -310,6 +313,16 @@ impl UserService {
         if update.exec().await? == 0 {
             return Ok(false);
         }
+        // Lần ghi gỡ passkey (bên dưới): dòng người dùng đã khoá ở câu trên, và xét `passkey_required_on` sau khi khoá role
+        // toàn quyền, như `lock_out_in`.
+        let revokes_factor =
+            matches!(mode, PasswordWrite::Recovery | PasswordWrite::ChangeRevokingAll);
+        let all_staff = revokes_factor && self.mfa_policy().all_staff(tenant).await?;
+        let admins = if revokes_factor {
+            Some(AdminsBefore::before_losing_factor(transaction, id, all_staff).await?)
+        } else {
+            None
+        };
         SessionService::revoke_user(transaction, id).await?;
         // Mọi token đang chờ (đặt lại mật khẩu, link đăng nhập, xác nhận lại, lượt chờ mã MFA…): phát trước lần đổi
         // này, không còn hiệu lực sau nó — ở MỌI chế độ, kể cả tự đổi mật khẩu.
@@ -317,11 +330,10 @@ impl UserService {
         // Client OAuth / MCP người dùng đã duyệt làm thay họ như một phiên: đổi mật khẩu (mọi chế độ) kết thúc chúng
         // cùng các phiên — access token và refresh token đã cấp hết dùng được ngay.
         crate::oauth::revoke_user_grants_in(transaction, tenant, &self.outbox, actor, id).await?;
-        if matches!(mode, PasswordWrite::Recovery | PasswordWrite::ChangeRevokingAll) {
+        if let Some(admins) = admins {
             // Đặt lại qua mail mà passkey là yếu tố thứ hai duy nhất của role đòi MFA: giữ passkey. Gỡ thì người
             // giữ hộp thư đăng nhập bằng mật khẩu vừa đặt (hết `auth.passkey_required`), tự bật TOTP rồi có lại
             // role đó — đặt lại mật khẩu thành đường vượt MFA (TOTP cũng được giữ vì cùng lý do).
-            let all_staff = self.mfa_policy().all_staff(tenant).await?;
             let keep = mode == PasswordWrite::Recovery
                 && crate::role::passkey_required_on(transaction, id, all_staff).await?;
             let removed = if keep {
@@ -330,6 +342,9 @@ impl UserService {
                 crate::passkey::remove_all_in(transaction, tenant, &self.outbox, actor, id, false)
                     .await?
             };
+            // Tự đổi mật khẩu kèm gỡ mọi cách vào khác mà passkey là yếu tố giữ quyền quản trị của cả khách: từ chối cả lần
+            // đổi (đổi không kèm gỡ thì được).
+            admins.ensure_kept(transaction).await?;
             if removed > 0 {
                 // Passkey là yếu tố thứ hai cuối cùng: quyền tạm kết thúc, chia sẻ làm bằng nó bị rút (dòng người dùng đã
                 // khoá ở câu cập nhật trên, và chưa câu nào đụng dòng chia sẻ: thứ tự khoá như mọi đường).

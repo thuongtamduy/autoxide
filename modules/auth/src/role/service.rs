@@ -43,7 +43,7 @@ mod reach;
 pub(crate) use reach::reach;
 mod service_accounts;
 pub(crate) use admins::*;
-pub(crate) use branch::{require_whole_tenant, visible_accounts};
+pub(crate) use branch::{By, require_whole_tenant, visible_accounts};
 pub(crate) use counts::*;
 pub(crate) use grants::*;
 pub(crate) use members::*;
@@ -328,6 +328,7 @@ impl RoleService {
     ) -> Result<Role, Error> {
         let requires_mfa = input.requires_mfa;
         let (name, description, permissions) = self.check(input)?;
+        let all_staff = self.mfa_policy.all_staff(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
         // Khoá role toàn quyền rồi dòng role này TRƯỚC khi đọc (thứ tự khoá chung, `lock_admin_roles`): hai lần sửa
         // cùng role, hay sửa role xen với gán role / xoá role, nối đuôi nhau — lần sau kiểm theo luật lần trước đã
@@ -425,10 +426,10 @@ impl RoleService {
         let before = role_snapshot(&transaction, &current).await?;
         // Thêm permission cấm cho role đang được quản trị viên cuối cùng giữ thì không còn ai đủ
         // mọi permission: chặn như bỏ role `admin` của họ.
-        let admins_before = if permissions.denies.is_empty() {
-            0
+        let admins = if permissions.denies.is_empty() {
+            None
         } else {
-            count_active_admins(&transaction).await?
+            Some(AdminsBefore::before(&transaction, all_staff).await?)
         };
         let mut update = transaction
             .update::<RoleRow>()
@@ -452,9 +453,11 @@ impl RoleService {
             .exec()
             .await?;
         insert_permissions(&transaction, tenant, id, &permissions).await?;
-        if admins_before > 0 && count_active_admins(&transaction).await? == 0 {
+        if let Some(admins) = admins
+            && let Err(error) = admins.ensure_kept(&transaction).await
+        {
             transaction.rollback().await?;
-            return Err(last_admin());
+            return Err(error);
         }
         let after = role_json(&name, &description, &permissions, requires_mfa);
         let event = events::RoleUpdated(Change::updated(before, after));

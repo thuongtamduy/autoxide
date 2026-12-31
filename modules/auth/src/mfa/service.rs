@@ -14,6 +14,7 @@ use uuid::Uuid;
 use super::entity::TotpRow;
 use super::recovery;
 use crate::events;
+use crate::role::{AdminsBefore, By};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
@@ -55,11 +56,26 @@ pub(crate) struct MfaService {
     policy: crate::policy::TenantPolicy,
     /// Chia sẻ bản ghi của kernel: tắt TOTP làm mất yếu tố thứ hai cuối cùng thì rút chia sẻ làm lúc giữ quyền tạm.
     shares: Option<std::sync::Arc<autoxide_kernel::unstable::access::Shares>>,
+    /// `auth.require_mfa` của khách: role `admin` đòi MFA cả khi cột `requires_mfa` của nó tắt.
+    mfa_policy: super::MfaPolicy,
 }
 
 impl MfaService {
     pub(crate) fn new(secrets: SecretKey, issuer: String, outbox: Outbox) -> Self {
-        MfaService { secrets, issuer, outbox, policy: Default::default(), shares: None }
+        MfaService {
+            secrets,
+            issuer,
+            outbox,
+            policy: Default::default(),
+            shares: None,
+            mfa_policy: Default::default(),
+        }
+    }
+
+    /// Đọc `auth.require_mfa` của khách qua `policy` (mặc định: luôn tắt).
+    pub(crate) fn with_mfa_policy(mut self, policy: super::MfaPolicy) -> Self {
+        self.mfa_policy = policy;
+        self
     }
 
     /// Đọc tên trong app xác thực theo khách.
@@ -441,36 +457,53 @@ impl MfaService {
             return Err(not_enabled());
         }
         self.check_code_limited(tenant, user_id, code, true).await?;
-        self.remove(tenant, Actor::user(user_id), user_id, false).await
+        self.remove(tenant, Actor::user(user_id).into(), user_id, Remover::Owner).await
     }
 
     /// Xoá MFA của người dùng mà không cần mã — cho quản trị viên khi người dùng mất
     /// thiết bị. Chưa bật thì không có gì để xoá, vẫn coi là xong.
-    pub(crate) async fn reset(
+    pub(crate) async fn reset<'a>(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        by: impl Into<By<'a>>,
         user_id: Uuid,
     ) -> Result<(), Error> {
-        self.remove(tenant, actor, user_id, true).await
+        self.remove(tenant, by.into(), user_id, Remover::Administrator).await
+    }
+
+    /// Như [`reset`](Self::reset), do người vận hành máy chủ (CLI): đường cứu hộ khi quản trị viên cuối cùng mất thiết bị, nên
+    /// không giữ lại yếu tố thứ hai của họ — họ đăng nhập bằng mật khẩu rồi bật lại.
+    pub(crate) async fn reset_by_operator(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<(), Error> {
+        self.remove(tenant, Actor::system().into(), user_id, Remover::Operator).await
     }
 
     async fn remove(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        by: By<'_>,
         user_id: Uuid,
-        by_admin: bool,
+        remover: Remover,
     ) -> Result<(), Error> {
+        let actor = by.actor();
+        let all_staff = self.mfa_policy.all_staff(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
+        by.recheck(&transaction, tenant, user_id).await?;
         // Khoá dòng người dùng trước, như `start_totp` / `confirm_totp` / khoá tài khoản: mọi lần ghi TOTP của một người
         // chạy lần lượt, nên "có TOTP đã xác nhận bị gỡ" không lệch vì một lần cài / xác nhận chen giữa hai câu xoá.
         crate::user::lock_row_in(&transaction, user_id).await?;
+        let admins = AdminsBefore::before_losing_factor(&transaction, user_id, all_staff).await?;
         // Chỉ TOTP đã xác nhận mới là "đã bật": gỡ bản đang bật dở không ghi event (không sinh thư cảnh báo).
         let enabled = super::cascade::delete_all(&transaction, user_id).await?;
         recovery::remove(&transaction, user_id).await?;
+        if remover != Remover::Operator {
+            admins.ensure_kept(&transaction).await?;
+        }
         if enabled {
-            let event = super::cascade::disabled(by_admin, false);
+            let event = super::cascade::disabled(remover != Remover::Owner, false);
             let subject = events::user_subject(user_id);
             self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
             // Không còn yếu tố thứ hai nào (không passkey): quyền tạm kết thúc, chia sẻ làm bằng nó bị rút.
@@ -540,6 +573,14 @@ impl MfaService {
     }
 }
 
+/// Ai gỡ yếu tố thứ hai: chính chủ, quản trị viên, hay người vận hành máy chủ (được gỡ cả của quản trị viên hợp lệ cuối cùng).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Remover {
+    Owner,
+    Administrator,
+    Operator,
+}
+
 /// Dòng TOTP của `user_id` (đang bật hay bật dở), trong `transaction`.
 async fn totp_of(transaction: &TenantTx, user_id: Uuid) -> Result<Option<TotpRow>, Error> {
     transaction.find::<TotpRow>().filter(TotpRow::USER_ID.eq(user_id)).one().await
@@ -570,198 +611,11 @@ fn not_enabled() -> Error {
     Error::conflict("auth.mfa_not_enabled", "Two-step sign-in is not on.")
 }
 
-#[cfg(test)]
-pub(crate) mod tests {
-    use std::sync::Arc;
-
-    use super::*;
-    use autoxide_testkit::TestDatabase;
-
-    use crate::api::{Accounts, NewAccount};
-
-    /// Mã TOTP của `secret` (base32) tại thời điểm `unix` — như ứng dụng authenticator.
-    pub(crate) fn code_at(secret: &str, unix: u64) -> String {
-        let bytes = Secret::try_from_base32(secret).unwrap().as_bytes().to_vec();
-        Builder::new().with_secret(bytes).build().unwrap().generate(unix).to_string()
-    }
-
-    async fn setup(test: &TestDatabase) -> (Arc<MfaService>, Uuid, TenantContext) {
-        let services = crate::testing::services(test).await;
-        let tenant = services.tenant.clone();
-        let ada = NewAccount {
-            email: "ada@example.com".to_owned(),
-            name: "Ada".to_owned(),
-            password: None,
-            admin: false,
-        };
-        let ada = Accounts::create(services.users.as_ref(), &tenant, ada).await.unwrap();
-        (services.mfa, ada.id, tenant)
-    }
-
-    #[tokio::test]
-    async fn bat_xac_nhan_roi_tat() {
-        TestDatabase::run(async |test| {
-            let (mfa, user, tenant) = setup(test).await;
-
-            let setup = mfa.start_totp(&tenant, user, "ada@example.com").await.unwrap();
-            assert_eq!(setup.secret.len(), 32);
-            assert!(setup.otpauth_url.starts_with("otpauth://totp/Autoxide:ada%40example.com?"));
-            assert!(!mfa.status(&tenant, user).await.unwrap().totp_enabled);
-
-            let wrong = mfa.confirm_totp(&tenant, user, "000000", None).await.unwrap_err();
-            assert_eq!(wrong.fields()[0].field, "code");
-            let code = code_at(&setup.secret, unix_now());
-            mfa.confirm_totp(&tenant, user, &code, None).await.unwrap();
-            assert!(mfa.status(&tenant, user).await.unwrap().totp_enabled);
-            let again = mfa.start_totp(&tenant, user, "ada@example.com").await.unwrap_err();
-            assert_eq!(again.code(), "auth.mfa_already_enabled");
-
-            // Mã vừa dùng để xác nhận không tắt được (đã dùng); mã của bước sau thì được.
-            let next = code_at(&setup.secret, unix_now() + STEP_SECONDS);
-            assert!(mfa.disable_totp(&tenant, user, &code).await.is_err());
-            mfa.disable_totp(&tenant, user, &next).await.unwrap();
-            assert!(!mfa.status(&tenant, user).await.unwrap().totp_enabled);
-            let off = mfa.disable_totp(&tenant, user, &next).await.unwrap_err();
-            assert_eq!(off.code(), "auth.mfa_not_enabled");
-        })
-        .await
-        .unwrap();
-    }
-
-    /// Đoán mã để tắt TOTP: sau 5 lần sai thì bị khoá, kể cả khi gửi mã đúng.
-    #[tokio::test]
-    async fn doan_ma_tat_totp_bi_khoa() {
-        TestDatabase::run(async |test| {
-            let (mfa, user, tenant) = setup(test).await;
-            let setup = mfa.start_totp(&tenant, user, "ada@example.com").await.unwrap();
-            let start = unix_now();
-            mfa.confirm_totp(&tenant, user, &code_at(&setup.secret, start), None).await.unwrap();
-
-            for _ in 0..5 {
-                let wrong = mfa.disable_totp(&tenant, user, "000000").await.unwrap_err();
-                assert_eq!(wrong.fields()[0].field, "code");
-            }
-            let right = code_at(&setup.secret, start + STEP_SECONDS);
-            let locked = mfa.disable_totp(&tenant, user, &right).await.unwrap_err();
-            assert_eq!(locked.code(), "auth.mfa_locked");
-            let locked = mfa.regenerate_recovery_codes(&tenant, user, &right).await.unwrap_err();
-            assert_eq!(locked.code(), "auth.mfa_locked");
-            assert!(mfa.status(&tenant, user).await.unwrap().totp_enabled);
-        })
-        .await
-        .unwrap();
-    }
-
-    #[tokio::test]
-    async fn moi_ma_chi_dung_mot_lan_va_lech_toi_mot_buoc() {
-        TestDatabase::run(async |test| {
-            let (mfa, user, tenant) = setup(test).await;
-            let setup = mfa.start_totp(&tenant, user, "ada@example.com").await.unwrap();
-            let start = unix_now();
-            mfa.confirm_totp(&tenant, user, &code_at(&setup.secret, start), None).await.unwrap();
-            let later = start + 10 * STEP_SECONDS;
-
-            let current = code_at(&setup.secret, later);
-            assert!(mfa.verify_totp_at(&tenant, user, &current, later).await.unwrap());
-            assert!(!mfa.verify_totp_at(&tenant, user, &current, later).await.unwrap());
-            // Mã cũ hơn mã vừa dùng cũng bị từ chối.
-            let older = code_at(&setup.secret, later - STEP_SECONDS);
-            assert!(!mfa.verify_totp_at(&tenant, user, &older, later).await.unwrap());
-            // Mã của bước kế được nhận (đồng hồ điện thoại nhanh 30 giây).
-            let ahead = code_at(&setup.secret, later + STEP_SECONDS);
-            assert!(mfa.verify_totp_at(&tenant, user, &ahead, later).await.unwrap());
-            // Lệch quá một bước thì không.
-            let far = code_at(&setup.secret, later + 3 * STEP_SECONDS);
-            assert!(!mfa.verify_totp_at(&tenant, user, &far, later).await.unwrap());
-            assert!(!mfa.verify_totp_at(&tenant, user, "12345", later).await.unwrap());
-        })
-        .await
-        .unwrap();
-    }
-
-    /// Nhiều request gửi CÙNG một mã cùng lúc: đúng một bên được nhận — trên cả hai
-    /// database.
-    #[tokio::test]
-    async fn gui_cung_ma_dong_thoi_chi_mot_ben_duoc_nhan() {
-        TestDatabase::run(async |test| {
-            let (mfa, user, tenant) = setup(test).await;
-            let setup = mfa.start_totp(&tenant, user, "ada@example.com").await.unwrap();
-            let start = unix_now();
-            mfa.confirm_totp(&tenant, user, &code_at(&setup.secret, start), None).await.unwrap();
-            let later = start + 10 * STEP_SECONDS;
-            let code = code_at(&setup.secret, later);
-
-            let attempts: Vec<_> = (0..6)
-                .map(|_| {
-                    let mfa = mfa.clone();
-                    let code = code.clone();
-                    let tenant = tenant.clone();
-                    tokio::spawn(
-                        async move { mfa.verify_totp_at(&tenant, user, &code, later).await },
-                    )
-                })
-                .collect();
-            let mut accepted = 0;
-            for attempt in attempts {
-                if attempt.await.unwrap().unwrap() {
-                    accepted += 1;
-                }
-            }
-
-            assert_eq!(accepted, 1);
-        })
-        .await
-        .unwrap();
-    }
-
-    /// Bắt đầu lại TOTP cùng lúc với lần xác nhận: lần xác nhận thành công thì MFA vẫn bật (lần bắt đầu lại không xoá
-    /// dòng đã xác nhận mà trả `auth.mfa_already_enabled`); hai việc không cùng thành công — trên cả hai database.
-    #[tokio::test]
-    async fn bat_dau_lai_cung_luc_xac_nhan_khong_xoa_ban_da_xac_nhan() {
-        TestDatabase::run(async |test| {
-            let (mfa, user, tenant) = setup(test).await;
-            for _ in 0..5 {
-                let setup = mfa.start_totp(&tenant, user, "ada@example.com").await.unwrap();
-                let code = code_at(&setup.secret, unix_now());
-                let (confirmed, restarted) = tokio::join!(
-                    mfa.confirm_totp(&tenant, user, &code, None),
-                    mfa.start_totp(&tenant, user, "ada@example.com"),
-                );
-                let enabled = mfa.status(&tenant, user).await.unwrap().totp_enabled;
-                assert_eq!(enabled, confirmed.is_ok(), "{confirmed:?} {restarted:?}");
-                assert!(!(confirmed.is_ok() && restarted.is_ok()));
-                if let Err(error) = &restarted {
-                    assert_eq!(error.code(), "auth.mfa_already_enabled");
-                }
-                mfa.reset(&tenant, Actor::system(), user).await.unwrap();
-            }
-        })
-        .await
-        .unwrap();
-    }
-
-    #[tokio::test]
-    async fn quan_tri_vien_xoa_mfa() {
-        TestDatabase::run(async |test| {
-            let (mfa, user, tenant) = setup(test).await;
-            let setup = mfa.start_totp(&tenant, user, "ada@example.com").await.unwrap();
-            mfa.confirm_totp(&tenant, user, &code_at(&setup.secret, unix_now()), None)
-                .await
-                .unwrap();
-
-            mfa.reset(&tenant, Actor::system(), user).await.unwrap();
-            mfa.reset(&tenant, Actor::system(), user).await.unwrap();
-
-            assert!(!mfa.status(&tenant, user).await.unwrap().totp_enabled);
-        })
-        .await
-        .unwrap();
-    }
-}
-
 mod operator;
 #[cfg(test)]
 mod recovery_tests;
+#[cfg(test)]
+pub(crate) mod tests;
 
 fn mfa_already_enabled() -> Error {
     Error::conflict(

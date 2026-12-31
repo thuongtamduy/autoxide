@@ -67,6 +67,69 @@ impl RoleService {
     }
 }
 
+/// Bên ra một lệnh ghi lên MỘT tài khoản. Service ghi nhận nó thay cho [`Actor`] trần để tự xét lại phạm vi của key dưới
+/// khoá ([`recheck`](Self::recheck)): bước kiểm ở tầng trên chạy trước transaction, tài khoản có thể rời nhánh giữa hai lúc.
+// `From` cho cả hai kiểu: bên gọi viết `principal` hay `Actor::user(id)`, không phải dựng `By`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum By<'a> {
+    /// Người gọi làm trên tài khoản người khác (REST, MCP).
+    Caller(&'a Principal),
+    /// Chủ tài khoản hay hệ thống (job, lệnh CLI): không có key nào để xét.
+    Actor(Actor),
+}
+
+impl<'a> From<&'a Principal> for By<'a> {
+    fn from(caller: &'a Principal) -> Self {
+        By::Caller(caller)
+    }
+}
+
+impl From<Actor> for By<'_> {
+    fn from(actor: Actor) -> Self {
+        By::Actor(actor)
+    }
+}
+
+impl By<'_> {
+    /// Người làm ghi vào event.
+    pub(crate) fn actor(&self) -> Actor {
+        match self {
+            By::Caller(caller) => Actor::from(*caller),
+            By::Actor(actor) => *actor,
+        }
+    }
+
+    /// Gọi ĐẦU transaction ghi, trước mọi khoá khác: xem [`recheck_own_branch`].
+    pub(crate) async fn recheck(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        target: Uuid,
+    ) -> Result<(), Error> {
+        match self {
+            By::Caller(caller) => recheck_own_branch(transaction, tenant, caller, target).await,
+            By::Actor(_) => Ok(()),
+        }
+    }
+}
+
+/// [`require_own_branch`] dưới khoá: với key gắn đơn vị, khoá dòng người dùng `target` rồi role toàn quyền (thứ tự khoá
+/// chung, `lock_admin_roles`) — mọi lần đổi membership và lần xoá role (gỡ membership theo) lấy một trong hai — rồi mới xét
+/// nhánh, nên tài khoản không rời nhánh được cho tới khi lệnh ghi commit. Không có rào thì không khoá, không đọc gì.
+pub(super) async fn recheck_own_branch(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    caller: &Principal,
+    target: Uuid,
+) -> Result<(), Error> {
+    if caller.fence().is_none() {
+        return Ok(());
+    }
+    crate::user::lock_row_in(transaction, target).await?;
+    lock_admin_roles(transaction).await?;
+    require_own_branch(transaction, tenant, caller, target).await
+}
+
 /// Chốt của mọi lệnh ghi lên tài khoản `target`: key gắn đơn vị chỉ đụng tài khoản thuộc nhánh của nó; gán role cũng vậy, không
 /// thì key tự kéo người chưa ở đơn vị nào vào nhánh mình rồi quản họ. Đứng TRƯỚC mọi câu trả lời khác về tài khoản đó
 /// (không có, là tài khoản dịch vụ, là người dùng cuối, sai phiên bản): ID không có thật cũng nhận đúng lời từ chối này.
