@@ -4,6 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod approvals_over_mcp;
 mod cli;
 mod program_name;
 mod upgrade;

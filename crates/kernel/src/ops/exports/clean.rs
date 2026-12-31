@@ -73,7 +73,7 @@ impl JobHandler for CleanExports {
 async fn clean(databases: &DatabaseRegistry, tenant: &TenantContext) -> Result<Timestamp, Error> {
     let now = Timestamp::now();
     // Không còn nơi lưu file (gỡ module `files`): giữ dòng, để khi có lại thì file vẫn được xoá.
-    if databases.shared_storage().is_some() {
+    if databases.shared_storage()?.is_some() {
         let store = files::store(databases, tenant)?;
         expired(tenant, &store, now).await?;
         orphans(tenant, &store).await?;

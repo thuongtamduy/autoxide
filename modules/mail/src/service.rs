@@ -14,7 +14,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use lettre::message::Mailbox;
 use serde::{Deserialize, Serialize};
 
-use crate::attachments::Attachments;
+use crate::attachments::{Attachments, LOCATION_NOT_REMOVABLE};
 use crate::bounces::Bounces;
 use crate::config::Limits;
 use crate::messages::{MessageLog, Status};
@@ -275,7 +275,9 @@ impl MailService {
         if let Some(snapshot) = &mail.on_behalf_of
             && !checked.attachments.is_empty()
         {
-            self.attachments.check(tenant, snapshot, &checked.attachments).await?;
+            self.attachments
+                .check(tenant, snapshot, &checked.attachments, &mail.attachments)
+                .await?;
         }
         Ok(checked)
     }
@@ -424,7 +426,15 @@ impl MailService {
         mail: Mail,
         rerun_key: Option<&str>,
     ) -> Result<(), Error> {
-        let Checked { recipients, attachments } = self.checked(tenant, &mail).await?;
+        let checked = match self.checked(tenant, &mail).await {
+            // Thư của `send_in` đã nhận rồi, không còn ai để từ chối, và chạy lại job này cũng ra đúng lỗi đó: cho vào hàng để
+            // nó thất bại một lần lúc gửi (`Attachments::load`), có dòng nhật ký mang mã.
+            Err(error) if rerun_key.is_some() && error.code() == LOCATION_NOT_REMOVABLE => {
+                self.well_formed(&mail)
+            }
+            checked => checked,
+        };
+        let Checked { recipients, attachments } = checked?;
         // Header `Cc`: danh sách ĐÃ bỏ trùng (đúng các địa chỉ được đếm vào giới hạn), không phải danh sách gốc.
         let cc_header: Vec<String> = recipients
             .iter()

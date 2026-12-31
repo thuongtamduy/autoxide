@@ -3,10 +3,10 @@
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::content::{Contents, Want};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
-use autoxide_kernel::unstable::content::{Contents, Want};
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 
@@ -81,7 +81,7 @@ async fn khai_du_va_nap_dung_file() {
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].texts[0].text, "Hợp đồng của Ada.txt");
         assert_eq!((files[0].owner_id, files[0].public), (Some(Uuid::from_u128(1)), false));
-        assert_eq!(contents.outside("files.file", &files[0]), None);
+        assert_eq!(contents.outside_part("files.file", &files[0]), None);
         // Chỉ người quản lý file của mọi người mới xem được tên file của người khác qua bộ quét.
         let may = async |permission: &str| {
             let who = Principal::new(Uuid::from_u128(9), [permission.to_owned()]);

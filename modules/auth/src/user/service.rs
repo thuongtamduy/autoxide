@@ -1,7 +1,7 @@
 //! Service của tài khoản người dùng: mọi logic về người dùng nằm ở đây. Handler REST,
 //! lệnh CLI và tool MCP (ở các mục sau) chỉ gọi vào đây.
 
-use autoxide_kernel::access::Realm;
+use autoxide_kernel::access::{Principal, Realm};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::accounts::AccountLockOut;
 use std::collections::HashMap;
@@ -450,17 +450,20 @@ impl UserService {
     pub(crate) async fn list(
         &self,
         tenant: &TenantContext,
+        caller: &Principal,
         search: Option<&str>,
         status: Option<UserStatus>,
         page: &PageRequest,
     ) -> Result<Page<User>, Error> {
-        self.list_in(tenant, Realm::Staff, search, status, page).await
+        self.list_in(tenant, caller, Realm::Staff, search, status, page).await
     }
 
-    /// Như [`list`](Self::list), cho tài khoản `realm` (người dùng cuối: `GET /end-users`).
+    /// Như [`list`](Self::list), cho tài khoản `realm` (người dùng cuối: `GET /end-users`). Chỉ tài khoản `caller` thấy
+    /// được (`role::visible_accounts`).
     pub(crate) async fn list_in(
         &self,
         tenant: &TenantContext,
+        caller: &Principal,
         realm: Realm,
         search: Option<&str>,
         status: Option<UserStatus>,
@@ -471,7 +474,8 @@ impl UserService {
         let mut select = read
             .find::<UserRow>()
             .filter(UserRow::REALM.eq(entity::realm_str(realm).to_owned()))
-            .filter(UserRow::KIND.eq(entity::PERSON.to_owned()));
+            .filter(UserRow::KIND.eq(entity::PERSON.to_owned()))
+            .filter(crate::role::visible_accounts(&read, tenant, caller, UserRow::ID));
         select = match status {
             Some(UserStatus::Active) => select.filter(UserRow::DISABLED_AT.is_null()),
             Some(UserStatus::Disabled) => select.filter(UserRow::DISABLED_AT.is_not_null()),

@@ -526,7 +526,7 @@ impl TenantExports {
     }
 
     pub(super) fn store(&self, tenant: &TenantContext) -> Result<TenantStorage, Error> {
-        let shared = self.registry.shared_storage().ok_or_else(|| {
+        let shared = self.registry.shared_storage()?.ok_or_else(|| {
             Error::unavailable(
                 "kernel.export_storage_unavailable",
                 "Exports need file storage; the `files` module is not installed.",

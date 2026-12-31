@@ -41,6 +41,7 @@
   "auth.invitation_not_found": "Không có lời mời `{id}`.",
   "auth.invitation_not_pending": "Lời mời `{id}` đã được chấp nhận hoặc đã bị thu hồi.",
   "auth.invitation_sign_in_required": "Email này đã có tài khoản: đăng nhập rồi chấp nhận lời mời.",
+  "auth.admin_needs_second_factor": "Chưa quản trị viên đang hoạt động nào bật đăng nhập hai bước (người có membership kèm điều kiện không tính), nên mọi quản trị viên có thể mất quyền. Hãy bật cho tài khoản của bạn trước bằng `POST /api/v1/auth/me/mfa/totp`, rồi mới đặt role `admin` đòi nó.",
   "auth.last_admin": "Thay đổi này sẽ không còn người dùng nào đang hoạt động có role `admin`, và không ai quản lý được hệ thống nữa. Hãy cấp role `admin` cho người khác trước.",
   "auth.login_link_disabled": "Máy chủ này chưa bật đăng nhập bằng link (AUTOXIDE_AUTH_LOGIN_LINK).",
   "auth.login_link_invalid": "Link đăng nhập sai, đã dùng hoặc đã hết hạn; hãy xin link mới.",

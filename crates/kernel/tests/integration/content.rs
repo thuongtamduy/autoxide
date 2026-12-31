@@ -1,4 +1,4 @@
-//! Hợp đồng nội dung cho bộ quét (`unstable::content`): chỉ trường đã khai, đúng khách, chỉ phần công khai được ra ngoài,
+//! Hợp đồng nội dung cho bộ quét (`content`): chỉ trường đã khai, đúng khách, chỉ phần công khai được ra ngoài,
 //! kết luận về chữ cũ thì bỏ, khai sai thì không khởi động. Nguồn ở đây giữ dữ liệu trong bộ nhớ, chia theo khách; nguồn
 //! đọc database thật kiểm ở từng module.
 
@@ -6,15 +6,15 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::{Grant, Permission, Principal, Scope, ScopedPermission};
+use autoxide_kernel::content::{
+    ContentField, ContentKind, ContentRecord, ContentSource, Contents, Finding, OutsideUse, Place,
+    Reading, Verdict, Want,
+};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventInfo};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of};
 use autoxide_kernel::unstable::access::StepUp;
-use autoxide_kernel::unstable::content::{
-    ContentField, ContentKind, ContentRecord, ContentSource, Contents, Finding, OutsideUse, Place,
-    Reading, Verdict, Want,
-};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -131,7 +131,7 @@ impl Shop {
 impl Module for Shop {
     fn manifest(&self) -> Manifest {
         let (kinds, fields) = (self.kinds.clone(), self.fields.clone());
-        Manifest::new("shop", "")
+        let manifest = Manifest::new("shop", "")
             .permissions([READ.permission(), PERSONAL.permission(), AUDIT])
             .events([
                 EventInfo::new("shop.item_changed", "An item changed."),
@@ -141,13 +141,13 @@ impl Module for Shop {
             .translation(
                 "vi",
                 r#"{"text:item": "món hàng", "text:How the seller is paid.": "Cách trả tiền."}"#,
-            )
-            .unstable(|unstable| {
-                if kinds.is_empty() && fields.is_empty() {
-                    return unstable;
-                }
-                unstable.content(kinds, fields)
-            })
+            );
+        // Không gọi `content` khác với gọi nó với hai danh sách rỗng: cái sau là "đã khai, không gì để đọc".
+        if kinds.is_empty() && fields.is_empty() {
+            manifest
+        } else {
+            manifest.content(kinds, fields)
+        }
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -261,7 +261,7 @@ async fn chi_phan_cong_khai_da_khai_moi_ra_ngoai() {
         shelf.put(&tenant, ITEM, record);
         let id = [Uuid::from_u128(1)];
         let loaded = contents.load(&tenant, ITEM, &id, Want::TextsAndPictures).await.unwrap();
-        let sent = contents.outside(ITEM, &loaded[0]).unwrap();
+        let sent = contents.outside_part(ITEM, &loaded[0]).unwrap();
         let texts: Vec<(&str, &str)> =
             sent.texts.iter().map(|text| (text.field, text.text.as_str())).collect();
         assert_eq!(texts, [("name", "món")], "không mã hàng, không bản nháp");
@@ -272,22 +272,22 @@ async fn chi_phan_cong_khai_da_khai_moi_ra_ngoai() {
         // Bản ghi không công khai, và loại chỉ còn dữ liệu cá nhân: không gửi gì.
         let mut hidden = loaded[0].clone();
         hidden.public = false;
-        assert_eq!(contents.outside(ITEM, &hidden), None);
+        assert_eq!(contents.outside_part(ITEM, &hidden), None);
         let mut letter = ContentRecord::new(Uuid::from_u128(2), root.as_uuid(), "Thư", true);
         letter.text("body", None, "Tôi tên là Ada, số 0901234567");
-        assert_eq!(contents.outside(LETTER, &letter), None);
+        assert_eq!(contents.outside_part(LETTER, &letter), None);
         letter.text("topic", None, "Giao hàng");
-        let sent = contents.outside(LETTER, &letter).unwrap();
+        let sent = contents.outside_part(LETTER, &letter).unwrap();
         assert_eq!(sent.texts.iter().map(|text| text.field).collect::<Vec<_>>(), ["topic"]);
-        assert_eq!(contents.outside("shop.nothing", &letter), None);
+        assert_eq!(contents.outside_part("shop.nothing", &letter), None);
         // Thứ đang gõ mà người gõ hỏi: chỉ trường khai `outside`.
         let mut draft = ContentRecord::draft(root);
         draft.text("name", None, "đang gõ");
         draft.text("sku", None, "S");
-        assert_eq!(contents.outside(ITEM, &draft).unwrap().texts.len(), 1);
-        assert!(contents.only_declared(ITEM, &draft).is_ok());
+        assert_eq!(contents.outside_part(ITEM, &draft).unwrap().texts.len(), 1);
+        assert!(contents.check_fields(ITEM, &draft).is_ok());
         draft.text("bank_account", None, "0123");
-        assert!(contents.only_declared(ITEM, &draft).is_err());
+        assert!(contents.check_fields(ITEM, &draft).is_err());
         assert_eq!(contents.reading(ITEM, "sku"), Some(Reading::Here));
         assert_eq!(contents.reading(ITEM, "bank_account"), None);
     })
@@ -315,7 +315,7 @@ async fn ket_luan_ve_module_chu_chi_khi_noi_dung_con_nguyen() {
         shelf.put(&north, ITEM, item(1, root, "cũ"));
         let stamp_of = async |want| {
             let records = contents.load(&north, ITEM, &[id], want).await.unwrap();
-            contents.outside(ITEM, &records[0]).unwrap().stamp()
+            contents.outside_part(ITEM, &records[0]).unwrap().stamp()
         };
         let verdict = one_finding();
         let conclude = async |tenant: &TenantContext, stamp: &str| {

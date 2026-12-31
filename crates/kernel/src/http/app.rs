@@ -371,6 +371,7 @@ pub fn build(
         resources,
         prompts: std::mem::take(&mut extras.prompts),
         tenant_limiter: tenant_limiter.clone(),
+        permissions: extras.permissions.clone(),
     };
     // Một nguồn sự thật cho origin: header CORS, kiểm `Origin` của MCP và kiểm khách
     // đều đọc `OriginGrant` lớp `cors::classify` để lại.
@@ -470,6 +471,7 @@ pub fn build(
         config.trusted_proxies.clone(),
     ));
     let request_timeout = config.request_timeout;
+    let slow_routes = marked.clone();
     let security = security_headers::Prepared::new(&config.security_headers);
     // `.layer` bọc thêm một lớp RA NGOÀI các lớp trước đó: lớp khai sau cùng là lớp
     // request gặp đầu tiên. Đọc từ dưới lên sẽ ra thứ tự ở đầu file.
@@ -494,7 +496,7 @@ pub fn build(
         }))
         .layer(middleware::from_fn(refuse_nul_in_url))
         .layer(middleware::from_fn(move |request: Request, next: Next| {
-            enforce_timeout(request_timeout, request, next)
+            enforce_timeout(request_timeout, slow_routes.clone(), request, next)
         }))
         .layer(CatchPanicLayer::custom(problem::PanicToProblem))
         .layer(middleware::map_response(problem::normalize))

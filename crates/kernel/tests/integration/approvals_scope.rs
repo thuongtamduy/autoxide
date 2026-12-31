@@ -147,7 +147,7 @@ const UNIT: u128 = 81;
 const BRANCH: u128 = 82;
 
 /// An agent asks holding `asked`; approved; then `UNIT` leaves `BRANCH`, the agent holds `now` instead, and the read
-/// replica has not seen the move: the command runs, reaching nothing.
+/// replica has not seen the move: nothing is left in common, so the command is refused (by the old tree it would run).
 async fn reach_after_move(asked: u128, now: u128) {
     let org = |id: u128| OrgId::from_uuid(Uuid::from_u128(id));
     let (unit, from, to) = (org(UNIT), org(BRANCH), org(83));
@@ -186,8 +186,8 @@ async fn reach_after_move(asked: u128, now: u128) {
         app.users().set("robot", agent(now));
         let ran = app.post("/api/v1/reach/act").token("robot").header("Autoxide-Approval", &id);
         let ran = ran.send().await.unwrap();
-        assert_eq!(ran.status_code(), StatusCode::OK, "{}", ran.text());
-        assert_eq!(ran.text(), "act=;other=");
+        assert_eq!(ran.status_code(), StatusCode::FORBIDDEN, "{}", ran.text());
+        assert_eq!(ran.json()["code"], "kernel.approval_too_narrow");
     })
     .await
     .unwrap();

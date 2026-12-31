@@ -76,7 +76,7 @@ impl Contents {
         if self.inner.declared.get(module).is_none_or(|declared| declared.kinds.is_empty()) {
             return Err(Error::internal(format!(
                 "module `{module}` contributes a `ContentSource` but declares no content kind in its manifest \
-                 (`unstable.content(…)`)"
+                 (`Manifest::content`)"
             )));
         }
         let mut sources = self.inner.sources.write().unwrap_or_else(PoisonError::into_inner);
@@ -107,7 +107,8 @@ impl Contents {
     }
 
     /// How each input of the module `module` is declared; `None`: the module declares nothing, so nothing of it is read.
-    // Cho đồ thử (`TestApp::undeclared_content`), để so với OpenAPI.
+    // Cho đồ thử (`TestApp::undeclared_content`), để so với OpenAPI: ẩn, không thuộc bề mặt ổn định.
+    #[doc(hidden)]
     pub fn fields_of(&self, module: &str) -> Option<&[super::ContentField]> {
         self.inner.declared.get(module).map(|declared| declared.fields.as_slice())
     }
@@ -172,7 +173,7 @@ impl Contents {
                 if want == Want::Texts {
                     record.pictures.clear();
                 }
-                found.only_declared(&record)?;
+                found.check_fields(&record)?;
                 record.want = Some(want);
                 record.whole = None;
                 records.push(record);
@@ -183,8 +184,8 @@ impl Contents {
 
     /// An error when `record` has a field its module does not declare for the kind `kind`. [`load`](Self::load) checks it;
     /// a [`ContentChecker`](super::ContentChecker) calls this on every draft it is given.
-    pub fn only_declared(&self, kind: &str, record: &ContentRecord) -> Result<(), Error> {
-        self.find(kind).ok_or_else(|| unknown(kind))?.only_declared(record)
+    pub fn check_fields(&self, kind: &str, record: &ContentRecord) -> Result<(), Error> {
+        self.find(kind).ok_or_else(|| unknown(kind))?.check_fields(record)
     }
 
     /// The next ids of the kind `kind` after `after` (`Uuid::nil()`: from the start), ascending, at most `limit` and at
@@ -195,10 +196,11 @@ impl Contents {
         tenant: &TenantContext,
         kind: &str,
         after: Uuid,
-        limit: usize,
+        limit: u64,
     ) -> Result<Vec<Uuid>, Error> {
         let (_, source) = self.source_for(kind)?;
-        let limit = limit.clamp(1, MAX_IDS);
+        // Cùng kiểu với `ContentSource::ids_after`; quá lớn thì là "nhiều nhất có thể".
+        let limit = usize::try_from(limit).unwrap_or(MAX_IDS).clamp(1, MAX_IDS);
         let asked = u64::try_from(limit).map_err(Error::internal)?;
         let mut ids = source.ids_after(tenant, kind, after, asked).await?;
         // Nguồn trả lùi lại hay không sắp thì bên quét lặp mãi, hay tưởng đã đi hết: báo lỗi thay vì sửa hộ trong im lặng.
@@ -215,7 +217,7 @@ impl Contents {
     /// The part of `record` that may be sent to a service outside this server: the public texts and pictures of the
     /// fields declared [`outside`](super::ContentField::outside), of a public record. `None`: nothing may be sent.
     /// Without title and owner. **Send nothing else**, and only when the tenant turned it on.
-    pub fn outside(&self, kind: &str, record: &ContentRecord) -> Option<ContentRecord> {
+    pub fn outside_part(&self, kind: &str, record: &ContentRecord) -> Option<ContentRecord> {
         let found = self.find(kind)?;
         if !record.public {
             return None;
@@ -342,7 +344,7 @@ fn unknown(kind: &str) -> Error {
 impl Found<'_> {
     /// An error when the module gives a field it does not declare: it is a mistake of the module, and reading on could
     /// show what it never meant to give.
-    fn only_declared(&self, record: &ContentRecord) -> Result<(), Error> {
+    fn check_fields(&self, record: &ContentRecord) -> Result<(), Error> {
         let kind = self.kind.key();
         let texts = record.texts.iter().map(|text| text.field);
         let mut fields = texts.chain(record.pictures.iter().map(|picture| picture.field));

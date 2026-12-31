@@ -229,21 +229,10 @@ impl Hook {
         let mut exemption = counted.map(|counted| counted.uncount());
         // Token đã qua kiểm HMAC ở đây: từ đây khách cấp địa chỉ là thật.
         let issuer = self.webhooks.issuer_of(self.webhook.path, token).await?;
-        let (tenant, _) = self.open(issuer).await?;
+        let (tenant, _) = served(self.webhooks.open(issuer).await?)?;
         self.count(&tenant, client).await?;
         exemption.iter_mut().for_each(Exemption::settle);
         Ok(Admitted(issuer))
-    }
-
-    /// Opens tenant `id`, with why it may not receive right now.
-    async fn open(&self, id: TenantId) -> Result<(TenantContext, Option<Error>), Error> {
-        let tenant = self.webhooks.open(id).await?;
-        // Khách không được nhận lúc này vẫn được hỏi `check` (không ghi gì): thông báo thật thì trả đúng lý do. Riêng khách
-        // đang được dựng thì chưa đọc được gì: nhà cung cấp gửi lại.
-        match ensure_serving(&tenant) {
-            Err(error) if error.kind().status() >= 500 => Err(error),
-            state => Ok((tenant, state.err())),
-        }
     }
 
     async fn take(
@@ -251,7 +240,8 @@ impl Hook {
         Admitted(issuer): Admitted,
         request: &InboundRequest,
     ) -> Result<(&'static str, InboundAnswer), Error> {
-        let (tenant, blocked) = self.open(issuer).await?;
+        // Cùng một request: đã đếm lúc `admit`.
+        let (tenant, blocked) = served(self.webhooks.reopen(issuer).await?)?;
         let checked = match self.receiver.check(&tenant, request).await {
             // Khách chưa đặt tài khoản ở nhà cung cấp: không có secret nào để request này khớp.
             Err(error) if error.code() == "provider.not_configured" => InboundCheck::Refused,
@@ -325,6 +315,16 @@ impl Hook {
                 Err(error)
             }
         }
+    }
+}
+
+/// `tenant`, with why it may not receive right now.
+fn served(tenant: TenantContext) -> Result<(TenantContext, Option<Error>), Error> {
+    // Khách không được nhận lúc này vẫn được hỏi `check` (không ghi gì): thông báo thật thì trả đúng lý do. Riêng khách
+    // đang được dựng thì chưa đọc được gì: nhà cung cấp gửi lại.
+    match ensure_serving(&tenant) {
+        Err(error) if error.kind().status() >= 500 => Err(error),
+        state => Ok((tenant, state.err())),
     }
 }
 

@@ -1,4 +1,4 @@
-//! Checks what a module declares for a content scanner (`autoxide_kernel::unstable::content`) against what it really
+//! Checks what a module declares for a content scanner (`autoxide_kernel::content`) against what it really
 //! takes in. A module with content has both tests:
 //!
 //! ```ignore
@@ -9,9 +9,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use autoxide_kernel::content::{EVERY_OTHER_INPUT, Reading, Want};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::content::{EVERY_OTHER_INPUT, Reading, Want};
 use serde_json::Value;
 
 use crate::TestApp;
@@ -43,15 +43,15 @@ impl TestApp {
     ///
     /// An input counts when it can hold text (a string without a fixed list of values or a format of its own such as a
     /// date), when it is the id of a file going by its name (`…file_id`, `photo_ids`, `attachments`), or when the document does not say what it is. Path and
-    /// query parameters are not stored, so they do not count. Experimental tier: feature `unstable` of the test kit.
+    /// query parameters are not stored, so they do not count.
     pub fn undeclared_content(&self, module: &str) -> Vec<String> {
         let Ok(document) = serde_json::to_value(self.openapi()) else {
             return vec!["the OpenAPI document cannot be read".to_owned()];
         };
-        let contents = self.modules().contents();
+        let contents = self.modules.contents();
         let Some(fields) = contents.fields_of(module) else {
             return vec![format!(
-                "module `{module}` declares nothing: call `unstable.content(…)` in its manifest"
+                "module `{module}` declares nothing: call `Manifest::content` in its manifest"
             )];
         };
         let inputs = inputs(&document, module);
@@ -110,13 +110,13 @@ impl TestApp {
 
     /// The fields `module` declares to be read that no record of `tenant` shows, `<kind>.<field>`: a declaration
     /// without its text in `ContentSource::load`, or a test that did not fill the field. Reads the first 100 records of
-    /// each kind. Experimental tier: feature `unstable` of the test kit.
+    /// each kind.
     pub async fn unloaded_content(
         &self,
         tenant: &TenantContext,
         module: &str,
     ) -> Result<Vec<String>, Error> {
-        let contents = self.modules().contents();
+        let contents = self.modules.contents();
         let fields = contents.fields_of(module).unwrap_or_default();
         let mut missing: BTreeSet<(&str, &str)> = fields
             .iter()
@@ -125,7 +125,7 @@ impl TestApp {
             .collect();
         let kinds: BTreeSet<&str> = missing.iter().map(|(kind, _)| *kind).collect();
         for kind in kinds {
-            let ids = contents.ids_after(tenant, kind, uuid::Uuid::nil(), usize::MAX).await?;
+            let ids = contents.ids_after(tenant, kind, uuid::Uuid::nil(), u64::MAX).await?;
             for record in contents.load(tenant, kind, &ids, Want::TextsAndPictures).await? {
                 let texts = record.texts.iter().map(|text| text.field);
                 for field in texts.chain(record.pictures.iter().map(|picture| picture.field)) {

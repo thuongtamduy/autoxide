@@ -83,8 +83,7 @@ pub(super) async fn get_approval(
     principal: Principal,
     Path(id): Path<Uuid>,
 ) -> Result<Data<ApprovalView>, Error> {
-    let approval =
-        view_for(&state, &tenant, &principal, id, false).await?.ok_or_else(|| not_found(id))?;
+    let approval = view_for(&state, &tenant, &principal, id).await?.ok_or_else(|| not_found(id))?;
     Ok(Data { data: approval })
 }
 
@@ -180,8 +179,8 @@ pub(crate) struct GetApprovalInput {
 pub(crate) struct DecideApprovalInput {
     /// Id of the request.
     id: Uuid,
-    /// `approve` or `reject`.
-    #[schema(example = "approve")]
+    /// `reject`; `approve` is refused, the person approves outside MCP.
+    #[schema(example = "reject")]
     decision: String,
     /// Required to reject (1 to 500 characters, shown to the agent).
     reason: Option<String>,
@@ -194,7 +193,7 @@ pub(crate) fn tools(state: ApprovalsState) -> Vec<crate::mcp::Tool> {
     vec![
         Tool::new(
             "list_approvals",
-            "List approval requests: those of your own AI agents, and those you may decide. An \
+            "List approval requests: those of your own AI agents and MCP calls, and those you may decide. An \
              agent sees here whether a person approved its command yet. Items leave `details` out: \
              read one with `get_approval`. A page may hold fewer items than `limit`, even none, and \
              still have `pagination.next_cursor`: keep following it until it is null.",
@@ -217,7 +216,7 @@ pub(crate) fn tools(state: ApprovalsState) -> Vec<crate::mcp::Tool> {
                 let state = reading.clone();
                 async move {
                     // Cùng hàm với REST `GET /approvals/{id}`.
-                    view_for(&state, &tenant, &principal, input.id, false)
+                    view_for(&state, &tenant, &principal, input.id)
                         .await?
                         .ok_or_else(|| not_found(input.id))
                 }
@@ -227,9 +226,10 @@ pub(crate) fn tools(state: ApprovalsState) -> Vec<crate::mcp::Tool> {
         .read_only(),
         Tool::new(
             "decide_approval",
-            "Approve or reject a command an AI agent asked to run. Only a person signed in with a \
+            "Reject a command an AI agent asked to run. Only a person signed in with a \
              session, holding the command's permissions at least as widely as the agent, decides: \
-             API keys and OAuth clients do not get this tool.",
+             API keys and OAuth clients do not get this tool. `approve` is always refused here \
+             (`kernel.approval_outside_mcp`): the person approves in the app, outside MCP.",
             move |tenant: TenantContext, principal: Principal, input: DecideApprovalInput| {
                 let state = state.clone();
                 async move {

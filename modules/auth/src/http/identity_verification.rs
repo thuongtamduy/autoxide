@@ -137,7 +137,7 @@ async fn get_identity_verification(
     responses(
         (status = 200, description = "How the user's identity was verified; `verifications` is empty when it was not.", body = Data<IdentityVerificationResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.identity_verifications.read`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.identity_verifications.read` (code `permission_denied`), or your API key is bound to a unit and the user is an end user or does not have all their roles there (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
     )
 )]
@@ -168,7 +168,7 @@ async fn get_user_identity_verification(
     responses(
         (status = 204, description = "The user has no such verification now."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes. Or you did not sign in or confirm it is you recently (code `step_up_required`).", body = Problem),
-        (status = 403, description = "Missing permission `auth.identity_verifications.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.identity_verifications.manage` (code `permission_denied`), or the user has permissions you lack, or your API key is bound to a unit and the user does not have all their roles there, as an end user never has (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id (code `auth.user_not_found`), or the user has no verification by `method` (code `auth.identity_verification_not_found`).", body = Problem),
     )
 )]
@@ -233,6 +233,8 @@ async fn check_target(
     principal: &Principal,
     id: Uuid,
 ) -> Result<(), Error> {
+    // Người dùng cuối không ở đơn vị nào, nên với key gắn đơn vị họ cũng ngoài nhánh.
+    state.roles.require_own_branch(tenant, principal, id).await?;
     // Bản vừa commit: tài khoản vừa tạo ở quầy phải thấy được.
     let user =
         state.users.get_latest(tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
@@ -266,6 +268,8 @@ pub(crate) async fn of_user(
     id: Uuid,
 ) -> Result<IdentityVerificationResponse, Error> {
     principal.require(&IDENTITY_VERIFICATIONS_READ)?;
+    // Người dùng cuối không có membership nào, nên với key gắn đơn vị họ cũng ngoài phạm vi.
+    state.roles.require_visible(tenant, principal, &IDENTITY_VERIFICATIONS_READ, id).await?;
     state.users.get(tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
     Ok(IdentityVerificationResponse::of(latest_rows(tenant, id).await?, true))
 }

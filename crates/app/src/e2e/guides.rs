@@ -12,12 +12,17 @@
 //! - Mỗi hướng dẫn chạy trên một app mới (mọi module của binary, đăng nhập thật của `auth`) với tài
 //!   khoản quản trị `admin@example.com` / `correct horse battery staple` đã bật TOTP (role `admin` đòi MFA); secret
 //!   của nó là biến `$TOTP_SECRET`.
+//! - Các hướng dẫn chạy song song, mỗi cái trên một thread với database riêng; hướng dẫn không có ví dụ nào thì không
+//!   dựng app. Chờ mã TOTP kế tiếp (máy chủ nhận một mã mỗi bước 30 giây) bằng cách đẩy đồng hồ của test, không ngủ.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Duration;
 use autoxide_testkit::http::Method;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::Value;
@@ -316,20 +321,22 @@ async fn settle(app: &TestApp) -> Result<(), String> {
     Ok(())
 }
 
-async fn run_guide(test: &TestDatabase, path: &Path) -> Result<usize, String> {
-    let text = std::fs::read_to_string(path).unwrap();
+async fn run_guide(test: &TestDatabase, path: &Path, steps: &[Step]) -> Result<(), String> {
     let guide = path.file_name().unwrap().to_string_lossy().into_owned();
     let (app, totp) = app(test).await;
     let mut vars = HashMap::from([
         ("API".to_owned(), String::new()),
         ("TOTP_SECRET".to_owned(), totp.secret().to_owned()),
     ]);
-    let steps = steps(&text);
-    for step in &steps {
+    for step in steps {
         let here = format!("{guide}, example `{}`", step.name);
         settle(&app).await.map_err(|error| format!("{here}: {error}"))?;
-        // Đủ mã TOTP cho ví dụ này (máy chủ nhận một mã mỗi bước 30 giây): chờ trước, vì `curl` không chờ được.
-        totp.wait_for(step.script.matches("oathtool --totp").count() as u64).await;
+        // Đủ mã TOTP cho ví dụ này, chuẩn bị trước vì `curl` không chờ được. Máy chủ đọc giờ từ đồng hồ của test, nên
+        // đẩy đồng hồ sang bước sau thay vì ngủ.
+        let codes = step.script.matches("oathtool --totp").count() as u64;
+        while totp.must_wait(codes) {
+            test.clock().advance(Duration::from_secs(30));
+        }
         let parsed =
             curl(&step.script, &vars, &totp).map_err(|error| format!("{here}: {error}"))?;
         let method = parsed.method.clone().unwrap_or_else(|| {
@@ -390,19 +397,52 @@ async fn run_guide(test: &TestDatabase, path: &Path) -> Result<usize, String> {
             vars.insert(name.trim().to_owned(), value);
         }
     }
-    Ok(steps.len())
+    Ok(())
 }
 
-/// Mọi ví dụ `curl` của `docs/guides/*.md` chạy được, theo thứ tự, trên database gate đang chọn —
+/// Số hướng dẫn chạy cùng lúc, nhiều nhất (test khác của crate cũng đang chạy song song).
+const PARALLEL: usize = 4;
+
+/// Mọi ví dụ `curl` của `docs/guides/*.md` chạy được, theo thứ tự trong từng hướng dẫn, trên database gate đang chọn —
 /// mỗi hướng dẫn một database trống.
-#[tokio::test]
-async fn moi_vi_du_curl_cua_huong_dan_chay_duoc() {
-    let mut total = 0;
-    for path in guides() {
-        let ran = TestDatabase::run(async |test| run_guide(test, &path).await).await.unwrap();
-        total += ran.unwrap();
-    }
-    assert!(total >= 20, "only {total} examples ran");
+#[test]
+fn moi_vi_du_curl_cua_huong_dan_chay_duoc() {
+    let guides: Vec<(PathBuf, Vec<Step>)> = guides()
+        .into_iter()
+        .map(|path| {
+            let found = steps(&std::fs::read_to_string(&path).unwrap());
+            (path, found)
+        })
+        .filter(|(_, found)| !found.is_empty())
+        .collect();
+    let total: usize = guides.iter().map(|(_, found)| found.len()).sum();
+    assert!(total >= 20, "only {total} examples found");
+
+    let next = AtomicUsize::new(0);
+    let failures = Mutex::new(Vec::new());
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(PARALLEL);
+    // Mỗi thread một runtime như `#[tokio::test]`: future của bài test không cần `Send`, mà việc vẫn chạy song song thật.
+    // `scope` chờ mọi thread; thread nào panic thì bài test panic.
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                let runtime =
+                    tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+                while let Some((path, found)) = guides.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let ran = runtime
+                        .block_on(TestDatabase::run(async |test| {
+                            run_guide(test, path, found).await
+                        }))
+                        .unwrap();
+                    if let Err(failure) = ran {
+                        failures.lock().unwrap().push(failure);
+                    }
+                }
+            });
+        }
+    });
+    let failures = failures.into_inner().unwrap();
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
 #[cfg(test)]

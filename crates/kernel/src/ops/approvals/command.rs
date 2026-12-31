@@ -1,26 +1,66 @@
 //! The rows of the commands AI agents asked to run (`kernel_approval_requests` without `kind`): recording the request
-//! the [`gate`](super::gate) answers `202` with, and using an approved one once. The gate itself only reads the
-//! HTTP request and calls these.
+//! the [`gate`](super::gate) answers `202` with (or an MCP tool, [`over_mcp`](super::over_mcp)), and using an approved
+//! one once. The callers only read the command and call these.
 
 use super::*;
 use crate::access::CommandApproval;
 
 /// The command an agent asked to run, as the gate read it.
 pub(super) struct Asked<'a> {
-    pub method: &'a Method,
-    /// The full address, `/api/v1/<module>/…` with the query string.
-    pub target: &'a str,
+    pub what: What<'a>,
     pub schema: &'a details::BodySchema,
-    /// The version of the record (or that there is none yet) the approval is bound to, shown to the person who decides.
-    pub seen: Option<&'a version::Seen>,
-    /// The exact bytes of the body (the approved command must send them again).
+    /// The exact bytes of the body (the approved command must send them again); the arguments of a tool.
     pub body: &'a [u8],
     /// Any of these permissions may approve it.
     pub permissions: &'a [String],
     /// The agent's reach, kept for the person who decides ([`requester_snapshot`]).
     pub requester: String,
-    /// HMAC of method, address, `If-Match`, `If-None-Match` and body (see the gate).
+    /// HMAC of the whole command ([`hashed`](super::hashed)).
     pub hash: &'a str,
+}
+
+/// Which command is asked.
+pub(super) enum What<'a> {
+    Rest {
+        method: &'a Method,
+        /// The full address, `/api/v1/<module>/…` with the query string.
+        target: &'a str,
+        /// The version of the record (or that there is none yet) the approval is bound to, shown to the person who
+        /// decides.
+        seen: Option<&'a version::Seen>,
+    },
+    /// The MCP tool `<module>.<name>`.
+    Tool(&'a str),
+}
+
+impl What<'_> {
+    /// The line that names the command, kept for good, and its details read from `body`.
+    fn shown(
+        &self,
+        schema: &details::BodySchema,
+        body: &[u8],
+    ) -> Result<(String, ApprovalDetails), Error> {
+        let (method, target, seen) = match *self {
+            What::Rest { method, target, seen } => (method, target, seen),
+            What::Tool(name) => {
+                let details = details::build(schema, &details::Shown::default(), body)?;
+                return Ok((format!("MCP {name}"), details));
+            }
+        };
+        let (path, query) =
+            target.split_once('?').map_or((target, None), |(path, query)| (path, Some(query)));
+        // Cột `summary` dài 600 ký tự: đường dẫn dài hơn bị cắt (theo ký tự, không cắt giữa ký tự nhiều byte), đánh
+        // dấu `…`; đường dẫn đầy đủ nằm trong `details` (`@path`).
+        // Email / số điện thoại trong đường dẫn cũng chỉ nằm trong `details`: `summary` giữ mãi làm dấu vết việc duyệt, và
+        // hiện cho cả người không được đọc nội dung lệnh.
+        let hidden = mention::path_without_people(path);
+        let line = format!("{method} {}", hidden.as_deref().unwrap_or(path));
+        let cut = line.chars().count() > 600;
+        let summary = if cut { line.chars().take(599).chain(['…']).collect() } else { line };
+        // Dựng từ CHÍNH byte vừa băm: lệnh chỉ chạy lại được với đúng các byte này, nên người duyệt thấy đúng lệnh sẽ chạy.
+        let shown = details::Shown { path: (cut || hidden.is_some()).then_some(path), seen, query };
+        Ok((summary, details::build(schema, &shown, body)?))
+    }
 }
 
 /// The pending approval request for `asked` by `principal` (an agent): the one still waiting for the same command
@@ -30,105 +70,117 @@ pub(super) async fn ask(
     principal: &Principal,
     asked: Asked<'_>,
 ) -> Result<Uuid, Error> {
-    let (api_key, hash, target) = (principal.credential_id(), asked.hash, asked.target);
-    expire_stale(tenant, principal.user_id(), api_key, hash).await?;
-    let id = match pending_of(tenant, principal.user_id(), api_key, hash).await? {
-        Some(id) => id,
-        None => {
-            let id = Uuid::now_v7();
-            let now = Timestamp::now();
-            let (path, query) =
-                target.split_once('?').map_or((target, None), |(path, query)| (path, Some(query)));
-            // Cột `summary` dài 600 ký tự: đường dẫn dài hơn bị cắt (theo ký tự, không cắt giữa ký tự nhiều byte), đánh
-            // dấu `…`; đường dẫn đầy đủ nằm trong `details` (`@path`).
-            // Email / số điện thoại trong đường dẫn cũng chỉ nằm trong `details`: `summary` giữ mãi làm dấu vết việc duyệt, và
-            // hiện cho cả người không được đọc nội dung lệnh.
-            let hidden = mention::path_without_people(path);
-            let line = format!("{} {}", asked.method, hidden.as_deref().unwrap_or(path));
-            let cut = line.chars().count() > 600;
-            let summary: String =
-                if cut { line.chars().take(599).chain(['…']).collect() } else { line };
-            // Dựng từ CHÍNH byte vừa băm: lệnh chỉ chạy lại được với đúng các byte này, nên người duyệt thấy đúng lệnh sẽ chạy.
-            let shown = details::Shown {
-                path: (cut || hidden.is_some()).then_some(path),
-                seen: asked.seen,
-                query,
-            };
-            let details = details::build(asked.schema, &shown, asked.body)?;
-            let details = serde_json::to_string(&details).map_err(Error::internal)?;
-            let insert = SqlQuery::insert()
-                .into_table(Alias::new(TABLE))
-                .columns([
-                    "id",
-                    "tenant_id",
-                    "requested_by",
-                    "api_key_id",
-                    "summary",
-                    "details",
-                    "body_hash",
-                    "permissions",
-                    "requester",
-                    "status",
-                    "expires_at",
-                    "created_at",
-                ])
-                .values_panic([
-                    id.into(),
-                    tenant.id().as_uuid().into(),
-                    principal.user_id().into(),
-                    api_key.into(),
-                    summary.into(),
-                    details.into(),
-                    hash.to_owned().into(),
-                    serde_json::to_string(asked.permissions).map_err(Error::internal)?.into(),
-                    asked.requester.into(),
-                    "pending".into(),
-                    (now + SignedDuration::from_hours(LIFETIME_HOURS)).into(),
-                    now.into(),
-                ])
-                .to_owned();
-            let id = match tenant.database().write().execute(&insert).await {
-                Ok(_) => {
-                    tracing::info!(approval_id = %id, "command of an agent waits for approval");
-                    id
-                }
-                // Hai request song song cùng lệnh: chỉ mục duy nhất (một dòng `pending` cho mỗi lệnh và credential,
-                // kể cả khi không có credential: chỉ mục riêng cho nhánh NULL, xem migration m0003)
-                // để một bên thắng; bên thua nhận lại yêu cầu của bên thắng. Bên thắng quá hạn đúng giữa chừng
-                // (không đọc lại được): đánh `expired` rồi thử thêm một lần.
-                Err(error)
-                    if matches!(
-                        error.sql_err(),
-                        Some(sea_orm::SqlErr::UniqueConstraintViolation(_))
-                    ) =>
-                {
-                    match pending_of(tenant, principal.user_id(), api_key, hash).await? {
-                        Some(found) => found,
-                        None => {
-                            expire_stale(tenant, principal.user_id(), api_key, hash).await?;
-                            match tenant.database().write().execute(&insert).await {
-                                Ok(_) => id,
-                                Err(_) => pending_of(tenant, principal.user_id(), api_key, hash)
-                                    .await?
-                                    .ok_or_else(|| {
-                                        Error::unavailable(
-                                            "kernel.approval_busy",
-                                            "The approval request for this command is changing; send it again.",
-                                        )
-                                    })?,
-                            }
-                        }
-                    }
-                }
-                Err(error) => return Err(error.into()),
-            };
-            // Hạn lưu của `details`: job dọn của khách (một job chờ mỗi khách).
-            let write = crate::db::Raw::of(tenant.database().write());
-            personal::queue_cleanup(&write, tenant).await?;
-            id
+    // Lần đầu có thể thua một request song song mà yêu cầu của nó quá hạn đúng giữa chừng: thử thêm một lần.
+    for _ in 0..2 {
+        if let Some(id) = waiting_for(tenant, principal, &asked, None).await? {
+            return Ok(id);
         }
-    };
-    Ok(id)
+    }
+    pending_of(tenant, principal, asked.hash).await?.ok_or_else(busy)
+}
+
+/// The approval request of this command kept changing under the call.
+pub(super) fn busy() -> Error {
+    Error::unavailable(
+        "kernel.approval_busy",
+        "The approval request for this command is changing; send it again.",
+    )
+}
+
+/// What an MCP call knew of its command when it came in: the latest identical request that had ended.
+pub(super) struct Since(pub Option<Uuid>);
+
+/// The request of `asked` that waits for a person: the one there is, or one recorded now. `None`: neither, look again. With
+/// `since`, none is recorded either while an approval of the command waits to be used, or when one was used after that.
+pub(super) async fn waiting_for(
+    tenant: &TenantContext,
+    principal: &Principal,
+    asked: &Asked<'_>,
+    since: Option<&Since>,
+) -> Result<Option<Uuid>, Error> {
+    expire_stale(tenant, principal, asked.hash).await?;
+    if let Some(id) = pending_of(tenant, principal, asked.hash).await? {
+        return Ok(Some(id));
+    }
+    let id = Uuid::now_v7();
+    let now = Timestamp::now();
+    let (summary, details) = asked.what.shown(asked.schema, asked.body)?;
+    let details = serde_json::to_string(&details).map_err(Error::internal)?;
+    let values: [sea_orm::Value; 12] = [
+        id.into(),
+        tenant.id().as_uuid().into(),
+        principal.user_id().into(),
+        principal.credential_id().into(),
+        summary.into(),
+        details.into(),
+        asked.hash.to_owned().into(),
+        serde_json::to_string(asked.permissions).map_err(Error::internal)?.into(),
+        asked.requester.clone().into(),
+        "pending".into(),
+        (now + SignedDuration::from_hours(LIFETIME_HOURS)).into(),
+        now.into(),
+    ];
+    let mut row = SqlQuery::select();
+    row.exprs(values.map(Expr::val));
+    // Điều kiện nằm TRONG câu ghi, không ghi rồi bỏ: người duyệt bấm và lời gọi giống hệt dùng lượt ngay trước câu này thì không
+    // có dòng nào được ghi, nên không có yêu cầu thừa (lệnh chạy hai lần), và không bao giờ phải huỷ một dòng mà lời gọi khác đã cầm.
+    // Postgres: lần duyệt chưa commit thì câu này còn thấy dòng cũ `pending`, cũng là "đã có".
+    if let Some(Since(ended)) = since {
+        let used = Expr::col(Alias::new("status")).eq("used");
+        // `id` là UUIDv7, và một lệnh chỉ có yêu cầu mới sau khi yêu cầu trước đã xong: dùng sau `ended` là `id` lớn hơn.
+        let used = match ended {
+            Some(ended) => used.and(Expr::col(Alias::new("id")).gt(*ended)),
+            None => used,
+        };
+        let open = Expr::col(Alias::new("status")).is_in(["pending", "approved"]);
+        let known = recent(tenant, principal, asked.hash)
+            .expr(Expr::val(1))
+            .and_where(open.or(used))
+            .to_owned();
+        row.and_where(Expr::exists(known).not());
+    }
+    let insert = SqlQuery::insert()
+        .into_table(Alias::new(TABLE))
+        .columns([
+            "id",
+            "tenant_id",
+            "requested_by",
+            "api_key_id",
+            "summary",
+            "details",
+            "body_hash",
+            "permissions",
+            "requester",
+            "status",
+            "expires_at",
+            "created_at",
+        ])
+        .select_from(row)
+        .map_err(Error::internal)?
+        .to_owned();
+    // Yêu cầu và job dọn nội dung của nó (một job chờ mỗi khách) cùng transaction: ghi được yêu cầu mà không xếp được job thì lần
+    // gửi lại chỉ thấy yêu cầu đang chờ, không xếp nữa, và nội dung lệnh nằm lại quá hạn lưu.
+    let transaction = tenant.database().begin_write().await?;
+    match transaction.execute(&insert).await {
+        Ok(written) if written.rows_affected() == 0 => {
+            transaction.rollback().await?;
+            return Ok(None);
+        }
+        Ok(_) => {}
+        // Hai request song song cùng lệnh: chỉ mục duy nhất (một dòng `pending` cho mỗi lệnh và credential, kể cả khi không có
+        // credential: chỉ mục riêng cho nhánh NULL, xem migration m0003) để một bên thắng; bên thua đọc lại.
+        Err(error)
+            if matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_))) =>
+        {
+            transaction.rollback().await?;
+            return pending_of(tenant, principal, asked.hash).await;
+        }
+        Err(error) => return Err(error.into()),
+    }
+    personal::queue_cleanup(&crate::db::Raw::of(&transaction), tenant).await?;
+    transaction.commit().await?;
+    tracing::info!(approval_id = %id, "command waits for approval");
+    Ok(Some(id))
 }
 
 /// The command's own rows (not a module's request) of this credential, in the shape the lookups below share.
@@ -152,15 +204,14 @@ fn same_command(
 /// recorded (the unique index covers `pending` rows only).
 async fn expire_stale(
     tenant: &TenantContext,
-    user_id: Uuid,
-    credential: Option<Uuid>,
+    principal: &Principal,
     hash: &str,
 ) -> Result<(), Error> {
     let update = SqlQuery::update()
         .table(Alias::new(TABLE))
         .value(Alias::new("status"), "expired")
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .cond_where(same_command(user_id, credential, hash))
+        .cond_where(same_command(principal.user_id(), principal.credential_id(), hash))
         .and_where(Expr::col(Alias::new("status")).eq("pending"))
         .and_where(Expr::col(Alias::new("expires_at")).lte(Timestamp::now()))
         .to_owned();
@@ -172,15 +223,14 @@ async fn expire_stale(
 /// have been recorded a moment ago).
 async fn pending_of(
     tenant: &TenantContext,
-    user_id: Uuid,
-    credential: Option<Uuid>,
+    principal: &Principal,
     hash: &str,
 ) -> Result<Option<Uuid>, Error> {
     let select = SqlQuery::select()
         .column(Alias::new("id"))
         .from(Alias::new(TABLE))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-        .cond_where(same_command(user_id, credential, hash))
+        .cond_where(same_command(principal.user_id(), principal.credential_id(), hash))
         .and_where(Expr::col(Alias::new("status")).eq("pending"))
         .and_where(Expr::col(Alias::new("expires_at")).gt(Timestamp::now()))
         .to_owned();
@@ -191,28 +241,79 @@ async fn pending_of(
     })
 }
 
-/// An approval that was just used.
-pub(super) struct Used {
-    /// The agent as it asked ([`requester_snapshot`]); empty for an older request.
-    pub requester: String,
-    pub approval: CommandApproval,
-    pub approver: Principal,
+/// The oldest approval of this command that waits to be used (read through the write connection), for a caller that
+/// does not name it (an MCP tool called again).
+pub(super) async fn usable_of(
+    tenant: &TenantContext,
+    principal: &Principal,
+    hash: &str,
+) -> Result<Option<Uuid>, Error> {
+    let select = recent(tenant, principal, hash)
+        .column(Alias::new("id"))
+        .and_where(Expr::col(Alias::new("status")).eq("approved"))
+        .order_by(Alias::new("id"), Order::Asc)
+        .to_owned();
+    let row = tenant.database().write().query_one(&select).await?;
+    row.map(|row| row.try_get("", "id").map_err(Error::from)).transpose()
 }
 
-/// Uses approval `id` for the command with hash `hash` of `user_id` through `credential`: once, within the
+/// How the latest identical command ended, when it was `used` or `rejected` within the last [`LIFETIME_HOURS`]: a caller
+/// that never got the answer learns that the command may have run, or why it was rejected.
+pub(super) async fn ended_before(
+    tenant: &TenantContext,
+    principal: &Principal,
+    hash: &str,
+) -> Result<Option<ApprovalView>, Error> {
+    let select = recent(tenant, principal, hash)
+        .columns(COLUMNS)
+        .and_where(Expr::col(Alias::new("status")).is_in(["used", "rejected"]))
+        .order_by(Alias::new("id"), Order::Desc)
+        .to_owned();
+    let row = tenant.database().write().query_one(&select).await?;
+    row.map(|row| brief(&row)).transpose()
+}
+
+/// One request of this command and credential that has not run out of time.
+//
+// `id` là UUIDv7, yêu cầu sống đúng 24 giờ: chặn dưới theo `id` (rộng thêm một giờ cho đồng hồ lệch) để chỉ mục
+// `(tenant_id, status, id)` chỉ đọc các dòng một ngày gần đây, dù bảng giữ yêu cầu cũ mãi. Đúng hạn hay chưa vẫn do `expires_at`.
+fn recent(
+    tenant: &TenantContext,
+    principal: &Principal,
+    hash: &str,
+) -> sea_orm::sea_query::SelectStatement {
+    let now = Timestamp::now();
+    let oldest = now - SignedDuration::from_hours(LIFETIME_HOURS + 1);
+    let millis =
+        <u64 as TryFrom<i64>>::try_from(oldest.as_unix_micros() / 1000).unwrap_or_default();
+    let first = uuid::Builder::from_unix_timestamp_millis(millis, &[0; 10]).into_uuid();
+    SqlQuery::select()
+        .from(Alias::new(TABLE))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("id")).gte(first))
+        .cond_where(same_command(principal.user_id(), principal.credential_id(), hash))
+        .and_where(Expr::col(Alias::new("expires_at")).gt(now))
+        .limit(1)
+        .to_owned()
+}
+
+/// Uses approval `id` for the command with hash `hash` that `principal` sends: once, within the
 /// deadline, and only while the person who approved it could still approve it ([`approver_still_decides`]; 409
-/// `kernel.approval_approver_revoked` otherwise, and the approval expires for good). The agent's reach kept when it asked
-/// (`requester`, empty for an older request) and who approved it, when it could be used (a conditional update: of two
-/// simultaneous sends only one gets through).
+/// `kernel.approval_approver_revoked` otherwise, and the approval expires for good). Who the command runs as
+/// ([`within_approved`]), when the approval could be used (a conditional update: of two simultaneous sends only one gets
+/// through). An error leaves the approval as it was, except that one.
+//
+// Ghi `used` là việc CUỐI: mọi thứ còn có thể hỏng (hỏi quyền người duyệt, đọc cây tổ chức) nằm trước nó. Đánh dấu rồi mới hỏng
+// thì lượt duyệt mất mà lệnh chưa chạy, người duyệt phải duyệt lại.
 pub(super) async fn consume(
     tenant: &TenantContext,
     id: Uuid,
-    user_id: Uuid,
-    credential: Option<Uuid>,
+    principal: Principal,
     hash: &str,
     authenticator: Option<&dyn crate::access::Authenticator>,
     catalog: Option<&crate::access::PermissionCatalog>,
-) -> Result<Option<Used>, Error> {
+) -> Result<Option<Principal>, Error> {
+    let (user_id, credential) = (principal.user_id(), principal.credential_id());
     // Chỉ đúng credential đã xin (API key / grant OAuth): key agent khác của cùng người không dùng được bản đã duyệt.
     let usable = || {
         same_command(user_id, credential, hash)
@@ -261,9 +362,13 @@ pub(super) async fn consume(
             "kernel.approval_approver_revoked",
             "Nothing was done: the person who approved this command can no longer approve it (their account is \
              locked or gone, or they lost a permission it needs). Ask again: send the command without \
-             `Autoxide-Approval`, and someone who may approve it now decides.",
+             `Autoxide-Approval` (over MCP: call the tool again), and someone who may approve it now decides.",
         ));
     };
+    let approval = CommandApproval { id, approved_by, requested_at: request.created_at };
+    let requester = requester.unwrap_or_default();
+    let bounded =
+        within_approved(tenant, principal, &requester, approver, approval, catalog).await?;
     let update = SqlQuery::update()
         .table(Alias::new(TABLE))
         .value(Alias::new("status"), "used")
@@ -272,6 +377,5 @@ pub(super) async fn consume(
     if tenant.database().write().execute(&update).await?.rows_affected() != 1 {
         return Ok(None);
     }
-    let approval = CommandApproval { id, approved_by, requested_at: request.created_at };
-    Ok(Some(Used { requester: requester.unwrap_or_default(), approval, approver }))
+    Ok(Some(bounded))
 }

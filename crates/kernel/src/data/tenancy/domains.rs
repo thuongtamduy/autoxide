@@ -42,7 +42,7 @@ pub(crate) use checks::{RecheckDomains, VerifyDomains, recheck_schedule, schedul
 use crate::time::Timestamp;
 use jiff::SignedDuration;
 use serde::{Deserialize, Serialize};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::Duration;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -64,6 +64,7 @@ use crate::db::{
 use crate::error::{Error, ErrorKind, FieldError};
 use crate::event::{Actor, Event, EventInfo, Outbox};
 use crate::job::{JobContext, JobHandler, Schedule};
+use crate::module::{Slot, WeakSlot};
 use crate::pagination::{Page, PageRequest};
 
 pub(crate) use http::{routes, tools};
@@ -136,34 +137,44 @@ pub trait DnsTxtLookup: Send + Sync {
 /// The DNS resolver used for domains: the one a module / testkit publishes, or the operating system's. Filled
 /// once after every module has started (`Modules::start_in`). Cheap to clone.
 #[derive(Clone, Default)]
-pub(crate) struct DnsSlot(Arc<OnceLock<Arc<dyn DnsTxtLookup>>>);
+pub(crate) struct DnsSlot(Arc<Slot<Arc<dyn DnsTxtLookup>>>);
 
 impl DnsSlot {
     pub(crate) fn fill(&self, lookup: Option<Arc<dyn DnsTxtLookup>>) {
         if let Some(lookup) = lookup {
-            let _ = self.0.set(lookup);
+            self.0.fill(lookup);
         }
     }
 
-    fn get(&self) -> Arc<dyn DnsTxtLookup> {
-        self.0.get_or_init(|| Arc::new(dns::SystemDns::default())).clone()
+    /// Drops the lookup (with the module registry).
+    pub(crate) fn release(&self) {
+        self.0.release();
+    }
+
+    fn get(&self) -> Result<Arc<dyn DnsTxtLookup>, Error> {
+        if let Some(lookup) = self.0.get()? {
+            return Ok(lookup);
+        }
+        // Chưa ai công bố: bộ hỏi của hệ điều hành, dựng một lần rồi dùng chung (nó giữ kết nối và cache của nó).
+        self.0.fill(Arc::new(dns::SystemDns::default()));
+        self.0.get()?.ok_or_else(|| Error::internal("no DNS lookup"))
     }
 }
 
 /// The organization tree a module publishes, or none. Filled once after every module has
 /// started (`Modules::start_in`). Cheap to clone.
 #[derive(Clone, Default)]
-pub(crate) struct OrgSlot(Arc<OnceLock<Arc<dyn OrgNodes>>>);
+pub(crate) struct OrgSlot(Arc<WeakSlot<dyn OrgNodes>>);
 
 impl OrgSlot {
     pub(crate) fn fill(&self, nodes: Option<Arc<dyn OrgNodes>>) {
         if let Some(nodes) = nodes {
-            let _ = self.0.set(nodes);
+            self.0.fill(&nodes);
         }
     }
 
-    fn get(&self) -> Option<Arc<dyn OrgNodes>> {
-        self.0.get().cloned()
+    fn get(&self) -> Result<Option<Arc<dyn OrgNodes>>, Error> {
+        self.0.get()
     }
 }
 

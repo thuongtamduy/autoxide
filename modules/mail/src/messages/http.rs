@@ -48,7 +48,8 @@ pub(crate) struct MailMessageResponse {
     #[schema(example = "to")]
     copy: String,
     /// Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-    /// the sender may no longer view it); `null` otherwise.
+    /// the sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where
+    /// it was taken, and that cannot be removed from it); `null` otherwise.
     failure: Option<String>,
     /// When the mail was queued.
     created_at: Timestamp,

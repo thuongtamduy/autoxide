@@ -2647,7 +2647,7 @@
             "type": "string"
           },
           "org_id": {
-            "description": "Bind the key to an organization unit you work in: it then acts only on data of that unit\nand the units below it, and manages only accounts whose roles are all there (an account without a role belongs to\nthe whole tenant). Omit for the whole tenant.",
+            "description": "Bind the key to an organization unit you work in: it then acts only on data of that unit\nand the units below it, and sees and manages only accounts whose roles are all there (an account without a role\nbelongs to the whole tenant, like end users and role definitions: such a key cannot create or change them). Omit for the whole tenant.",
             "format": "uuid",
             "type": [
               "string",
@@ -9531,7 +9531,7 @@
         "idempotent": true,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": true,
+        "requires_approval_for_agent": false,
         "returns_secret": false
       },
       "background": null,
@@ -9888,7 +9888,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Replace the name, description and permissions of a role. You cannot add, widen, unban, remove, narrow or ban a permission you do not have as widely (`auth.permission_beyond_you`), nor turn off `requires_mfa` of a role you could not give (`auth.role_beyond_you`). The built-in `admin` role only changes `requires_mfa`.",
+      "description": "Replace the name, description and permissions of a role. You cannot add, widen, unban, remove, narrow or ban a permission you do not have as widely (`auth.permission_beyond_you`), nor turn `requires_mfa` on or off for a role you could not give (`auth.role_beyond_you`). The built-in `admin` role only changes `requires_mfa`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "The full new content of a role.",
@@ -11800,7 +11800,7 @@
         "idempotent": true,
         "open_world": false,
         "read_only": false,
-        "requires_approval_for_agent": true,
+        "requires_approval_for_agent": false,
         "returns_secret": false
       },
       "background": null,
@@ -12947,7 +12947,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -13158,7 +13158,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Share a file with a public link (no sign-in needed to download) until `expires_at`, optionally for at most `max_downloads` downloads; `permanent: true` (no `expires_at`) makes a link with no end date, which also needs `files.share_permanent`. The answer holds the `url` once. Needs `files.share` and seeing the file (`files.upload` for your own, `files.manage` for anyone's); refused while the file is hidden with a record it is attached to (`files.file_withheld`).",
+      "description": "Share a file with a public link (no sign-in needed to download) until `expires_at`, optionally for at most `max_downloads` downloads; `permanent: true` (no `expires_at`) makes a link with no end date, which also needs `files.share_permanent`. Images are sent without their metadata (location, camera). The answer holds the `url` once. Needs `files.share` and seeing the file (`files.upload` for your own, `files.manage` for anyone's); refused while the file is hidden with a record it is attached to (`files.file_withheld`).",
       "input_schema": {
         "additionalProperties": false,
         "description": "A share link to create through MCP.",
@@ -13369,7 +13369,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Get an address to download a file (or, with `variant`, one of its thumbnails) without signing in, valid for a few minutes: for files of any size, and straight from S3-compatible storage when files are kept there. Same access as `get_file`.",
+      "description": "Get an address to download a file (or, with `variant`, one of its thumbnails) without signing in, valid for a few minutes: for files of any size, and straight from S3-compatible storage when files are kept there. An image comes without its metadata (location, camera), through this API. Same access as `get_file`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A file (or one of its thumbnails) to download.",
@@ -13528,7 +13528,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -13681,7 +13681,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -14236,7 +14236,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -14466,7 +14466,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -14909,7 +14909,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -15278,7 +15278,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Make a file public: anyone may download it at the returned `url` without signing in (for images on a website). The address stays the same when made public again. Needs `files.share`, `files.share_permanent` and seeing the file (`files.upload` for your own, `files.manage` for anyone's); the file must be cleared by the virus scan and not hidden with a record it is attached to (`files.file_withheld`).",
+      "description": "Make a file public: anyone may download it at the returned `url` without signing in (for images on a website). Images are served without their metadata (location, camera); one it cannot be removed from is refused (`files.location_not_removable`). The address stays the same when made public again. Needs `files.share`, `files.share_permanent` and seeing the file (`files.upload` for your own, `files.manage` for anyone's); the file must be cleared by the virus scan and not hidden with a record it is attached to (`files.file_withheld`).",
       "input_schema": {
         "additionalProperties": false,
         "description": "A file to act on.",
@@ -15508,7 +15508,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -15733,7 +15733,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -15956,7 +15956,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -16173,7 +16173,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -16346,7 +16346,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -16736,7 +16736,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -18186,15 +18186,15 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Approve or reject a command an AI agent asked to run. Only a person signed in with a session, holding the command's permissions at least as widely as the agent, decides: API keys and OAuth clients do not get this tool.",
+      "description": "Reject a command an AI agent asked to run. Only a person signed in with a session, holding the command's permissions at least as widely as the agent, decides: API keys and OAuth clients do not get this tool. `approve` is always refused here (`kernel.approval_outside_mcp`): the person approves in the app, outside MCP.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A decision on an approval request.",
         "maxProperties": 1000,
         "properties": {
           "decision": {
-            "description": "`approve` or `reject`.",
-            "example": "approve",
+            "description": "`reject`; `approve` is refused, the person approves outside MCP.",
+            "example": "reject",
             "type": "string"
           },
           "id": {
@@ -18347,7 +18347,7 @@
                 ]
               },
               "requested_by": {
-                "description": "The user whose agent key asked.",
+                "description": "The user whose agent key asked, or who was signed in to the MCP client that did.",
                 "format": "uuid",
                 "type": "string"
               },
@@ -18357,7 +18357,7 @@
                 "type": "string"
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`), or what a module asks.",
+                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`) or `MCP <module>.<tool>`, or what a module asks.",
                 "type": "string"
               },
               "url": {
@@ -19266,7 +19266,7 @@
                 ]
               },
               "requested_by": {
-                "description": "The user whose agent key asked.",
+                "description": "The user whose agent key asked, or who was signed in to the MCP client that did.",
                 "format": "uuid",
                 "type": "string"
               },
@@ -19276,7 +19276,7 @@
                 "type": "string"
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`), or what a module asks.",
+                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`) or `MCP <module>.<tool>`, or what a module asks.",
                 "type": "string"
               },
               "url": {
@@ -21291,7 +21291,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List approval requests: those of your own AI agents, and those you may decide. An agent sees here whether a person approved its command yet. Items leave `details` out: read one with `get_approval`. A page may hold fewer items than `limit`, even none, and still have `pagination.next_cursor`: keep following it until it is null.",
+      "description": "List approval requests: those of your own AI agents and MCP calls, and those you may decide. An agent sees here whether a person approved its command yet. Items leave `details` out: read one with `get_approval`. A page may hold fewer items than `limit`, even none, and still have `pagination.next_cursor`: keep following it until it is null.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which approval requests to list.",
@@ -21466,7 +21466,7 @@
                 ]
               },
               "requested_by": {
-                "description": "The user whose agent key asked.",
+                "description": "The user whose agent key asked, or who was signed in to the MCP client that did.",
                 "format": "uuid",
                 "type": "string"
               },
@@ -21476,7 +21476,7 @@
                 "type": "string"
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`), or what a module asks.",
+                "description": "The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;\nthe full path is in `details`) or `MCP <module>.<tool>`, or what a module asks.",
                 "type": "string"
               },
               "url": {
@@ -29513,7 +29513,7 @@
                 "type": "string"
               },
               "failure": {
-                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where\nit was taken, and that cannot be removed from it); `null` otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -29942,7 +29942,7 @@
                 "type": "string"
               },
               "failure": {
-                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where\nit was taken, and that cannot be removed from it); `null` otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -33312,7 +33312,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Send a notification of a declared kind by email only, to one user or address, with `cc`, `bcc` and attached files (ids of the `files` module that you can view). Always pass a `dedupe_key` (unique within the kind and recipient). A raw `email`, `cc` or `bcc` also needs `notifications.send_external`. A kind that needs the recipient's consent takes no `cc` or `bcc` (error `consent_required` on those fields). An AI agent is refused here: ask for a person's approval with `POST /api/v1/notifications/messages/email`.",
+      "description": "Send a notification of a declared kind by email only, to one user or address, with `cc`, `bcc` and attached files (ids of the `files` module that you can view; an image is sent without its metadata, and refused on `attachments[i]` when that cannot be removed). Always pass a `dedupe_key` (unique within the kind and recipient). A raw `email`, `cc` or `bcc` also needs `notifications.send_external`. A kind that needs the recipient's consent takes no `cc` or `bcc` (error `consent_required` on those fields). An AI agent is refused here: ask for a person's approval with `POST /api/v1/notifications/messages/email`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A notification sent by email only, with copies and attachments (flat fields: give `user_id` or `email`).",

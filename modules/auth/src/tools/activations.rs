@@ -144,8 +144,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
         )
         .idempotent()
         .requires(USERS_MANAGE)
-        .not_for_api_keys()
-        .requires_approval_for_agent(),
+        .not_for_api_keys(),
         Tool::new(
             "unmark_emergency_account",
             "Remove the emergency mark of an account. Same rules as `mark_emergency_account`.",
@@ -160,7 +159,6 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
         )
         .idempotent()
         .requires(USERS_MANAGE)
-        .not_for_api_keys()
-        .requires_approval_for_agent(),
+        .not_for_api_keys(),
     ]
 }

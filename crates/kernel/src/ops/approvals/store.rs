@@ -8,7 +8,7 @@ use super::*;
 pub(crate) struct ApprovalView {
     pub id: Uuid,
     /// The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
-    /// the full path is in `details`), or what a module asks.
+    /// the full path is in `details`) or `MCP <module>.<tool>`, or what a module asks.
     pub summary: String,
     /// What an AI agent's command would do: every query parameter and body field, read from exactly the bytes it
     /// must send again, secrets masked, never cut. Only in a single request (`GET /approvals/{id}`, MCP `get_approval`,
@@ -22,7 +22,7 @@ pub(crate) struct ApprovalView {
     pub kind: Option<String>,
     /// The module's record the request is about (e.g. the id of the role activation), with `kind`.
     pub reference: Option<String>,
-    /// The user whose agent key asked.
+    /// The user whose agent key asked, or who was signed in to the MCP client that did.
     pub requested_by: Uuid,
     pub api_key_id: Option<Uuid>,
     /// `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
@@ -129,16 +129,14 @@ pub(super) struct Stored {
 }
 
 /// Request `id` as `principal` may read it: `None` when they may not see it ([`may_see`]); `details` only when they
-/// may read them ([`show_details`]), with the names of the records in them `principal` may see. `latest`: read what
-/// was just committed (right after a decision).
+/// may read them ([`show_details`]), with the names of the records in them `principal` may see.
 pub(super) async fn view_for(
     state: &ApprovalsState,
     tenant: &TenantContext,
     principal: &Principal,
     id: Uuid,
-    latest: bool,
 ) -> Result<Option<ApprovalView>, Error> {
-    let Stored { mut approval, requester } = find(tenant, id, latest).await?;
+    let Stored { mut approval, requester } = find(tenant, id, false).await?;
     if !may_see(principal, &approval) {
         return Ok(None);
     }
@@ -160,6 +158,16 @@ pub(super) async fn find_view_latest(
 
 /// Request `id`; `latest`: through the write connection, for a decision or what was just written. No such request: 404.
 pub(super) async fn find(tenant: &TenantContext, id: Uuid, latest: bool) -> Result<Stored, Error> {
+    let database = tenant.database();
+    find_on(if latest { database.write() } else { database.read() }, tenant, id).await
+}
+
+/// [`find`] on `connection`: the transaction that just changed the request.
+pub(super) async fn find_on<C: ConnectionTrait>(
+    connection: &C,
+    tenant: &TenantContext,
+    id: Uuid,
+) -> Result<Stored, Error> {
     let select = SqlQuery::select()
         .columns(DETAILED)
         .column("requester")
@@ -167,12 +175,7 @@ pub(super) async fn find(tenant: &TenantContext, id: Uuid, latest: bool) -> Resu
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .and_where(Expr::col(Alias::new("id")).eq(id))
         .to_owned();
-    let row = if latest {
-        tenant.database().write().query_one(&select).await?
-    } else {
-        tenant.database().read().query_one(&select).await?
-    };
-    let row = row.ok_or_else(|| not_found(id))?;
+    let row = connection.query_one(&select).await?.ok_or_else(|| not_found(id))?;
     Ok(Stored { approval: view(&row)?, requester: row.try_get("", "requester")? })
 }
 

@@ -38,6 +38,12 @@ impl BodyLimits {
     pub(super) fn for_request(&self, request: &Request) -> usize {
         self.routes.of(request).and_then(|marks| marks.body_limit).unwrap_or(self.default)
     }
+
+    /// The longest the body of `request` may take to arrive, when its route declares it
+    /// ([`Routes::slow_body`](super::Routes::slow_body)).
+    pub(super) fn slow_body(&self, request: &Request) -> Option<std::time::Duration> {
+        self.routes.of(request).and_then(|marks| marks.slow_body)
+    }
 }
 
 /// The 413 error when the request body exceeds the limit.

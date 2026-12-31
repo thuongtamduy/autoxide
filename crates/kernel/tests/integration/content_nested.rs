@@ -5,15 +5,13 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use autoxide_kernel::access::Permission;
+use autoxide_kernel::content::{ContentField, ContentKind, ContentRecord, ContentSource, Want};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::EventInfo;
 use autoxide_kernel::http::{Path, Schema, ValidJson, Validate, endpoint};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::Data;
 use autoxide_kernel::routes;
-use autoxide_kernel::unstable::content::{
-    ContentField, ContentKind, ContentRecord, ContentSource, Want,
-};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -108,7 +106,7 @@ impl Module for Stall {
         Manifest::new("stall", "")
             .permissions([READ])
             .events([EventInfo::new("stall.order_changed", "An order changed.")])
-            .unstable(|unstable| unstable.content(KINDS, [field]))
+            .content(KINDS, [field])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

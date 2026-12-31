@@ -272,12 +272,12 @@ One server without a balancer: keep drain `0`.
 
 | Option / output | Meaning |
 | --- | --- |
-| `--dry-run` | Prints the plan and whether the upgrade would refuse this database, only reads; current servers keep serving |
+| `--dry-run` | Prints the plan and whether the upgrade would refuse this database, only reads; current servers keep serving. Creates nothing, not even a missing SQLite file |
 | `--json` `outcome` | `up_to_date`, `planned`, `done`, `failed`, `refused`; also `from`, `to`, `message` (why it refused or failed, or a warning), `pending` and `applied` (migrations), `backup`, `recent_backup` (`id`, `storage_prefix`, `finished_at`), `doctor_failed`, `rollback`, `pruned_backups` (`--keep`) |
 | exit 0 / 1 / 2 | done or nothing to do / refused or failed / invalid configuration |
 
 Rerunning continues where it stopped, with a new backup. That one holds a half-upgraded database: keep the backup of the first run
-until the upgrade is done. What to do per outcome:
+until the upgrade is done. When nothing wrote to the database since that first backup, rerun with `--no-backup`. What to do per outcome:
 [RUNBOOK](RUNBOOK.md#an-upgrade-failed-or-went-wrong).
 
 ### Two versions at once
@@ -477,8 +477,8 @@ Browsers need bucket CORS, e.g. on S3:
   background.
 - An hourly job removes abandoned uploads; also add a bucket lifecycle rule aborting incomplete multipart uploads
   after a day.
-- On disk, the same addresses point at the server (`PUT /api/v1/files/uploads/{id}/parts/{n}?token=…`); each part must
-  arrive within `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`. Set `AUTOXIDE_HTTP_PUBLIC_URL` so addresses are absolute.
+- On disk, the same addresses point at the server (`PUT /api/v1/files/uploads/{id}/parts/{n}?token=…`); a part may
+  take up to `AUTOXIDE_FILES_UPLOAD_LINK_SECONDS` (12 hours at most) while it keeps arriving at 1 KiB per second or faster. Set `AUTOXIDE_HTTP_PUBLIC_URL` so addresses are absolute.
 
 ### Virus scanning of uploads
 

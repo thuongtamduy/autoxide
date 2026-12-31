@@ -122,6 +122,10 @@ impl RoleService {
         role_ids: Vec<Uuid>,
         expected: Option<Timestamp>,
     ) -> Result<(Vec<Role>, Timestamp), Error> {
+        if let Some(authority) = authority {
+            // Trước hạn mức: hết chỗ thì câu trả lời cũng không nói ID nào có thật (dưới khoá xét lại, `lock_target`).
+            self.require_own_branch(tenant, authority, user_id).await?;
+        }
         let will_hold = !role_ids.is_empty();
         // Lần gán này luôn ghi (kể cả khi trùng role cũ): coi là "có đổi" cho hạn mức.
         let change = async {
@@ -156,10 +160,9 @@ impl RoleService {
         // Cập nhật dòng người dùng trước: khoá dòng đó tới hết transaction, nên hai
         // request gán role cho cùng một người chạy lần lượt (Postgres); SQLite vốn
         // chỉ một bên ghi. Đồng thời biết người dùng có tồn tại không, và người gọi có đang sửa đúng bản đã đọc không.
-        let version = touch_staff(&transaction, user_id, expected).await?;
         // Rồi role toàn quyền (thứ tự khoá chung, `lock_admin_roles`), TRƯỚC khi xét role: lần sửa / xoá role chạy song
         // song nối đuôi — role vừa bị xoá thì báo "không có role này", không lỗi ràng buộc hay deadlock.
-        lock_admin_roles(&transaction).await?;
+        let version = lock_target(&transaction, tenant, authority, user_id, expected).await?;
         let found = transaction
             .find::<RoleRow>()
             .filter(RoleRow::ID.is_in(role_ids.iter().copied()))
@@ -305,6 +308,8 @@ impl RoleService {
         memberships: Vec<MembershipWrite>,
         expected: Option<Timestamp>,
     ) -> Result<(Vec<Membership>, Timestamp), Error> {
+        // Trước hạn mức, như `set_user_roles_checked`.
+        self.require_own_branch(tenant, actor, user_id).await?;
         let will_hold = memberships.iter().any(|entry| !entry.role_ids.is_empty());
         let change = async {
             let written =
@@ -382,9 +387,8 @@ impl RoleService {
         // Lỗi ở trên chưa trả ngay: kiểm tiếp nút và role để báo mọi lỗi một lần.
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng người dùng (như `set_user_roles`): hai lần gán cho cùng người nối đuôi nhau.
-        let version = touch_staff(&transaction, user_id, expected).await?;
         // Rồi role toàn quyền, trước khi xét role (như `set_user_roles`).
-        lock_admin_roles(&transaction).await?;
+        let version = lock_target(&transaction, tenant, Some(actor), user_id, expected).await?;
         for (index, (org_id, roles)) in wanted.iter().enumerate() {
             let field = format!("memberships[{index}].");
             problems
@@ -715,4 +719,25 @@ pub(crate) async fn add_roles(
             .await?;
     }
     Ok(())
+}
+
+/// Khoá dòng người dùng `user_id` rồi role toàn quyền; trả phiên bản mới của dòng. Key gắn đơn vị (`authority`) xét nhánh hai
+/// lần: trước khi tra dòng, để ID không có thật hay phiên bản sai không trả lời khác đi; và dưới khoá, vì lần gán chạy song
+/// song có thể vừa đưa người đó ra khỏi nhánh. Lỗi thì transaction bị bỏ (rollback khi drop).
+async fn lock_target(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    authority: Option<&Principal>,
+    user_id: Uuid,
+    expected: Option<Timestamp>,
+) -> Result<Timestamp, Error> {
+    if let Some(authority) = authority {
+        branch::require_own_branch(transaction, tenant, authority, user_id).await?;
+    }
+    let version = touch_staff(transaction, user_id, expected).await?;
+    lock_admin_roles(transaction).await?;
+    if let Some(authority) = authority {
+        branch::require_own_branch(transaction, tenant, authority, user_id).await?;
+    }
+    Ok(version)
 }

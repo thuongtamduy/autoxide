@@ -194,6 +194,11 @@ impl<'a> TestAppBuilder<'a> {
         if !has(&pairs, "AUTOXIDE_SOURCE_TIMEOUT_MS") {
             pairs.push(("AUTOXIDE_SOURCE_TIMEOUT_MS".to_owned(), "60000".to_owned()));
         }
+        // Hạn chờ một kết nối cũng là đồng hồ thật: máy CI có lúc đứng gần 10 giây (đúng mặc định), và lệnh bình thường thành 503.
+        // Vẫn hữu hạn để test tự khoá pool còn đỏ. Test về hết hạn tự đặt hạn ngắn bằng `.setting(…)`.
+        if !has(&pairs, "AUTOXIDE_DATABASE_WAIT_SECONDS") {
+            pairs.push(("AUTOXIDE_DATABASE_WAIT_SECONDS".to_owned(), "60".to_owned()));
+        }
         // Mặc định của `files` và `mail` là thư mục tương đối `data/files`, `data/mail` — tức ngay trong
         // thư mục chạy test (`crates/app`), và test upload để rác ở đó mãi. Bài test chưa chọn thư mục
         // (hay S3) thì cho một thư mục tạm riêng, xoá khi `TestApp` bị bỏ.
@@ -234,6 +239,8 @@ impl<'a> TestAppBuilder<'a> {
             modules.push(Box::new(Provider(self.provided)));
         }
         modules.extend(self.modules);
+        let turned_off: Vec<&'static str> =
+            self.turned_off.iter().map(|module| module.manifest().name()).collect();
         let mut modules = if self.turned_off.is_empty() {
             // Không qua bộ chọn: test của một module thường thay module nó cần bằng bản giả
             // (`provide`), nên `Manifest::depends_on` không có module thật để trỏ tới.
@@ -386,6 +393,7 @@ impl<'a> TestAppBuilder<'a> {
             openapi: api.openapi,
             contract,
             modules,
+            turned_off,
             database,
             registry,
             dns,

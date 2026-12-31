@@ -12,6 +12,7 @@ pub mod api;
 mod attachments;
 #[cfg(any(test, feature = "bench-seed"))]
 mod bench_seed;
+mod cleaned;
 mod cleanup;
 mod config;
 mod content;
@@ -140,9 +141,7 @@ impl Module for FilesModule {
         .retention(retention::policies(self.config.as_ref()))
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
-        .unstable(|unstable| {
-            unstable.content(content::KINDS.iter().copied(), content::FIELDS.iter().copied())
-        })
+        .content(content::KINDS.iter().copied(), content::FIELDS.iter().copied())
         .schedules([
             // Một lần mỗi ngày cho cả bản cài (database điều khiển): job quét mọi nơi lưu file và đối
             // chiếu từng khoá với database của đúng khách — chạy trên mọi database chỉ lặp lại việc đó.
@@ -185,7 +184,8 @@ impl Module for FilesModule {
                 format!("S3 bucket `{}`", s3.bucket)
             }
         };
-        let storage: Arc<dyn Storage> = Arc::new(ObjectStorage::open(&config.backend)?);
+        let place = Arc::new(ObjectStorage::open(&config.backend)?);
+        let storage: Arc<dyn Storage> = place.clone();
         context.contribute::<dyn autoxide_kernel::privacy::DataProcessors>(Arc::new(
             processors::FileProcessors::new(storage.clone()),
         ))?;
@@ -227,7 +227,7 @@ impl Module for FilesModule {
         context.usage_counter(&service::STORAGE_LIMIT, Arc::new(service::StorageCounter))?;
         // Ô tìm chung (`GET /api/v1/kernel/find`) và trang tổng quan (`GET /api/v1/kernel/figures`).
         context.contribute::<dyn autoxide_kernel::find::FinderSource>(Arc::new(find::Files))?;
-        context.contribute::<dyn autoxide_kernel::unstable::content::ContentSource>(Arc::new(
+        context.contribute::<dyn autoxide_kernel::content::ContentSource>(Arc::new(
             content::FileContent,
         ))?;
         context.contribute::<dyn autoxide_kernel::figures::FigureSource>(Arc::new(
@@ -261,7 +261,11 @@ impl Module for FilesModule {
         context.task(bench_seed::task(context.kernel()?))?;
         context.job(JobRegistration::new(
             cleanup::CLEAN_ORPHANS,
-            Arc::new(cleanup::CleanOrphans { service: service.clone(), tenants: tenants.clone() }),
+            Arc::new(cleanup::CleanOrphans {
+                service: service.clone(),
+                tenants: tenants.clone(),
+                storage: place,
+            }),
         ))?;
         context.job(JobRegistration::new(
             uploads::SWEEP,

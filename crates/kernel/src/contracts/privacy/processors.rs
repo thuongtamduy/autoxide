@@ -13,10 +13,10 @@
 // Vì sao một trait theo khách thay vì một hàm tĩnh trên `Manifest`: tài khoản nhà cung cấp và máy chủ mail riêng là
 // cài đặt của từng khách, nên danh sách bên xử lý khác nhau giữa các khách; manifest không đọc được cài đặt khách.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::Arc;
 
 use crate::error::Error;
+use crate::module::Registrations;
 use crate::tenancy::TenantContext;
 
 /// What a processor does with the data.
@@ -226,8 +226,7 @@ type Source = (&'static str, Arc<dyn DataProcessors>);
 #[derive(Clone, Default)]
 pub struct DataProcessorRegistry {
     // Ghi chỉ lúc khởi động; đọc mỗi lần hỏi. Không giữ khoá qua `await` (chép danh sách ra trước).
-    entries: Arc<RwLock<Vec<Source>>>,
-    released: Arc<AtomicBool>,
+    entries: Arc<Registrations<Vec<Source>>>,
 }
 
 impl DataProcessorRegistry {
@@ -238,21 +237,21 @@ impl DataProcessorRegistry {
         module: &'static str,
         processors: Arc<dyn DataProcessors>,
     ) -> Result<(), Error> {
-        let mut entries = self.entries.write().unwrap_or_else(PoisonError::into_inner);
-        if entries.iter().any(|(name, _)| *name == module) {
-            return Err(Error::internal(format!(
-                "module `{module}` registers its data processors twice; register them once"
-            )));
-        }
-        entries.push((module, processors));
-        Ok(())
+        self.entries.change(|entries| {
+            if entries.iter().any(|(name, _)| *name == module) {
+                return Err(Error::internal(format!(
+                    "module `{module}` registers its data processors twice; register them once"
+                )));
+            }
+            entries.push((module, processors));
+            Ok(())
+        })?
     }
 
     /// Drops every registration (the module registry does this when it is dropped), cutting the cycle between
     /// a module's service and this registry. Asking after this fails instead of answering an empty list.
     pub(crate) fn release(&self) {
-        self.released.store(true, Ordering::Release);
-        self.entries.write().unwrap_or_else(PoisonError::into_inner).clear();
+        self.entries.release();
     }
 
     /// Names of the modules that registered their processors, in registration order — also those that answer none
@@ -260,21 +259,15 @@ impl DataProcessorRegistry {
     /// started declaring after an upgrade (which may have received data long before).
     pub fn modules(&self) -> Vec<&'static str> {
         self.entries
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .map(|(name, _)| *name)
-            .collect()
+            .read(|entries| entries.iter().map(|(name, _)| *name).collect())
+            .unwrap_or_default()
     }
 
     /// Every processor of tenant `tenant`, module by module in registration order. A module that answers a
     /// malformed processor (key outside its name, bad country code) is an error: the register must not silently
     /// miss a party.
     pub async fn for_tenant(&self, tenant: &TenantContext) -> Result<Vec<Processor>, Error> {
-        let entries = self.entries.read().unwrap_or_else(PoisonError::into_inner).clone();
-        if self.released.load(Ordering::Acquire) {
-            return Err(crate::module::stopped());
-        }
+        let entries = self.entries.read(Vec::clone)?;
         let mut all: Vec<Processor> = Vec::new();
         for (module, source) in entries {
             for processor in source.processors(tenant).await? {

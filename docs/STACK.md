@@ -42,6 +42,7 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | Middleware HTTP | `tower-http` | 0.7 | Trace, CORS, timeout, giới hạn body, request id, nén |
 | Gọi router | `tower` (`util`) | 0.5 | Gửi request thẳng vào router: test, lô ghi đồng bộ |
 | Phục vụ kết nối | `hyper` + `hyper-util` (`server-auto`, `tokio`) | 1.12 / 0.1 | Thay `axum::serve` để gắn timeout đọc header 30 s, ping HTTP/2; đã có qua axum |
+| Tuỳ chọn socket | `socket2` (`all`) | 0.6 | `TCP_NOTSENT_LOWAT`: máy chủ biết client tải chậm vẫn đang nhận; đã có qua tokio |
 | ORM | `sea-orm` | 2.0 | Một bộ code cho cả hai database; module truy vấn qua `autoxide_kernel::db`, không khai SeaORM (luật `wrapped-libraries`). SeaORM `runtime-tokio`; TLS của sqlx bằng `rustls` + `aws-lc-rs` (`sqlx` khai ở kernel, `tls-rustls-aws-lc-rs`), không OpenSSL |
 | Câu đọc chạy thẳng sqlx | `sea-query-sqlx` (`sqlx-postgres`, `sqlx-sqlite`, `with-json`, `with-uuid`) | 0.9 | Chỉ kernel (`data/db/bounded.rs`): `read_latest()` trên Postgres có bản sao trong một `BEGIN READ ONLY` (SeaORM 2 tốn thêm một lượt khứ hồi) và đọc có trần thời gian; đã có trong cây qua SeaORM, cùng bản |
 | `sqlx` | `sqlx` | ≥ 0.9.1 | Kernel khai chỉ để chọn TLS (`tls-rustls-aws-lc-rs`), code gọi qua SeaORM; SQLite kèm `libsqlite3-sys` 0.40, đã vá RUSTSEC-2026-0459; build với `SQLITE_ENABLE_QPSG` (`.cargo/config.toml`, cả `examples/external-module`) để dùng lại câu đã biên dịch, `autoxide doctor` cảnh báo khi thiếu |
@@ -50,6 +51,7 @@ Rust không có sẵn HTTP server, async runtime hay driver database trong thư 
 | OpenAPI | `utoipa` + `utoipa-axum` | 6.0 / 0.3 | Route và tài liệu đăng ký cùng một lệnh, không lệch; module dùng `#[endpoint]` + `routes!` |
 | Trang xem API | `utoipa-scalar` | 0.4 | Tắt mặc định (`AUTOXIDE_HTTP_API_DOCS`) |
 | JSON | `serde` + `serde_json` | 1.0 | |
+| Đường dẫn lỗi JSON | `serde_path_to_error` | 0.1 | Chỉ kernel (`http/extract.rs`): câu lỗi nêu đúng trường và lọc từng khoá client gửi, không cắt chuỗi của serde; đã có qua axum |
 | Validate | `validator` | 0.21 | Chỉ dev-dependency kernel: test so luật `#[derive(Validate)]` tự viết với luật cũ |
 | Tên miền Unicode | `idna` | 1.1 | Kiểm email (UTS 46); đã có qua `url` |
 | Hệ chữ Unicode | `icu_properties` | 2.4 | Email: mỗi nhãn một hệ chữ (UTS #39, `Script_Extensions`); đã có qua `idna` |

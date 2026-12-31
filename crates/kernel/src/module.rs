@@ -41,6 +41,7 @@ pub(crate) mod later;
 mod manifest;
 pub(crate) mod navigation;
 pub(crate) mod registry;
+mod release;
 mod started;
 
 pub(crate) mod selection;
@@ -52,6 +53,7 @@ pub use later::{Later, LaterContributions};
 pub(crate) use later::{WeakSlot, stopped};
 pub use manifest::Manifest;
 pub(crate) use registry::ModuleError;
+pub(crate) use release::{Registrations, Slot};
 // `Modules` (sổ module, thử nghiệm) mở ở `crate::unstable::module`; `Selection`… (chọn module bật, chỉ binary dùng)
 // ở `crate::host::module`.
 pub(crate) use registry::Modules;

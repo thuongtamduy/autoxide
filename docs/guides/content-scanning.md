@@ -3,9 +3,9 @@
 Read when: your module takes text or pictures from people, or you write a scanner that looks for banned goods, insults
 or spam with words or an AI service.
 
-The server scans nothing and calls no AI service. It holds the contract (`autoxide_kernel::unstable::content`, feature
-`unstable`): modules declare which inputs may be read, a scanner in its own repository reads them. Without a scanner
-nothing runs.
+The server scans nothing and calls no AI service. It holds the contract (`autoxide_kernel::content`, part of the
+[stable Rust API](../COMPATIBILITY.md#rust-api-for-modules)): modules declare which inputs may be read, a scanner in its
+own repository reads them. Without a scanner nothing runs.
 
 ## Declare your fields
 
@@ -34,7 +34,7 @@ const FIELDS: &[ContentField] = &[
 ];
 
 // Module::manifest
-.unstable(|unstable| unstable.content(KINDS.iter().copied(), FIELDS.iter().copied()))
+.content(KINDS.iter().copied(), FIELDS.iter().copied())
 // Module::start
 context.contribute::<dyn ContentSource>(Arc::new(ItemContent))?;
 ```
@@ -50,7 +50,7 @@ context.contribute::<dyn ContentSource>(Arc::new(ItemContent))?;
   outside.
 - `.owned()`: records belong to a person (`ContentRecord::owned_by`). `.personal_with(permission)`: who sees the
   personal fields unmasked; required with a `personal` field.
-- Nothing to read? `unstable.content([], [ContentField::never_the_rest("why")])`.
+- Nothing to read? `.content([], [ContentField::never_the_rest("why")])`.
 - Operators see every declaration in `content` of `GET /api/v1/kernel/modules` and the MCP tool `kernel.get_module`.
 
 ## Load the content
@@ -87,7 +87,7 @@ start order.
 2. `contents.load(…)` reads it. The scanner's own tables keep ids and `ContentRecord::stamp()`, never the text.
 3. When a tenant turns scanning on, walk `contents.kinds()` with `ids_after` and `load` in a job, storing the
    last id after each page.
-4. Send an outside service only what `contents.outside(kind, &record)` returns, only when the tenant turned it on, and
+4. Send an outside service only what `contents.outside_part(kind, &record)` returns, only when the tenant turned it on, and
    declare that service as a data processor (`DataProcessors`).
 5. Before showing a person a title or an excerpt, load the record again and ask `contents.may_read(…)`, on top of the
    scanner's own permission. Pass on its 401 (`step_up_required`).
@@ -99,14 +99,14 @@ The scanner also answers for what it keeps about people. Store `record.owner_id`
 while the module is dormant, delete the rows of that person: the owning module may delete records without an event of
 their own. A job that read a record just before may still store its result after that event: store only what `conclude`
 answered `true` for, and walk your own rows on a schedule, dropping those whose record no longer loads. If it offers `ContentChecker`, it calls
-`contents.only_declared(kind, draft)?` first.
+`contents.check_fields(kind, draft)?` first.
 
 Walk everything again (step 3) when a module declares its fields another way than the last time (an upgrade changed
 `here` to `outside`): no event tells it. Also use `Manifest::after_missed_events` to scan again after being turned off.
 
 ## Test
 
-With the test kit's feature `unstable`:
+With the test kit:
 
 ```rust
 assert_eq!(app.undeclared_content("shop"), Vec::<String>::new());

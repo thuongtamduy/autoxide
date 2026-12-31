@@ -68,7 +68,7 @@ async fn ban_xuat_co_so_doi_va_nhat_ky_thu_cua_chu_the() {
             .unwrap();
         assert!(suppress.status_code().is_success(), "{}", suppress.status_code());
 
-        let data = app.modules().personal_data().export(&tenant, ada).await.unwrap();
+        let data = app.export_personal_data(&tenant, ada).await.unwrap();
         let part = &data["mail"];
         assert_eq!(part["address"], "ada@example.com");
         assert_eq!(part["bounces"][0]["suppressed_reason"], "manual");
@@ -80,14 +80,14 @@ async fn ban_xuat_co_so_doi_va_nhat_ky_thu_cua_chu_the() {
         assert_eq!(ids.len(), 7, "{part}");
         assert_eq!(messages[0]["recipient"], crate::messages::mask("ada@example.com"));
 
-        let data = app.modules().personal_data().export(&tenant, bob).await.unwrap();
+        let data = app.export_personal_data(&tenant, bob).await.unwrap();
         assert_eq!(data["mail"]["bounces"], json!([]));
         assert_eq!(data["mail"]["messages"].as_array().unwrap().len(), 1, "{data:?}");
         // Địa chỉ đổi chủ: thư trước khi tài khoản của Cy có mặt không thuộc Cy.
-        let data = app.modules().personal_data().export(&tenant, cy).await.unwrap();
+        let data = app.export_personal_data(&tenant, cy).await.unwrap();
         assert_eq!(data["mail"]["messages"], json!([]));
         // Người không có tài khoản: không có gì để tra.
-        let none = app.modules().personal_data().export(&tenant, Uuid::now_v7()).await.unwrap();
+        let none = app.export_personal_data(&tenant, Uuid::now_v7()).await.unwrap();
         assert_eq!(none["mail"], Value::Null);
     })
     .await

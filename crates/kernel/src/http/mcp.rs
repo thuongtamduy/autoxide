@@ -6,7 +6,7 @@
 //!   servers like REST.
 //! - Authenticated like REST (`Authorization: Bearer <access token or API key>`), in a layer that runs
 //!   before the protocol part: a missing or wrong token gives a Problem-style 401. The caller
-//!   ([`Principal`]) is placed in the request; the protocol part reads it back from there.
+//!   ([`Principal`](crate::access::Principal)) is placed in the request; the protocol part reads it back from there.
 //! - `tools/list` lists only tools the caller has permission for; `tools/call` on any other tool is treated
 //!   as nonexistent.
 //! - A tool error is returned as a tool error result (`isError`), with a stable `code` and a `message`
@@ -29,7 +29,7 @@ mod tasks;
 mod transport;
 
 use calls::charge_quota;
-pub(crate) use calls::{call_tool, precheck};
+use calls::{call_tool, precheck};
 pub(super) use replay::{ReusedKey, fingerprint_body, is_tool_call, stored_for_request};
 
 use std::sync::Arc;
@@ -44,11 +44,10 @@ use serde_json::{Map, Value, json};
 
 use self::protocol::RpcError;
 use self::transport::Caller;
-use crate::access::{Authenticator, Principal};
+use crate::access::Authenticator;
 use crate::error::{Error, ErrorKind};
 use crate::i18n::{Language, Translations};
 use crate::mcp::{McpResource, Prompt, Tool};
-use crate::tenancy::TenantContext;
 
 /// The path of the MCP endpoint.
 pub const MCP_PATH: &str = "/mcp";
@@ -79,6 +78,8 @@ struct McpServer {
     request_log: Option<crate::ops::request_log::RequestLog>,
     /// Rate limit per tenant; `None` without a database registry.
     tenant_limiter: Option<Arc<super::tenant_rate_limit::TenantLimiter>>,
+    /// The approval step of tools whose every call waits for a person.
+    approvals: crate::ops::approvals::OverMcp,
 }
 
 /// The tools, resources and prompts the endpoint serves.
@@ -87,6 +88,8 @@ pub(super) struct McpCatalog {
     pub(super) resources: Vec<McpResource>,
     pub(super) prompts: Vec<Prompt>,
     pub(super) tenant_limiter: Option<Arc<super::tenant_rate_limit::TenantLimiter>>,
+    /// The permissions of every module.
+    pub(super) permissions: Option<crate::access::PermissionCatalog>,
 }
 
 /// The message of `precondition_failed` over MCP: there is no `If-Match` header, the tool takes `version`.
@@ -131,6 +134,10 @@ pub(super) fn router(
         entitlements,
         request_log,
         tenant_limiter: catalog.tenant_limiter,
+        approvals: crate::ops::approvals::OverMcp {
+            authenticator: authenticator.clone(),
+            catalog: catalog.permissions,
+        },
     };
     let endpoint = |server: McpServer| {
         // Mọi phương thức vào cùng một hàm: `GET` / `DELETE` của bản cũ nhận 405 có giải thích.
@@ -147,7 +154,7 @@ pub(super) fn router(
     Some(router)
 }
 
-/// The authentication layer: places the [`Principal`] and tenant in the request, or returns 401.
+/// The authentication layer: places the [`Principal`](crate::access::Principal) and tenant in the request, or returns 401.
 async fn authenticate(
     authenticator: Arc<dyn Authenticator>,
     request: Request,
@@ -203,6 +210,7 @@ fn describe(tool: &Tool) -> Value {
     if !also.is_empty() {
         description.push_str(&format!(" Also requires {}.", also.join(" and ")));
     }
+    description.push_str(&tool.approval_note());
     if tool.is_experimental() {
         description.push(' ');
         description.push_str(super::deprecation::EXPERIMENTAL_NOTE);
@@ -268,19 +276,8 @@ impl McpServer {
             entitlements: self.entitlements.clone(),
             request_log: self.request_log.clone(),
             tenant_limiter: self.tenant_limiter.clone(),
+            approvals: self.approvals.clone(),
         }
-    }
-
-    /// Runs a tool after the checks of [`precheck`]; every failure is an `Error`.
-    async fn run(
-        &self,
-        tool: &Tool,
-        tenant: TenantContext,
-        principal: Principal,
-        arguments: Value,
-        budget: Option<crate::tenancy::SignedInTenant>,
-    ) -> Result<Value, Error> {
-        call_tool(&self.entitlements, tool, tenant, principal, arguments, budget).await
     }
 
     /// The error when reading a resource or building a prompt (there is no "error result" as with tools): a
@@ -318,7 +315,8 @@ impl McpServer {
     /// Turns a tool error into an error result body that the agent can read (`code`, `message`, `reason`,
     /// `current` and `version` of a conditional write, `errors`).
     fn failure_body(&self, tool: &str, error: &Error, language: Language) -> Value {
-        if error.kind() == ErrorKind::Internal {
+        // Lỗi tạm có nguyên nhân bên trong (`database_busy`) cũng vậy: nguyên nhân chỉ nằm ở log.
+        if error.kind() == ErrorKind::Internal || error.hides_cause() {
             tracing::error!(tool, error = ?error, "MCP tool failed");
         }
         // Câu của `precondition_failed` nhắc header `If-Match`, vô nghĩa với agent MCP: ở đây nói tham số `version`.
@@ -340,6 +338,10 @@ impl McpServer {
         if let Some((record, version)) = error.current() {
             body["current"] = record.clone();
             body["version"] = Value::from(crate::version::text(*version));
+        }
+        // Lệnh còn chờ người duyệt: id và hạn của yêu cầu ở trường riêng, agent không phải đọc nó ra từ câu.
+        if let Some(approval) = crate::ops::approvals::pending_body(error) {
+            body["approval"] = approval;
         }
         if !error.fields().is_empty() {
             // Cùng hình dạng với `errors` của Problem trong REST.
@@ -500,7 +502,14 @@ impl McpServer {
             Some(error) => Err(error),
             None => {
                 let (tenant, principal) = (caller.tenant.clone(), caller.principal.clone());
-                self.run(tool, tenant, principal, arguments, budget).await
+                let (entitlements, approvals) = (&self.entitlements, &self.approvals);
+                let ran =
+                    call_tool(entitlements, approvals, tool, tenant, principal, arguments, budget);
+                let calls::Ran { outcome, undecided } = ran.await;
+                if undecided {
+                    caller.retry_later.store(true, Ordering::Relaxed);
+                }
+                outcome
             }
         };
         // Nhật ký lệnh của agent: tên tool và mã lỗi, không bao giờ tham số.

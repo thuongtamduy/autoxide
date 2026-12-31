@@ -184,7 +184,7 @@ impl FiguresState {
         };
         let mut gate = Gate::new(tenant, principal, units, TenantWide::HeldAtRoot);
         let mut allowed: Vec<(Entry<dyn FigureSource>, Figure)> = Vec::new();
-        for entry in self.sources.all() {
+        for entry in self.sources.all()? {
             let figure = entry.source.figure();
             // Số của cả khách không phải số của đơn vị đang chọn: không hiện dưới tên đơn vị đó.
             if !figure.permission.is_scoped() && !whole_tenant {

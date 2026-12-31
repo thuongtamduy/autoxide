@@ -103,8 +103,11 @@ impl RoleService {
     pub(crate) async fn emergency_page(
         &self,
         tenant: &TenantContext,
+        caller: &Principal,
         page: &PageRequest,
     ) -> Result<Page<EmergencyRow>, Error> {
+        // Tài khoản khẩn cấp luôn là quản trị viên ở nút gốc: của cả khách.
+        require_whole_tenant(caller, &crate::permissions::USERS_READ)?;
         tenant.db().read().find::<EmergencyRow>().page(EmergencyRow::ID, page).await
     }
 }

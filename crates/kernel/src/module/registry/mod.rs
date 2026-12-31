@@ -90,7 +90,7 @@ pub struct Modules {
     imports: crate::ops::imports::ImportRegistry,
     /// Exporters of every module (`Manifest::exporters`) and the handlers modules register at start.
     exports: crate::ops::exports::ExportRegistry,
-    /// What every module lets a content scanner read (`UnstableManifest::content`), and the sources modules contribute.
+    /// What every module lets a content scanner read (`Manifest::content`), and the sources modules contribute.
     contents: crate::contracts::content::Contents,
     /// The DNS lookup for a tenant's custom domains: the one a module publishes (`dyn DnsTxtLookup`),
     /// otherwise the operating system's resolver; filled in after every module has started.
@@ -269,8 +269,7 @@ impl Modules {
             modules.iter().map(|module| (module.name(), module.manifest().exporters)).collect();
         let (exports, export_problems) = crate::ops::exports::ExportRegistry::build(declared);
         problems.extend(export_problems);
-        let declared =
-            modules.iter().map(|module| (module.name(), module.manifest().unstable.content));
+        let declared = modules.iter().map(|module| (module.name(), module.manifest().content));
         let (contents, content_problems) =
             crate::contracts::content::Contents::build(declared.collect(), &events, &permissions);
         problems.extend(content_problems);
@@ -532,7 +531,8 @@ impl Modules {
 //
 // Các "sổ chung" của kernel (tài nguyên, dữ liệu cá nhân, …) được trao cho module lúc `start` và module cũng góp service của mình vào đó:
 // service giữ sổ, sổ giữ service — một vòng `Arc` không bao giờ về 0. Sổ module là chủ thật của mọi service, nên khi
-// nó bị bỏ thì dọn phần module góp vào các sổ chung, cắt vòng. Ô trỏ tới trait module công bố (`provide`) thì giữ
+// nó bị bỏ thì dọn phần module góp vào các sổ chung, cắt vòng; sổ đã dọn thì từ chối (`shutting_down`), không trả lời như
+// chưa ai góp gì (`module/release.rs`). Sổ mới thì thêm vào đây. Ô trỏ tới trait module công bố (`provide`) thì giữ
 // `Weak` (`WeakSlot`), không cần dọn: `apis` ở đây giữ bản mạnh.
 //
 // `Drop`: Rust gọi `drop` khi giá trị ra khỏi scope (như `finally`), trước khi giải phóng từng trường.
@@ -544,6 +544,18 @@ impl Drop for Modules {
         self.imports.release();
         self.exports.release();
         self.contents.release();
+        // Cài đặt (bộ kiểm, luật chéo, kho theo cây): hệ cài đặt do module `kernel` công bố, chưa khởi động thì chưa có.
+        if let Some(settings) = self.apis.get::<crate::tenancy::SettingSystem>() {
+            settings.release();
+        }
+        self.entitlements.catalog().release();
+        self.seeds.release();
+        self.setup.release();
+        self.dns.release();
+        self.catalog.release();
+        if let Some(registry) = &self.tenancy {
+            registry.release_storage();
+        }
     }
 }
 

@@ -5,6 +5,7 @@
 use axum::extract::{FromRequest, Request};
 
 use crate::error::{Error, ErrorKind};
+use crate::tenancy::request::after_body;
 
 /// The whole request body as bytes, read up to the route's body limit (`Routes::body_limit`).
 /// Take it as the **last** input of a handler (it consumes the body): `body: RawBody`, then `&body` or
@@ -56,15 +57,20 @@ impl<S: Send + Sync> FromRequest<S> for RawBody {
     type Rejection = Error;
 
     async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
-        let applied = request.extensions().get::<super::body_limit::AppliedLimit>().copied();
-        axum::body::Bytes::from_request(request, state).await.map(RawBody).map_err(|rejection| {
+        let (parts, body) = request.into_parts();
+        let applied = parts.extensions.get::<super::body_limit::AppliedLimit>().copied();
+        let request = Request::from_parts(parts.clone(), body);
+        let bytes = axum::body::Bytes::from_request(request, state).await.map_err(|rejection| {
             if rejection.status().as_u16() == 413 {
                 super::body_limit::too_large_while_reading(applied, rejection.body_text())
             } else {
                 Error::new(ErrorKind::BadRequest, "bad_request", "{detail}")
                     .with_param("detail", rejection.body_text())
             }
-        })
+        })?;
+        // Khách có thể bị tạm khoá, đặt chỉ đọc hay xoá trong lúc chờ thân.
+        Box::pin(after_body(&parts.method, &parts.extensions)).await?;
+        Ok(RawBody(bytes))
     }
 }
 

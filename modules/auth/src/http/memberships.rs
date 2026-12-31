@@ -214,7 +214,7 @@ pub(crate) async fn memberships(
     responses(
         (status = 200, description = "One page of units, by unit id.", body = Page<MembershipResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.users.read`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.users.read` (code `permission_denied`), or your API key is bound to a unit and the account does not have all its roles there (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )
@@ -227,9 +227,21 @@ async fn get_user_memberships(
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<MembershipResponse>, Error> {
     principal.require(&USERS_READ)?;
-    let page = PageRequest::try_from(page)?;
-    let list = state.roles.memberships_page(&tenant, id, &page).await?;
-    membership_page(&state, &tenant, list).await
+    user_memberships(&state, &tenant, &principal, id, &PageRequest::try_from(page)?).await
+}
+
+/// Thân của `get_user_memberships`; tool MCP cùng gọi hàm này.
+pub(crate) async fn user_memberships(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+    page: &PageRequest,
+) -> Result<Page<MembershipResponse>, Error> {
+    principal.require(&USERS_READ)?;
+    state.roles.require_visible(tenant, principal, &USERS_READ, id).await?;
+    let list = state.roles.memberships_page(tenant, id, page).await?;
+    membership_page(state, tenant, list).await
 }
 
 /// Replace every organization unit a user works in, and the roles there.
@@ -254,7 +266,7 @@ async fn get_user_memberships(
     responses(
         (status = 200, description = "The user's memberships after the change.", body = Data<Vec<MembershipResponse>>, headers(("ETag" = String, description = "New version of the user: send it back in `If-Match` with the next change."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it), or you changed or removed the conditions on your own membership (code `auth.own_conditions`), or you turned a role you are only eligible for into a lasting one for yourself (code `auth.own_eligible_role`), or a membership you add or change is at a unit that is not active (code `org_frozen`; keeping or removing one there is fine).", body = Problem),
+        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it), or you changed or removed the conditions on your own membership (code `auth.own_conditions`), or you turned a role you are only eligible for into a lasting one for yourself (code `auth.own_eligible_role`), or a membership you add or change is at a unit that is not active (code `org_frozen`; keeping or removing one there is fine), or your API key is bound to a unit and the user does not have all their roles there (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
         (status = 409, description = "The change would leave no active admin; code `auth.last_admin`.", body = Problem),
         (status = 422, description = "A unit or role is unknown, outside your scope, or listed twice, or a condition is malformed (`memberships[i].conditions.…`: an IP range, a day, a time or a time zone); see `errors`. Checked before the 403 for a role beyond you.", body = Problem),
@@ -318,8 +330,8 @@ async fn list_memberships(
         user_id: filter.user_id,
         inherited: filter.inherited,
     };
-    let page =
-        state.roles.list_memberships(&tenant, &filter, &PageRequest::try_from(page)?).await?;
+    let page = PageRequest::try_from(page)?;
+    let page = state.roles.list_memberships(&tenant, &principal, &filter, &page).await?;
     Ok(page.map(MembershipRowResponse::from))
 }
 
@@ -338,7 +350,8 @@ pub(crate) struct MemberCountResponse {
 ///
 /// Requires `auth.users.read`. One entry per unit of the tree, by unit id (`order=desc` reverses
 /// it; paged with `limit` / `cursor`), including units nobody works in — for showing a number next
-/// to each unit without reading every membership. A tenant without a tree has one unit, its root.
+/// to each unit without reading every membership. A tenant without a tree has one unit, its root. An API key bound to a
+/// unit gets that unit and the units below it, counting only the accounts whose roles are all there.
 #[endpoint(
     get,
     path = "/memberships/counts",
@@ -360,7 +373,7 @@ async fn count_memberships(
 ) -> Result<Page<MemberCountResponse>, Error> {
     principal.require(&USERS_READ)?;
     let page = PageRequest::try_from(page)?;
-    member_count_page(&state, &tenant, &page).await
+    member_count_page(&state, &tenant, &principal, &page).await
 }
 
 /// One page of the per-unit counts, by unit id.
@@ -368,9 +381,12 @@ async fn count_memberships(
 pub(crate) async fn member_count_page(
     state: &HttpState,
     tenant: &TenantContext,
+    principal: &Principal,
     page: &PageRequest,
 ) -> Result<Page<MemberCountResponse>, Error> {
-    Ok(state.roles.member_counts_page(tenant, page).await?.map(MemberCountResponse::from))
+    principal.require(&USERS_READ)?;
+    let counts = state.roles.member_counts_page(tenant, principal, page).await?;
+    Ok(counts.map(MemberCountResponse::from))
 }
 
 impl From<crate::role::MemberCount> for MemberCountResponse {

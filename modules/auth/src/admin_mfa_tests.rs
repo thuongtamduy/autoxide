@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::http::test_support::{PASSWORD, app_built, call_with};
 use crate::mfa::service::tests::code_at;
 use crate::role::RoleInput;
+use crate::role::entity::UserRoleRow;
 use crate::user::NewUser;
 
 /// Khách mới của test: role `admin` của nó do `AdminRoleSeed` gieo.
@@ -224,6 +225,103 @@ async fn migration_bat_mfa_cho_admin_cua_khach_co_san() {
         let admin = roles.iter().find(|role| role.all_permissions).unwrap();
         assert!(admin.requires_mfa, "{roles:?}");
         assert!(roles.iter().filter(|role| !role.all_permissions).all(|role| !role.requires_mfa));
+    })
+    .await
+    .unwrap();
+}
+
+/// Sửa role `id` (tên `name`, không permission riêng) thành `requires_mfa` bằng `bearer`: (status, code).
+async fn set_role_mfa(
+    app: &TestApp,
+    bearer: &str,
+    role: &crate::role::Role,
+    requires_mfa: bool,
+) -> (StatusCode, Option<String>) {
+    let body = json!({
+        "name": role.name, "description": role.description, "permissions": role.permissions,
+        "denies": role.denies, "requires_mfa": requires_mfa,
+    });
+    let path = format!("/roles/{}", role.id);
+    let (status, answer) = call(app, "PUT", &path, Some(bearer), Some(body)).await;
+    (status, answer["code"].as_str().map(str::to_owned))
+}
+
+/// Bật `requires_mfa` lấy quyền của người giữ role chưa có MFA: chỉ người trao được role đó mới bật được, và role `admin`
+/// thì chỉ khi còn quản trị viên có MFA.
+#[tokio::test]
+async fn bat_doi_mfa_can_trao_duoc_role_va_khong_khoa_moi_quan_tri_vien() {
+    TestDatabase::run(async |test| {
+        let (app, services) = tenant_app(test).await;
+        let acme = app.tenant(TENANT).await.unwrap();
+        crate::testing::admin_without_mfa(&acme).await;
+        let boss = person(&services, &acme, "boss@example.com").await;
+        crate::testing::grant_admin(&acme, boss).await;
+        let boss_bearer = bearer(&login(&app, "boss@example.com").await);
+
+        let make = async |name: &str, permissions: &[&str], denies: &[&str]| {
+            let input = RoleInput {
+                denies: denies.iter().map(|name| (*name).to_owned()).collect(),
+                requires_mfa: false,
+                name: name.to_owned(),
+                description: String::new(),
+                permissions: permissions.iter().map(|name| (*name).to_owned()).collect(),
+                grants: Vec::new(),
+            };
+            services.roles.create(&acme, Actor::system(), input).await.unwrap()
+        };
+        let editor = make("editor", &["auth.roles.manage", "auth.roles.read"], &[]).await;
+        let strong = make("strong", &["auth.users.manage"], &[]).await;
+        let weak = make("weak", &["auth.roles.read"], &[]).await;
+        let barred = make("barred", &[], &["auth.users.manage"]).await;
+        let low = person(&services, &acme, "low@example.com").await;
+        let held = vec![editor.id];
+        services.roles.set_user_roles(&acme, Actor::system(), low, held).await.unwrap();
+        let low_bearer = bearer(&login(&app, "low@example.com").await);
+
+        let page = PageRequest::first(50, Order::Asc);
+        let roles = services.roles.list(&acme, &page).await.unwrap().data;
+        let admin = roles.into_iter().find(|role| role.all_permissions).unwrap();
+        let beyond = (StatusCode::FORBIDDEN, Some("auth.role_beyond_you".to_owned()));
+        for role in [&admin, &strong] {
+            assert_eq!(set_role_mfa(&app, &low_bearer, role, true).await, beyond, "{}", role.name);
+        }
+        // Role trao được (không hơn mình; role chỉ cấm vẫn cấm khi chờ MFA nên không mở gì): bật được.
+        for role in [&weak, &barred] {
+            let answer = set_role_mfa(&app, &low_bearer, role, true).await;
+            assert_eq!(answer, (StatusCode::OK, None), "{}", role.name);
+        }
+        let locked = (StatusCode::CONFLICT, Some("auth.admin_needs_second_factor".to_owned()));
+        assert_eq!(set_role_mfa(&app, &boss_bearer, &admin, true).await, locked);
+        // MFA của người không phải quản trị viên, hay của quản trị viên đã bị khoá, không tính.
+        turn_on_totp(&app, &low_bearer).await;
+        let gone = person(&services, &acme, "gone@example.com").await;
+        crate::testing::grant_admin(&acme, gone).await;
+        turn_on_totp(&app, &bearer(&login(&app, "gone@example.com").await)).await;
+        crate::user::entity_for_tests::disable(&acme, gone).await;
+        // Quản trị viên có MFA nhưng chỉ có quyền trong một dải địa chỉ cũng không tính.
+        let away = person(&services, &acme, "away@example.com").await;
+        crate::testing::grant_admin(&acme, away).await;
+        turn_on_totp(&app, &bearer(&login(&app, "away@example.com").await)).await;
+        let write = acme.db().begin_write().await.unwrap();
+        write
+            .update::<UserRoleRow>()
+            .set(UserRoleRow::CONDITIONS, Some(r#"{"allowed_ips":["203.0.113.0/24"]}"#.to_owned()))
+            .filter(UserRoleRow::USER_ID.eq(away))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        assert_eq!(set_role_mfa(&app, &boss_bearer, &admin, true).await, locked);
+        let (status, me) = call(&app, "GET", "/users", Some(&boss_bearer), None).await;
+        assert_eq!(status, StatusCode::OK, "bị từ chối thì không đổi gì: {me}");
+
+        turn_on_totp(&app, &boss_bearer).await;
+        let answer = set_role_mfa(&app, &boss_bearer, &admin, true).await;
+        assert_eq!(answer, (StatusCode::OK, None));
+        let (status, me) = call(&app, "GET", "/users", Some(&boss_bearer), None).await;
+        assert_eq!(status, StatusCode::OK, "{me}");
+        // Người có mọi permission trừ role `admin` cũng không trao được role `admin`: không tắt, không bật được.
+        assert_eq!(set_role_mfa(&app, &low_bearer, &admin, false).await, beyond);
     })
     .await
     .unwrap();

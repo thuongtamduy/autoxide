@@ -5,7 +5,11 @@
 //! - link tải ký sẵn có hạn ngắn (`GET /api/v1/files/{id}/download-url`): nơi lưu cấp được link (S3, R2…) thì client
 //!   tải thẳng từ đó, không qua máy chủ (S3 tự xử lý `Range`); ổ đĩa thì link trỏ về
 //!   `GET /api/v1/files/{id}/download?token=…` của chính máy chủ — với client y như nhau, như đường tải lên;
-//! - link chia sẻ công khai (`share.rs`).
+//! - link chia sẻ công khai (`share.rs`);
+//! - địa chỉ công khai (`public.rs`).
+//!
+//! Đường nào người chưa đăng nhập mở được (ba đường sau) thì ảnh được phát bản đã bỏ metadata, vì trong đó có nơi chụp
+//! (`cleaned.rs`, [`Copy::Cleaned`]); người có quyền tải trong hệ thống nhận đúng từng byte.
 //!
 //! Cửa nào cũng chỉ cho file đã quét sạch hay không quét (`scan::ensure_downloadable`), đọc trạng thái mới nhất.
 //!
@@ -25,8 +29,11 @@ use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::http::content_disposition;
 use autoxide_kernel::unstable::storage::{DownloadHeaders, Storage as _};
 use hmac::Mac as _;
+use std::sync::Arc;
 use uuid::Uuid;
 
+use crate::api::OpenedFile;
+use crate::cleaned::{Plan, Reader};
 use crate::entity::{FileRow, VariantRow};
 use crate::range::{RangeRequest, Wanted};
 use crate::service::{FileRecord, FileService, file_not_found};
@@ -50,6 +57,17 @@ pub(crate) struct Served {
     pub etag: String,
     /// Khoá ở nơi lưu của khách.
     pub key: String,
+    /// Bản sạch của nội dung ở `key` ([`Copy::Cleaned`]); `size` và `etag` là của bản này. `None`: gửi đúng nội dung đó.
+    pub cleaned: Option<Arc<Plan>>,
+}
+
+/// Bản nào của file gốc được gửi (ảnh thu nhỏ luôn sạch: nó được mã hoá lại từ điểm ảnh).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Copy {
+    /// Đúng từng byte đã tải lên: cho người có quyền tải file trong hệ thống.
+    Original,
+    /// Ảnh đã bỏ metadata, cho mọi đường mà người chưa đăng nhập (hay chưa được xem file) mở được.
+    Cleaned,
 }
 
 /// Một lần tải xuống: file, thứ được gửi, phần client muốn và nội dung phần đó (`None` khi `Unsatisfiable`).
@@ -80,12 +98,12 @@ impl FileService {
         unchanged: impl FnOnce(&str) -> bool,
     ) -> Result<Option<Download>, Error> {
         let file = self.latest(tenant, principal, id).await?;
-        self.serve(tenant, file, variant, range, unchanged).await
+        self.serve(tenant, file, variant, Copy::Original, range, unchanged).await
     }
 
     /// File `id` người gọi được xem, đọc bản MỚI NHẤT: quyết định cho tải dựa trên trạng thái quét mới nhất (bản sao
     /// đọc trễ có thể còn `clean` của trước một lần quét lại ra nhiễm).
-    async fn latest(
+    pub(crate) async fn latest(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
@@ -103,10 +121,11 @@ impl FileService {
         tenant: &TenantContext,
         file: FileRecord,
         variant: Option<u32>,
+        copy: Copy,
         range: &RangeRequest,
         unchanged: impl FnOnce(&str) -> bool,
     ) -> Result<Option<Download>, Error> {
-        match self.prepare(tenant, file, variant, range, unchanged).await? {
+        match self.prepare(tenant, file, variant, copy, range, unchanged).await? {
             Some(prepared) if range.head => Ok(Some(prepared)),
             Some(prepared) => self.open(tenant, prepared).await.map(Some),
             None => Ok(None),
@@ -120,14 +139,26 @@ impl FileService {
         tenant: &TenantContext,
         file: FileRecord,
         variant: Option<u32>,
+        copy: Copy,
         range: &RangeRequest,
         unchanged: impl FnOnce(&str) -> bool,
     ) -> Result<Option<Download>, Error> {
         // Chưa quét sạch thì không ai tải được, kể cả người quản lý (trước cả 304: không xác nhận bản đã có là tốt).
         crate::scan::ensure_downloadable(&file)?;
-        let served = self.served(tenant, &file, variant).await?;
+        let mut served = self.served(tenant, &file, variant).await?;
+        let cleaned = copy == Copy::Cleaned
+            && variant.is_none()
+            && crate::cleaned::may_hold_location(&file.content_type);
+        if cleaned {
+            served.etag = crate::cleaned::etag(&file);
+        }
+        // Bản sạch suy ra hoàn toàn từ nội dung gốc nên phiên bản của nó cũng vậy: client đã có thì khỏi đọc nội dung.
         if unchanged(&served.etag) {
             return Ok(None);
+        }
+        if cleaned && let Some(plan) = self.cleaned(tenant, &file).await? {
+            served.size = plan.size();
+            served.cleaned = Some(plan);
         }
         let wanted = range.resolve(&served.etag, served.size);
         Ok(Some(Download { file, served, wanted, content: None }))
@@ -141,6 +172,17 @@ impl FileService {
     ) -> Result<Download, Error> {
         let store = self.store(tenant);
         let key = &prepared.served.key;
+        if let Some(plan) = &prepared.served.cleaned {
+            let part = match prepared.wanted {
+                Wanted::Whole => 0..plan.size(),
+                Wanted::Part { start, end } => start..end,
+                Wanted::Unsatisfiable => return Ok(prepared),
+            };
+            let size = u64::try_from(prepared.file.size).map_err(Error::internal)?;
+            let source = Reader::stored(store, key.clone(), size);
+            prepared.content = Some(plan.clone().stream(source, part));
+            return Ok(prepared);
+        }
         let stored = match prepared.wanted {
             Wanted::Whole => store.get(key).await?,
             Wanted::Part { start, end } => store.get_range(key, start..end).await?,
@@ -155,6 +197,27 @@ impl FileService {
         })?;
         prepared.content = Some(stored.content);
         Ok(prepared)
+    }
+
+    /// Cả nội dung bản `copy` của `file` (đã kiểm quyền; phải tải được) cho module khác đọc; cỡ và SHA-256 trả ra là của đúng
+    /// nội dung đó.
+    pub(crate) async fn open_copy(
+        &self,
+        tenant: &TenantContext,
+        file: FileRecord,
+        copy: Copy,
+    ) -> Result<OpenedFile, Error> {
+        let id = file.id;
+        let whole = RangeRequest::default();
+        let download = self.serve(tenant, file, None, copy, &whole, |_| false).await?;
+        let download = download.ok_or_else(|| file_not_found(id))?;
+        let content = download.content.ok_or_else(|| file_not_found(id))?;
+        let mut opened = crate::service::info(&download.file);
+        if let Some(plan) = &download.served.cleaned {
+            opened.size = plan.size();
+            opened.sha256 = self.cleaned_sha256(tenant, &download.file, plan).await?;
+        }
+        Ok(OpenedFile::new(opened, content))
     }
 
     /// File gốc, hay ảnh thu nhỏ cỡ `variant` của nó (đọc bản mới nhất); chưa có ảnh cỡ đó thì
@@ -172,6 +235,7 @@ impl FileService {
                 size: u64::try_from(file.size).map_err(Error::internal)?,
                 etag: file.etag(),
                 key: file.storage_key(),
+                cleaned: None,
             });
         };
         let row = tenant
@@ -189,11 +253,13 @@ impl FileService {
             etag: format!("\"{}\"", row.sha256),
             key: row.storage_key(),
             content_type: row.content_type,
+            cleaned: None,
         })
     }
 
     /// Link tải file `id` (hay ảnh thu nhỏ cỡ `variant`) không cần đăng nhập, có hạn ngắn: link ký sẵn của nơi lưu
-    /// nếu nó cấp được, không thì link về máy chủ này. Cùng quyền với tải xuống.
+    /// nếu nó cấp được, không thì link về máy chủ này. Cùng quyền với tải xuống. Ai có link cũng mở được nên ảnh mang
+    /// metadata đi qua máy chủ này để được phát bản sạch: link của nơi lưu chỉ trỏ được vào bản gốc.
     pub(crate) async fn download_url(
         &self,
         tenant: &TenantContext,
@@ -205,13 +271,21 @@ impl FileService {
         crate::scan::ensure_downloadable(&file)?;
         let served = self.served(tenant, &file, variant).await?;
         let ttl = self.link_limits.download_ttl;
+        let original = variant.is_some()
+            || match self.cleaned(tenant, &file).await? {
+                None => true,
+                Some(plan) => plan.is_whole(served.size),
+            };
         // Nơi lưu không gửi được `nosniff` / CSP như máy chủ: loại có thể chạy trong trình duyệt (HTML, SVG, XML…) đi
         // dưới loại trung tính, chỉ loại an toàn (ảnh raster, PDF, âm thanh, video, chữ thường) giữ loại thật.
         let headers = DownloadHeaders::new(
             storage_safe_type(&served.content_type),
             content_disposition(Disposition::Attachment, &served.name),
         );
-        if let Some(link) = self.store(tenant).presign_download(&served.key, &headers, ttl).await? {
+        if original
+            && let Some(link) =
+                self.store(tenant).presign_download(&served.key, &headers, ttl).await?
+        {
             return Ok(DownloadLink { url: link.url, expires_at: link.expires_at });
         }
         let issued = Timestamp::now();
@@ -254,7 +328,7 @@ impl FileService {
         let file =
             tenant.db().read_latest().find::<FileRow>().filter(FileRow::ID.eq(id)).one().await?;
         let file = file.ok_or_else(|| file_not_found(id))?;
-        self.serve(tenant, file, variant, range, unchanged).await
+        self.serve(tenant, file, variant, Copy::Cleaned, range, unchanged).await
     }
 
     async fn download_mac(

@@ -21,6 +21,7 @@ use super::{
 };
 use crate::database::Database;
 use crate::error::Error;
+use crate::module::Slot;
 use crate::secret::SecretKey;
 use crate::storage::Storage;
 
@@ -42,7 +43,7 @@ struct Inner {
     /// builds (`TenantContext::secret`: keyed limiter keys).
     secret: Arc<OnceLock<SecretKey>>,
     /// The file storage (published by the `files` module); filled after every module starts.
-    storage: OnceLock<Option<Arc<dyn Storage>>>,
+    storage: Slot<Option<Arc<dyn Storage>>>,
 }
 
 /// A weak handle to a [`DatabaseRegistry`] (see [`watch`]).
@@ -102,7 +103,7 @@ impl DatabaseRegistry {
             slugs: Mutex::default(),
             verified: Default::default(),
             secret,
-            storage: OnceLock::new(),
+            storage: Slot::default(),
         }))
     }
 
@@ -256,12 +257,23 @@ impl DatabaseRegistry {
     /// The file storage of the `files` module (`None`: no module publishes one). Set once (`Modules::start_in` sets it after
     /// every module starts); later calls are ignored.
     pub(crate) fn use_storage(&self, shared: Option<Arc<dyn Storage>>) {
-        let _ = self.0.storage.set(shared);
+        self.0.storage.fill(shared);
     }
 
-    /// The file storage (configuration of the `files` module), if a module publishes it.
-    pub fn shared_storage(&self) -> Option<Arc<dyn Storage>> {
-        self.0.storage.get().cloned().flatten()
+    /// Drops the file storage (with the module registry): a module's own storage may hold this registry.
+    pub(crate) fn release_storage(&self) {
+        self.0.storage.release();
+    }
+
+    /// The file storage (configuration of the `files` module), if a module publishes it. The error `shutting_down` (503)
+    /// once the program has been dropped: do not treat that as "no files to delete".
+    pub fn shared_storage(&self) -> Result<Option<Arc<dyn Storage>>, Error> {
+        Ok(self.0.storage.get()?.flatten())
+    }
+
+    /// Whether a module publishes a file storage.
+    pub(crate) fn has_storage(&self) -> bool {
+        self.shared_storage().is_ok_and(|storage| storage.is_some())
     }
 
     /// Drops the domain `domain` from the cache (after verifying it, revoking it, or changing its tenant or unit on

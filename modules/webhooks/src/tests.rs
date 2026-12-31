@@ -32,6 +32,7 @@ use crate::service::{EndpointChanges, NewEndpoint, WebhookService};
 mod advanced;
 mod answers;
 mod api;
+mod cleanup;
 mod contract;
 mod extras;
 mod former_child;

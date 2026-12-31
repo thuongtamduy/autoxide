@@ -115,13 +115,14 @@ pub(crate) async fn run(
 ) -> Result<Outcome, Error> {
     let mut outcome = Outcome::default();
     let mut first_error = None;
-    for seed in seeds.all() {
+    let seeds = seeds.filled()?;
+    for seed in &seeds.seeds {
         if let Err(error) = sweep_module(registry, seed.0, jobs, &mut outcome).await {
             first_error.get_or_insert(error);
         }
     }
     // Module bật mà không có dữ liệu khởi đầu: không có gì để gieo.
-    for module in seeds.enabled() {
+    for module in &seeds.enabled {
         if seeds.seeder(module).is_none() {
             row::Entity::delete_many()
                 .filter(row::Column::Module.eq(*module))
@@ -296,7 +297,8 @@ impl JobHandler for SeedTenantRunner {
         if status != Some(Some(TenantStatus::Active)) {
             return Ok(());
         }
-        let Some((_, seed)) = self.seeds.seeder(module) else { return Ok(()) };
+        let seeds = self.seeds.filled()?;
+        let Some((_, seed)) = seeds.seeder(module) else { return Ok(()) };
         let marked = row::Entity::find()
             .filter(key(module, tenant.id().as_uuid()))
             .one(self.registry.control().write())

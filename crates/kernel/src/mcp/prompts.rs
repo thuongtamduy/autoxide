@@ -180,7 +180,7 @@ impl Prompt {
         for name in values.keys() {
             if !self.arguments.iter().any(|argument| argument.name == name) {
                 problems.push(FieldError::new(
-                    name.clone(),
+                    crate::http::shown_name(name),
                     "unknown",
                     "is not an argument of this prompt",
                 ));

@@ -85,11 +85,21 @@ impl OAuthService {
     pub(crate) async fn list(
         &self,
         tenant: &TenantContext,
+        caller: &Principal,
         user: Option<Uuid>,
         page: &PageRequest,
     ) -> Result<Page<GrantView>, Error> {
         let read = tenant.db().read();
         let mut find = read.find::<GrantRow>();
+        // Grant của chính mình thì luôn thấy; của mọi người thì chỉ của tài khoản `caller` thấy được.
+        if user != Some(caller.user_id()) {
+            find = find.filter(crate::role::visible_accounts(
+                &read,
+                tenant,
+                caller,
+                GrantRow::USER_ID,
+            ));
+        }
         if let Some(user) = user {
             find = find.filter(GrantRow::USER_ID.eq(user));
         }
@@ -153,7 +163,7 @@ impl OAuthService {
         use crate::user::entity::UserRow;
         let staff = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<UserRow>()
             .filter(UserRow::ID.eq(owner))
             .filter(UserRow::REALM.eq("staff".to_owned()))

@@ -40,13 +40,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::content::ContentField;
 use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
-use autoxide_kernel::unstable::content::ContentField;
 use autoxide_kernel::unstable::module::navigation::{
     MobilePlacement, NavGroup, NavItem, Navigation,
 };
@@ -89,6 +89,7 @@ impl Module for WebhooksModule {
         .records([
             RecordInfo::of::<entity::EndpointRow>(),
             RecordInfo::of::<entity::DeliveryRow>(),
+            RecordInfo::of::<entity::LatestDeliveryRow>(),
             RecordInfo::of::<entity::AttemptRow>(),
             RecordInfo::of::<entity::SlotRow>(),
         ])
@@ -99,15 +100,13 @@ impl Module for WebhooksModule {
         .events(events::all())
         .translation("vi", include_str!("../locales/vi.json"))
         // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "MCP bắt buộc, năm thứ làm khi cần").
-        .unstable(|unstable| {
-            unstable.content(
+        .content(
                 [],
                 [ContentField::never_the_rest(
                     "Addresses, secret headers and notes of integrations, seen only by the \
                      administrators who set them up.",
                 )],
             )
-        })
         .schedules([Schedule::new(CLEANUP_KIND, CLEANUP_KIND, Duration::from_secs(24 * 3600))])
         .retention([RetentionPolicy::new(
             "webhooks.deliveries",

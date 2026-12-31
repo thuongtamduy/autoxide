@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::{Principal, Scope};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::{
     NoContent, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
@@ -345,7 +344,7 @@ async fn count_role_members(
 ) -> Result<Page<RoleCountResponse>, Error> {
     principal.require(&ROLES_READ)?;
     let page = PageRequest::try_from(page)?;
-    let counts = state.roles.role_member_counts_page(&tenant, &page).await?;
+    let counts = state.roles.role_member_counts_page(&tenant, &principal, &page).await?;
     Ok(counts.map(RoleCountResponse::from))
 }
 
@@ -361,7 +360,7 @@ async fn count_role_members(
     responses(
         (status = 201, description = "The role was created.", body = Data<RoleResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.roles.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 409, description = "Another role has this name; code `auth.role_name_taken`.", body = Problem),
         (status = 422, description = "A value is invalid, e.g. an unknown permission; see `errors`.", body = Problem),
     )
@@ -374,7 +373,7 @@ async fn create_role(
     ValidJson(input): ValidJson<RoleRequest>,
 ) -> Result<Created<RoleResponse>, Error> {
     principal.require(&ROLES_MANAGE)?;
-    let role = state.roles.create(&tenant, Actor::from(&principal), input.into()).await?;
+    let role = state.roles.create_as(&tenant, &principal, input.into()).await?;
     let saved = RoleResponse::saved(role.clone(), &state.roles, language);
     Ok(Created::new(format!("/auth/roles/{}", role.id), saved))
 }
@@ -423,9 +422,9 @@ async fn get_role(
     responses(
         (status = 200, description = "The role after the change.", body = Data<RoleResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or the change adds, widens, unbans, removes, narrows or bans a permission you do not have as widely (code `auth.permission_beyond_you`), or turns off `requires_mfa` of a role you could not give (code `auth.role_beyond_you`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or the change adds, widens, unbans, removes, narrows or bans a permission you do not have as widely (code `auth.permission_beyond_you`), or turns `requires_mfa` on or off for a role you could not give (code `auth.role_beyond_you`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No role has this id; code `auth.role_not_found`.", body = Problem),
-        (status = 409, description = "Another role has this name (`auth.role_name_taken`), the role is the built-in `admin` (`auth.role_builtin`), or `requires_mfa` would turn on while a service account holds the role (`auth.role_held_by_service_account`).", body = Problem),
+        (status = 409, description = "Another role has this name (`auth.role_name_taken`), the role is the built-in `admin` (`auth.role_builtin`), `requires_mfa` would turn on for `admin` while no active administrator has two-step sign-in, not counting one whose membership has conditions (`auth.admin_needs_second_factor`), or `requires_mfa` would turn on while a service account holds the role (`auth.role_held_by_service_account`).", body = Problem),
         (status = 422, description = "A value is invalid, e.g. an unknown permission; see `errors`.", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
     )
@@ -461,7 +460,7 @@ async fn replace_role(
     responses(
         (status = 204, description = "The role was deleted."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or the role has permissions you do not have as widely, or bans one you do not have (code `auth.role_beyond_you`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or the role has permissions you do not have as widely, or bans one you do not have (code `auth.role_beyond_you`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No role has this id; code `auth.role_not_found`.", body = Problem),
         (status = 409, description = "The role is the built-in `admin`; code `auth.role_builtin`.", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
@@ -492,7 +491,7 @@ async fn delete_role(
     responses(
         (status = 200, description = "One page of the user's roles, by name.", body = Page<RoleResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.users.read`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.users.read` (code `permission_denied`), or your API key is bound to a unit and the account does not have all its roles there (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
         (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
     )
@@ -505,8 +504,20 @@ async fn get_user_roles(
     Query(page): Query<NaturalOrderPageQuery>,
 ) -> Result<Page<RoleResponse>, Error> {
     principal.require(&USERS_READ)?;
-    let page = PageRequest::try_from(page)?;
-    Ok(state.roles.user_roles_page(&tenant, id, &page).await?.map(RoleResponse::from))
+    user_roles(&state, &tenant, &principal, id, &PageRequest::try_from(page)?).await
+}
+
+/// Thân của `get_user_roles`; tool MCP cùng gọi hàm này.
+pub(crate) async fn user_roles(
+    state: &HttpState,
+    tenant: &TenantContext,
+    principal: &Principal,
+    id: Uuid,
+    page: &PageRequest,
+) -> Result<Page<RoleResponse>, Error> {
+    principal.require(&USERS_READ)?;
+    state.roles.require_visible(tenant, principal, &USERS_READ, id).await?;
+    Ok(state.roles.user_roles_page(tenant, id, page).await?.map(RoleResponse::from))
 }
 
 /// Replace the roles of a user.
@@ -529,7 +540,7 @@ async fn get_user_roles(
     responses(
         (status = 200, description = "The user's roles after the change, sorted by name.", body = Data<Vec<RoleResponse>>, headers(("ETag" = String, description = "New version of the user: send it back in `If-Match` with the next change."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or a role given or taken away has permissions you do not have as widely, or a role taken away bans a permission you do not have (code `auth.role_beyond_you`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or a role given or taken away has permissions you do not have as widely, or a role taken away bans a permission you do not have (code `auth.role_beyond_you`), or your API key is bound to a unit and the user does not have all their roles there (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
         (status = 409, description = "No user would keep the `admin` role; code `auth.last_admin`.", body = Problem),
         (status = 422, description = "A role id does not exist, or the list is too long; see `errors`.", body = Problem),

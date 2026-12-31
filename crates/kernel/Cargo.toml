@@ -38,6 +38,7 @@ sea-query-sqlx.workspace = true
 sqlx.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+serde_path_to_error.workspace = true
 sha2.workspace = true
 unicode-normalization.workspace = true
 tokio.workspace = true
@@ -46,6 +47,7 @@ hyper.workspace = true
 # `client-legacy`: đọc địa chỉ máy bên kia của kết nối ra ngoài (`net::PublicPeer`, chặn SSRF).
 hyper-util = { workspace = true, features = ["client-legacy"] }
 tower-http.workspace = true
+socket2.workspace = true
 tracing.workspace = true
 tracing-opentelemetry.workspace = true
 utoipa.workspace = true

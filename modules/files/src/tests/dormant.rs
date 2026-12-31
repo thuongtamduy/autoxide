@@ -78,7 +78,7 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         };
         insert(&tenant, row).await;
 
-        let exported = app.modules().personal_data().export(&tenant, user).await.unwrap();
+        let exported = app.export_personal_data(&tenant, user).await.unwrap();
         assert_eq!(exported["files"]["files"][0]["name"], "notes.txt", "{exported:?}");
 
         // Không có kho (module tắt không mở được kho): không xoá dở — lỗi để event được thử lại, dòng còn.
@@ -90,7 +90,8 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
 
         // `files` tắt vẫn mở kho từ cấu hình của nó và chia cho kernel: xoá tài khoản xoá cả nội dung file.
         assert!(app.api::<dyn autoxide_kernel::unstable::storage::Storage>().is_none());
-        let storage = app.registry().shared_storage().expect("dormant `files` shares its storage");
+        let storage =
+            app.registry().shared_storage().unwrap().expect("dormant `files` shares its storage");
         let store =
             autoxide_kernel::unstable::storage::TenantStorage::new(storage.clone(), &tenant);
         let key = crate::entity::storage_key(id);
@@ -102,7 +103,7 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         privacy.handle(&deleted).await.unwrap();
         assert!(find(&tenant, id).await.unwrap().is_none());
         assert!(store.get(&key).await.unwrap().is_none(), "the stored content is deleted too");
-        let exported = app.modules().personal_data().export(&tenant, user).await.unwrap();
+        let exported = app.export_personal_data(&tenant, user).await.unwrap();
         assert_eq!(exported["files"], json!({"files": [], "uploads": [], "share_links": []}));
     })
     .await

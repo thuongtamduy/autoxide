@@ -74,6 +74,42 @@ Seeding `large` (with neighbours, ~15 million rows), 4-vCPU cloud machine, commi
 Whole CI job (`load.yml`, per database): ~22 min — build 9–15 min, seed 1–3 min, 47 paths × 10 s ≈ 8 min. The baseline
 (`docs/quality/load-baseline.json`) is the worse p95 of those two runs.
 
+## `GET /webhooks` (30/12/2026)
+
+`GET /webhooks?limit=50`, 64 connections, 10 s, the data of `scripts/loadtest.sh` (60 endpoints, ~5 500 deliveries),
+old and new release binary alternated, new database each round, same 4-vCPU machine. 3 rounds on SQLite, 2 on
+PostgreSQL 19; `units` is the unchanged control.
+
+| | SQLite req/s | CPU ms | PostgreSQL req/s | CPU ms |
+| --- | ---: | ---: | ---: | ---: |
+| `webhooks` before → after | 394–408 → 743–760 | 8.7–8.9 → 4.8 | 626–638 → 694–756 | 2.6 → 2.2–2.4 |
+| `units` in the same rounds | 1 822–1 850 → 1 928–1 966 | 2.0 → 1.9 | 2 170–2 441 → 2 230–2 675 | 1.0–1.1 → 0.9–1.0 |
+
+**Cause** (CPU profile): the index of the latest delivery, `(tenant_id, endpoint_id, created_at)`, lacked the
+tie-breaker `id` of the query.
+
+- SQLite built a temporary B-tree for each of the 50 branches. Creating and freeing them takes a process-wide lock,
+  so concurrent requests queued on it. A trial index ending in `id`, with no code change: 618 → 921 req/s, CPU
+  5.9 → 4.0 ms.
+- PostgreSQL sorted the ties too, and could walk the `created_at` index of the clean-up instead. Measured with `psql`
+  on 500 000 deliveries, generic plan of the prepared statement: a branch for an endpoint with only old deliveries, or
+  none, read the **whole table**. With the new index all branches are index-only scans, in the generic and in the
+  custom plan.
+
+**Fix:** migration `m0006_latest_delivery_index` (the index gains `id`), and the query reads only the columns
+`last_delivery` shows, not the request body or the response. On 500 000 deliveries the migration takes 1.3 s on
+SQLite and 0.5 s on PostgreSQL; writes to the table wait meanwhile.
+
+Reading fewer columns, on its own (old and new query, both on the new index, SQLite, same seeded database, 2 alternated
+rounds): 841–902 → 972–1 087 req/s with request bodies of ~450 bytes, 740–748 → 1 008–1 014 req/s with bodies of 8 KB.
+
+**Still slower than `units`,** not changed here:
+
+- The page reads two sets of rows (endpoints and their latest deliveries).
+- SQLite: every value of every row is copied out of the library under the lock of its memory statistics. This is so
+  for every list; the longer the page and the wider the row, the more it costs.
+- PostgreSQL plans the 50 sub-selects again whenever it uses a custom plan (~4 ms planning, measured with `psql`).
+
 ## Large dataset (14/12/2026)
 
 `LOADTEST_ONLY=modules` on the `large` dataset above (after `ANALYZE` on PostgreSQL), 64 connections, 10 s per path,
@@ -199,7 +235,7 @@ statements and its cost follows the page, not the history. Same machine, interle
 CPU 5.5 → 4.6 ms; PostgreSQL ~1 140 → 1 524 req/s). `develop` had also become ~25% slower than `23c437a8` on this path;
 the fix brings it back to about that level, and the remaining gap (~0.4 ms: it reads 7 600 deliveries seeded instead of
 6 600, plus changes between the two commits) is not pinned down. The SQLite request is still ~4.5 ms against 1.3 ms for the units
-list; that difference is not explained either (endpoint rows are wider, the response is 24 KB against 13 KB).
+list; explained on 30/12 ([`GET /webhooks`](#get-webhooks-30122026)).
 
 **Why `POST /organizations/units` is slower than other writes.** Not a bug. Idempotency key: −22% (SQLite) / −7%
 (PostgreSQL) on `PATCH` (987 vs 1 263 / 1 027 vs 1 107 req/s). The rest is by design: a create takes the tenant-wide
@@ -268,6 +304,19 @@ During a write burst (1 225 events/s SQLite, 826 PostgreSQL) almost nothing is d
 - Postgres: planner picks GIN or the primary key on the short word-key column. Dropped: `(column || '')` (lost
   statistics, 8–15 ms) and AND-ing each word into the phrase tier (7 ms).
 
+Text in a child table (30/12/2026): 50,000 records with 3 texts each in one tenant, the records whose text matches, sorted
+by price, page of 20, `exists_in`; best of 7, debug build, in-process. Before → after `TextSearch::matches` in a subquery
+goes through the text index. With `ANALYZE` / without:
+
+| Query | SQLite page | SQLite count | Postgres page (with `ANALYZE`) |
+| --- | ---: | ---: | ---: |
+| `xylanh` (10 records) | 141 → 0.7 ms / 141 → 7.3 ms | 138 → 0.7 ms / 140 → 6.3 ms | 1.3 → 1.2 ms |
+| `vongbi` (200 records) | 15 → 1.7 ms / 15 → 2.4 ms | 139 → 1.7 ms / 142 → 12 ms | 15 → 13 ms |
+| `zzzqqq` (none) | 141 → 0.7 ms / 139 → 4.3 ms | 140 → 0.7 ms / 139 → 3.6 ms | 1.0 → 0.9 ms |
+| `chung` (every record) | 0.7 → 0.8 ms / 0.6 → 0.6 ms | 119 → 116 ms / 115 → 121 ms | 0.7 → 0.6 ms |
+
+- Postgres runs the same statement as before; the differences are noise.
+
 ## Fixes of 09–10/12/2026 (before → after)
 
 Old and new binary alternated on the same machine, new database each round; results unchanged (tests on both databases).
@@ -285,7 +334,8 @@ Old and new binary alternated on the same machine, new database each round; resu
 | (same) | `POST /organizations/units` (key) | 452–473 → 549–588 · 2.56–2.67 → 2.01–2.14 | 477–504 → 442–605 · 1.79–2.14 → 1.27–1.43 |
 
 Plans checked with `EXPLAIN` on both databases: deletion lookup uses `audit_entry_subject_action_idx`; latest delivery
-reads only `webhooks_delivery_endpoint_created_idx` (PostgreSQL index-only scan, 2.0 → 1.1 ms at 4 000 deliveries);
+read only its index of that day, `webhooks_delivery_endpoint_created_idx` (PostgreSQL index-only scan, 2.0 → 1.1 ms at
+4 000 deliveries; replaced on 30/12, see [`GET /webhooks`](#get-webhooks-30122026));
 the shareable-notes page never reads every visible note (asserted on SQLite by `modules/notes/src/share_plan_tests.rs`).
 
 ## Known limits (by impact)
@@ -295,8 +345,7 @@ the shareable-notes page never reads every visible note (asserted on SQLite by `
 2. **Event delivery lags writes on PostgreSQL** (233–242 events/s vs 870–1 000 produced; SQLite 501–554 vs ~1 100).
    9.4 s of ~12 s database time during the drain is the dispatcher's one-event-at-a-time claim
    `UPDATE <module>_events SET claimed_until …` (1.2 ms).
-3. **`GET /webhooks` reads index entries of every delivery of the page's endpoints** (30 days kept).
-4. Minor: login runs 15 statements, 6 for throttle counters (negligible next to Argon2id).
+3. Minor: login runs 15 statements, 6 for throttle counters (negligible next to Argon2id).
 
 Checked and fine: no N+1; list queries indexed (small test tables may get sequential scans on PostgreSQL); idle polling
 2 statements/s; dispatcher and job queue are not the bottleneck.

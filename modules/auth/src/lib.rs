@@ -66,6 +66,8 @@ mod identity_verification_http_tests;
 #[cfg(test)]
 mod identity_verification_tests;
 mod invitation;
+#[cfg(test)]
+mod key_branch_tests;
 mod links;
 #[cfg(test)]
 mod list_pages_tests;
@@ -177,11 +179,11 @@ mod web_tests;
 use std::sync::Arc;
 
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::content::ContentField;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::unstable::access::Authenticator;
-use autoxide_kernel::unstable::content::ContentField;
 
 use crate::access::RequestAuthenticator;
 use crate::api_key::ApiKeyService;
@@ -241,15 +243,13 @@ impl Module for AuthModule {
         ])
         .translation("vi", include_str!("../locales/vi.json"))
         // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "MCP bắt buộc, năm thứ làm khi cần").
-        .unstable(|unstable| {
-            unstable.content(
-                [],
-                [ContentField::never_the_rest(
-                    "Accounts: names, emails, phone numbers, passwords, keys, identity papers and \
+        .content(
+            [],
+            [ContentField::never_the_rest(
+                "Accounts: names, emails, phone numbers, passwords, keys, identity papers and \
                      who may do what.",
-                )],
-            )
-        })
+            )],
+        )
         .navigation(navigation::navigation())
         // Nút của các bảng này quyết định ai được làm gì: lệnh gắn lại bản ghi ngoài cây không bao giờ đụng tới chúng.
         .access_scoped([

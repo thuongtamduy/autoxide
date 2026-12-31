@@ -13,7 +13,7 @@
 
 use crate::time::Timestamp;
 use std::collections::HashMap;
-use std::sync::{Arc, LazyLock, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::extract::{Path, State};
@@ -27,6 +27,7 @@ use utoipa_axum::routes;
 
 use crate::access::Principal;
 use crate::error::Error;
+use crate::module::Registrations;
 use crate::response::{Data, Problem};
 use crate::tenancy::{TenantContext, TenantId};
 
@@ -56,7 +57,7 @@ pub trait ConnectionProbe: Send + Sync {
 /// Registry of every module's connection tests. Cheap to clone.
 #[derive(Clone, Default)]
 pub struct ConnectionProbes {
-    entries: Arc<RwLock<Vec<Arc<dyn ConnectionProbe>>>>,
+    entries: Arc<Registrations<Vec<Arc<dyn ConnectionProbe>>>>,
 }
 
 impl ConnectionProbes {
@@ -72,23 +73,25 @@ impl ConnectionProbes {
                  `{module}.connection.<kind>`"
             )));
         }
-        let mut entries = self.entries.write().unwrap_or_else(PoisonError::into_inner);
-        if entries.iter().any(|known| known.connection() == connection) {
-            return Err(Error::internal(format!(
-                "connection probe `{connection}` is registered twice"
-            )));
-        }
-        entries.push(probe);
-        Ok(())
+        self.entries.change(|entries| {
+            if entries.iter().any(|known| known.connection() == connection) {
+                return Err(Error::internal(format!(
+                    "connection probe `{connection}` is registered twice"
+                )));
+            }
+            entries.push(probe);
+            Ok(())
+        })?
     }
 
-    fn find(&self, connection: &str) -> Option<Arc<dyn ConnectionProbe>> {
+    fn find(&self, connection: &str) -> Result<Option<Arc<dyn ConnectionProbe>>, Error> {
         self.entries
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .find(|probe| probe.connection() == connection)
-            .cloned()
+            .read(|entries| entries.iter().find(|probe| probe.connection() == connection).cloned())
+    }
+
+    /// Drops the probes (with the module registry).
+    pub(crate) fn release(&self) {
+        self.entries.release();
     }
 }
 
@@ -307,14 +310,14 @@ async fn test(
 ) -> Result<ConnectionTest, Error> {
     // Ở nút gốc như khi đổi cấu hình đó: bộ thử dùng secret của cả khách và ghi trạng thái kết nối chung.
     principal.require_at_root(&crate::tenancy::SETTINGS_MANAGE)?;
-    let probe =
-        connection_of(name).and_then(|connection| probes.find(connection)).ok_or_else(|| {
-            Error::not_found(
-                "kernel.connection_untestable",
-                "Setting `{name}` belongs to no partner connection that can be tested.",
-            )
-            .with_param("name", name)
-        })?;
+    let known = connection_of(name).map(|connection| probes.find(connection)).transpose()?;
+    let probe = known.flatten().ok_or_else(|| {
+        Error::not_found(
+            "kernel.connection_untestable",
+            "Setting `{name}` belongs to no partner connection that can be tested.",
+        )
+        .with_param("name", name)
+    })?;
     let error = match tokio::time::timeout(TEST_TIMEOUT, probe.test(tenant)).await {
         Ok(Ok(())) => None,
         Ok(Err(error)) => Some(error.message()),

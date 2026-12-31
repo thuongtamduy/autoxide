@@ -58,7 +58,8 @@ impl From<Publication> for PublicFileResponse {
 /// Make a file public.
 ///
 /// Anyone may then download it at its public address (`url`, answered here) without signing in, for embedding on a
-/// website (profile pictures, menu icons, product images). The address stays the same when the file is made public
+/// website (profile pictures, menu icons, product images). An image is served there without its metadata, which may tell
+/// where it was taken; an image it cannot be removed from is refused. The address stays the same when the file is made public
 /// again, so store it. Requires `files.share` and `files.share_permanent` (as for a permanent share link), and seeing
 /// the file (`files.upload` for your own, `files.manage` for anyone's). Only files cleared by the virus scan can be
 /// made public, and not one hidden with a record it is attached to (`withheld_at` of the file). Moving the file to the
@@ -75,7 +76,7 @@ impl From<Publication> for PublicFileResponse {
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.share`, `files.share_permanent` or `files.upload`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No file with this id that you may see; code `files.file_not_found`.", body = Problem),
-        (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is hidden with a record it is attached to: `files.file_withheld`.", body = Problem),
+        (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is hidden with a record it is attached to: `files.file_withheld`; or it is an image whose metadata cannot be removed: `files.location_not_removable`.", body = Problem),
     )
 )]
 async fn publish_file(
@@ -122,7 +123,9 @@ async fn unpublish_file(
 /// as given). The answer depends on the address alone, so browsers and CDNs may cache it (`Cache-Control: public`,
 /// `ETag` / `If-None-Match` → `304`, `HEAD`). The whole file is always sent (`Range` is ignored; a CDN serves parts
 /// from its copy). Raster images (PNG, JPEG, GIF, WebP, AVIF) and thumbnails are sent `inline`; any other type, SVG
-/// and HTML included, as `attachment` (an `<img src>` still shows an SVG). Always with `X-Content-Type-Options:
+/// and HTML included, as `attachment` (an `<img src>` still shows an SVG). An image comes without its metadata (EXIF,
+/// XMP, IPTC, comments: they may tell where it was taken), same pixels, rotation and colours; its size and `ETag` are
+/// those of this copy, not of the original. Always with `X-Content-Type-Options:
 /// nosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, hidden with its record, in the trash, deleted, of another
 /// tenant or not cleared by the virus scan answers `404` alike, with `Cache-Control: no-store` (a file made public
 /// shows at once); a CDN may keep serving its copy of a file that stopped being public for up to
@@ -209,7 +212,8 @@ pub(crate) fn tools(service: &Arc<FileService>) -> Vec<Tool> {
         Tool::new(
             "publish_file",
             "Make a file public: anyone may download it at the returned `url` without signing in (for images on \
-             a website). The address stays the same when made public again. Needs `files.share`, \
+             a website). Images are served without their metadata (location, camera); one it cannot be removed from \
+             is refused (`files.location_not_removable`). The address stays the same when made public again. Needs `files.share`, \
              `files.share_permanent` and seeing the file (`files.upload` for your own, `files.manage` for \
              anyone's); the file must be cleared by the virus scan and not hidden with a record it is attached to \
              (`files.file_withheld`).",

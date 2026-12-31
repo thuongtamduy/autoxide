@@ -29,7 +29,7 @@ use autoxide_kernel::tenancy::{CrossTenant, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
-use crate::downloads::Download;
+use crate::downloads::{Copy, Download};
 use crate::entity::{FileRow, ShareLinkRow};
 use crate::events;
 use crate::permissions::{FILES_SHARE, FILES_SHARE_PERMANENT};
@@ -143,6 +143,8 @@ impl FileService {
         // File chưa tải được (đang chờ quét, nhiễm, quét hỏng): link không dùng được, báo ngay.
         crate::scan::ensure_downloadable(&file)?;
         crate::takedown::ensure_not_withheld(&file)?;
+        // Ảnh không bỏ được nơi chụp thì link không dùng được: báo ngay, ngoài transaction (đọc nội dung).
+        self.cleaned(tenant, &file).await?;
         let raw = random_token(TOKEN_BYTES)?;
         let link = ShareLinkRow {
             tenant_id: TenantKey::new(tenant.id()),
@@ -296,7 +298,8 @@ impl FileService {
         let head = range.head;
         let whole = RangeRequest { head, ..RangeRequest::default() };
         let range = if ranges { range } else { &whole };
-        let Some(prepared) = self.prepare(tenant, file, None, range, unchanged).await? else {
+        let prepared = self.prepare(tenant, file, None, Copy::Cleaned, range, unchanged).await?;
+        let Some(prepared) = prepared else {
             // 304: không gửi nội dung, không tính lượt.
             return Ok(SharedDownload { download: None, ranges });
         };

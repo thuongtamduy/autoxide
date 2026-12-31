@@ -328,6 +328,7 @@ async fn list_upload_parts(
         (status = 409, description = "The upload takes no more content: it is being completed (code `files.upload_completing`), completed (code `files.upload_completed`), failed (code `files.upload_failed`) or expired (code `files.upload_expired`).", body = Problem),
         (status = 413, description = "The body is larger than the largest part this server takes; code `files.part_too_large` (or `payload_too_large` when `Content-Length` already says so).", body = Problem),
         (status = 422, description = "The bytes do not have this part's size; code `files.part_mismatch` (the part was not kept).", body = Problem),
+        (status = 503, description = "The body arrived slower than 1 KiB per second, or took longer than an address stays valid (code `request_body_too_slow`): send the part again.", body = Problem),
     )
 )]
 async fn put_upload_part(
@@ -342,20 +343,22 @@ async fn put_upload_part(
         http.tenants.resolve_link_token(&LINK_REASON, request.as_ref(), &query.token).await?;
     let (tenant, raw) = resolved.ok_or_else(|| super::links::link_invalid(id))?;
     let max = http.service.max_part_bytes();
-    let content: ByteStream = upload.into_stream(move |failure| match failure {
-        UploadFailure::TooLarge => Error::new(
-            autoxide_kernel::error::ErrorKind::PayloadTooLarge,
-            "files.part_too_large",
-            "The part is larger than {max} bytes, the largest part this server accepts.",
-        )
-        .with_param("max", max),
-        _ => Error::bad_request(
-            "files.upload_interrupted",
-            "The upload was cut off before the whole part arrived. Send it again.",
-        ),
-    });
+    let content: ByteStream =
+        upload.for_tenant(&tenant).into_stream(move |failure| match failure {
+            UploadFailure::TooLarge => Error::new(
+                autoxide_kernel::error::ErrorKind::PayloadTooLarge,
+                "files.part_too_large",
+                "The part is larger than {max} bytes, the largest part this server accepts.",
+            )
+            .with_param("max", max),
+            _ => Error::bad_request(
+                "files.upload_interrupted",
+                "The upload was cut off before the whole part arrived. Send it again.",
+            ),
+        });
     let linked = http.service.linked_upload(&tenant, id, number, raw).await?;
-    // Khách lấy từ token không qua chốt "khách chỉ đọc" của request: kiểm ở đây, sau chữ ký, trước khi ghi.
+    // Khách lấy từ token không qua chốt "khách chỉ đọc" của request: kiểm ở đây, sau chữ ký, trước khi ghi. `for_tenant` ở
+    // trên kiểm lại sau mảnh cuối: khách có thể bị khoá trong lúc nội dung đang tới.
     http.tenants.ensure_writable(&tenant)?;
     let part = http.service.receive_part(&tenant, linked, number, content).await?;
     Ok(Data { data: part.into() })
@@ -438,7 +441,8 @@ pub(crate) fn routes(http: Arc<UploadHttp>) -> autoxide_kernel::http::Routes {
         complete_upload,
         cancel_upload
     ]
-    .merge(parts.body_limit(part))
+    // Mạng chậm: nội dung đang chảy thì không bị cắt ở hạn chung của request. Trần là hạn của địa chỉ gửi.
+    .merge(parts.body_limit(part).slow_body(http.service.uploads.link_ttl))
     .with_state(http)
 }
 

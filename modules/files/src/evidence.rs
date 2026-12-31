@@ -7,7 +7,8 @@
 //! - Chỉ module chủ bản ghi đọc, bỏ giữ được (`RecordFiles` nêu tên module). Không route, không tool MCP.
 //! - Lấy từ file đang gắn vào một bản ghi CỦA module: gắn thật thì module vốn đọc được nội dung (kể cả khi file vừa vào
 //!   thùng rác); mượn thì chỉ khi chủ còn để công khai (`AttachmentRow::still_lent`) — nội dung của một ID không bao giờ
-//!   đổi, nên giữ bản ai cũng tải được không lộ thêm gì.
+//!   đổi, nên giữ bản ai cũng tải được không lộ thêm gì. Module chưa từng được cho xem bản gốc
+//!   (`AttachmentRow::sees_original`) thì bản giữ là bản sạch của ảnh (`cleaned.rs`), như mọi đường đọc khác của nó.
 //! - Tới `held_until` thì job dọn mỗi giờ xoá; đọc bị từ chối đúng từ lúc đó.
 //! - Không giữ ID người tải lên. Xoá tài khoản: chứng cứ ở lại (lưu theo mục đích của module, module chịu căn cứ và hạn),
 //!   trừ chứng cứ của bản ghi mang chính ID người đó — khoá sẽ giữ lại ID ([`erase_about`]).
@@ -30,6 +31,7 @@ use uuid::Uuid;
 use crate::api::{
     Evidence, EvidenceStore, FileInfo, Held, OpenedFile, RecordFiles, RecordKey, Which,
 };
+use crate::downloads::Copy;
 use crate::entity::{
     AttachmentRow, EvidenceRow, FileRow, SCAN_FAILED, SCAN_INFECTED, SCAN_PENDING,
 };
@@ -53,8 +55,9 @@ impl RecordFiles {
     /// the file, public or not, and never brings it back.
     ///
     /// Hold **before** [`withdraw`](Self::withdraw): it finds the file through its link to `record`. A file in the trash is
-    /// still found. One `record` only borrowed is held as long as its uploader has not ended its publication. Holding again
-    /// for the same `case` only sets the new `until` (a later or an earlier one). [`Held::not_held`] names every file that
+    /// still found. One `record` only borrowed is held as long as its uploader has not ended its publication; a picture is
+    /// then held as the public sees it, without where it was taken, or not held when that cannot be removed. Holding again
+    /// for the same `case` only sets the new `until` (a later or an earlier one); the copy stays as first held. [`Held::not_held`] names every file that
     /// was not held, for [`Which::All`] too.
     ///
     /// Not for a `case` whose id is the id of a user being deleted: `files` deletes such evidence with the account, but
@@ -234,11 +237,10 @@ impl EvidenceStore for FileService {
         let mut failure = None;
         for file in &rows {
             let link = links.iter().find(|link| link.file_id == file.id);
-            if !link.is_some_and(|link| link.still_lent(file)) {
-                continue;
-            }
+            let Some(link) = link.filter(|link| link.still_lent(file)) else { continue };
+            let copy = if link.sees_original() { Copy::Original } else { Copy::Cleaned };
             let known = already.contains(&file.id);
-            match self.hold_one(tenant, actor, file, case, known, until).await {
+            match self.hold_one(tenant, actor, (file, copy), case, known, until).await {
                 Ok(true) => held.push(file.id),
                 Ok(false) => {}
                 Err(error) => {
@@ -332,12 +334,12 @@ impl EvidenceStore for FileService {
 
 impl FileService {
     /// Giữ `file` cho `case`. `known`: đã giữ từ trước, chỉ đổi ngày — trừ khi bản đó vừa được bỏ giữ xen vào giữa thì chép
-    /// như mới. `false`: file vừa bị xoá hẳn.
+    /// như mới. `false`: file vừa bị xoá hẳn, hay chỉ được giữ bản sạch mà ảnh này không làm sạch được.
     async fn hold_one(
         &self,
         tenant: &TenantContext,
         actor: Actor,
-        file: &FileRow,
+        (file, content): (&FileRow, Copy),
         case: &RecordKey,
         known: bool,
         until: Option<Timestamp>,
@@ -345,15 +347,19 @@ impl FileService {
         if known && self.save_evidence(tenant, actor, (file.id, case), None, until).await? {
             return Ok(true);
         }
-        let Some(copy) = self.copy_content(tenant, file, case).await? else { return Ok(false) };
+        let Some(copy) = self.copy_content(tenant, file, content, case).await? else {
+            return Ok(false);
+        };
         self.save_evidence(tenant, actor, (file.id, case), Some(copy), until).await
     }
 
-    /// Chép nội dung `file` sang chỗ riêng của một dòng chứng cứ mới. `None`: nội dung không còn (file vừa bị xoá hẳn).
+    /// Chép nội dung `file` (bản gốc hay bản sạch) sang chỗ riêng của một dòng chứng cứ mới. `None`: nội dung không còn (file
+    /// vừa bị xoá hẳn), hay không có bản sạch.
     async fn copy_content(
         &self,
         tenant: &TenantContext,
         file: &FileRow,
+        copy: Copy,
         case: &RecordKey,
     ) -> Result<Option<EvidenceRow>, Error> {
         let store = self.store(tenant);
@@ -368,11 +374,28 @@ impl FileService {
             }
             return Ok(None);
         };
-        let row = copy_of(tenant, file, case);
+        let mut row = copy_of(tenant, file, case);
+        let mut content = content.content;
+        if copy == Copy::Cleaned {
+            match self.cleaned(tenant, file).await {
+                Ok(Some(plan)) => {
+                    row.size = i64::try_from(plan.size()).map_err(Error::internal)?;
+                    row.sha256 = self.cleaned_sha256(tenant, file, &plan).await?;
+                    content = plan.clone().stream(self.reader(tenant, file)?, 0..plan.size());
+                }
+                Ok(None) => {}
+                // Thử lại không đổi gì: nêu trong `Held::not_held` thay vì lỗi.
+                Err(error) if error.code() == "files.location_not_removable" => {
+                    tracing::warn!(file_id = %file.id, error = %error, "cannot hold a file as evidence");
+                    return Ok(None);
+                }
+                Err(error) => return Err(error),
+            }
+        }
         // Chứng cứ là việc bắt buộc: hết hạn mức thì vẫn giữ (bộ đếm đối soát vẫn cộng nó, `StorageCounter`).
         let reserved = self
             .entitlements
-            .reserve(tenant.id(), &STORAGE_LIMIT, file.size.max(1), &reference(row.id))
+            .reserve(tenant.id(), &STORAGE_LIMIT, row.size.max(1), &reference(row.id))
             .await;
         match reserved {
             Ok(()) => {}
@@ -381,15 +404,15 @@ impl FileService {
             }
             Err(error) => return Err(error),
         }
-        let written = store.put(&row.storage_key(), content.content).await;
-        let whole = |bytes: &u64| i64::try_from(*bytes).is_ok_and(|bytes| bytes == file.size);
+        let written = store.put(&row.storage_key(), content).await;
+        let whole = |bytes: &u64| i64::try_from(*bytes).is_ok_and(|bytes| bytes == row.size);
         match written {
             Ok(bytes) if whole(&bytes) => Ok(Some(row)),
             Ok(bytes) => {
                 self.forget_evidence(tenant, &row).await;
                 Err(Error::internal(format!(
                     "the stored content of file {} is {bytes} bytes, not {}",
-                    file.id, file.size
+                    file.id, row.size
                 )))
             }
             Err(error) => {

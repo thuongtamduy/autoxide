@@ -172,7 +172,7 @@ async fn thung_rac_voi_du_lieu_ca_nhan_va_han_muc() {
         rest(&app, "DELETE", &format!("/{trashed}"), "ada", None).await;
         assert_eq!(crate::service::NoteCounter.count(&tenant).await.unwrap(), 2);
 
-        let exported = app.modules().personal_data().export(&tenant, ADA).await.unwrap();
+        let exported = app.export_personal_data(&tenant, ADA).await.unwrap();
         let notes = exported["notes"].as_array().unwrap();
         assert_eq!(notes.len(), 2, "{exported:?}");
         let deleted: Vec<bool> = notes.iter().map(|note| !note["deleted_at"].is_null()).collect();

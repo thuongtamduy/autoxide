@@ -232,7 +232,7 @@ async fn get_activation_rule(
     responses(
         (status = 200, description = "The activation rule now.", body = Data<ActivationRuleResponse>, headers(("ETag" = String, description = "Version of the rule: send it back in `If-Match` when changing or removing it."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or the role has permissions you do not have (code `auth.role_beyond_you`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or the role has permissions you do not have (code `auth.role_beyond_you`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No role has this id; code `auth.role_not_found`.", body = Problem),
         (status = 422, description = "`max_minutes` is out of range; see `errors`.", body = Problem),
         (status = 412, description = "`If-Match` or `If-None-Match` does not hold: the record changed, was created or was removed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
@@ -271,7 +271,7 @@ async fn set_activation_rule(
     responses(
         (status = 204, description = "Removed (or there was none)."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or the role has permissions you do not have (code `auth.role_beyond_you`).", body = Problem),
+        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or the role has permissions you do not have (code `auth.role_beyond_you`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No role has this id; code `auth.role_not_found`.", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
@@ -431,7 +431,7 @@ async fn list_activations(
 /// Mark an account as an emergency (break-glass) account.
 ///
 /// Requires `auth.users.manage`, holding every permission, a session and a recent confirmation of
-/// who you are. The account must hold the built-in `admin` role at the root unit. Every sign-in of
+/// who you are: only a person does this, an AI agent cannot, not even with an approval. The account must hold the built-in `admin` role at the root unit. Every sign-in of
 /// it then emits `auth.emergency_sign_in`, for every administrator to check. Emits
 /// `auth.emergency_account_set`.
 #[endpoint(
@@ -439,7 +439,6 @@ async fn list_activations(
     path = "/users/{id}/emergency",
     permission = "auth.users.manage",
     operation_id = "mark_emergency_account",
-    approval = "agent",
     params(("id" = Uuid, Path, description = "Id of the user.")),
     responses(
         (status = 204, description = "Marked (or it already was)."),
@@ -468,7 +467,6 @@ async fn mark_emergency(
     path = "/users/{id}/emergency",
     permission = "auth.users.manage",
     operation_id = "unmark_emergency_account",
-    approval = "agent",
     params(("id" = Uuid, Path, description = "Id of the user.")),
     responses(
         (status = 204, description = "Removed (or it was not marked)."),
@@ -500,7 +498,7 @@ async fn unmark_emergency(
     responses(
         (status = 200, description = "One page of emergency accounts.", body = Page<EmergencyAccountResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.users.read`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.users.read` (code `permission_denied`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 422, description = "A paging parameter is invalid; code `validation_failed`.", body = Problem),
     )
 )]
@@ -512,5 +510,9 @@ async fn list_emergency_accounts(
 ) -> Result<Page<EmergencyAccountResponse>, Error> {
     principal.require(&USERS_READ)?;
     let page = PageRequest::try_from(query)?;
-    Ok(state.roles.emergency_page(&tenant, &page).await?.map(EmergencyAccountResponse::from))
+    Ok(state
+        .roles
+        .emergency_page(&tenant, &principal, &page)
+        .await?
+        .map(EmergencyAccountResponse::from))
 }

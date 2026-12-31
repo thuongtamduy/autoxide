@@ -401,7 +401,7 @@ pub(crate) fn provider_version(
     responses(
         (status = 204, description = "Removed."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.oidc.manage`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `auth.oidc.manage` (code `permission_denied`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No provider has this id; code `auth.oidc_provider_not_found`.", body = Problem),
         (status = 412, description = "The provider changed since the `ETag` in `If-Match`; code `precondition_failed`. Get it again.", body = Problem),
     )
@@ -413,7 +413,8 @@ async fn delete_oidc_provider(
     if_match: IfMatch,
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
-    principal.require(&OIDC_MANAGE)?;
+    // Nhà cung cấp là của cả khách (tạo, sửa chỉ phiên làm được): key gắn đơn vị không xoá được.
+    crate::role::require_whole_tenant(&principal, &OIDC_MANAGE)?;
     state.oidc.providers.delete(&tenant, &principal, id, if_match.expected()?).await?;
     Ok(NoContent)
 }

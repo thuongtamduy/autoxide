@@ -364,7 +364,7 @@ impl FindState {
     ) -> Result<FindView, Error> {
         let mut gate = Gate::new(tenant, principal, units, TenantWide::HeldAnywhere);
         let mut allowed = Vec::new();
-        for entry in self.sources.all() {
+        for entry in self.sources.all()? {
             let permission = entry.source.permission();
             if asked.wants(entry.id) && gate.admits(permission).await? {
                 allowed.push((entry, permission));

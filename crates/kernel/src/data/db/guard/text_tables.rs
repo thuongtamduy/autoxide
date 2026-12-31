@@ -8,7 +8,7 @@
 //! Accepted only in the exact form the kernel's search builds: a plain `SELECT` whose `FROM` is `(SELECT rowid [AS
 //! rowid] FROM x_text WHERE x_text MATCH ?) [AS] m CROSS JOIN <table> [[AS] b]`, those two items only, with
 //! `b.rowid = m.rowid` standing alone in its `WHERE`, and `m` named nowhere else (nor a bare `rowid`, which reads
-//! `m`'s column): only rows of that (filtered) table come out, and no condition reads `m` over other tenants'
+//! `m`'s column) in that `SELECT`: only rows of that (filtered) table come out, and no condition reads `m` over other tenants'
 //! matches. (A condition on the tenant table may still be evaluated on other tenants' rows before the tenant filter,
 //! as in any statement: the guard stops mistakes, not SQL written to probe.) `MATCH` takes a parameter or a string,
 //! which is scanned for table names like any string. Shadow tables are always refused, and so is an FTS5 table
@@ -179,15 +179,20 @@ fn joined_by_rowid(
         return false;
     }
     // `m` chỉ xuất hiện ở vế nối; không `rowid` trần ngoài thân bảng dẫn xuất (trong khối ngoài nó là cột của `m`): điều
-    // kiện khác trên `m` chạy trên dòng khớp của mọi khách trước khi phép nối lọc.
-    let mentions = tokens
-        .iter()
-        .enumerate()
+    // kiện khác trên `m` chạy trên dòng khớp của mọi khách trước khi phép nối lọc. Chỉ xét trong cặp ngoặc chứa khối ngoài (cả câu, khi
+    // không có): tên `m` không thấy được ở ngoài đó, nên một câu đọc chỉ mục nhiều lần (câu con tìm chữ, lặp ở từng nhánh)
+    // vẫn đọc được, mỗi lần một cặp ngoặc.
+    let end = outer
+        .checked_sub(1)
+        .and_then(|before| scope.close_of.get(&before))
+        .map_or(tokens.len(), |close| *close);
+    let within = || tokens.iter().enumerate().take(end).skip(outer);
+    let mentions = within()
         .filter(|(at, token)| {
             identifier(token) == Some(alias) && tokens.get(at + 1) == Some(&Token::Dot)
         })
         .count();
-    let bare_rowid = tokens.iter().enumerate().any(|(at, token)| {
+    let bare_rowid = within().any(|(at, token)| {
         !(open..=close).contains(&at)
             && identifier(token).is_some_and(|word| matches!(word, "rowid" | "oid" | "_rowid_"))
             && at.checked_sub(1).is_none_or(|before| tokens[before] != Token::Dot)

@@ -18,7 +18,7 @@
 //! one scope only.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
 
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
@@ -27,6 +27,7 @@ use serde_json::Value;
 use super::SettingsService;
 use super::guard::{Proposed, ProposedSetting, TIME_LIMIT, in_time};
 use crate::error::{Error, FieldError};
+use crate::module::Registrations;
 use crate::tenancy::{
     OrgId, OrgSettingCatalog, OrgTree, TenantContext, TenantId, nearest, root_of,
 };
@@ -130,12 +131,18 @@ impl SettingsView<'_> {
 #[derive(Default)]
 pub(super) struct Tree {
     catalog: OnceLock<OrgSettingCatalog>,
-    store: OnceLock<Arc<dyn OrgSettingStore>>,
-    rules: RwLock<Vec<Arc<SettingRule>>>,
-    /// Checks with the tenant's data, by setting name or key ([`super::SettingGuard`]).
-    guards: RwLock<HashMap<&'static str, Vec<Arc<dyn super::SettingGuard>>>>,
+    plugged: Registrations<Plugged>,
     // `Mutex` chuẩn: chỉ giữ trong vài phép tính, không qua `.await`.
     cache: Mutex<HashMap<TenantId, (Instant, Arc<TreeEntry>)>>,
+}
+
+/// What modules plug into the settings. Dropped with the module registry: a module holds the settings, which hold these.
+#[derive(Default)]
+struct Plugged {
+    store: Option<Arc<dyn OrgSettingStore>>,
+    rules: Vec<Arc<SettingRule>>,
+    /// Checks with the tenant's data, by setting name or key ([`super::SettingGuard`]).
+    guards: HashMap<&'static str, Vec<Arc<dyn super::SettingGuard>>>,
 }
 
 /// What the cache keeps of one tenant: the stored values and the ancestor chains asked so far.
@@ -149,14 +156,19 @@ impl Tree {
         self.cache.lock().unwrap_or_else(PoisonError::into_inner).remove(&tenant);
     }
 
-    fn rules_for(&self, key: &str) -> Vec<Arc<SettingRule>> {
-        let rules = self.rules.read().unwrap_or_else(PoisonError::into_inner);
-        rules.iter().filter(|rule| rule.keys.contains(&key)).cloned().collect()
+    // Ba hàm dưới lỗi khi các module đã dừng: "không có luật / bộ kiểm / kho nào" lúc đó là sai, và lần lưu sẽ lọt.
+    fn rules_for(&self, key: &str) -> Result<Vec<Arc<SettingRule>>, Error> {
+        self.plugged.read(|plugged| {
+            plugged.rules.iter().filter(|rule| rule.keys.contains(&key)).cloned().collect()
+        })
     }
 
-    fn guards_for(&self, name: &str) -> Vec<Arc<dyn super::SettingGuard>> {
-        let guards = self.guards.read().unwrap_or_else(PoisonError::into_inner);
-        guards.get(name).cloned().unwrap_or_default()
+    fn guards_for(&self, name: &str) -> Result<Vec<Arc<dyn super::SettingGuard>>, Error> {
+        self.plugged.read(|plugged| plugged.guards.get(name).cloned().unwrap_or_default())
+    }
+
+    fn store(&self) -> Result<Option<Arc<dyn OrgSettingStore>>, Error> {
+        self.plugged.read(|plugged| plugged.store.clone())
     }
 
     fn catalog(&self) -> OrgSettingCatalog {
@@ -192,11 +204,15 @@ impl SettingSystem {
 
     /// Plugs in the store of the per-node values (once; the module that owns them calls it in `start`).
     pub fn use_org_store(&self, store: Arc<dyn OrgSettingStore>) -> Result<(), Error> {
-        self.0
-            .tree
-            .store
-            .set(store)
-            .map_err(|_| Error::internal("a store of the per-node settings is already plugged in"))
+        let taken = self.0.tree.plugged.change(|plugged| {
+            let taken = plugged.store.is_some();
+            plugged.store.get_or_insert(store);
+            taken
+        })?;
+        if taken {
+            return Err(Error::internal("a store of the per-node settings is already plugged in"));
+        }
+        Ok(())
     }
 
     /// Registers a cross-check (in `start`). Every key must be a declared setting of either scope and not secret.
@@ -215,8 +231,7 @@ impl SettingSystem {
                 )));
             }
         }
-        self.0.tree.rules.write().unwrap_or_else(PoisonError::into_inner).push(Arc::new(rule));
-        Ok(())
+        self.0.tree.plugged.change(|plugged| plugged.rules.push(Arc::new(rule)))
     }
 
     /// Registers `guard` of `module` for the settings it names (`StartContext::contribute`): each must be declared by
@@ -235,10 +250,18 @@ impl SettingSystem {
                      (`Manifest::tenant_settings`, `Manifest::org_settings`)"
                 )));
             }
-            let mut guards = self.0.tree.guards.write().unwrap_or_else(PoisonError::into_inner);
-            guards.entry(name).or_default().push(guard.clone());
+            let guard = guard.clone();
+            self.0.tree.plugged.change(|plugged| {
+                plugged.guards.entry(name).or_default().push(guard);
+            })?;
         }
         Ok(())
+    }
+
+    /// Drops the guards, rules and store modules plugged in (with the module registry): from then on every save and
+    /// every read of a per-node setting that is not cached is refused.
+    pub(crate) fn release(&self) {
+        self.0.tree.plugged.release();
     }
 
     /// Runs the guards ([`SettingGuard`](super::SettingGuard)) of per-unit setting `key` before unit `unit` sets it to
@@ -258,7 +281,8 @@ impl SettingSystem {
     /// Whether saving `key` runs a cross-check (then the saver calls [`lock`](Self::lock) and
     /// [`check_org_change`](Self::check_org_change)).
     pub fn has_rules(&self, key: &str) -> bool {
-        !self.0.tree.rules_for(key).is_empty()
+        // Các module đã dừng: trả lời "có" để bên lưu đi tới `check_org_change`, nơi từ chối.
+        self.0.tree.rules_for(key).map_or(true, |rules| !rules.is_empty())
     }
 
     /// Takes the per-tenant settings lock until `transaction` ends: a saver of a cross-checked per-node setting
@@ -286,7 +310,7 @@ impl SettingSystem {
         value: Option<&Value>,
         mut stored: Vec<StoredOrgSetting>,
     ) -> Result<(), Error> {
-        let rules = self.0.tree.rules_for(key);
+        let rules = self.0.tree.rules_for(key)?;
         if rules.is_empty() {
             return Ok(());
         }
@@ -386,7 +410,7 @@ impl SettingSystem {
         }
         metrics::counter!("kernel_setting_cache_total", "result" => "miss").increment(1);
         let generation = self.0.generation(tenant.id());
-        let rows = match tree.store.get() {
+        let rows = match tree.store()? {
             Some(store) => store.stored(tenant).await?,
             None => Vec::new(),
         };
@@ -518,7 +542,7 @@ impl SettingsService {
         name: &str,
         value: Proposed<'_>,
     ) -> Result<(), Error> {
-        let guards = self.tree.guards_for(name);
+        let guards = self.tree.guards_for(name)?;
         if guards.is_empty() {
             return Ok(());
         }
@@ -542,7 +566,7 @@ impl SettingsService {
         setting: &super::TenantSetting,
         value: Option<&str>,
     ) -> Result<(), Error> {
-        let rules = self.tree.rules_for(setting.name);
+        let rules = self.tree.rules_for(setting.name)?;
         // Bộ kiểm của module (đọc dữ liệu của khách) chạy sau khoá, trong cùng transaction ghi.
         self.run_guards(transaction, tenant, setting.name, Proposed::Tenant(value)).await?;
         if rules.is_empty() {
@@ -557,7 +581,7 @@ impl SettingsService {
         let catalog = self.tree.catalog();
         let needs_tree =
             rules.iter().any(|rule| rule.keys.iter().any(|key| catalog.get(key).is_some()));
-        let org = match self.tree.store.get().filter(|_| needs_tree) {
+        let org = match self.tree.store()?.filter(|_| needs_tree) {
             Some(store) => {
                 let rows = store.stored(tenant).await?;
                 view_values(&self.tree.catalog(), &rows, &[root_of(tenant.id())])

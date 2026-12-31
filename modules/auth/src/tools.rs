@@ -18,7 +18,6 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{NoInput, PageInput, Tool};
 use autoxide_kernel::pagination::Page;
@@ -332,11 +331,11 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
         Tool::new(
             "count_role_members",
             "Count the people holding each role (at any unit, each person once).",
-            move |tenant: TenantContext, _: Principal, input: PageInput| {
+            move |tenant: TenantContext, principal: Principal, input: PageInput| {
                 let state = count.clone();
                 async move {
                     // Cùng kiểu tham số trang và cùng hàm với REST.
-                    let counts = state.roles.role_member_counts_page(&tenant, &input.page()?).await?;
+                    let counts = state.roles.role_member_counts_page(&tenant, &principal, &input.page()?).await?;
                     Ok::<Page<crate::http::roles::RoleCountResponse>, Error>(counts.map(Into::into))
                 }
             },
@@ -375,7 +374,7 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
                 let state = create.clone();
                 async move {
                     let role =
-                        state.roles.create(&tenant, Actor::from(&principal), input.into()).await?;
+                        state.roles.create_as(&tenant, &principal, input.into()).await?;
                     Ok::<_, Error>(RoleResponse::saved(role, &state.roles, autoxide_kernel::mcp::language()))
                 }
             },
@@ -386,7 +385,7 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
             "Replace the name, description and permissions of a role. You cannot add, widen, \
              unban, remove, narrow or ban a permission you do not have as widely \
              (`auth.permission_beyond_you`), nor turn \
-             off `requires_mfa` of a role you could not give (`auth.role_beyond_you`). The built-in \
+             `requires_mfa` on or off for a role you could not give (`auth.role_beyond_you`). The built-in \
              `admin` role only changes `requires_mfa`.",
             move |tenant: TenantContext, principal: Principal, input: ReplaceRoleInput| {
                 let state = replace.clone();
@@ -434,13 +433,12 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
             "get_user_roles",
             "List the roles of a user (`id` is the user's id), by name; follow \
              `pagination.next_cursor` for more.",
-            move |tenant: TenantContext, _: Principal, input: UserRolesInput| {
+            move |tenant: TenantContext, principal: Principal, input: UserRolesInput| {
                 let state = of_user.clone();
                 async move {
                     // Cùng kiểu tham số trang và cùng hàm với REST.
                     let page = natural_page(input.limit, input.cursor, input.order, input.count)?;
-                    let roles = state.roles.user_roles_page(&tenant, input.id, &page).await?;
-                    Ok::<Page<RoleResponse>, Error>(roles.map(RoleResponse::from))
+                    crate::http::roles::user_roles(&state, &tenant, &principal, input.id, &page).await
                 }
             },
         )
@@ -734,6 +732,7 @@ fn oidc(state: &Arc<HttpState>) -> Vec<Tool> {
                 let state = delete.clone();
                 async move {
                     let expected = input.expected()?;
+                    crate::role::require_whole_tenant(&principal, &OIDC_MANAGE)?;
                     state.oidc.providers.delete(&tenant, &principal, input.id, expected).await?;
                     Ok::<_, Error>(autoxide_kernel::mcp::Deleted::new(input.id))
                 }

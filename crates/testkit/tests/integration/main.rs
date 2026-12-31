@@ -9,6 +9,7 @@ mod directory;
 mod isolation;
 mod module_probes;
 mod ownership;
+mod person;
 mod sessions;
 mod statements;
 mod template;

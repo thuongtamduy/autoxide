@@ -123,7 +123,7 @@ async fn xoa_tai_khoan_xoa_thu_va_so_doi_gan_tai_khoan() {
         assert_eq!(linked(&two, ADA).await, (1, 1));
 
         // Bản xuất (chương trình không có module tài khoản): thư và sổ dội gắn tài khoản, kể cả địa chỉ cũ.
-        let data = app.modules().personal_data().export(&tenant, ADA).await.unwrap();
+        let data = app.export_personal_data(&tenant, ADA).await.unwrap();
         assert_eq!(data["mail"]["messages"].as_array().unwrap().len(), 2, "{data:?}");
         let mut addresses: Vec<&str> = data["mail"]["bounces"]
             .as_array()
@@ -161,7 +161,7 @@ async fn xoa_tai_khoan_xoa_thu_va_so_doi_gan_tai_khoan() {
         assert_eq!(left, [("ada@example.com", Some("complaint")), ("bob@example.com", None)]);
         // Còn: thư không gắn tài khoản tới ada@, bản cc tới Carol, thư của Bob.
         assert_eq!(read.find::<MailMessage>().count().await.unwrap(), 3);
-        let after = app.modules().personal_data().export(&tenant, ADA).await.unwrap();
+        let after = app.export_personal_data(&tenant, ADA).await.unwrap();
         assert_eq!(after["mail"], Value::Null);
     })
     .await

@@ -432,7 +432,7 @@ class ApprovalRequest(TypedDict):
     #: The module's record the request is about (e.g. the id of the role activation), with `kind`.
     reference: NotRequired[str | None]
 
-    #: The user whose agent key asked.
+    #: The user whose agent key asked, or who was signed in to the MCP client that did.
     requested_by: str
 
     #: `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
@@ -441,7 +441,7 @@ class ApprovalRequest(TypedDict):
     status: str
 
     #: The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
-    #: the full path is in `details`), or what a module asks.
+    #: the full path is in `details`) or `MCP <module>.<tool>`, or what a module asks.
     summary: str
 
     #: Where to look at it and decide.
@@ -1331,8 +1331,8 @@ class CreateApiKeyRequest(TypedDict):
     name: str
 
     #: Bind the key to an organization unit you work in: it then acts only on data of that unit
-    #: and the units below it, and manages only accounts whose roles are all there (an account without a role belongs to
-    #: the whole tenant). Omit for the whole tenant.
+    #: and the units below it, and sees and manages only accounts whose roles are all there (an account without a role
+    #: belongs to the whole tenant, like end users and role definitions: such a key cannot create or change them). Omit for the whole tenant.
     org_id: NotRequired[str | None]
 
     #: One of your passkeys, instead of the password: start with
@@ -3383,7 +3383,8 @@ class FileResponse(TypedDict):
     #: When the last scan ended.
     scanned_at: NotRequired[str | None]
 
-    #: SHA-256 of the content, as 64 hex digits: check a download against it.
+    #: SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a
+    #: public, shared or signed address sends an image without its metadata, so other bytes).
     sha256: str
 
     #: Size in bytes.
@@ -4009,7 +4010,8 @@ class MailMessageResponse(TypedDict):
     created_at: str
 
     #: Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-    #: the sender may no longer view it); `null` otherwise.
+    #: the sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where
+    #: it was taken, and that cannot be removed from it); `null` otherwise.
     failure: NotRequired[str | None]
 
     #: Id of the mail (also the id of the job that sends it).
@@ -8320,7 +8322,7 @@ class UpdateEndpointRequest(TypedDict):
 class UpdateFileRequest(TypedDict):
     """Changes to a file."""
 
-    #: New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same
+    #: New file name, 1 to 255 characters, not `.` or `..`, without `/`, `\\`, control or invisible formatting characters (the same
     #: rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
     #: file is downloaded. The content and its type do not change.
     name: str

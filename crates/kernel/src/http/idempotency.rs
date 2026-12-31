@@ -47,12 +47,16 @@ pub(super) struct OutcomeUnknown;
 pub(super) struct RetryLater;
 
 /// Whether `error` is temporary for the idempotency layer: a server error, a temporary status (429, 408, 425), a
-/// refusal while the tenant is read-only, or a challenge the caller answers and retries (`step_up_required`,
-/// `insufficient_scope`). A run that ended so is not kept.
+/// refusal while the tenant is read-only or suspended, a share refused because of what happened at the same moment, or a
+/// challenge the caller answers and retries (`step_up_required`, `insufficient_scope`). A run that ended so is not kept.
 pub(crate) fn is_retryable(error: &Error) -> bool {
-    // Khách chỉ đọc là trạng thái sẽ qua: khi đó cùng lệnh phải chạy, nên không giữ lời từ chối làm kết quả.
-    error.code() == "tenant_read_only"
-        || error.challenge().is_some_and(answerable)
+    // Khách chỉ đọc hay tạm khoá là trạng thái sẽ qua: khi đó cùng lệnh phải chạy, nên không giữ lời từ chối làm kết quả.
+    // Tạm khoá tới được đây khi khách bị khoá lúc đang chờ thân của một lượt tải lên lớn (key giữ trước khi đọc thân).
+    // Hai lời từ chối của chia sẻ (`ops::shares`) cũng vậy: chưa ghi gì, và câu của chúng bảo gửi lại.
+    matches!(
+        error.code(),
+        "tenant_read_only" | "tenant_suspended" | "kernel.share_busy" | "kernel.share_access_ended"
+    ) || error.challenge().is_some_and(answerable)
         || StatusCode::from_u16(error.kind().status())
             .is_ok_and(|status| status.is_server_error() || is_temporary(status))
 }
@@ -167,7 +171,7 @@ async fn run(
         return Ok(next.run(request).await);
     };
     // Khách người gọi đang làm việc (kể cả nhân sự nền tảng vào khách khác bằng header).
-    let tenant = databases.tenant(principal.tenant_id()).await?;
+    let mut tenant = databases.tenant(principal.tenant_id()).await?;
     // Khách tạm khoá: mọi lệnh bị từ chối vì một trạng thái sẽ qua — không lưu câu trả lời đó, để gửi lại cùng key sau
     // khi khách mở lại thì lệnh được làm thật.
     // Người gọi chỉ đọc ("xem như", lần cấp hỗ trợ `read`): lệnh ghi luôn bị từ chối ở extractor; không đọc,
@@ -197,6 +201,7 @@ async fn run(
     // Đọc trước cả trăm MB chỉ để băm sẽ cho người chỉ cần đăng nhập giữ RAM máy chủ.
     let buffer_limit = limit.min(settings.body_limits.default_limit());
     let streamed = streams(limit, buffer_limit, declared);
+    let slow_body = settings.body_limits.slow_body(&request);
     let (parts, body) = request.into_parts();
     let content_type =
         parts.headers.get(header::CONTENT_TYPE).map(HeaderValue::as_bytes).unwrap_or_default();
@@ -206,22 +211,27 @@ async fn run(
         (body, format!("streamed:{length}").into_bytes(), None)
     } else {
         // Đọc thân trong giới hạn thời gian của request: client gửi nhỏ giọt không giữ được
-        // kết nối và bộ nhớ mãi.
-        let bytes = match tokio::time::timeout(
-            settings.request_timeout,
-            axum::body::to_bytes(body, buffer_limit),
-        )
-        .await
-        {
-            Ok(Ok(bytes)) => bytes,
-            Ok(Err(_)) => return Err(super::body_limit::too_large(buffer_limit)),
-            Err(_) => return Err(super::timed_out(settings.request_timeout)),
+        // kết nối và bộ nhớ mãi. Route khai `slow_body` thì theo luật tốc độ của route đó. Chưa giữ gì ở database lúc chờ.
+        let read = |body| axum::body::to_bytes(body, buffer_limit);
+        let read = match slow_body {
+            Some(longest) => {
+                super::timeout::paced(settings.request_timeout, longest, body, read).await?
+            }
+            None => tokio::time::timeout(settings.request_timeout, read(body))
+                .await
+                .map_err(|_| super::timed_out(settings.request_timeout))?,
         };
+        let bytes = read.map_err(|_| super::body_limit::too_large(buffer_limit))?;
         let mut content = b"buffered:".to_vec();
         // `/mcp`: `id` của JSON-RPC không thuộc dấu của lệnh (client đánh id mới mỗi lần thử).
         match super::mcp::fingerprint_body(parts.uri.path(), &bytes) {
             Some(normalized) => content.extend_from_slice(&normalized),
             None => content.extend_from_slice(&bytes),
+        }
+        // Khách có thể bị tạm khoá hay xoá trong lúc chờ thân: mở lại, không ghi dòng nào cho khách đó (handler tự từ chối).
+        tenant = databases.tenant(principal.tenant_id()).await?;
+        if crate::tenancy::ensure_serving(&tenant).is_err() {
+            return Ok(next.run(Request::from_parts(parts, Body::from(bytes))).await);
         }
         (Body::from(bytes.clone()), content, Some(bytes))
     };
@@ -243,13 +253,19 @@ async fn run(
         &[parts.method.as_str().as_bytes(), target.as_bytes(), content_type, &condition, &content],
     )
     .await?;
-    let lock = SignedDuration::try_from(settings.request_timeout + LOCK_MARGIN)
-        .map_err(Error::internal)?;
+    // Lần đầu còn có thể chạy bao lâu: khoá phải dài hơn, không thì lần gửi lại nhận lại dòng và lệnh chạy hai lần. Route
+    // khai `slow_body` (`timeout::paced`): cả lúc thân đang tới, rồi hạn thường để xử lý.
+    let running = match slow_body {
+        Some(longest) if streamed => super::timeout::longest_run(settings.request_timeout, longest),
+        // Thân đã nằm trong bộ nhớ: handler có thể chờ gần hết hạn mới đọc nó, rồi có thêm một hạn nữa.
+        Some(_) => super::timeout::longest_run(settings.request_timeout, Duration::ZERO),
+        None => settings.request_timeout,
+    };
+    let lock = SignedDuration::try_from(running + LOCK_MARGIN).map_err(Error::internal)?;
     // Hạn chót của mọi lần ghi lên dòng này (lưu, bỏ): trước khi khoá hết hạn một khoảng, để kết quả kịp lưu trước khi
     // lần gửi lại nhận lại dòng. Ghi muộn hơn thì nơi lưu tự rào (lần chạy nhận lại mang `id` mới, ghi theo `id` cũ
     // không trúng dòng nào); bỏ cuộc trước hạn thì dòng ở lại "đang chạy" như khi database hỏng.
-    let save_by =
-        tokio::time::Instant::now() + settings.request_timeout + LOCK_MARGIN - SAVE_MARGIN;
+    let save_by = tokio::time::Instant::now() + running + LOCK_MARGIN - SAVE_MARGIN;
     let begin =
         settings.store.begin(&tenant, &scope, &key, &fingerprint, Timestamp::now() + lock).await?;
     // Số đo theo kết quả của `begin`: nhãn thuộc tập nhỏ cố định.
@@ -714,6 +730,7 @@ mod tests {
     fn loi_tam_va_thach_thuc_khong_giu() {
         assert!(is_retryable(&Error::unavailable("x", "Busy.")));
         assert!(is_retryable(&Error::forbidden("tenant_read_only", "Locked.")));
+        assert!(is_retryable(&Error::forbidden("tenant_suspended", "Suspended.")));
         let step_up = Error::unauthenticated("step_up_required", "Again.")
             .with_challenge("Bearer error=\"insufficient_user_authentication\", max_age=900");
         assert!(is_retryable(&step_up));
@@ -725,6 +742,9 @@ mod tests {
             &Error::unauthenticated("invalid_token", "Bad.").with_challenge("Bearer")
         ));
         assert!(!is_retryable(&Error::conflict("x.taken", "Taken.")));
+        // Hai lời từ chối của chia sẻ bảo "gửi lại": không giữ, không thì lần gửi lại cùng key nhận lại chính nó.
+        assert!(is_retryable(&Error::conflict("kernel.share_busy", "Again.")));
+        assert!(is_retryable(&Error::conflict("kernel.share_access_ended", "Again.")));
     }
 
     #[tokio::test]

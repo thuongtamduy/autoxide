@@ -29,7 +29,7 @@ async fn email_nguoi_khac_bi_che_khi_thieu_quyen() {
                 .in_tenant(tenant.id());
         let page = PageRequest::first(50, Order::Asc);
         let emails = async |who: &Principal| -> Vec<String> {
-            let found = services.users.list(tenant, None, None, &page).await.unwrap();
+            let found = services.users.list(tenant, who, None, None, &page).await.unwrap();
             let shown = describe_page(&services.users, &services.roles, tenant, who, found, false)
                 .await
                 .unwrap();
@@ -43,8 +43,13 @@ async fn email_nguoi_khac_bi_che_khi_thieu_quyen() {
         // Email của chính mình luôn thấy; của người khác bị che.
         assert_eq!(emails(&reader).await, ["ada@example.com", "b•••@example.com"]);
         assert_eq!(emails(&personal).await, ["ada@example.com", "bob@example.com"]);
-        let bob =
-            services.users.list(tenant, Some("bob"), None, &page).await.unwrap().data.remove(0);
+        let bob = services
+            .users
+            .list(tenant, &reader, Some("bob"), None, &page)
+            .await
+            .unwrap()
+            .data
+            .remove(0);
         let one = describe(&services.users, tenant, &reader, bob).await.unwrap();
         assert_eq!(serde_json::to_value(&one).unwrap()["email"], "b•••@example.com");
         // Tìm xuyên phân hệ (`/find`): thiếu quyền thì chỉ tìm theo tên và email đã che.

@@ -138,6 +138,44 @@ fn chi_muc_contains_chi_nhan_dung_dang_kernel() {
     }
 }
 
+// Một câu đọc chỉ mục nhiều lần, mỗi lần trong ngoặc của nó (câu con tìm chữ, lặp ở từng nhánh): nhận. Lần nào lệch dạng, hay
+// đụng tới `m` trong tầm thấy của nó, thì cả câu bị từ chối.
+#[test]
+fn chi_muc_contains_nhieu_lan_trong_mot_cau() {
+    let matches = "(SELECT rowid FROM notes_note_title_text WHERE notes_note_title_text MATCH ?) m";
+    let one = |extra: &str| {
+        format!(
+            "(SELECT n.* FROM {matches} CROSS JOIN notes_note n WHERE n.rowid = m.rowid AND n.tenant_id = ?{extra})"
+        )
+    };
+    let twice = |first: &str, second: &str| {
+        format!(
+            "SELECT t.id FROM notes_tag t WHERE t.tenant_id = ? AND (t.id IN (SELECT a.id FROM {first} a \
+             WHERE a.tenant_id = ?) OR t.id IN (SELECT b.id FROM {second} b WHERE b.tenant_id = ?))"
+        )
+    };
+    accepted(DbBackend::Sqlite, &twice(&one(""), &one("")));
+    for sql in [
+        twice(&one(""), &one(" AND m.rowid > 5")),
+        twice(&one(" AND rowid > 5"), &one("")),
+        // Tham chiếu tới `m` từ câu con lồng BÊN TRONG khối ngoài: vẫn thấy được `m`.
+        twice(&one(""), &one(" AND EXISTS (SELECT 1 FROM plain p WHERE p.id = m.rowid)")),
+        twice(&one(""), &one(" OR EXISTS (SELECT 1 FROM plain p WHERE p.id = m.rowid)")),
+        // Vế nối của lần này không đỡ cho lần kia.
+        twice(
+            &one(""),
+            &format!("(SELECT n.* FROM {matches} CROSS JOIN notes_note n WHERE n.tenant_id = ?)"),
+        ),
+        // Bảng khách bên trong thiếu bộ lọc khách.
+        twice(
+            &one(""),
+            &format!("(SELECT n.* FROM {matches} CROSS JOIN notes_note n WHERE n.rowid = m.rowid)"),
+        ),
+    ] {
+        refused(DbBackend::Sqlite, &sql);
+    }
+}
+
 // Câu bị từ chối vì chốt chặn không đọc chắc được (không phải thiếu vế lọc): lỗi nói đúng lý do.
 #[test]
 fn khong_doc_duoc_bao_dung_ly_do() {

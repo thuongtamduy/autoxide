@@ -86,8 +86,10 @@ with the same key within 24 hours returns the first result \
 (marked `Idempotent-Replayed: true`) instead of doing it twice; a different request with a used \
 key gets `422`, and a repeat while the first is still running gets `409`. A `4xx` answer is kept \
 and replayed like a success for the same 24 hours: after fixing the cause, send the request again \
-with a NEW key. Server errors (`5xx`), `429` and `408` are not kept, and neither is a command an AI \
-agent sent that waits for a person to approve it: resend it with the same key.
+with a NEW key. Not kept, so resend with the SAME key: server errors (`5xx`), `429`, `408`, a refusal \
+that will pass (the tenant is read-only or suspended, or a `409` that says \"Send the request again\"), \
+one that asks for a recent sign-in or a wider scope, and a command an AI agent sent that waits for a \
+person to approve it.
 - **Concurrent edits**: reading a single record returns its version in `ETag`. Send it back \
 in `If-Match` when changing the record: if someone changed it in between, the answer is `412` \
 (code `precondition_failed`) instead of silently overwriting their change. Without `If-Match` \

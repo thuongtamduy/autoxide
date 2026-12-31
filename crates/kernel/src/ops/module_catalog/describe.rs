@@ -67,7 +67,7 @@ impl ModuleInfo {
                 })
                 .collect(),
             internal: INTERNAL.contains(&name),
-            content: module.manifest().unstable.content.as_ref().map(content::ModuleContent::from),
+            content: module.manifest().content.as_ref().map(content::ModuleContent::from),
             position: u32::try_from(position).unwrap_or(u32::MAX),
             permissions: module
                 .manifest()

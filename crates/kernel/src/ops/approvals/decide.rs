@@ -1,10 +1,14 @@
 //! Deciding an approval request (approve or reject): the service REST (`POST /approvals/{id}/approve` | `/reject`)
-//! and the MCP tool `decide_approval` share.
+//! and the MCP tool `decide_approval` share. Approving through MCP is refused: a program sends every MCP call, so an
+//! approval there would be the AI confirming itself.
 
 use super::*;
 
 // Tên việc trong lỗi xác nhận lại khi duyệt lệnh của agent không khai permission nào.
 const AGENT_COMMAND: &str = "kernel.approvals.agent_command";
+
+/// The longest the answer to a recorded decision waits for the names of its records.
+const NAMING: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Approves request `id`. See [`decide`].
 pub(super) async fn approve(
@@ -46,6 +50,17 @@ async fn decide(
             "kernel.approval_session_required",
             "Only a person signed in with a session decides an approval request, not an API key or an agent.",
         ));
+    }
+    // Lệnh qua MCP do chương trình gửi, kể cả khi mang phiên của người: duyệt ở đó là AI tự duyệt lệnh AI xin, bước duyệt
+    // thành vô nghĩa. Áp cho MỌI yêu cầu (cả lệnh key agent xin qua REST, cả yêu cầu do module tạo). Từ chối không mở gì
+    // nên vẫn được. Cũng xét trước khi tìm bản ghi, như trên.
+    if status == "approved" && principal.via_mcp() {
+        return Err(Error::forbidden(
+            "kernel.approval_outside_mcp",
+            "Nobody approves through MCP, whoever is signed in: the person opens the request in the app and approves it \
+             there (`POST /api/v1/kernel/approvals/{id}/approve`).",
+        )
+        .with_param("id", id));
     }
     // Quyết định dựa trên dòng này (kể cả phạm vi của agent): đọc bản vừa commit, một câu.
     let Stored { approval, requester } = find(tenant, id, true).await?;
@@ -154,9 +169,20 @@ async fn decide(
     if typed {
         personal::queue_cleanup(&crate::db::Raw::of(&transaction), tenant).await?;
     }
+    // Đọc câu trả lời TRƯỚC khi commit, trên chính transaction này: commit rồi thì quyết định đã có hiệu lực, một lần đọc hỏng (vd
+    // hết hạn chờ kết nối) mà trả lỗi là nói sai với người vừa quyết. Nội dung lệnh thì họ được xem: đã qua `may_decide` và
+    // `uncovered` ở trên.
+    let mut decided = find_on(&transaction, tenant, id).await?.approval;
     transaction.commit().await?;
-    // Vừa commit: đọc bản mới nhất (bản sao đọc có thể trễ).
-    view_for(state, tenant, principal, id, true).await?.ok_or_else(|| not_found(id))
+    // Tên bản ghi do module khác đọc: ngoài transaction (nó lấy kết nối riêng). Hỏng hay treo thì chỉ thiếu tên: chờ quá hạn của
+    // request là lại trả lỗi cho một quyết định đã ghi.
+    if let Some(details) = &mut decided.details {
+        let naming = super::labels::name_records(state, tenant, principal, details);
+        if tokio::time::timeout(NAMING, naming).await.is_err() {
+            tracing::warn!(approval_id = %id, "naming the records of a decided request took too long");
+        }
+    }
+    Ok(decided)
 }
 
 /// The reason of a rejection, trimmed: 1 to 500 characters.

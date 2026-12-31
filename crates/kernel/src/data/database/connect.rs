@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use sea_orm::sqlx::sqlite::{SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use sea_orm::{
-    ConnectOptions, DatabaseConnection, DatabaseConnectionType, DbErr, RuntimeErr,
-    SqlxSqliteConnector,
+    ConnectOptions, ConnectionTrait as _, DatabaseConnection, DatabaseConnectionType, DbErr,
+    RuntimeErr, SqlxSqliteConnector,
 };
 
 use super::{Database, DatabaseError, StatementObserver};
@@ -25,11 +25,15 @@ pub(super) async fn open(
             url.redacted()
         )));
     }
+    let wait = options.get_acquire_timeout().unwrap_or_default();
     match sea_orm::Database::connect(options).await {
         Ok(connection) => Ok(connection),
         Err(error) => {
             // Thông báo dùng URL đã che mật khẩu; lỗi của driver không chứa mật khẩu.
             let text = error.to_string();
+            if let Some(message) = locked_file(url, &text, wait) {
+                return Err(DatabaseError(message));
+            }
             let mut message =
                 format!("cannot connect to `{}`: {}", url.redacted(), without_server_line(&text));
             if let Some(hint) = missing_database_hint(url, &text) {
@@ -62,6 +66,26 @@ pub async fn sqlite_file_has_no_tables(path: &std::path::Path) -> bool {
         .await;
     let _ = connection.close().await;
     matches!(count, Ok(0))
+}
+
+// File SQLite đang bị tiến trình khác giữ quyền ghi suốt thời gian chờ: driver chỉ báo "pool timed out", đọc như sai địa chỉ.
+// File cục bộ không có mạng để chờ, nên file có sẵn mà mở quá hạn là đang chờ khoá. Lời báo không nêu địa chỉ (chỉ tên file):
+// báo cáo của `upgrade` được giữ nguyên văn câu này.
+pub(super) fn locked_file(url: &DatabaseUrl, error: &str, wait: Duration) -> Option<String> {
+    let path = url.sqlite_path().filter(|path| path.is_file())?;
+    let locked = ["pool timed out", "database is locked", "database table is locked"]
+        .iter()
+        .any(|text| error.contains(text));
+    locked.then(|| {
+        format!(
+            "the database file `{file}` is there, but another process is holding its write lock (a long write, a \
+             migration, a backup or an open SQLite shell). Nothing was changed: wait for that process or stop it, then \
+             run again; `{setting}` ({seconds} now) sets how many seconds to wait for the lock",
+            file = path.file_name().unwrap_or(path.as_os_str()).display(),
+            seconds = wait.as_secs(),
+            setting = crate::config::database::WAIT_SECONDS.name,
+        )
+    })
 }
 
 // Postgres ghi vào lỗi dòng mã nguồn của chính nó ("... does not exist at line 1021"): vô nghĩa với người dùng.
@@ -176,7 +200,7 @@ impl Database {
         };
         let pool = self.write.get_sqlite_connection_pool();
         let options = pool.connect_options().as_ref().clone().foreign_keys(false);
-        // Thống kê do kết nối ghi lo (`write_options`); đóng kết nối này không phải chạy lại.
+        // Thống kê do kết nối ghi lo (`gather_statistics`); đóng kết nối này không phải chạy lại.
         let options = options.optimize_on_close(false, None);
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
@@ -241,15 +265,9 @@ pub(super) fn write_options(config: &DatabaseConfig) -> ConnectOptions {
                         // Chờ lock của tiến trình khác (vd api và worker chạy riêng)
                         // thay vì báo lỗi ngay.
                         .busy_timeout(wait)
-                        // Thống kê cho bộ lập kế hoạch truy vấn:
-                        // không có `sqlite_stat1` thì SQLite có thể chọn sai index — trên 1 triệu
-                        // bình luận, luồng bình luận quét theo `(tenant_id, id)` mất 0,4 s thay vì
-                        // 0,4 ms. Postgres tự `ANALYZE` (autovacuum); SQLite thì không. `optimize`
-                        // với cờ 0x10002 lúc mở kết nối ghi: xét MỌI bảng, chỉ phân tích bảng cần,
-                        // mỗi index đọc tối đa `analysis_limit` dòng nên nhanh cả khi bảng lớn.
-                        // Đóng kết nối thì chạy lại (theo thay đổi từ lúc mở).
+                        // Thống kê cho bộ lập kế hoạch truy vấn: lúc mở do `gather_statistics` lo; đóng kết nối
+                        // thì chạy lại (theo thay đổi từ lúc mở; gặp khoá thì pool bỏ qua lỗi).
                         .analysis_limit(ANALYSIS_LIMIT)
-                        .pragma("optimize", "0x10002")
                         .optimize_on_close(true, ANALYSIS_LIMIT)
                 });
         }
@@ -261,6 +279,40 @@ pub(super) fn write_options(config: &DatabaseConfig) -> ConnectOptions {
         }
     }
     options
+}
+
+// Thống kê cho bộ lập kế hoạch truy vấn, một lần lúc mở database: không có `sqlite_stat1` thì SQLite có thể chọn sai
+// index — trên 1 triệu bình luận, luồng bình luận quét theo `(tenant_id, id)` mất 0,4 s thay vì 0,4 ms. Postgres tự
+// `ANALYZE` (autovacuum); SQLite thì không. Cờ 0x10002: xét MỌI bảng, chỉ phân tích bảng cần, mỗi index đọc tối đa
+// `analysis_limit` dòng nên nhanh cả khi bảng lớn.
+//
+// Không đặt trong pragma của kết nối: `optimize` cần khoá ghi, nên khi bên khác đang ghi thì cả việc mở database hỏng theo.
+// Đây chỉ là việc phụ: không chờ khoá (`busy_timeout` bằng 0 trong lúc chạy; không thì mỗi lần mở đứng chờ hết `wait`), gặp
+// khoá thì bỏ qua — lần đóng, lần mở sau và lượt dọn mỗi giờ của worker làm lại. Lỗi khác vẫn báo. Pool ghi có đúng một kết
+// nối và chưa ai khác dùng nó, nên ba câu chạy trên cùng kết nối.
+pub(super) async fn gather_statistics(
+    write: &DatabaseConnection,
+    config: &DatabaseConfig,
+) -> Result<(), DatabaseError> {
+    if config.url.backend() != DatabaseBackend::Sqlite {
+        return Ok(());
+    }
+    let failed = |error: DbErr| {
+        DatabaseError(format!("cannot connect to `{}`: {error}", config.url.redacted()))
+    };
+    write.execute_unprepared("PRAGMA busy_timeout = 0").await.map_err(failed)?;
+    let gathered = write.execute_unprepared("PRAGMA optimize = 0x10002").await;
+    let wait = format!("PRAGMA busy_timeout = {}", config.wait.as_millis());
+    write.execute_unprepared(&wait).await.map_err(failed)?;
+    match gathered {
+        Err(error)
+            if super::database_code(&error).is_some_and(|code| super::is_transient_code(&code)) =>
+        {
+            tracing::debug!(%error, "query planner statistics left for later: another connection is writing");
+            Ok(())
+        }
+        other => other.map(|_| ()).map_err(failed),
+    }
 }
 
 // Trần phía server của Postgres cho mọi kết nối của hai pool (không cho kết nối riêng của khoá migration — transaction
@@ -470,6 +522,50 @@ mod tests {
         assert_eq!(mode(&dir.join("with space")), 0o700);
         assert!(dir.join("with space/app.sqlite").exists());
         assert!(!dir.join("with%20space").exists(), "no directory at the undecoded path");
+    }
+
+    // Chỉ khoá mới được bỏ qua lúc lập thống kê: lỗi khác (ở đây một trang index hỏng) vẫn làm việc mở database báo lỗi.
+    // Hỏng trang của file là chuyện riêng của SQLite.
+    #[tokio::test]
+    async fn lap_thong_ke_gap_file_hong_thi_van_bao_loi() {
+        use sea_orm::sqlx::{ConnectOptions as _, Connection as _, Executor as _};
+        use std::io::{Seek as _, Write as _};
+
+        let dir = std::env::temp_dir().join(format!("autoxide-broken-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let _cleanup = RemoveOnDrop(dir.clone());
+        let file = dir.join("app.sqlite");
+        let options = sea_orm::sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&file)
+            .page_size(4096)
+            .create_if_missing(true);
+        let mut connection = options.connect().await.unwrap();
+        for sql in [
+            "CREATE TABLE t (id INTEGER, name TEXT)",
+            "CREATE INDEX t_name ON t (name)",
+            "INSERT INTO t VALUES (1, 'a'), (2, 'b')",
+        ] {
+            connection.execute(sql).await.unwrap();
+        }
+        let page: i64 =
+            sea_orm::sqlx::query_scalar("SELECT rootpage FROM sqlite_master WHERE name = 't_name'")
+                .fetch_one(&mut connection)
+                .await
+                .unwrap();
+        connection.close().await.unwrap();
+        let mut raw = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
+        let start = (u64::try_from(page).unwrap() - 1) * 4096;
+        raw.seek(std::io::SeekFrom::Start(start)).unwrap();
+        raw.write_all(&[0xff; 4096]).unwrap();
+        drop(raw);
+
+        let url = format!("sqlite://{}", file.display());
+        let source = crate::config::ConfigSource::from_pairs([("DATABASE_URL", url.as_str())]);
+        let mut reader = crate::config::ConfigReader::new(&source);
+        let config = DatabaseConfig::read(&mut reader);
+        let (config, _) = reader.finish(config).unwrap();
+        let error = Database::connect(&config).await.unwrap_err().to_string();
+        assert!(error.contains("malformed"), "{error}");
     }
 
     struct RemoveOnDrop(std::path::PathBuf);

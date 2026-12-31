@@ -55,7 +55,7 @@ async fn ban_xuat_du_lieu_ca_nhan_co_phan_audit() {
             happened(&app, "auth.user_updated", bob, &format!("auth.user:{bob}"), json!({}));
         recorder.handle(&other).await.unwrap();
 
-        let data = app.modules().personal_data().export(&app.default_tenant(), ada).await.unwrap();
+        let data = app.export_personal_data(&app.default_tenant(), ada).await.unwrap();
         let part = &data["audit"];
         let actions = part["actions"].as_array().unwrap();
         assert_eq!(actions.len(), 7, "{part}");

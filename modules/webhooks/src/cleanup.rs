@@ -22,7 +22,7 @@ pub(crate) const CLEANUP_REASON: autoxide_kernel::tenancy::CrossTenant =
     );
 
 /// Số dòng xoá mỗi transaction của lịch dọn.
-const CLEANUP_BATCH: u64 = 500;
+pub(crate) const CLEANUP_BATCH: u64 = 500;
 
 /// Xoá lần gửi và lần thử cũ của mọi khách trên database job đang quét (index `_sweep_idx`).
 pub(crate) struct Cleanup {
@@ -66,31 +66,7 @@ impl JobHandler for Cleanup {
         tracing::info!(removed = bodies, "webhook delivery bodies past retention removed");
 
         let before = Timestamp::now() - Duration::from_hours(24 * KEEP_DELIVERIES_DAYS);
-        // Lần gửi `pending` (job còn chờ, vd module đang tắt) giữ lại; job bỏ cuộc thì `gave_up` đã đặt nó `failed`.
-        // Xoá theo lô, mỗi lô một transaction ngắn: một câu xoá hàng triệu dòng giữ khoá ghi (SQLite: của cả
-        // database) suốt lúc chạy. Lần thử còn lại của lần gửi bị xoá theo (khoá ngoại `ON DELETE CASCADE`).
-        let mut deleted = 0;
-        loop {
-            let ids: Vec<(Uuid,)> = all
-                .read_latest()
-                .find::<DeliveryRow>()
-                .filter(DeliveryRow::CREATED_AT.lt(before))
-                .filter(DeliveryRow::STATUS.ne(STATUS_PENDING.to_owned()))
-                .select((DeliveryRow::ID,))
-                .limit(CLEANUP_BATCH)
-                .all()
-                .await?;
-            if ids.is_empty() {
-                break;
-            }
-            let transaction = all.begin_write().await?;
-            deleted += transaction
-                .delete::<DeliveryRow>()
-                .filter(DeliveryRow::ID.is_in(ids.into_iter().map(|(id,)| id)))
-                .exec()
-                .await?;
-            transaction.commit().await?;
-        }
+        let deleted = remove_deliveries(&all, before).await?;
         tracing::info!(deleted, "old webhook deliveries removed");
         // Secret cũ đã hết thời gian chồng: không ký nữa (bộ gửi tự bỏ qua), xoá khỏi database. Vài dòng mỗi ngày.
         let transaction = all.begin_write().await?;
@@ -105,6 +81,66 @@ impl JobHandler for Cleanup {
         tracing::info!(expired, "expired previous webhook secrets removed");
         Ok(())
     }
+}
+
+/// Xoá lần gửi đã xong tạo trước `before`. Theo lô, mỗi lô một transaction ngắn: một câu xoá hàng triệu dòng giữ khoá ghi
+/// (SQLite: của cả database) suốt lúc chạy. Lần thử còn lại của lần gửi bị xoá theo (khoá ngoại `ON DELETE CASCADE`).
+async fn remove_deliveries(all: &AllTenants<'_>, before: Timestamp) -> Result<u64, Error> {
+    let mut deleted = 0;
+    loop {
+        let ids = pick_deliveries(all, before).await?;
+        // Hết việc khi lô CHỌN được không đầy; số dòng XOÁ được có thể nhỏ hơn mà vẫn còn lô sau. Vòng lặp luôn dừng: dòng
+        // đã chọn thì hoặc bị xoá, hoặc thôi thoả điều kiện.
+        let last = (ids.len() as u64) < CLEANUP_BATCH;
+        deleted += delete_deliveries(all, before, ids).await?;
+        if last {
+            return Ok(deleted);
+        }
+    }
+}
+
+/// Lần gửi `pending` (job còn chờ, vd module đang tắt) giữ lại; job bỏ cuộc thì `gave_up` đã đặt nó `failed`.
+fn finished_before(before: Timestamp) -> Cond<DeliveryRow> {
+    Cond::all()
+        .with(DeliveryRow::CREATED_AT.lt(before))
+        .with(DeliveryRow::STATUS.ne(STATUS_PENDING.to_owned()))
+}
+
+/// Một lô lần gửi đã xong tạo trước `before`. `read_latest`: bản sao đọc trễ thì lô sau trả lại đúng các dòng vừa xoá,
+/// vòng lặp không dừng.
+pub(crate) async fn pick_deliveries(
+    all: &AllTenants<'_>,
+    before: Timestamp,
+) -> Result<Vec<Uuid>, Error> {
+    let ids: Vec<(Uuid,)> = all
+        .read_latest()
+        .find::<DeliveryRow>()
+        .filter(finished_before(before))
+        .select((DeliveryRow::ID,))
+        .limit(CLEANUP_BATCH)
+        .all()
+        .await?;
+    Ok(ids.into_iter().map(|(id,)| id).collect())
+}
+
+/// Xoá các lần gửi `ids` còn thoả điều kiện đã chọn: lần gửi vừa được mở lại (`pending`) giữa câu đọc và câu xoá thì ở lại.
+pub(crate) async fn delete_deliveries(
+    all: &AllTenants<'_>,
+    before: Timestamp,
+    ids: Vec<Uuid>,
+) -> Result<u64, Error> {
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let transaction = all.begin_write().await?;
+    let deleted = transaction
+        .delete::<DeliveryRow>()
+        .filter(DeliveryRow::ID.is_in(ids))
+        .filter(finished_before(before))
+        .exec()
+        .await?;
+    transaction.commit().await?;
+    Ok(deleted)
 }
 
 impl Cleanup {

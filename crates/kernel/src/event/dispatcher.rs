@@ -400,6 +400,25 @@ impl Dispatcher {
         tracing::Instrument::instrument(all, delivery_span(event)).await
     }
 
+    // Cho đồ thử (`TestApp::erase_personal_data`): event không nằm trong bảng nào, giao cho mọi bên nhận đúng như một
+    // lượt giao của `run_once`, không thử lại. Trả tên các module đã nhận; module nào hỏng thì là lỗi nêu tên nó.
+    #[cfg(feature = "testing")]
+    #[doc(hidden)]
+    pub async fn hand_over(&self, event: &Delivered) -> Result<Vec<&'static str>, Error> {
+        let missed = self.fan_out(event, DELIVERY_TIMEOUT).await;
+        if missed.is_empty() {
+            return Ok(self.subscribers_of(&event.name));
+        }
+        let failed: Vec<String> = missed
+            .into_iter()
+            .map(|(module, missed)| match missed {
+                Missed::Failed(reason) => reason,
+                Missed::NotReached => format!("module `{module}`: not reached in time"),
+            })
+            .collect();
+        Err(Error::internal(failed.join("; ")))
+    }
+
     /// The modules subscribing to event `name`, each once, in registration order.
     fn subscribers_of(&self, name: &str) -> Vec<&'static str> {
         let mut found: Vec<&'static str> = Vec::new();

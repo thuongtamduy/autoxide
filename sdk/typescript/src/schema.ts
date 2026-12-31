@@ -328,7 +328,7 @@ export type ApprovalRequest = {
   reason?: string | null;
   /** The module's record the request is about (e.g. the id of the role activation), with `kind`. */
   reference?: string | null;
-  /** The user whose agent key asked. */
+  /** The user whose agent key asked, or who was signed in to the MCP client that did. */
   requested_by: string;
   /**
    * `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
@@ -338,7 +338,7 @@ export type ApprovalRequest = {
   status: string;
   /**
    * The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
-   * the full path is in `details`), or what a module asks.
+   * the full path is in `details`) or `MCP <module>.<tool>`, or what a module asks.
    */
   summary: string;
   /** Where to look at it and decide. */
@@ -1078,8 +1078,8 @@ export type CreateApiKeyRequest = {
   name: string;
   /**
    * Bind the key to an organization unit you work in: it then acts only on data of that unit
-   * and the units below it, and manages only accounts whose roles are all there (an account without a role belongs to
-   * the whole tenant). Omit for the whole tenant.
+   * and the units below it, and sees and manages only accounts whose roles are all there (an account without a role
+   * belongs to the whole tenant, like end users and role definitions: such a key cannot create or change them). Omit for the whole tenant.
    */
   org_id?: string | null;
   /**
@@ -1519,7 +1519,7 @@ export type Data_ApprovalRequest = {
     reason?: string | null;
     /** The module's record the request is about (e.g. the id of the role activation), with `kind`. */
     reference?: string | null;
-    /** The user whose agent key asked. */
+    /** The user whose agent key asked, or who was signed in to the MCP client that did. */
     requested_by: string;
     /**
      * `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
@@ -1529,7 +1529,7 @@ export type Data_ApprovalRequest = {
     status: string;
     /**
      * The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
-     * the full path is in `details`), or what a module asks.
+     * the full path is in `details`) or `MCP <module>.<tool>`, or what a module asks.
      */
     summary: string;
     /** Where to look at it and decide. */
@@ -2249,7 +2249,10 @@ export type Data_FileResponse = {
     scan_threat?: string | null;
     /** When the last scan ended. */
     scanned_at?: string | null;
-    /** SHA-256 of the content, as 64 hex digits: check a download against it. */
+    /**
+     * SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a
+     * public, shared or signed address sends an image without its metadata, so other bytes).
+     */
     sha256: string;
     /** Size in bytes. */
     size: number;
@@ -2522,7 +2525,8 @@ export type Data_MailMessageResponse = {
     created_at: string;
     /**
      * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-     * the sender may no longer view it); `null` otherwise.
+     * the sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where
+     * it was taken, and that cannot be removed from it); `null` otherwise.
      */
     failure?: string | null;
     /** Id of the mail (also the id of the job that sends it). */
@@ -5026,7 +5030,10 @@ export type FileResponse = {
   scan_threat?: string | null;
   /** When the last scan ended. */
   scanned_at?: string | null;
-  /** SHA-256 of the content, as 64 hex digits: check a download against it. */
+  /**
+   * SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a
+   * public, shared or signed address sends an image without its metadata, so other bytes).
+   */
   sha256: string;
   /** Size in bytes. */
   size: number;
@@ -5538,7 +5545,8 @@ export type MailMessageResponse = {
   created_at: string;
   /**
    * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-   * the sender may no longer view it); `null` otherwise.
+   * the sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where
+   * it was taken, and that cannot be removed from it); `null` otherwise.
    */
   failure?: string | null;
   /** Id of the mail (also the id of the job that sends it). */
@@ -7028,7 +7036,7 @@ export type Page_ApprovalRequest = {
     reason?: string | null;
     /** The module's record the request is about (e.g. the id of the role activation), with `kind`. */
     reference?: string | null;
-    /** The user whose agent key asked. */
+    /** The user whose agent key asked, or who was signed in to the MCP client that did. */
     requested_by: string;
     /**
      * `pending`, `approved`, `rejected`, `expired` (nobody decided in time, or an AI agent's command was approved but
@@ -7038,7 +7046,7 @@ export type Page_ApprovalRequest = {
     status: string;
     /**
      * The command, e.g. `DELETE /api/v1/auth/roles/0190…` (an email address or phone number in the path reads `•••`;
-     * the full path is in `details`), or what a module asks.
+     * the full path is in `details`) or `MCP <module>.<tool>`, or what a module asks.
      */
     summary: string;
     /** Where to look at it and decide. */
@@ -7669,7 +7677,10 @@ export type Page_FileResponse = {
     scan_threat?: string | null;
     /** When the last scan ended. */
     scanned_at?: string | null;
-    /** SHA-256 of the content, as 64 hex digits: check a download against it. */
+    /**
+     * SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a
+     * public, shared or signed address sends an image without its metadata, so other bytes).
+     */
     sha256: string;
     /** Size in bytes. */
     size: number;
@@ -7951,7 +7962,8 @@ export type Page_MailMessageResponse = {
     created_at: string;
     /**
      * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-     * the sender may no longer view it); `null` otherwise.
+     * the sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where
+     * it was taken, and that cannot be removed from it); `null` otherwise.
      */
     failure?: string | null;
     /** Id of the mail (also the id of the job that sends it). */
@@ -11357,7 +11369,7 @@ export type UpdateEndpointRequest = {
 /** Changes to a file. */
 export type UpdateFileRequest = {
   /**
-   * New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same
+   * New file name, 1 to 255 characters, not `.` or `..`, without `/`, `\\`, control or invisible formatting characters (the same
    * rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
    * file is downloaded. The content and its type do not change.
    */
@@ -13962,15 +13974,12 @@ export interface paths {
     put: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
-        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
         404: Problem;
         409: Problem;
-        422: Problem;
         429: Problem;
-        503: Problem;
         default: Problem;
       };
     };
@@ -13978,15 +13987,11 @@ export interface paths {
     delete: {
       parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       responses: {
-        202: Record<string, unknown>;
         204: void;
         401: Problem;
         403: Problem;
         404: Problem;
-        409: Problem;
-        422: Problem;
         429: Problem;
-        503: Problem;
         default: Problem;
       };
     };
@@ -14481,6 +14486,7 @@ export interface paths {
         413: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };

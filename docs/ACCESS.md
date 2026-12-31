@@ -46,10 +46,26 @@ Under `/api/v1/auth`: `GET /permissions`, `GET /roles[/{id}]` (`auth.roles.read`
 - A role has `permissions`, `grants` (permission + scope) and `denies`, each permission in one of them. Name:
   lowercase letters, digits, `_`, `-`, starting with a letter.
 - You give only roles whose permissions you hold at least as widely (403 `auth.role_beyond_you`); acting on an account
-  (lock, reset MFA, revoke keys) needs covering all its permissions, and with a key bound to a unit (`org_id`) an account that has
-  a role and holds all its roles in that unit or below it (403 `auth.target_has_more_permissions`); removing
+  (lock, reset MFA, revoke keys) needs covering all its permissions (403 `auth.target_has_more_permissions`); removing
   a deny needs that permission at `tenant`; moving a unit must not widen the mover's access there or below (403
   `organizations.move_widens_access`).
+- Turning a role's `requires_mfa` on or off needs being able to give that role at the root unit (403
+  `auth.role_beyond_you`): on takes its permissions from holders without MFA, off gives them back. For `admin`, on also
+  needs one active administrator with MFA whose `admin` membership has no conditions (409
+  `auth.admin_needs_second_factor`).
+
+**A key bound to a unit** (`org_id`) reaches only accounts that have a role and hold all their roles in that unit or below it:
+
+| Account or command | Answer to the key |
+|---|---|
+| Lists and counts (users, service accounts, memberships, every API key, OAuth approvals, the members export) | only those accounts |
+| Reading another account | 403 `org_out_of_scope` |
+| Acting on another account or its keys, giving it roles | 403 `auth.target_has_more_permissions` |
+| What belongs to the whole tenant: end users, creating an account or a role, changing or deleting a role, its activation rule, emergency accounts, deleting an OIDC provider, support access (both sides) | 403 `org_out_of_scope` |
+
+An id that does not exist gets the same 403, so the key cannot probe for accounts. An account without a role belongs
+to the whole tenant; to bring someone into the unit, the key sends an invitation. A key bound to the root unit has no
+such limit.
 
 **Conditions** on a membership: `allowed_ips` (IPs / CIDRs, ≤ 50) and `hours` (`days` 1–7, `from`, `to`, IANA
 `time_zone`). All must hold on each request (sessions, the owner's API keys, OAuth); a failure just drops that
@@ -81,7 +97,9 @@ Create / use / revoke / rate limits: [`guides/api-keys.md`](guides/api-keys.md).
   where the endpoint takes `If-Match`, for that version of the record, or for "no record yet" with `If-None-Match: *`
   where it takes that (412 `kernel.approval_outdated`). The approver must still be able to approve when the agent
   resends (409 `kernel.approval_approver_revoked`, the approval expires). MCP
-  tools marked so answer 403 `approval_required`: call REST.
+  tools marked so answer 403 `approval_required`: call REST; a tool marked `requires_approval_over_mcp` makes every MCP
+  caller wait and asks by itself ([flow](guides/mcp.md#commands-that-wait-for-a-person)). Nobody approves through MCP (403
+  `kernel.approval_outside_mcp`).
 
 ### AI agents and MCP
 
@@ -145,6 +163,7 @@ the record (403 `kernel.share_escalation`). Under `/api/v1/kernel`: `GET /shares
 `DELETE /shares/{id}` (MCP `list_share_kinds`, `list_shares`, `share_record`, `revoke_share`). `expires_at` must be
 in the future; expired shares stop at once. Sharing with yourself, a role you hold or your unit is cut to your
 activation's end and refused if some of your permissions have IP/hour conditions (403 `kernel.share_self_temporary`).
+An activation that ends while you share, before the share is stored, refuses it (409 `kernel.share_access_ended`).
 Events `kernel.share_granted`, `kernel.share_revoked`.
 
 ### Just-in-time roles and emergency accounts

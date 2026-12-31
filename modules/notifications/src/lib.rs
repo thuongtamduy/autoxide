@@ -71,12 +71,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::content::ContentField;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::{Job as _, JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::throttle::Throttle;
-use autoxide_kernel::unstable::content::ContentField;
 
 use crate::config::NotificationsConfig;
 use crate::registry::Kinds;
@@ -140,15 +140,13 @@ impl Module for NotificationsModule {
         .cross_tenant(cross_tenant::ALL.into_iter().chain([BENCH_SEED]))
         .translation("vi", include_str!("../locales/vi.json"))
         // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "MCP bắt buộc, năm thứ làm khi cần").
-        .unstable(|unstable| {
-            unstable.content(
-                [],
-                [ContentField::never_the_rest(
-                    "Message templates written by staff with permission, and messages to one \
+        .content(
+            [],
+            [ContentField::never_the_rest(
+                "Message templates written by staff with permission, and messages to one \
                      person with their personal data: nothing people publish for others to see.",
-                )],
-            )
-        })
+            )],
+        )
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {

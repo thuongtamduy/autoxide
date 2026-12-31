@@ -21,6 +21,9 @@ use crate::error::Error;
 use crate::tenancy::{CrossTenant, TenantId, TenantStatus};
 use crate::time::{Duration, Timestamp};
 
+/// A limit with a real counter: (key, has parts, counter).
+type Counted = (&'static str, bool, Arc<dyn UsageCounter>);
+
 /// `period_start` of a `count` / `amount` limit (they have no period).
 pub(crate) const NO_PERIOD: &str = "0000-00-00";
 
@@ -384,18 +387,19 @@ impl LimitService {
         Ok(usize::try_from(records.saturating_add(holds)).unwrap_or(usize::MAX))
     }
 
-    /// The `count` / `amount` limits that have a real counter: (key, has parts, counter).
-    fn counted_limits(&self) -> Vec<(&'static str, bool, Arc<dyn UsageCounter>)> {
-        self.catalog
-            .limits()
-            .filter(|found| !matches!(found.limit.kind(), LimitKind::Metered { .. }))
-            .filter_map(|found| {
-                let key = found.limit.key();
-                self.catalog
-                    .counter(key)
-                    .map(|counter| (key, found.limit.parts().is_some(), counter))
-            })
-            .collect()
+    /// The `count` / `amount` limits that have a real counter.
+    fn counted_limits(&self) -> Result<Vec<Counted>, Error> {
+        let mut counted = Vec::new();
+        for found in self.catalog.limits() {
+            if matches!(found.limit.kind(), LimitKind::Metered { .. }) {
+                continue;
+            }
+            let key = found.limit.key();
+            if let Some(counter) = self.catalog.counter(key)? {
+                counted.push((key, found.limit.parts().is_some(), counter));
+            }
+        }
+        Ok(counted)
     }
 
     /// The active tenants with at least one level (a tenant that is not active is reconciled once it is again).
@@ -427,7 +431,7 @@ impl LimitService {
     /// held. Fixes the drift of a module that deleted a record without giving its slot back, and the ledger of a
     /// tenant that was unlimited (no ledger) before getting a level. Returns the number of rows fixed.
     pub(super) async fn reconcile(&self) -> Result<usize, Error> {
-        if self.counted_limits().is_empty() {
+        if self.counted_limits()?.is_empty() {
             return Ok(0);
         }
         let mut fixed = 0;
@@ -454,7 +458,7 @@ impl LimitService {
         if self.snapshot(tenant).await?.is_unrestricted() {
             return Ok(0);
         }
-        let limits = self.counted_limits();
+        let limits = self.counted_limits()?;
         if limits.is_empty() {
             return Ok(0);
         }

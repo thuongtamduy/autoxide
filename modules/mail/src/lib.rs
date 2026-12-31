@@ -68,6 +68,7 @@ mod transaction_tests;
 use std::sync::Arc;
 
 use autoxide_kernel::config::{ConfigReader, Invalid};
+use autoxide_kernel::content::ContentField;
 use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::EventInfo;
@@ -76,7 +77,6 @@ use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
 use autoxide_kernel::unstable::connections::ConnectionProbe;
-use autoxide_kernel::unstable::content::ContentField;
 
 use crate::config::MailConfig;
 use crate::sender::Sender;
@@ -206,14 +206,12 @@ impl Module for MailModule {
         .limits([rate::LIMIT_PER_MINUTE, rate::LIMIT_PER_HOUR])
         .translation("vi", include_str!("../locales/vi.json"))
         // Không trường nào cho bộ quét nội dung đọc (docs/DECISIONS.md, "MCP bắt buộc, năm thứ làm khi cần").
-        .unstable(|unstable| {
-            unstable.content(
+        .content(
                 [],
                 [ContentField::never_the_rest(
                     "Email addresses and what mail servers reported about them: personal data.",
                 )],
             )
-        })
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {

@@ -26,14 +26,24 @@ impl<R: Record, T: DbValue> Col<R, T> {
     /// rows (e.g. the members of a large unit): SQLite builds the whole result of an `IN` subquery for every page,
     /// while `EXISTS` looks up only the rows of the page through an index on `inner`. Keep `in_sub` everywhere else.
     /// `S` must be another table than `R`: a subquery on the outer table cannot name the outer row, so the query fails.
+    ///
+    /// A subquery filtered by text ([`TextSearch::matches`](crate::search::TextSearch::matches)) that is rare is asked
+    /// as the list of the matching rows' `inner` instead, read once from the text index: the same rows.
     pub fn exists_in<S: Record, U>(
         self,
         sub: super::super::query::Sub<S, U>,
         inner: Col<S, T>,
     ) -> Cond<R> {
-        let mut statement = sub.statement;
-        statement.and_where(inner.sq().equals((table::<R>(), Alias::new(self.name))));
-        let mut condition = Cond::wrap(sea_query::Expr::exists(statement));
+        let (mut statement, narrowed) = (sub.statement, sub.narrowed);
+        let mut condition = if narrowed {
+            // `NULL IN (…)`, hay danh sách có `NULL`, cho ra `NULL` chứ không phải "không": `!` của nó mất dòng mà `NOT EXISTS`
+            // giữ. Bỏ `NULL` ở cả hai vế thì hai dạng giống hệt, cả khi bị phủ định.
+            statement.clear_selects().expr(inner.sq()).and_where(inner.sq().is_not_null());
+            Cond::wrap(self.sq().is_not_null().and(self.sq().in_subquery(statement)))
+        } else {
+            statement.and_where(inner.sq().equals((table::<R>(), Alias::new(self.name))));
+            Cond::wrap(sea_query::Expr::exists(statement))
+        };
         condition.subs = sub.subs;
         // Cùng một bảng: tên cột đủ tên bảng ở câu con chỉ tới dòng của câu con, điều kiện tương quan thành luôn đúng
         // — từ chối thay vì trả sai.
