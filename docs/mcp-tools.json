@@ -14703,7 +14703,7 @@
         "maxProperties": 1000,
         "properties": {
           "attached_to": {
-            "description": "Only the files attached to this record of another module, `<module>.<kind>:<id>`, among the files you may\nsee anyway.",
+            "description": "Only the files attached to this record of another module, `<module>.<kind>:<id>`, among the files you may see anyway.\nA record you may not see (the rule of `files.list_file_usages`) answers like one without files.",
             "type": [
               "string",
               "null"

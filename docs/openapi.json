@@ -52478,7 +52478,7 @@
             }
           },
           {
-            "description": "Only the files attached to this record of another module, `<module>.<kind>:<id>`. Among the files you may\nsee anyway: the record gives no access.",
+            "description": "Only the files attached to this record of another module, `<module>.<kind>:<id>`, among the files you may see anyway.\nA record you may not see (the rule of `GET /api/v1/files/{id}/usages`) answers like one without files.",
             "example": "orders.order:0190a5b2-0000-7000-8000-000000000001",
             "in": "query",
             "name": "attached_to",

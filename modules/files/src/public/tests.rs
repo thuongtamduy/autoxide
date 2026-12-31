@@ -566,6 +566,48 @@ async fn xoa_tai_khoan_nguoi_tai_len() {
     .unwrap();
 }
 
+/// `Files::public_files` nêu chữ thay ảnh đúng như người ta gõ (chữ thường, không phải HTML), chỉ của file đang công khai ở đúng
+/// khách; không tốn thêm câu truy vấn nào.
+#[tokio::test]
+async fn public_files_co_chu_thay_anh() {
+    const TEXT: &str = "Ấm trà \"xanh\" <b>&amp; chén";
+
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let files = app.api::<dyn Files>().unwrap();
+        let tenant = app.tenant("a").await.unwrap();
+        let mut ids = Vec::new();
+        for name in ["tea.png", "bare.png", "private.png"] {
+            let id = uploaded(&app, "ada", name, "image/png", &png(40, 20)).await;
+            ids.push(Uuid::parse_str(&id).unwrap());
+        }
+        for id in &ids[..2] {
+            published(&app, &id.to_string()).await;
+        }
+        let (_, plain) = test.statements(files.public_files(&tenant, &ids)).await;
+        let write = async |id: Uuid, text: Value| {
+            let request = app.patch(&format!("/api/v1/files/{id}")).token("ada");
+            let answer = request.json(json!({"alt_text": text})).send().await.unwrap();
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        };
+        write(ids[0], json!(TEXT)).await;
+        write(ids[2], json!("not for everyone")).await;
+        let (told, full) = test.statements(files.public_files(&tenant, &ids)).await;
+        assert_eq!(full.len(), plain.len(), "{plain:#?} {full:#?}");
+        let told = told.unwrap();
+        assert_eq!(told.len(), 2, "{told:?}");
+        let url = told[&ids[0]].url.clone();
+        assert_eq!(told[&ids[0]], PublicFile::new(url).with_dimensions(40, 20).with_alt_text(TEXT));
+        assert_eq!(told[&ids[1]].alt_text, None);
+        let other = app.tenant("b").await.unwrap();
+        assert!(files.public_files(&other, &ids).await.unwrap().is_empty());
+        write(ids[0], Value::Null).await;
+        assert_eq!(files.public_files(&tenant, &ids).await.unwrap()[&ids[0]].alt_text, None);
+    })
+    .await
+    .unwrap();
+}
+
 /// `(địa chỉ, rộng, cao)` của từng ảnh thu nhỏ, đúng thứ tự trả về.
 fn shapes(file: &PublicFile) -> Vec<(&str, u32, u32)> {
     file.thumbnails.iter().map(|one| (one.url.as_str(), one.width, one.height)).collect()
