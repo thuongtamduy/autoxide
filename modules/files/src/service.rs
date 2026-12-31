@@ -34,6 +34,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::config::{Limits, normalize_type};
+use crate::downloads::Copy;
 use crate::entity::{AttachmentRow, FileRow, NO_OWNER};
 use crate::events;
 use crate::filter::{FileFilter, NAME_SEARCH};
@@ -71,6 +72,8 @@ pub(crate) struct FileService {
     /// Module tài khoản: người tải lên mà module nêu có thật không (`stored.rs`). `None`, hay ô trống (app không có module tài
     /// khoản): không hỏi được, và khi đó cũng không ai dọn dữ liệu của người đã mất tài khoản.
     pub(crate) accounts: Option<Later<dyn AccountPresence>>,
+    /// Bản sạch của các ảnh phát ra gần đây (`cleaned.rs`).
+    pub(crate) plans: crate::cleaned::Plans,
 }
 
 /// Hạn mức dung lượng lưu file của một khách, theo byte.
@@ -102,6 +105,7 @@ impl FileService {
             thumbnails: crate::config::Thumbnails::default(),
             settings: None,
             accounts: None,
+            plans: Default::default(),
         }
     }
 
@@ -318,7 +322,7 @@ impl FileService {
                 .find::<AttachmentRow>()
                 .filter(AttachmentRow::FILE_ID.eq(id))
                 // Bản ghi chỉ mượn không giữ file.
-                .filter(AttachmentRow::BORROWED.is_null())
+                .filter(AttachmentRow::given())
                 .exists()
                 .await?;
             if !held {
@@ -452,7 +456,8 @@ impl crate::api::Files for FileService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<crate::api::FileInfo, Error> {
-        Ok(info(&self.get(tenant, principal, id).await?))
+        // Bản mới nhất: module khác hỏi để quyết một lần ghi (gắn file, xếp thư), bản sao trễ thì chưa thấy file vừa tải lên.
+        Ok(info(&self.latest(tenant, principal, id).await?))
     }
 
     async fn open(
@@ -461,11 +466,31 @@ impl crate::api::Files for FileService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<crate::api::OpenedFile, Error> {
-        let whole = crate::range::RangeRequest::default();
-        let download = self.download(tenant, principal, id, None, &whole, |_| false).await?;
-        let download = download.ok_or_else(|| file_not_found(id))?;
-        let content = download.content.ok_or_else(|| file_not_found(id))?;
-        Ok(crate::api::OpenedFile::new(info(&download.file), content))
+        let file = self.latest(tenant, principal, id).await?;
+        self.open_copy(tenant, file, Copy::Original).await
+    }
+
+    async fn open_cleaned(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<crate::api::OpenedFile, Error> {
+        let file = self.latest(tenant, principal, id).await?;
+        self.open_copy(tenant, file, Copy::Cleaned).await
+    }
+
+    async fn cleaned_size(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<u64, Error> {
+        let file = self.latest(tenant, principal, id).await?;
+        match self.cleaned(tenant, &file).await? {
+            Some(plan) => Ok(plan.size()),
+            None => u64::try_from(file.size).map_err(Error::internal),
+        }
     }
 
     async fn public_files(
@@ -523,13 +548,14 @@ pub(crate) fn reaches(principal: &Principal, owner: Uuid) -> Result<bool, Error>
     Ok(true)
 }
 
-/// Tên file: bỏ khoảng trắng hai đầu; 1 tới 255 ký tự; không có `/`, `\`, ký tự điều khiển
+/// Tên file: bỏ khoảng trắng hai đầu; 1 tới 255 ký tự; không phải `.` hay `..` (tên thư mục trên mọi hệ điều hành); không có `/`, `\`, ký tự điều khiển
 /// hay ký tự định dạng vô hình (tên chỉ để hiển thị và đặt khi tải về, không bao giờ thành
 /// đường dẫn).
 pub(crate) fn check_name(name: &str) -> Result<String, Error> {
     let name = name.trim();
     let length = name.chars().count();
     let valid = (1..=NAME_MAX_LENGTH).contains(&length)
+        && !matches!(name, "." | "..")
         && !name.chars().any(|c| c == '/' || c == '\\' || c.is_control() || is_invisible(c));
     if valid {
         return Ok(name.to_owned());
@@ -538,8 +564,8 @@ pub(crate) fn check_name(name: &str) -> Result<String, Error> {
         FieldError::new(
             "name",
             "invalid",
-            "must be 1 to {name_max_length} characters, without `/`, `\\`, control or invisible \
-             formatting characters",
+            "must be 1 to {name_max_length} characters, not `.` or `..`, without `/`, `\\`, control or \
+             invisible formatting characters",
         )
         .with_param("name_max_length", NAME_MAX_LENGTH),
     ]))
@@ -694,7 +720,10 @@ mod name_tests {
     #[test]
     fn ten_file_khong_co_ky_tu_vo_hinh() {
         assert_eq!(check_name("  bao cao.pdf ").unwrap(), "bao cao.pdf");
-        for bad in ["invoice\u{202E}fdp.exe", "a\u{200B}b.txt", "a/b", "a\u{0007}b", ""] {
+        assert_eq!(check_name("...").unwrap(), "...");
+        for bad in
+            [".", " .. ", "invoice\u{202E}fdp.exe", "a\u{200B}b.txt", "a/b", "a\u{0007}b", ""]
+        {
             assert!(check_name(bad).is_err(), "{bad:?}");
         }
     }

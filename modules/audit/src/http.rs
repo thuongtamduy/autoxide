@@ -63,7 +63,8 @@ pub(crate) struct AuditEntryResponse {
     /// API key used, when the change was made with one.
     actor_api_key_id: Option<Uuid>,
     /// Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer
-    /// exists; absent when no user made the change.
+    /// exists or is not one you can see (an API key bound to a unit sees the accounts of that unit
+    /// only); absent when no user made the change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     actor_name: Option<Option<String>>,
     /// Who made the change: `user` (a person, signed in or through an API key of kind `human`),
@@ -255,6 +256,7 @@ impl AuditFilter {
 pub(crate) async fn respond(
     service: &AuditService,
     tenant: &TenantContext,
+    principal: &Principal,
     page: Page<AuditEntry>,
     with_actor: bool,
 ) -> Result<Page<AuditEntryResponse>, Error> {
@@ -264,7 +266,7 @@ pub(crate) async fn respond(
     let mut ids: Vec<Uuid> = page.data.iter().filter_map(|row| row.actor_user_id).collect();
     ids.sort_unstable();
     ids.dedup();
-    let names = service.actor_names(tenant, &ids).await?;
+    let names = service.actor_names(tenant, principal, &ids).await?;
     Ok(page.map(|row| {
         let name = row.actor_user_id.map(|id| names.get(&id).cloned());
         AuditEntryResponse { actor_name: name, ..AuditEntryResponse::from(row) }
@@ -300,7 +302,7 @@ async fn list_entries(
     principal.may_attempt(&AUDIT_READ)?;
     let (filter, with_actor) = filter.into_filter();
     let page = service.list(&tenant, &principal, filter, &PageRequest::try_from(page)?).await?;
-    respond(&service, &tenant, page, with_actor).await
+    respond(&service, &tenant, &principal, page, with_actor).await
 }
 
 /// File format of an export.

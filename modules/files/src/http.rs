@@ -146,7 +146,8 @@ pub(crate) struct FileResponse {
     /// Size in bytes.
     #[schema(example = 48213)]
     size: u64,
-    /// SHA-256 of the content, as 64 hex digits: check a download against it.
+    /// SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a
+    /// public, shared or signed address sends an image without its metadata, so other bytes).
     sha256: String,
     /// The user who uploaded the file; `null` when the system stored it for a record of another module, or their account was
     /// deleted and the file was kept because such a record holds it.
@@ -313,7 +314,7 @@ async fn get_file(
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct UpdateFileRequest {
-    /// New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same
+    /// New file name, 1 to 255 characters, not `.` or `..`, without `/`, `\\`, control or invisible formatting characters (the same
     /// rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
     /// file is downloaded. The content and its type do not change.
     #[schema(example = "report-final.pdf")]
@@ -404,7 +405,9 @@ async fn download_file(
 /// (`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`, 5 minutes by default) for whoever holds it: use it for a browser download,
 /// an `<img>` or a video player. Where files are kept on S3-compatible storage it is a signed URL of the storage (the
 /// download does not go through this API); on disk it leads to `GET /api/v1/files/{id}/download`. Either way it takes
-/// `Range` and answers with the file's type and name as `attachment`. `variant` gives the address of a thumbnail.
+/// `Range` and answers with the file's type and name as `attachment`. Whoever holds the address needs no access to the
+/// file, so an image comes without its metadata (EXIF, XMP, IPTC: they may tell where it was taken) and, unless it had
+/// none, through this API; for the exact bytes uploaded use `GET /api/v1/files/{id}/content`. `variant` gives the address of a thumbnail.
 #[endpoint(
     get,
     path = "/{id}/download-url",
@@ -416,7 +419,7 @@ async fn download_file(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No file with this id that you may see (code `files.file_not_found`), or no thumbnail of this size (code `files.variant_not_found`).", body = Problem),
-        (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`.", body = Problem),
+        (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is an image whose metadata cannot be removed: `files.location_not_removable`.", body = Problem),
     )
 )]
 async fn get_download_url(
@@ -435,7 +438,8 @@ async fn get_download_url(
 ///
 /// No sign-in: the `token` in the address is the permission, like a presigned S3 URL. Only addresses given by
 /// `GET /api/v1/files/{id}/download-url` lead here (when files are kept on disk); send the URL exactly as given. Takes
-/// `Range` (`206`) like `GET /api/v1/files/{id}/content`.
+/// `Range` (`206`) like `GET /api/v1/files/{id}/content`. An image comes without its metadata (location, camera), with
+/// the size and `ETag` of that copy.
 #[endpoint(
     get,
     path = "/{id}/download",
@@ -447,7 +451,7 @@ async fn get_download_url(
         (status = 206, description = "The part asked for with `Range`, described by `Content-Range`.", body = Vec<u8>, content_type = "application/octet-stream"),
         (status = 403, description = "The address is wrong (code `files.download_link_invalid`) or expired (code `files.download_link_expired`): get a fresh one.", body = Problem),
         (status = 404, description = "The file was deleted (code `files.file_not_found`) or the thumbnail is gone (code `files.variant_not_found`).", body = Problem),
-        (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`.", body = Problem),
+        (status = 409, description = "The file is not cleared by the virus scan: `files.scan_pending`, `files.infected` or `files.scan_failed`; or it is an image whose metadata cannot be removed: `files.location_not_removable`.", body = Problem),
         (status = 416, description = "The range is outside the content; code `files.range_not_satisfiable`.", body = Problem),
     )
 )]

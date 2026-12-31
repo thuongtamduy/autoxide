@@ -311,7 +311,7 @@ impl TenantAdmin {
         let tx = self.registry().control().begin_write().await?;
         held.check(&tx).await?;
         tx.execute(&exports).await?;
-        tx.commit().await?;
+        crate::database::commit(tx, crate::database::Commits::current()).await?;
         let files = delete_tenant_files(self.registry(), row.id, held).await?;
         // Huỷ khoá của khách: dữ liệu mã hoá bằng nó trong mọi bản backup cũ không mở được nữa. Sau khi
         // xoá dòng: lỗi ở đây thì khách vẫn `suspended`, gọi xoá lần nữa làm tiếp.

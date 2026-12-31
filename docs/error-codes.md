@@ -49,6 +49,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="conflict"></a>`conflict` | [409](#status-409) | _Varies with the cause._ The request conflicts with the current state. |
 | <a id="credential_revoked"></a>`credential_revoked` | [403](#status-403) | The API key or OAuth grant this work was started with was revoked. Start it again with a credential in force. |
 | <a id="currency_unknown"></a>`currency_unknown` | [422](#status-422) | `{code}` is not an ISO 4217 currency code in circulation; use a three-letter code such as `USD`, `EUR` or `VND`. |
+| <a id="database_busy"></a>`database_busy` | [503](#status-503) | The database is busy or not answering: no connection in time. Wait a moment and try again; for a command that changes something, check first whether it took effect. |
 | <a id="db.query_timeout"></a>`db.query_timeout` | [503](#status-503) | The query ran longer than its time limit. |
 | <a id="db.tenant_key_missing"></a>`db.tenant_key_missing` | [500](#status-500) | The key of tenant {tenant} is missing from the key store, or the key store holds another key. Restore the key store from its backup; a new key is never created in its place. |
 | <a id="db.unique_violation"></a>`db.unique_violation` | [409](#status-409) | A record with the same unique value already exists. |
@@ -78,7 +79,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="idempotency_key_used_streamed"></a>`idempotency_key_used_streamed` | [409](#status-409) | This `Idempotency-Key` was already used for a request whose body was too large to compare, so its stored response is not replayed. Check whether the earlier request took effect, or send it again with a new key. |
 | <a id="idempotency_result_not_kept"></a>`idempotency_result_not_kept` | [409](#status-409) | The first request with this `Idempotency-Key` succeeded, but its response held a secret that the server does not keep. Do not repeat it: look the result up instead (for example list your API keys), or use a new key to do it again. |
 | <a id="idempotency_result_too_large"></a>`idempotency_result_too_large` | [409](#status-409) | The first request with this `Idempotency-Key` was already handled (it may have succeeded or failed), but its response was too large to keep. Do not repeat it: look the result up instead, or use a new key to send it again. |
-| <a id="idempotency_result_unknown"></a>`idempotency_result_unknown` | [409](#status-409) | The first request with this `Idempotency-Key` did not finish in time (or its result could not be saved), so the server cannot tell whether it took effect. Look the result up before repeating it, then use a new key. |
+| <a id="idempotency_result_unknown"></a>`idempotency_result_unknown` | [409](#status-409) | The first request with this `Idempotency-Key` may have taken effect: it did not finish in time, failed on the server after it had saved something, or its result could not be saved. Look the result up before repeating it, then use a new key. |
 | <a id="import_cancelled"></a>`import_cancelled` | [409](#status-409) | Import `{id}` was cancelled while its file was uploading; nothing will be imported. |
 | <a id="import_duplicate_column"></a>`import_duplicate_column` | [409](#status-409) | Column `{column}` appears twice in the header of the file. |
 | <a id="import_empty_file"></a>`import_empty_file` | [409](#status-409) | The file has no header row: put the column names in the first row. |
@@ -212,6 +213,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="rate_limited"></a>`rate_limited` | [429](#status-429) | Too many requests with this API key. Wait {seconds} seconds, then retry; send requests more slowly to avoid this.<br>Too many requests from your address. Wait {seconds} seconds, then retry; send requests more slowly to avoid this. |
 | <a id="read_only_access"></a>`read_only_access` | [403](#status-403) | You entered this workspace with read-only access; changes are refused. Ask for access that allows changes if you need to make one. |
 | <a id="reference_reused"></a>`reference_reused` | [409](#status-409) | The reference `{reference}` was already used for another amount of `{limit}`. |
+| <a id="request_body_too_slow"></a>`request_body_too_slow` | [503](#status-503) | The request body arrived too slowly and was cut off. Send it again, in smaller parts if you can. |
 | <a id="request_not_started"></a>`request_not_started` | [503](#status-503) | Not run: the request ran out of time before this call started; nothing was done. Send it again with the same key. |
 | <a id="request_timeout"></a>`request_timeout` | [408](#status-408), [503](#status-503) | The server did not finish handling the request within {seconds} seconds. Retry later. |
 | <a id="shutting_down"></a>`shutting_down` | [503](#status-503) | The server is shutting down. Connect again; another server will answer.<br>The service is shutting down: send requests to another instance. |
@@ -287,7 +289,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | Code | HTTP | Message |
 | --- | --- | --- |
 | <a id="auth.account_not_found"></a>`auth.account_not_found` | [404](#status-404) | There is no account with the email {email}. |
-| <a id="auth.admin_needs_second_factor"></a>`auth.admin_needs_second_factor` | [409](#status-409) | No active administrator has two-step sign-in (one whose membership has conditions does not count), so every administrator could lose their permissions. Turn it on for your own account first with `POST /api/v1/auth/me/mfa/totp`, then make the `admin` role require it. |
+| <a id="auth.admin_needs_second_factor"></a>`auth.admin_needs_second_factor` | [409](#status-409) | The `admin` role would require two-step sign-in while no active administrator has it (one whose `admin` membership has conditions does not count), so every administrator would lose their permissions. First turn on two-step sign-in for another administrator, or add a second method to the same account (`POST /api/v1/auth/me/mfa/totp`, or a passkey with `POST /api/v1/auth/me/passkeys/registration`), then try again. An administrator who lost their device needs the server operator: `{program} user reset-mfa` or `{program} user remove-passkeys`. |
 | <a id="auth.api_key_cannot_approve_keys"></a>`auth.api_key_cannot_approve_keys` | [403](#status-403) | An API key cannot approve API keys. Sign in to approve keys. |
 | <a id="auth.api_key_cannot_create_keys"></a>`auth.api_key_cannot_create_keys` | [403](#status-403) | An API key cannot create API keys: a leaked key must not be able to make more. Sign in with a password to create keys. |
 | <a id="auth.api_key_expired"></a>`auth.api_key_expired` | [401](#status-401) | This API key has expired. Create a new one. |
@@ -435,6 +437,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 | <a id="files.file_unowned"></a>`files.file_unowned` | [409](#status-409) | File `{id}` cannot be restored: its uploader's account was deleted and no record holds it any more. It stays in the trash until it is deleted for good. |
 | <a id="files.file_withheld"></a>`files.file_withheld` | [409](#status-409) | File `{id}` cannot be made public or shared by link now: a record it is attached to is hidden (for example after a complaint). It can be again once that record is shown. |
 | <a id="files.infected"></a>`files.infected` | [409](#status-409) | File `{id}` contains a virus and is quarantined: it cannot be downloaded. |
+| <a id="files.location_not_removable"></a>`files.location_not_removable` | [409](#status-409) | Image `{id}` ({type}) cannot be given to people who are not signed in: where it was taken may be recorded in it, and that cannot be removed from this file ({reason}). Save it as JPEG, PNG, WebP or AVIF and upload that. |
 | <a id="files.not_running"></a>`files.not_running` | [503](#status-503) | This needs the `files` module, which is not running on this server. |
 | <a id="files.part_mismatch"></a>`files.part_mismatch` | [422](#status-422) | Part {number} does not match: {detail}. Send it again to the same address. |
 | <a id="files.part_too_large"></a>`files.part_too_large` | [413](#status-413) | The part is larger than {max} bytes, the largest part this server accepts. |
@@ -475,6 +478,7 @@ Every error code, with its HTTP status and English message (`{name}` is filled f
 
 | Code | HTTP | Message |
 | --- | --- | --- |
+| <a id="mail.attachment_location_not_removable"></a>`mail.attachment_location_not_removable` | [422](#status-422) | An attached image may record where it was taken, and that cannot be removed from it, so the mail is not sent. `errors` names each such file. |
 | <a id="mail.attachment_not_found"></a>`mail.attachment_not_found` | [404](#status-404) | There is no file `{id}` to attach, or you may not view it. |
 | <a id="mail.attachments_unavailable"></a>`mail.attachments_unavailable` | [503](#status-503) | Attachments need the `files` module, which is not running on this server. |
 | <a id="mail.bounce_not_found"></a>`mail.bounce_not_found` | [404](#status-404) | There is no bounce record `{id}`. |

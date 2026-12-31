@@ -485,7 +485,8 @@ class AuditEntryResponse(TypedDict):
     actor_kind: str
 
     #: Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer
-    #: exists; absent when no user made the change.
+    #: exists or is not one you can see (an API key bound to a unit sees the accounts of that unit
+    #: only); absent when no user made the change.
     actor_name: NotRequired[str | None]
 
     #: User who made the change; `null` for the system (command line, background jobs,
@@ -3383,7 +3384,8 @@ class FileResponse(TypedDict):
     #: When the last scan ended.
     scanned_at: NotRequired[str | None]
 
-    #: SHA-256 of the content, as 64 hex digits: check a download against it.
+    #: SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a
+    #: public, shared or signed address sends an image without its metadata, so other bytes).
     sha256: str
 
     #: Size in bytes.
@@ -4009,7 +4011,8 @@ class MailMessageResponse(TypedDict):
     created_at: str
 
     #: Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-    #: the sender may no longer view it); `null` otherwise.
+    #: the sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where
+    #: it was taken, and that cannot be removed from it); `null` otherwise.
     failure: NotRequired[str | None]
 
     #: Id of the mail (also the id of the job that sends it).
@@ -8320,7 +8323,7 @@ class UpdateEndpointRequest(TypedDict):
 class UpdateFileRequest(TypedDict):
     """Changes to a file."""
 
-    #: New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same
+    #: New file name, 1 to 255 characters, not `.` or `..`, without `/`, `\\`, control or invisible formatting characters (the same
     #: rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
     #: file is downloaded. The content and its type do not change.
     name: str

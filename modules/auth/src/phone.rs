@@ -35,6 +35,7 @@ use autoxide_kernel::unstable::version::Precondition;
 use uuid::Uuid;
 
 use crate::events;
+use crate::role::By;
 use crate::user::UserService;
 use crate::user::entity::UserRow;
 
@@ -330,18 +331,21 @@ impl PhoneService {
 
     /// Quản trị viên đặt số `raw` làm số đã xác minh của `user_id` (người gọi đã kiểm quyền). Số chờ (nếu có) bị bỏ.
     /// `seen`: điều người gọi đã thấy; không còn đúng thì 412.
-    pub(crate) async fn set_verified(
+    pub(crate) async fn set_verified<'a>(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        by: impl Into<By<'a>>,
         user_id: Uuid,
         raw: &str,
         seen: Precondition,
     ) -> Result<PhoneStatus, Error> {
+        let by = by.into();
+        let actor = by.actor();
         let number = self.parse(raw)?;
         self.person(tenant, user_id).await?;
         let now = Timestamp::now();
         let transaction = tenant.db().begin_write().await?;
+        by.recheck(&transaction, tenant, user_id).await?;
         lock_owner(&transaction, user_id).await?;
         let before = transaction
             .find::<PhoneRow>()
@@ -414,15 +418,18 @@ impl PhoneService {
     }
 
     /// Xoá số (đã xác minh và đang chờ) của `user_id`. `reason`: `user` hay `administrator`. Không có số: không đổi gì.
-    pub(crate) async fn remove(
+    pub(crate) async fn remove<'a>(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        by: impl Into<By<'a>>,
         user_id: Uuid,
         reason: &str,
         seen: Precondition,
     ) -> Result<(), Error> {
+        let by = by.into();
+        let actor = by.actor();
         let transaction = tenant.db().begin_write().await?;
+        by.recheck(&transaction, tenant, user_id).await?;
         if seen != Precondition::Missing {
             let row = transaction
                 .find::<PhoneRow>()

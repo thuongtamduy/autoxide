@@ -12,6 +12,7 @@ use autoxide_kernel::unstable::storage::{
 };
 
 use self::local::LocalStore;
+pub(crate) use self::local::abandoned::Abandoned;
 use self::s3::S3Store;
 use crate::config::Backend;
 
@@ -72,6 +73,18 @@ impl ObjectStorage {
                 prefix: s3.prefix.clone().filter(|prefix| !prefix.is_empty()),
                 place: place_of(backend),
             }),
+        }
+    }
+
+    /// Xoá thứ một tiến trình chết giữa lúc ghi để lại ở nơi lưu, cũ hơn `grace` ([`local`]). S3 không có gì như vậy: nội dung
+    /// ghi dở không thành object, phần của multipart upload do luật vòng đời của bucket dọn.
+    pub(crate) async fn remove_abandoned(
+        &self,
+        grace: std::time::Duration,
+    ) -> Result<Abandoned, Error> {
+        match &self.backend {
+            Place::Local(local) => local.remove_abandoned(grace).await,
+            Place::S3(_) => Ok(Abandoned::default()),
         }
     }
 

@@ -552,3 +552,115 @@ async fn ket_noi_im_lang_bi_dong_sau_timeout_byte_dau_khi(http2: bool) {
     stop.send(()).unwrap();
     assert_eq!(server.await.unwrap().unwrap(), Shutdown::Graceful);
 }
+
+// Một khung lớn được gửi thành nhiều mảnh nhỏ, mỗi mảnh là một lần tiến triển: client đọc chậm mà đều không bị coi là bỏ
+// đọc. Độ dài khai không đổi.
+#[tokio::test]
+async fn khung_lon_duoc_gui_thanh_manh_nho() {
+    use axum::body::HttpBody as _;
+    use http_body_util::BodyExt as _;
+
+    let content: Vec<u8> = (0..100_000u32).map(|byte| byte as u8).collect();
+    let activity = Arc::new(Activity::new());
+    let body = Body::from(content.clone());
+    let mut tracked =
+        Tracked { body, rest: bytes::Bytes::new(), given: 0, activity: activity.clone() };
+    let timeout = Duration::from_secs(30);
+    let mut read = Vec::new();
+    while !tracked.is_end_stream() {
+        assert_eq!(tracked.size_hint().exact(), Some((content.len() - read.len()) as u64));
+        let piece = tracked.frame().await.unwrap().unwrap().into_data().unwrap();
+        assert!(!piece.is_empty() && piece.len() <= LARGEST_PIECE, "{}", piece.len());
+        read.extend(piece);
+        // Đã đưa ra một lượng lớn thì được chờ lâu hơn: mạng chậm còn đang chuyển nó.
+        let wanted = if read.len() >= LARGE_BODY { timeout * PATIENCE } else { timeout };
+        assert_eq!(activity.patience(timeout), wanted, "{}", read.len());
+    }
+    assert_eq!(read, content);
+    assert!(tracked.frame().await.is_none());
+}
+
+// Mạng chậm (cửa sổ nhận nhỏ, đọc đều): thân lớn hơn nhiều so với bộ đệm của hệ điều hành vẫn được gửi tiếp sau nhiều lần
+// `header_timeout`. Không có `TCP_NOTSENT_LOWAT` thì hệ điều hành nhận trước vài MB và kết nối bị coi là bỏ đọc.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn client_doc_cham_ma_deu_khong_bi_cat() {
+    let http1 = b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".to_vec();
+    let mut http2 = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".to_vec();
+    // SETTINGS: INITIAL_WINDOW_SIZE (0x4) lớn nhất; WINDOW_UPDATE cho cả kết nối: chỉ tốc độ đọc giữ máy chủ lại.
+    http2.extend_from_slice(&[0, 0, 6, 0x04, 0, 0, 0, 0, 0, 0, 0x04, 0x7F, 0xFF, 0xFF, 0xFF]);
+    http2.extend_from_slice(&[0, 0, 4, 0x08, 0, 0, 0, 0, 0, 0x7F, 0, 0, 0]);
+    // HEADERS stream 1: GET http://x/.
+    http2.extend_from_slice(&[0, 0, 6, 0x01, 0x05, 0, 0, 0, 1, 0x82, 0x84, 0x86, 0x41, 0x01, b'x']);
+    tokio::join!(doc_cham(&http1), doc_cham(&http2));
+}
+
+#[cfg(target_os = "linux")]
+async fn doc_cham(request: &[u8]) {
+    const SIZE: usize = 64 * 1024 * 1024;
+    let router = Router::new()
+        .route("/", axum::routing::get(|| async { bytes::Bytes::from(vec![b'a'; SIZE]) }));
+    let (address, stop, server) = start(router, Duration::from_millis(400)).await;
+
+    let socket = tokio::net::TcpSocket::new_v4().unwrap();
+    socket.set_recv_buffer_size(32 * 1024).unwrap();
+    let mut stream = socket.connect(address).await.unwrap();
+    stream.write_all(request).await.unwrap();
+    let mut buffer = vec![0; 16 * 1024];
+    let mut read = 0;
+    // 120 lần đọc cách nhau 25 ms: hơn bảy lần `header_timeout`, chưa tới 2 MB.
+    for _ in 0..120 {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        read += stream.read(&mut buffer).await.expect("still open");
+    }
+    // Còn mở thì đọc nhanh phần còn lại là đủ cả thân.
+    let mut rest = Vec::new();
+    stream.read_to_end(&mut rest).await.unwrap();
+    assert!(read + rest.len() > SIZE, "cut after {} bytes", read + rest.len());
+
+    stop.send(()).unwrap();
+    assert_eq!(server.await.unwrap().unwrap(), Shutdown::Graceful);
+}
+
+// Client HTTP/2 chỉ gửi PING dồn dập: câu trả lời PING không phải tiến triển, kết nối vẫn bị đóng.
+#[tokio::test]
+async fn http2_chi_gui_ping_van_bi_dong() {
+    let router = Router::new().route("/", axum::routing::get(|| async { "ok" }));
+    let (address, stop, server) = start(router, Duration::from_millis(300)).await;
+    let stream = TcpStream::connect(address).await.unwrap();
+    let (mut read, mut write) = stream.into_split();
+    write.write_all(b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\0\0\0\x04\0\0\0\0\0").await.unwrap();
+    let ping = async {
+        loop {
+            if write.write_all(b"\0\0\x08\x06\0\0\0\0\0pingping").await.is_err() {
+                std::future::pending::<()>().await;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    };
+    let mut answers = Vec::new();
+    // Đóng hay ngắt đều được: máy chủ bỏ kết nối trong lúc client còn gửi.
+    let ended = async { drop(read.read_to_end(&mut answers).await) };
+    let closed = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::select! { () = ended => {} () = ping => {} }
+    });
+    assert!(closed.await.is_ok(), "the server drops a connection that only pings");
+    assert!(answers.len() > 1000, "the pings were answered");
+
+    stop.send(()).unwrap();
+    assert_eq!(server.await.unwrap().unwrap(), Shutdown::Graceful);
+}
+
+// Đã báo đóng êm mà kết nối không tự xong: được thêm đúng một hạn nữa rồi mới bị cắt.
+#[tokio::test]
+async fn dong_em_roi_cho_them_mot_han() {
+    let (stop, _open) = watch::channel(());
+    let activity = Activity::new();
+    let asked = std::cell::Cell::new(0);
+    let connection = std::pin::pin!(std::future::pending::<Result<(), std::io::Error>>());
+    let timeout = Duration::from_millis(50);
+    drive(connection, |_| asked.set(asked.get() + 1), &stop, &activity, timeout).await;
+    assert_eq!(asked.get(), 1);
+    // Mốc tiến triển được đặt lại lúc báo đóng êm, tức sau hạn thứ nhất.
+    assert!(activity.last.load(Ordering::Relaxed) >= 50);
+}

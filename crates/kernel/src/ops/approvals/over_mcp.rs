@@ -59,17 +59,13 @@ impl OverMcp {
             Some(id) => id,
             None => self.ask(tool, tenant, &principal, body.as_bytes(), &hash, since).await?,
         };
-        let (user, credential) = (principal.user_id(), principal.credential_id());
         let authenticator = Some(self.authenticator.as_ref());
         let catalog = self.catalog.as_ref();
-        let used =
-            command::consume(tenant, id, user, credential, &hash, authenticator, catalog).await?;
+        let used = command::consume(tenant, id, principal, &hash, authenticator, catalog).await?;
         // Lời gọi giống hệt chạy song song vừa dùng nó: lệnh có thể ĐÃ chạy, nên không tự xin thêm một lượt.
-        let Some(command::Used { requester, approval, approver }) = used else {
+        let Some(principal) = used else {
             return Err(just_used(tool.name()));
         };
-        let principal =
-            within_approved(tenant, principal, &requester, approver, approval, catalog).await?;
         // Phần chung có thể không còn permission nào mở được tool (lúc xin có quyền này, lúc chạy có quyền kia): thân tool
         // không phải tự hỏi lại điều đã khai ở `requires`.
         tool.authorize(&principal)?;

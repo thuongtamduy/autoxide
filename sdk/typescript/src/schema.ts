@@ -377,7 +377,8 @@ export type AuditEntryResponse = {
   actor_kind: string;
   /**
    * Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer
-   * exists; absent when no user made the change.
+   * exists or is not one you can see (an API key bound to a unit sees the accounts of that unit
+   * only); absent when no user made the change.
    */
   actor_name?: string | null;
   /**
@@ -1554,7 +1555,8 @@ export type Data_AuditEntryResponse = {
     actor_kind: string;
     /**
      * Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer
-     * exists; absent when no user made the change.
+     * exists or is not one you can see (an API key bound to a unit sees the accounts of that unit
+     * only); absent when no user made the change.
      */
     actor_name?: string | null;
     /**
@@ -2249,7 +2251,10 @@ export type Data_FileResponse = {
     scan_threat?: string | null;
     /** When the last scan ended. */
     scanned_at?: string | null;
-    /** SHA-256 of the content, as 64 hex digits: check a download against it. */
+    /**
+     * SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a
+     * public, shared or signed address sends an image without its metadata, so other bytes).
+     */
     sha256: string;
     /** Size in bytes. */
     size: number;
@@ -2522,7 +2527,8 @@ export type Data_MailMessageResponse = {
     created_at: string;
     /**
      * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-     * the sender may no longer view it); `null` otherwise.
+     * the sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where
+     * it was taken, and that cannot be removed from it); `null` otherwise.
      */
     failure?: string | null;
     /** Id of the mail (also the id of the job that sends it). */
@@ -5026,7 +5032,10 @@ export type FileResponse = {
   scan_threat?: string | null;
   /** When the last scan ended. */
   scanned_at?: string | null;
-  /** SHA-256 of the content, as 64 hex digits: check a download against it. */
+  /**
+   * SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a
+   * public, shared or signed address sends an image without its metadata, so other bytes).
+   */
   sha256: string;
   /** Size in bytes. */
   size: number;
@@ -5538,7 +5547,8 @@ export type MailMessageResponse = {
   created_at: string;
   /**
    * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-   * the sender may no longer view it); `null` otherwise.
+   * the sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where
+   * it was taken, and that cannot be removed from it); `null` otherwise.
    */
   failure?: string | null;
   /** Id of the mail (also the id of the job that sends it). */
@@ -7085,7 +7095,8 @@ export type Page_AuditEntryResponse = {
     actor_kind: string;
     /**
      * Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer
-     * exists; absent when no user made the change.
+     * exists or is not one you can see (an API key bound to a unit sees the accounts of that unit
+     * only); absent when no user made the change.
      */
     actor_name?: string | null;
     /**
@@ -7669,7 +7680,10 @@ export type Page_FileResponse = {
     scan_threat?: string | null;
     /** When the last scan ended. */
     scanned_at?: string | null;
-    /** SHA-256 of the content, as 64 hex digits: check a download against it. */
+    /**
+     * SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a
+     * public, shared or signed address sends an image without its metadata, so other bytes).
+     */
     sha256: string;
     /** Size in bytes. */
     size: number;
@@ -7951,7 +7965,8 @@ export type Page_MailMessageResponse = {
     created_at: string;
     /**
      * Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or
-     * the sender may no longer view it); `null` otherwise.
+     * the sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where
+     * it was taken, and that cannot be removed from it); `null` otherwise.
      */
     failure?: string | null;
     /** Id of the mail (also the id of the job that sends it). */
@@ -11357,7 +11372,7 @@ export type UpdateEndpointRequest = {
 /** Changes to a file. */
 export type UpdateFileRequest = {
   /**
-   * New file name, 1 to 255 characters, without `/`, `\\`, control or invisible formatting characters (the same
+   * New file name, 1 to 255 characters, not `.` or `..`, without `/`, `\\`, control or invisible formatting characters (the same
    * rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
    * file is downloaded. The content and its type do not change.
    */
@@ -12835,6 +12850,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
         default: Problem;
       };
@@ -12850,6 +12866,7 @@ export interface paths {
         400: Problem;
         401: Problem;
         403: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -14474,6 +14491,7 @@ export interface paths {
         413: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };

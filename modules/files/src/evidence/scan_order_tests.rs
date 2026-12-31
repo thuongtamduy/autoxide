@@ -300,7 +300,12 @@ async fn ban_moi_cua_file_da_mat_theo_ban_da_giu() {
             let mut copies = Vec::new();
             for case in ["new", "bare"] {
                 let case = RecordKey::new("blog.case", case).unwrap();
-                let copy = rig.fx.files.copy_content(tenant, &row, &case).await.unwrap();
+                let copy = rig
+                    .fx
+                    .files
+                    .copy_content(tenant, &row, crate::downloads::Copy::Original, &case)
+                    .await
+                    .unwrap();
                 copies.push((case, copy));
             }
             rig.set(known, known).await;

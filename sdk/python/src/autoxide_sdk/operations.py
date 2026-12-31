@@ -2939,7 +2939,8 @@ class Operations:
         it is revoked; moving the file to the trash or a virus found in it revokes its links too. A permanent link
         (`permanent: true`, no `expires_at`) also needs `files.share_permanent`; without `max_downloads` its downloads
         are not counted. The answer holds the link (`url`) once: keep it. Only files cleared by the virus scan can be
-        shared. Creating and revoking, and every counted download, are recorded in the audit log.
+        shared. An image is sent without its metadata, which may tell where it was taken; one it cannot be removed from
+        cannot be shared. Creating and revoking, and every counted download, are recorded in the audit log.
         """
         return cast(
             'ShareLinkResponse',
@@ -2995,7 +2996,8 @@ class Operations:
 
         No sign-in: the `token` in the address is the permission, like a presigned S3 URL. Only addresses given by
         `GET /api/v1/files/{id}/download-url` lead here (when files are kept on disk); send the URL exactly as given. Takes
-        `Range` (`206`) like `GET /api/v1/files/{id}/content`.
+        `Range` (`206`) like `GET /api/v1/files/{id}/content`. An image comes without its metadata (location, camera), with
+        the size and `ETag` of that copy.
         """
         return cast(
             'bytes',
@@ -3014,7 +3016,9 @@ class Operations:
         as given). The answer depends on the address alone, so browsers and CDNs may cache it (`Cache-Control: public`,
         `ETag` / `If-None-Match` → `304`, `HEAD`). The whole file is always sent (`Range` is ignored; a CDN serves parts
         from its copy). Raster images (PNG, JPEG, GIF, WebP, AVIF) and thumbnails are sent `inline`; any other type, SVG
-        and HTML included, as `attachment` (an `<img src>` still shows an SVG). Always with `X-Content-Type-Options:
+        and HTML included, as `attachment` (an `<img src>` still shows an SVG). An image comes without its metadata (EXIF,
+        XMP, IPTC, comments: they may tell where it was taken), same pixels, rotation and colours; its size and `ETag` are
+        those of this copy, not of the original. Always with `X-Content-Type-Options:
         nosniff` and a sandboxing `Content-Security-Policy`. A file that is not public, hidden with its record, in the trash, deleted, of another
         tenant or not cleared by the virus scan answers `404` alike, with `Cache-Control: no-store` (a file made public
         shows at once); a CDN may keep serving its copy of a file that stopped being public for up to
@@ -3032,7 +3036,8 @@ class Operations:
         """`GET /api/v1/files/shared/{token}`: Download a shared file.
 
         No sign-in: the link is the permission. Answers like `GET /api/v1/files/{id}/content` (`Range` too, unless the
-        link limits its downloads). Each answer that sends content counts as one download and is recorded in the audit
+        link limits its downloads), except that an image comes without its metadata (location, camera), with the size and
+        `ETag` of that copy. Each answer that sends content counts as one download and is recorded in the audit
         log.
         """
         return cast(
@@ -3052,7 +3057,9 @@ class Operations:
         (`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`, 5 minutes by default) for whoever holds it: use it for a browser download,
         an `<img>` or a video player. Where files are kept on S3-compatible storage it is a signed URL of the storage (the
         download does not go through this API); on disk it leads to `GET /api/v1/files/{id}/download`. Either way it takes
-        `Range` and answers with the file's type and name as `attachment`. `variant` gives the address of a thumbnail.
+        `Range` and answers with the file's type and name as `attachment`. Whoever holds the address needs no access to the
+        file, so an image comes without its metadata (EXIF, XMP, IPTC: they may tell where it was taken) and, unless it had
+        none, through this API; for the exact bytes uploaded use `GET /api/v1/files/{id}/content`. `variant` gives the address of a thumbnail.
         """
         return cast(
             'DownloadUrlResponse',
@@ -3225,7 +3232,8 @@ class Operations:
         """`PUT /api/v1/files/{id}/public`: Make a file public.
 
         Anyone may then download it at its public address (`url`, answered here) without signing in, for embedding on a
-        website (profile pictures, menu icons, product images). The address stays the same when the file is made public
+        website (profile pictures, menu icons, product images). An image is served there without its metadata, which may tell
+        where it was taken; an image it cannot be removed from is refused. The address stays the same when the file is made public
         again, so store it. Requires `files.share` and `files.share_permanent` (as for a permanent share link), and seeing
         the file (`files.upload` for your own, `files.manage` for anyone's). Only files cleared by the virus scan can be
         made public, and not one hidden with a record it is attached to (`withheld_at` of the file). Moving the file to the
@@ -5747,7 +5755,8 @@ class Operations:
         files you cannot view and the `mail` module's limits (`AUTOXIDE_MAIL_MAX_*`). The subject and text are
         built from the template when the request is accepted: later template changes do not change this email,
         even when it is retried. Files are read again when sent, with your rights at that time: a file you can
-        no longer view, or one not yet cleared by the virus scan, fails the message. Copies go only with the
+        no longer view, or one not yet cleared by the virus scan, fails the message. An attached image is sent without its
+        metadata, which may tell where it was taken; any other file as uploaded. Copies go only with the
         recipient's email: when it is skipped (preference off, no address), nobody gets it. `dedupe_key` is
         unique within the kind, shared with `POST /messages`: the same kind and key used there or here returns the
         earlier result and sends nothing new; the same key with another kind is a new notification. A kind that

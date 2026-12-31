@@ -10,10 +10,11 @@ complaints back.
   `Auto-Submitted: auto-generated` (RFC 3834), so vacation replies and list servers do not answer it.
 - **Mail sent with a module's own write** (`Mailer::send_in`) first waits as a `mail.accept` job, written in the
   module's transaction; that job checks the mail and queues it like any other. A mail refused there (an attachment that
-  cannot be read) is not in the mail log: its `mail.accept` job is in the dead-letter queue.
+  does not exist or that the sender may not view, attachments over the size limit) is not in the mail log: its `mail.accept` job is in the dead-letter queue.
 - **Retries:** a temporary error (SMTP `4xx`, server unreachable, any `5xx` that is not about the recipient) is retried
   for about 2 to 4.5 days (120 attempts: 2, 4, 8… seconds, then about once an hour), then the mail is `failed` and its
-  `mail.send` job is in the dead-letter queue. A refusal of the recipient (`5.1.x`, `5.2.x`) is not retried.
+  `mail.send` job is in the dead-letter queue. File storage that cannot be read is such an error too: a mail with
+  attachments is accepted meanwhile (after 10 seconds without an answer), its size counted by the files as uploaded. A refusal of the recipient (`5.1.x`, `5.2.x`) is not retried.
 - **Envelope sender (bounces):** mail through `AUTOXIDE_MAIL_SMTP_URL` uses `AUTOXIDE_MAIL_RETURN_PATH` as the SMTP
   `MAIL FROM` (the `Return-Path` the receiver records), or the address of `AUTOXIDE_MAIL_FROM` when unset. Point it at a
   mailbox your bounce connector reads: delivery reports (RFC 3464) quote the mail's `Message-ID`, which names the
@@ -49,6 +50,11 @@ complaints back.
   rights of `Mail::on_behalf_of` when queued and again when sent; at most `AUTOXIDE_MAIL_MAX_ATTACHMENTS` files and
   `AUTOXIDE_MAIL_MAX_ATTACHMENT_BYTES` together. A file that cannot be read any more fails the mail
   (`mail.attachment_unavailable`, `access_revoked`, `credential_revoked`) without retries.
+- **Attached images do not tell where they were taken:** an image is sent without its metadata, pixels unchanged; any other
+  file is sent as uploaded ([which images](files.md#photos-do-not-tell-where-they-were-taken)). The size limit counts what
+  is sent. An image its metadata cannot be removed from (camera raw, Photoshop, damaged) is never sent: the request is
+  refused on field `attachments[i]` (code `mail.attachment_location_not_removable`), and mail already accepted fails with
+  that `failure`, without retries. Save the image as JPEG, PNG, WebP or AVIF and attach that.
 - **Mail log** (`GET /api/v1/mail/messages`, `mail.messages.read`): one row per mail, recipient masked, template key,
   status (`queued`, `waiting`, `sent`, `failed`, `bounced`, `complained`, `skipped`, `withdrawn`), times, server code. Subject and
   body are never kept. Filter `email` matches a keyed hash (HMAC under a tenant key from `AUTOXIDE_SECRET_KEY`), so

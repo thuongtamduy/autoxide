@@ -475,7 +475,8 @@ async fn write(
     });
     let write = tenant.db().begin_write().await?;
     write.insert_many(rows).exec().await?;
-    write.commit().await
+    // Khách ở đây có thể là của request đang chạy (tool MCP): dòng nhật ký không phải là thứ lệnh đã ghi.
+    write.commit_uncounted().await
 }
 
 /// Deletes the rows of `database` (every tenant on that database) that expired before `before`; `None`: every row (the

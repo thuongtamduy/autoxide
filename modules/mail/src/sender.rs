@@ -356,8 +356,11 @@ impl Sender {
             }
             Err(LoadError::Permanent(error)) => {
                 tracing::warn!(job_id = %job.id, code = error.code(), "mail not sent: an attachment cannot be read");
-                // Người gửi không còn được gửi thay (tài khoản, key): ghi đúng mã đó, không lẫn với file hỏng.
-                let failure = if crate::attachments::revoked(&error) {
+                // Người gửi không còn được gửi thay (tài khoản, key), ảnh không bỏ được metadata: ghi đúng mã đó, không lẫn với
+                // file không còn.
+                let failure = if crate::attachments::revoked(&error)
+                    || error.code() == crate::attachments::LOCATION_NOT_REMOVABLE
+                {
                     error.code()
                 } else {
                     crate::attachments::UNAVAILABLE

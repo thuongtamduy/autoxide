@@ -130,7 +130,7 @@ impl LimitService {
                         .filter(HoldRow::TENANT_ID.eq(id))
                         .exec()
                         .await?;
-                    transaction.commit().await?;
+                    transaction.commit_uncounted().await?;
                     Box::pin(self.reserve_key(tenant, key, amount, reference)).await
                 }
                 Some(row) if row.amount == amount => Ok(()),
@@ -150,7 +150,7 @@ impl LimitService {
             let used = self.used(tenant, key, NO_PERIOD).await?;
             return Err(limit_exceeded(key, used, ceiling));
         }
-        transaction.commit().await?;
+        transaction.commit_uncounted().await?;
         Ok(())
     }
 
@@ -178,7 +178,7 @@ impl LimitService {
             .exec()
             .await?;
         if changed > 0 {
-            transaction.commit().await?;
+            transaction.commit_uncounted().await?;
             return Ok(());
         }
         let existing =
@@ -240,7 +240,7 @@ impl LimitService {
             tracing::warn!(tenant_id = %tenant, limit = key, "usage below a released hold; reconcile fixes it");
             metrics::counter!("kernel_usage_drift_total").increment(1);
         }
-        transaction.commit().await?;
+        transaction.commit_uncounted().await?;
         Ok(())
     }
 
@@ -331,10 +331,10 @@ impl LimitService {
                 .filter(UsageRecordRow::REFERENCE.eq(reference.to_owned()))
                 .exec()
                 .await?;
-            transaction.commit().await?;
+            transaction.commit_uncounted().await?;
             return Err(quota_exhausted(limit.key(), seconds_to_next_month(at)));
         }
-        transaction.commit().await?;
+        transaction.commit_uncounted().await?;
         Ok(())
     }
 
@@ -383,7 +383,7 @@ impl LimitService {
             .filter(HoldRow::UPDATED_AT.lt(at - RELEASED_KEPT))
             .exec()
             .await?;
-        transaction.commit().await?;
+        transaction.commit_uncounted().await?;
         Ok(usize::try_from(records.saturating_add(holds)).unwrap_or(usize::MAX))
     }
 
@@ -539,7 +539,7 @@ impl LimitService {
             .filter(usage_of(id, key, NO_PERIOD))
             .exec()
             .await?;
-        transaction.commit().await?;
+        transaction.commit_uncounted().await?;
         metrics::counter!("kernel_usage_reconciled_total").increment(1);
         tracing::info!(tenant_id = %tenant, limit = key, from = now_mark.used, to = target, "usage reconciled");
         Ok(Reconciled::Fixed)

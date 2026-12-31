@@ -8,7 +8,7 @@ use sea_orm::{
 use uuid::Uuid;
 
 use super::record::{Global, Record, Scope, Tenant};
-use crate::database::Database;
+use crate::database::{Commits, Database};
 use crate::error::Error;
 use crate::tenancy::TenantContext;
 
@@ -125,6 +125,8 @@ pub struct Read<'a, A> {
 pub struct Tx<A> {
     pub(crate) transaction: DatabaseTransaction,
     pub(crate) access: A,
+    // Lệnh mà lần commit được tính cho (`database::commits`).
+    commits: Option<Commits>,
 }
 
 /// A read-only view of the database as it was at one moment: every read through it sees the same state, even
@@ -241,7 +243,17 @@ impl<A: Access> Snapshot<A> {
 
 impl<A: Access> Tx<A> {
     /// Commits the transaction.
+    ///
+    /// When the request carries an `Idempotency-Key`, a command that committed and then fails with a server error does not
+    /// run again when it is sent again with the same key. A transaction opened in a task of its own (`tokio::spawn`) counts
+    /// for that only through the `TenantContext` the handler received, not through a `ControlPlane` or a tenant opened there.
     pub async fn commit(self) -> Result<(), Error> {
+        Ok(crate::database::commit(self.transaction, self.commits).await?)
+    }
+
+    /// Commits bookkeeping of the kernel around a command: it does not count as something the command wrote, so a command
+    /// that fails after it may still run again with the same `Idempotency-Key`.
+    pub(crate) async fn commit_uncounted(self) -> Result<(), Error> {
         Ok(self.transaction.commit().await?)
     }
 
@@ -391,6 +403,7 @@ impl<'a> TenantDb<'a> {
         Ok(Tx {
             transaction: self.database.begin_write().await?,
             access: InTenant(self.tenant, self.control_plane),
+            commits: self.database.commits(),
         })
     }
 
@@ -488,7 +501,11 @@ impl ControlPlane {
 
     /// A control-plane write transaction.
     pub async fn begin_write(&self) -> Result<GlobalTx, Error> {
-        Ok(Tx { transaction: self.database.begin_write().await?, access: ControlPlaneOnly })
+        Ok(Tx {
+            transaction: self.database.begin_write().await?,
+            access: ControlPlaneOnly,
+            commits: self.database.commits(),
+        })
     }
 
     /// Handles that read and write tenant records of **every** tenant on the control database, without the tenant
@@ -562,7 +579,11 @@ impl<'a> AllTenants<'a> {
 
     /// A write transaction across every tenant.
     pub async fn begin_write(&self) -> Result<AllTenantsTx, Error> {
-        Ok(Tx { transaction: self.database.begin_write().await?, access: EveryTenant })
+        Ok(Tx {
+            transaction: self.database.begin_write().await?,
+            access: EveryTenant,
+            commits: self.database.commits(),
+        })
     }
 
     /// A `Snapshot` across every tenant (read connection).

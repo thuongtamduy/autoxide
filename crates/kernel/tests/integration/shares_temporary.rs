@@ -626,7 +626,6 @@ async fn kich_hoat_lai_han_gan_hon_thi_chia_se_khong_vuot_han_moi() {
             users.set("temp", again);
         }));
         let (status, body) = share_with(&app, "temp", Uuid::now_v7(), None).await;
-        eprintln!("{status}: {body}; new activation ends {short}");
         assert!(between.lock().unwrap().is_none());
         assert!(status == StatusCode::CONFLICT || at(&body) <= short, "{status}: {body}");
     })
@@ -674,7 +673,6 @@ async fn kich_hoat_lai_han_gan_hon_thi_ban_ghi_cua_key_khong_vuot_han_moi() {
             .unwrap()
             .unwrap();
         let found: Timestamp = row.try_get("", "expires_at").unwrap();
-        eprintln!("key share: {found}; new activation ends {short}");
         assert!(found <= short);
     })
     .await

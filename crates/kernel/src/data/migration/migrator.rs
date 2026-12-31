@@ -18,6 +18,7 @@ use crate::secret::KeyConfig;
 pub struct MigrationError {
     message: String,
     newer: Option<DatabaseNewer>,
+    source: Option<Box<dyn std::error::Error + Send + Sync>>,
 }
 
 impl fmt::Display for MigrationError {
@@ -26,11 +27,27 @@ impl fmt::Display for MigrationError {
     }
 }
 
-impl std::error::Error for MigrationError {}
+impl std::error::Error for MigrationError {
+    /// The database error that kept the migrator from finding out what it needed. `None`: the migrator itself, or the
+    /// check of a migration, said no.
+    //
+    // Người gọi phân biệt được "`up` sẽ từ chối" với "không kiểm được" (`autoxide migrate down`).
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.source.as_deref().map(|source| source as &(dyn std::error::Error + 'static))
+    }
+}
 
 impl MigrationError {
     pub(super) fn new(message: impl Into<String>) -> Self {
-        MigrationError { message: message.into(), newer: None }
+        MigrationError { message: message.into(), newer: None, source: None }
+    }
+
+    pub(super) fn caused_by(
+        mut self,
+        source: impl Into<Box<dyn std::error::Error + Send + Sync>>,
+    ) -> Self {
+        self.source = Some(source.into());
+        self
     }
 
     /// The database holds migrations this program does not know: a newer version of the program migrated it.
@@ -365,7 +382,13 @@ impl Migrator {
                 // Câu chung của lỗi nội bộ ("thử lại sau") sai ở đây: chỉ nêu lý do từ chối.
                 let reason = std::error::Error::source(&error)
                     .map_or_else(|| error.to_string(), ToString::to_string);
-                failure(set.module, "cannot apply migrations", &reason)
+                let refused = failure(set.module, "cannot apply migrations", &reason);
+                // Phần kiểm từ chối bằng lời của nó; lỗi của database là chưa kiểm được.
+                if crate::database::is_from_database(&error) {
+                    refused.caused_by(error)
+                } else {
+                    refused
+                }
             })?;
         }
         Ok(())
@@ -418,15 +441,19 @@ pub(super) async fn applied_names<C: sea_orm::ConnectionTrait>(
     set: &ModuleMigrations,
     connection: &C,
 ) -> Result<BTreeSet<String>, MigrationError> {
-    let recorded = history::applied(connection, &set.history_table())
-        .await
-        .map_err(|error| failure(set.module, "cannot read migration status", &error))?;
+    let recorded = history::applied(connection, &set.history_table()).await.map_err(|error| {
+        failure(set.module, "cannot read migration status", &error).caused_by(error)
+    })?;
     let known: BTreeSet<String> = set.names().into_iter().collect();
     let unknown: Vec<String> =
         recorded.iter().filter(|name| !known.contains(*name)).cloned().collect();
     if !unknown.is_empty() {
         let newer = DatabaseNewer { module: set.module.to_owned(), migrations: unknown };
-        return Err(MigrationError { message: newer.error().message(), newer: Some(newer) });
+        return Err(MigrationError {
+            message: newer.error().message(),
+            newer: Some(newer),
+            source: None,
+        });
     }
     Ok(recorded.into_iter().collect())
 }

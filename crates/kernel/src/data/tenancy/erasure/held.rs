@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 use super::pending::{status_of, tenant_erase_provisioning};
 use super::tenant_not_suspended;
+use crate::database::{Commits, commit};
 use crate::error::Error;
 use crate::tenancy::admin::{TenantAdmin, TenantRow};
 use crate::tenancy::hold::Holder;
@@ -62,7 +63,7 @@ impl Erasing<'_> {
     /// Commits `transaction`, which deletes rows of the tenant, only while [`check`](Self::check) passes in it.
     pub(super) async fn commit(&self, transaction: DatabaseTransaction) -> Result<(), Error> {
         self.check(&transaction).await?;
-        Ok(transaction.commit().await?)
+        Ok(commit(transaction, Commits::current()).await?)
     }
 }
 

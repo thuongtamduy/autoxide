@@ -1,16 +1,20 @@
 //! Test của các endpoint `/api/v1/audit` (danh sách, lọc, hoạt động gần đây, dữ liệu cá nhân, chuỗi theo khách).
 
 use crate::entity::AuditEntry;
+use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::module::Manifest;
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::pagination::{Order, PageRequest};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::Value;
 use serde_json::json;
+use std::collections::HashMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -132,6 +136,20 @@ impl autoxide_kernel::unstable::resource::ResourceResolver for Names {
         Ok((id == self.0.to_string())
             .then(|| autoxide_kernel::unstable::resource::Resource::new("Ada")))
     }
+
+    // Như module `auth` thật: key gắn đơn vị không biết tên người ngoài đơn vị (Ada ở ngoài mọi đơn vị).
+    async fn resolve_many_for(
+        &self,
+        tenant: &TenantContext,
+        caller: &Principal,
+        ids: &[String],
+        locale: Option<&str>,
+    ) -> Result<HashMap<String, autoxide_kernel::unstable::resource::Resource>, Error> {
+        if caller.fence().is_some() {
+            return Ok(HashMap::new());
+        }
+        self.resolve_many(tenant, ids, locale).await
+    }
 }
 
 impl autoxide_kernel::module::Module for FakeAuth {
@@ -170,6 +188,103 @@ async fn kem_ten_nguoi_lam() {
         assert!(page["data"][1]["actor_name"].is_null(), "{page}");
         let (_, plain) = get(&app, "/api/v1/audit", "auditor").await;
         assert!(plain["data"][0].get("actor_name").is_none());
+    })
+    .await
+    .unwrap();
+}
+
+/// Tên người làm chỉ tới người được biết nó: key gắn đơn vị đọc nhật ký của đơn vị mình thì người ngoài đơn vị còn ID, tên
+/// như không tìm thấy — danh sách, từng dòng, file xuất, câu hoạt động, lịch sử bản ghi; REST và MCP như nhau. Phiên và key
+/// của cả khách: không đổi.
+#[tokio::test]
+async fn ten_nguoi_ngoai_don_vi_khong_toi_key_gan_don_vi() {
+    TestDatabase::run(async |test| {
+        let ada = Uuid::now_v7();
+        let unit = OrgId::from_uuid(Uuid::now_v7());
+        let grants = ["audit.read", "branch.read"];
+        let session = Principal::with_grants(
+            Uuid::from_u128(1),
+            grants
+                .map(|name| (name.to_owned(), Grant::new(root_of(DEFAULT_TENANT), Scope::Tenant))),
+        );
+        let session = session.in_tenant(DEFAULT_TENANT);
+        let key = session.clone().via_api_key(Uuid::now_v7());
+        let bound = key.clone().with_fence(unit);
+        let app = TestApp::builder(test)
+            .principal("session", session.clone())
+            .principal("key", key.clone())
+            .principal("bound", bound.clone())
+            .module(FakeAuth(ada))
+            .module(crate::activity_tests::Branch)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        let _ = OrgTree::insert_root(&write, DEFAULT_TENANT).await;
+        OrgTree::insert(&write, DEFAULT_TENANT, unit, root_of(DEFAULT_TENANT), 8).await.unwrap();
+        write.commit().await.unwrap();
+        let added = Delivered::new(
+            app.default_tenant(),
+            "branch",
+            "branch.note_added",
+            json!({"after": {"org_id": unit.as_uuid(), "name": "Tea"}}),
+        )
+        .actor(Actor::user(ada))
+        .subject(Some("branch.note:1".to_owned()))
+        .occurred_at(Timestamp::now());
+        app_recorder(&app).handle(&added).await.unwrap();
+
+        for (who, caller, name) in
+            [("session", session, Some("Ada")), ("key", key, Some("Ada")), ("bound", bound, None)]
+        {
+            let shown = json!(name);
+            let (status, page) = get(&app, "/api/v1/audit?include=actor", who).await;
+            assert_eq!(status, StatusCode::OK, "{who}: {page}");
+            let row = &page["data"][0];
+            assert_eq!((&row["actor_user_id"], &row["actor_name"]), (&json!(ada), &shown), "{who}");
+
+            let file = app.get("/api/v1/audit/export?format=ndjson&include=actor").token(who);
+            let file = file.send().await.unwrap();
+            let row: Value = serde_json::from_slice(file.body()).unwrap();
+            assert_eq!((&row["actor_user_id"], &row["actor_name"]), (&json!(ada), &shown), "{who}");
+            let file = app.get("/api/v1/audit/export?format=csv&include=actor").token(who);
+            assert_eq!(file.send().await.unwrap().text().contains("Ada"), name.is_some(), "{who}");
+
+            let (_, page) = get(&app, "/api/v1/audit/activity", who).await;
+            let sentence = format!("{} added “Tea”", name.unwrap_or("—"));
+            assert_eq!(page["data"][0]["sentence"], sentence, "{who}: {page}");
+            assert_eq!(page["data"][0]["actor_user_id"], json!(ada), "{who}");
+
+            let client = app.mcp(who).await.unwrap();
+            for (tool, input) in [
+                ("audit.list_entries", json!({"include_actor": true})),
+                ("audit.export_entries", json!({"include_actor": true, "format": "ndjson"})),
+            ] {
+                let call = autoxide_testkit::tool(tool, input);
+                let answer = client.call_tool(call).await.unwrap();
+                let content = answer.structured_content.unwrap().to_string();
+                assert_eq!(answer.is_error, Some(false), "{who} {tool}: {content}");
+                assert!(content.contains(&ada.to_string()), "{who} {tool}: {content}");
+                assert_eq!(content.contains("Ada"), name.is_some(), "{who} {tool}: {content}");
+            }
+            client.cancel().await.unwrap();
+
+            // Lịch sử của một bản ghi (kernel gọi sau khi đã kiểm người gọi đọc được bản ghi).
+            let history = app
+                .api::<dyn autoxide_kernel::unstable::resource::RecordHistory>()
+                .unwrap()
+                .history_page(
+                    &app.default_tenant(),
+                    &caller,
+                    "branch.note:1",
+                    &PageRequest::first(5, Order::Desc),
+                    autoxide_kernel::i18n::Language::En,
+                )
+                .await
+                .unwrap();
+            assert_eq!(history.data[0].actor_name.as_deref(), name, "{who}");
+        }
     })
     .await
     .unwrap();

@@ -109,15 +109,19 @@ pub trait MailFeedback: Send + Sync {
 
 /// Checks a mail exactly as `Mailer::send` would before queuing it, without queuing anything: addresses, extra
 /// headers, the limits on recipients and attachments (`AUTOXIDE_MAIL_MAX_*`), and that every attachment exists and
-/// [`Mail::on_behalf_of`] may view it, within the total size limit. A module that queues a mail for later (a
+/// [`Mail::on_behalf_of`] may view it, within the total size limit. An image is attached without its metadata, which may tell
+/// where it was taken; one it cannot be removed from is refused, naming its `attachments[i]`. A module that queues a mail for later (a
 /// background job sends it) uses it to report these errors when the request comes in. Get it in `start` with
 /// `context.require::<dyn MailCheck>()`, registering your module after `mail`.
+///
+/// File storage that cannot be read right now is no reason to refuse: the size limit then counts the files as uploaded, and
+/// the mail is sent, or fails, once they can be read.
 ///
 /// Passing the check does not reserve anything: the mail is checked again when sent (rights revoked or files deleted
 /// meanwhile fail it), and a file not yet cleared by the virus scan is only refused when sent.
 #[autoxide_kernel::async_trait]
 pub trait MailCheck: Send + Sync {
     /// The same errors as `Mailer::send` for `mail` of `tenant` (`validation_failed` with every field problem,
-    /// `mail.attachment_not_found`…); `Ok` when `send` would queue it.
+    /// `mail.attachment_not_found`, `mail.attachment_location_not_removable`…); `Ok` when `send` would queue it.
     async fn check(&self, tenant: &TenantContext, mail: &Mail) -> Result<(), Error>;
 }

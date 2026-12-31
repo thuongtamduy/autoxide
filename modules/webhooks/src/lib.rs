@@ -89,6 +89,7 @@ impl Module for WebhooksModule {
         .records([
             RecordInfo::of::<entity::EndpointRow>(),
             RecordInfo::of::<entity::DeliveryRow>(),
+            RecordInfo::of::<entity::LatestDeliveryRow>(),
             RecordInfo::of::<entity::AttemptRow>(),
             RecordInfo::of::<entity::SlotRow>(),
         ])

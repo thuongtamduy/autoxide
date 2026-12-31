@@ -87,7 +87,8 @@ pub(crate) const UPLOAD_PART_BYTES: Setting = Setting::new(
     "Files up to this size are sent with one PUT; larger files are sent in parts of this size \
      (larger when a file would have more than 10000 parts). In bytes, 1 to 5368709120, and at least \
      5242880 (the smallest part S3 takes) when files are stored on S3. On disk each part is one \
-     request to this server, so it must arrive within AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS.",
+     request to this server: it may take up to AUTOXIDE_FILES_UPLOAD_LINK_SECONDS (12 hours at most) as long as it keeps \
+     arriving, at 1024 bytes per second or faster.",
 )
 .with_default("8388608");
 
@@ -101,7 +102,8 @@ pub(crate) const UPLOAD_HOURS: Setting = Setting::new(
 pub(crate) const UPLOAD_LINK_SECONDS: Setting = Setting::new(
     "AUTOXIDE_FILES_UPLOAD_LINK_SECONDS",
     "How long each address to send an upload to stays valid, in seconds (60 to 604800), never past \
-     the end of the upload itself. Fresh addresses: `GET /api/v1/files/uploads/{id}/parts`.",
+     the end of the upload itself; on disk also the longest one request sending a part may take (12 hours at most). Fresh addresses: \
+     `GET /api/v1/files/uploads/{id}/parts`.",
 )
 .with_default("3600");
 

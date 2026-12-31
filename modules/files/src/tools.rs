@@ -265,7 +265,7 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
             "get_download_url",
             "Get an address to download a file (or, with `variant`, one of its thumbnails) without signing in, \
              valid for a few minutes: for files of any size, and straight from S3-compatible storage when files \
-             are kept there. Same access as `get_file`.",
+             are kept there. An image comes without its metadata (location, camera), through this API. Same access as `get_file`.",
             move |tenant: TenantContext, principal: Principal, input: DownloadUrlInput| {
                 let service = link.clone();
                 async move {

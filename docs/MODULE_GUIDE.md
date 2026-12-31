@@ -616,7 +616,8 @@ with `handle.get()?` while serving (`None`: nobody publishes the trait). `contex
 is the same for contributed traits.
 
 **Records others attach things to** (`autoxide_kernel::unstable::resource`): `context.resource_type("shop.item",
-resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has_children`, `children` have defaults);
+resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has_children`, `children` have defaults;
+override `resolve_many_for` when not every caller may know the titles, such as people's names);
 `Manifest::resource_events` maps your events to `ResourceChange::Closed` / `Removed`;
 `context.badge_source(kind, &["seller"], resolver)` gives author badges (stable codes).
 
@@ -724,8 +725,8 @@ needed).
 
 - **Send with the write it belongs to:** `mailer.send_in(&transaction, &tenant, mail)` in the transaction that inserts
   the row: rolled back, nothing is sent; committed, it is queued once. No job of your own. An
-  attachment that cannot be read shows only after the commit (dead-letter queue), not to the caller, and mail with a
-  private recipient is refused: use `send` for those. `mailer.send(&tenant, mail)`
+  attachment that does not exist, that the sender may not view, or that is over the size limit, shows only after the
+  commit (dead-letter queue), not to the caller, and mail with a private recipient is refused: use `send` for those. `mailer.send(&tenant, mail)`
   is for mail that follows from no write; never call it while holding a transaction.
 - **Text:** a `MailTemplate` (English in code, translations in `locales/`). `Mail::dedupe_key("<module>.<kind>:<id>")`
   drops a repeat and comes back in the event `mail::DELIVERY_FAILED`, which never carries the address: use the id of

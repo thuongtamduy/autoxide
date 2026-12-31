@@ -127,3 +127,32 @@ async fn nhan_trong_yeu_cau_duyet_chi_neu_nguoi_trong_nhanh() {
     .await
     .unwrap();
 }
+
+/// Tên tài khoản cho module khác hiện (`auth.user` trong sổ đối tượng, vd người làm trong nhật ký): key gắn đơn vị chỉ nhận
+/// tên người trong nhánh của nó; ngoài nhánh vắng như ID không có thật. Phiên và key không gắn đơn vị: mọi tên.
+#[tokio::test]
+async fn ten_cho_module_khac_chi_nguoi_trong_nhanh() {
+    use crate::resource::UserResolver;
+    use autoxide_kernel::access::Principal;
+    use autoxide_kernel::unstable::resource::ResourceResolver as _;
+    TestDatabase::run(async |test| {
+        let shop = Shop::open(test).await;
+        let tenant = &shop.services.tenant;
+        let session = Principal::with_all_permissions(Uuid::now_v7()).in_tenant(tenant.id());
+        let key = session.clone().via_api_key(Uuid::now_v7());
+        let everyone = shop.ids(|_| true);
+        let inside = shop.ids(|account| account.inside);
+        let mut asked: Vec<String> = everyone.iter().map(ToString::to_string).collect();
+        asked.extend([Uuid::now_v7().to_string(), "not-an-id".to_owned()]);
+        for (caller, seen) in
+            [(&session, &everyone), (&key, &everyone), (&key.clone().with_fence(shop.a), &inside)]
+        {
+            let found = UserResolver.resolve_many_for(tenant, caller, &asked, None).await.unwrap();
+            let ids: BTreeSet<Uuid> = found.keys().map(|id| id.parse().unwrap()).collect();
+            assert_eq!(&ids, seen);
+            assert_eq!(found[&shop.id("in-a").to_string()].title, "in-a");
+        }
+    })
+    .await
+    .unwrap();
+}

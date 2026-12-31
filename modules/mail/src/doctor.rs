@@ -88,6 +88,7 @@ mod tests {
     use autoxide_kernel::unstable::doctor::Status;
 
     use super::*;
+    use crate::tests::fake_smtp_answering;
 
     fn probe(transport: Arc<Transport>, url: Option<&str>) -> SmtpProbe {
         probe_from(transport, url, "Shop <no-reply@shop.example>")
@@ -97,41 +98,26 @@ mod tests {
         SmtpProbe { transport, from: from.parse().unwrap(), url: url.map(str::to_owned) }
     }
 
-    /// Máy chủ SMTP giả nhận kết nối và trả lời NOOP: đủ cho `test_connection`.
-    async fn smtp_answering_noop() -> u16 {
-        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        tokio::spawn(async move {
-            while let Ok((socket, _)) = listener.accept().await {
-                let (reader, mut writer) = socket.into_split();
-                let mut lines = BufReader::new(reader).lines();
-                writer.write_all(b"220 fake ESMTP\r\n").await.unwrap();
-                while let Ok(Some(line)) = lines.next_line().await {
-                    let reply: &[u8] =
-                        if line.starts_with("QUIT") { b"221 bye\r\n" } else { b"250 ok\r\n" };
-                    if writer.write_all(reply).await.is_err() {
-                        break;
-                    }
-                }
-            }
-        });
-        port
-    }
-
     /// Kết nối được nhưng người gửi còn `localhost` (mặc định): cảnh báo, không "ok".
     #[tokio::test]
     async fn nguoi_gui_localhost_thi_canh_bao() {
-        let port = smtp_answering_noop().await;
-        let url = format!("smtp://127.0.0.1:{port}");
-        let transport = Arc::new(Transport::new(Some(&url), "unused".into()).unwrap());
-        let finding =
-            probe_from(transport.clone(), Some(&url), "Autoxide <noreply@localhost>").probe().await;
-        assert_eq!(finding.status, Status::Warning, "{finding:?}");
-        assert!(finding.message.contains("AUTOXIDE_MAIL_FROM"), "{}", finding.message);
-        // Người gửi thật, relay trên chính máy này (không mã hoá vẫn ổn): ok.
-        let finding = probe(transport, Some(&url)).probe().await;
-        assert_eq!(finding.status, Status::Ok, "{finding:?}");
+        // Mỗi lần kiểm một máy chủ giả riêng: máy chủ giả chỉ phục vụ MỘT kết nối, mà lettre giữ kết nối của lần kiểm
+        // đầu trong pool (trả về bằng một task, chưa chắc đã xong khi lần kiểm sau bắt đầu) — dùng chung thì kết nối thứ
+        // hai chờ tới khi pool bỏ kết nối rảnh, 60 giây.
+        for (from, expected) in [
+            ("Autoxide <noreply@localhost>", Status::Warning),
+            // Người gửi thật, relay trên chính máy này (không mã hoá vẫn ổn): ok.
+            ("Shop <no-reply@shop.example>", Status::Ok),
+        ] {
+            let (port, _) = fake_smtp_answering(b"250 ok\r\n").await;
+            let url = format!("smtp://127.0.0.1:{port}");
+            let transport = Arc::new(Transport::new(Some(&url), "unused".into()).unwrap());
+            let finding = probe_from(transport, Some(&url), from).probe().await;
+            assert_eq!(finding.status, expected, "{from}: {finding:?}");
+            if expected == Status::Warning {
+                assert!(finding.message.contains("AUTOXIDE_MAIL_FROM"), "{}", finding.message);
+            }
+        }
     }
 
     /// SMTP không mã hoá tới máy khác: cảnh báo; có mã hoá bắt buộc thì không.

@@ -473,8 +473,8 @@ fn add_message(report: &mut Report, text: String) {
 }
 
 /// SQLite: thử lấy quyền ghi một lần trước khi sao lưu và migrate. Trả lời báo kèm cách xử lý khi bên khác giữ khoá quá thời
-/// gian chờ; `None` khi ghi được, hay khi hỏng vì lý do khác (bước migrate báo lỗi đó như cũ). Hỏi ở đây vì lỗi của migrator
-/// chỉ còn là chữ, không còn mã lỗi của database để nhận ra khoá. Postgres: khoá theo dòng / bảng, không có gì để thử.
+/// gian chờ; `None` khi ghi được, hay khi hỏng vì lý do khác (bước migrate báo lỗi đó như cũ). Hỏi ở đây vì lỗi lúc áp
+/// migration chỉ còn là chữ, không còn mã lỗi của database để nhận ra khoá. Postgres: khoá theo dòng / bảng, không có gì để thử.
 async fn write_lock_held(database: &Database) -> Option<String> {
     if database.backend() != autoxide_kernel::config::DatabaseBackend::Sqlite {
         return None;

@@ -16,6 +16,8 @@
 //! - Không phục vụ (404 `files.public_file_not_found`, cùng một câu trả lời — không lộ file có tồn tại không): không
 //!   công khai, bị giữ lại vì bản ghi đang ẩn (`takedown.rs`), trong thùng rác, đã xoá, khách khác, chưa quét sạch
 //!   (đang chờ, nhiễm, quét hỏng). Vào thùng rác hay bị cách ly thì dấu công khai bị xoá luôn (`share::close_public_access`): khôi phục không công khai lại.
+//! - Ảnh được phát bản đã bỏ metadata (nơi chụp nằm trong đó, `cleaned.rs`), kể cả ảnh công khai từ trước; ảnh mà máy chủ
+//!   không bỏ được thì không công khai được (`files.location_not_removable`), đã công khai từ trước thì 404.
 //! - Đọc `read_latest()`: thôi công khai có hiệu lực ngay ở máy chủ (cache CDN giữ tối đa
 //!   `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` cộng 5 phút `stale-while-revalidate`).
 //! - Không ghi gì mỗi lượt tải (không đếm, không event): ảnh trên trang công khai được tải liên tục; khách chỉ đọc vẫn
@@ -40,7 +42,7 @@ use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use uuid::Uuid;
 
 use crate::api::{PublicFile, PublicThumbnail};
-use crate::downloads::Download;
+use crate::downloads::{Copy, Download};
 use crate::entity::{FileRow, VariantRow};
 use crate::events;
 use crate::permissions::{FILES_SHARE, FILES_SHARE_PERMANENT};
@@ -79,6 +81,12 @@ impl FileService {
     ) -> Result<Publication, Error> {
         principal.require(&FILES_SHARE)?;
         principal.require(&FILES_SHARE_PERMANENT)?;
+        // Ảnh không bỏ được nơi chụp thì không công khai được. Đọc nội dung nên làm trước transaction; nội dung của một file
+        // không bao giờ đổi. File chưa tải được thì để bước kiểm dưới khoá trả lời.
+        let seen = self.latest(tenant, principal, id).await?;
+        if crate::scan::ensure_downloadable(&seen).is_ok() {
+            self.cleaned(tenant, &seen).await?;
+        }
         let actor = Actor::from(principal);
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng rồi kiểm trong transaction: lệnh đưa vào thùng rác hay kết quả quét nhiễm chen giữa thì không để
@@ -278,7 +286,16 @@ impl FileService {
         if !served_publicly(&file) {
             return Err(public_file_not_found());
         }
-        self.serve(tenant, file, variant, range, unchanged).await
+        let id = file.id;
+        let served = self.serve(tenant, file, variant, Copy::Cleaned, range, unchanged).await;
+        served.map_err(|error| {
+            if error.code() != "files.location_not_removable" {
+                return error;
+            }
+            // Công khai từ trước khi có luật này: đóng địa chỉ thay vì phát bản còn nơi chụp, báo cho người vận hành.
+            tracing::warn!(file_id = %id, error = %error, "a public image is not served");
+            public_file_not_found()
+        })
     }
 }
 

@@ -86,6 +86,23 @@ pub(crate) struct DeliveryRow {
     pub endpoint_version: Option<Timestamp>,
 }
 
+/// Phần của một lần gửi mà danh sách endpoint hiện (`last_delivery`), cùng bảng với [`DeliveryRow`]. Record riêng để
+/// câu "lần gửi mới nhất" không đọc thân request, phản hồi và các cột khác: chúng dài (thân là cả payload của event) và
+/// SQLite chép từng ô của từng dòng ra khỏi thư viện, mỗi lần chép đi qua một lock chung của cả tiến trình.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "webhooks_delivery", scope = tenant)]
+pub(crate) struct LatestDeliveryRow {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub endpoint_id: Uuid,
+    pub event_name: String,
+    pub status: String,
+    pub response_status: Option<i32>,
+    pub created_at: Timestamp,
+    pub last_attempt_at: Option<Timestamp>,
+}
+
 /// Một lần thử gửi một lần gửi.
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "webhooks_attempt", scope = tenant)]

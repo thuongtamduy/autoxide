@@ -30,6 +30,7 @@ use crate::api::User;
 use crate::email_report::EmailChangedJob;
 use crate::events;
 use crate::pending_registration::{Claim, claim_unverified_in};
+use crate::role::By;
 use crate::session::SessionService;
 use crate::user::{self, UserService};
 
@@ -114,7 +115,7 @@ impl EmailVerifications {
         user: &User,
         language: Language,
     ) {
-        if let Err(error) = self.send(tenant, actor, user, &user.email, language).await {
+        if let Err(error) = self.send(tenant, actor.into(), user, &user.email, language).await {
             tracing::warn!(user_id = %user.id, error = %error, "cannot send the verification mail");
         }
     }
@@ -155,12 +156,12 @@ impl EmailVerifications {
         self.send_current_by(tenant, Actor::user(user_id), user_id, language).await
     }
 
-    /// Như [`send_current`](Self::send_current), do `actor` (vd người quản trị gửi lại thư cho
+    /// Như [`send_current`](Self::send_current), do `by` (vd người quản trị gửi lại thư cho
     /// một nhân viên) — bên gọi đã kiểm quyền.
-    pub(crate) async fn send_current_by(
+    pub(crate) async fn send_current_by<'a>(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        by: impl Into<By<'a>>,
         user_id: Uuid,
         language: Language,
     ) -> Result<(), Error> {
@@ -172,7 +173,7 @@ impl EmailVerifications {
         if user.service_account {
             return Err(user::not_a_person(user_id));
         }
-        self.send(tenant, actor, &user, &user.email, language).await
+        self.send(tenant, by.into(), &user, &user.email, language).await
     }
 
     /// Người dùng `user_id` xin đổi email sang `new_email`: kiểm mật khẩu hiện tại, rồi
@@ -243,7 +244,8 @@ impl EmailVerifications {
         if owner.is_some() {
             tracing::info!(user_id = %user_id, "email change to an address that has an account");
         }
-        self.send_to(tenant, Actor::user(user_id), &user, &email, language, owner.as_ref()).await
+        let by = Actor::user(user_id).into();
+        self.send_to(tenant, by, &user, &email, language, owner.as_ref()).await
     }
 
     /// Email đang chờ xác minh sau khi `user` xin đổi (địa chỉ mới, hạn của link); `None` khi
@@ -425,12 +427,12 @@ impl EmailVerifications {
     async fn send(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        by: By<'_>,
         user: &User,
         email: &str,
         language: Language,
     ) -> Result<(), Error> {
-        self.send_to(tenant, actor, user, email, language, None).await
+        self.send_to(tenant, by, user, email, language, None).await
     }
 
     /// Như [`send`](Self::send); `owner`: tài khoản khác đang giữ `email` — token vẫn được cấp như thường (không
@@ -438,7 +440,7 @@ impl EmailVerifications {
     async fn send_to(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        by: By<'_>,
         user: &User,
         email: &str,
         language: Language,
@@ -460,6 +462,7 @@ impl EmailVerifications {
         let subject = user.id.to_string();
         let since = now - Duration::from_secs(COOLDOWN_SECONDS);
         let transaction = tenant.db().begin_write().await?;
+        by.recheck(&transaction, tenant, user.id).await?;
         // Thư của tài khoản tự đăng ký chưa xác minh đi bằng ngân sách thư THƯỜNG: ai cũng tạo được hàng loạt tài khoản như
         // vậy, không được lấn ngân sách riêng của thư tài khoản (đặt lại mật khẩu, link đăng nhập của người đang dùng).
         let account = !crate::pending_registration::is_pending_in(&transaction, user.id).await?;
@@ -477,7 +480,7 @@ impl EmailVerifications {
             email: email.to_owned(),
         }));
         self.outbox
-            .record(&transaction, tenant, actor, events::user_subject(user.id), &event)
+            .record(&transaction, tenant, by.actor(), events::user_subject(user.id), &event)
             .await?;
         transaction.commit().await?;
 

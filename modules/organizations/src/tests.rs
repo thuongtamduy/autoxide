@@ -672,10 +672,13 @@ async fn so_doi_tuong_tra_ten_nut_theo_lo() {
         let tree = tree(&app).await;
         let resources = app.modules().resources();
         let tenant = app.default_tenant();
+        let caller = autoxide_kernel::access::Principal::with_all_permissions(Uuid::now_v7());
         let ids =
             vec![tree.r1.clone(), tree.s1.clone(), Uuid::now_v7().to_string(), "x".to_owned()];
-        let found =
-            resources.resolve_many(&tenant, "organizations.unit", &ids, None).await.unwrap();
+        let found = resources
+            .resolve_many_for(&tenant, "organizations.unit", &caller, &ids, None)
+            .await
+            .unwrap();
         assert_eq!(found.len(), 2);
         assert_eq!(found[&tree.r1].title, "Region North");
         assert_eq!(found[&tree.s1].title, "Store Hà Nội");

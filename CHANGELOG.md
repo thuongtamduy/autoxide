@@ -8,6 +8,171 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-31
+
+### Breaking (Rust)
+
+- `autoxide-files` — pub trait method added (`trait_method_added`): `Files::open_cleaned`, `Files::cleaned_size`; only another
+  implementation of the trait has to add them.
+
+### Added
+
+- `autoxide_files::api::Files`: `open_cleaned` gives a file as it may leave the system (an image without its metadata) and
+  `cleaned_size` its size, for modules that send files out. Other implementations of the trait must add both.
+- Modules: `Routes::slow_body` gives the routes that receive large bodies more time while the body keeps arriving, up to a
+  limit the module sets.
+- MCP: a tool declared with `Tool::requires_approval_over_mcp` makes every MCP call wait for a person's approval, whoever
+  is signed in, and asks for it itself: the first call answers `kernel.approval_pending` with the request, and the same
+  call runs once after a person approved it outside MCP. Arguments that are not valid are refused before anyone is asked.
+  Tools that do not declare it work as before (`docs/guides/mcp.md`).
+- Test kit, stable: `TestApp::export_personal_data`, `erase_personal_data` (delivers `auth.user_deleted` to every
+  receiver), `export_subject_data`, `erase_subject_data`, `migrate_down` and `migrate_up` on the app's database, and
+  `signed_in_long_ago` (a caller who must re-confirm before a sensitive action).
+
+### Changed
+
+- Module `auth`: an API key bound to a unit (`org_id`) now sees and manages only accounts whose roles are all in that
+  unit or below it, everywhere: lists, counts, search, the members export and the names in an approval request are
+  filtered, reading another account answers 403 `org_out_of_scope`, acting on it or giving it roles answers 403
+  `auth.target_has_more_permissions`, the same as for an id that does not exist. End users, new accounts, role
+  definitions, emergency accounts, OIDC provider deletion and support access belong to the whole tenant: such a key
+  gets 403 `org_out_of_scope`. Sessions and keys for the whole tenant are unchanged.
+- Module `auth`: turning a role's `requires_mfa` on needs being able to give that role, as turning it off already did
+  (403 `auth.role_beyond_you`); for `admin`, one active administrator whose membership has no
+  conditions must have two-step sign-in (409 `auth.admin_needs_second_factor`).
+- Module `auth`: marking or unmarking an emergency account no longer declares `x-approval: "agent"`: only a person in
+  a session may do it, so an AI agent gets 403 `auth.session_required` at once instead of a request nobody could make
+  work.
+- The content-scanning contract is part of the stable Rust API: `autoxide_kernel::content` (was
+  `unstable::content`) and `Manifest::content(kinds, fields)` (was `Manifest::unstable(…).content`); the test kit's
+  `TestApp::undeclared_content` and `unloaded_content` no longer need its feature `unstable`.
+  `Manifest::content` now adds up over several calls; `Contents::outside` is now `outside_part`,
+  `Contents::only_declared` is now `check_fields`, and `Contents::ids_after` takes its limit as `u64`.
+- A request that waits too long for a database connection answers 503 `database_busy` with `Retry-After` instead of
+  500 `internal_error`.
+- MCP: `kernel.decide_approval` only rejects. Approving through MCP answers `kernel.approval_outside_mcp`, whoever is
+  signed in: a person approves in the app (`POST /api/v1/kernel/approvals/{id}/approve`).
+- Approvals: an approved command of an AI agent answers `kernel.approval_too_narrow` when what the agent and the approver
+  may both do no longer opens the endpoint, before its handler runs.
+- Kernel (`unstable`): `DatabaseRegistry::shared_storage` and `EntitlementCatalog::counter` return a `Result`: once the
+  program has been dropped they answer `shutting_down` instead of "none".
+- Kernel: `TextSearch::matches` in a subquery (`Sub::filter`, then `exists_in` or `in_sub`) goes through the text index on
+  SQLite when the text is rare, so searching text kept in a child table (the translations of a product) no longer reads
+  every text row of the tenant. Same rows, on both databases; no change to the calling code.
+- Module `webhooks`: `GET /api/v1/webhooks` (and the MCP tool `webhooks.list_endpoints`) answers much faster; the
+  response is the same. The upgrade rebuilds an index of the table of webhook deliveries (migration
+  `m0006_latest_delivery_index`): writes to that table wait while the index is built, which takes longer the more
+  deliveries are kept.
+- Kernel (Rust contract, `unstable::resource`): `ResourceDirectory::resolve_many` is now
+  `resolve_many_for(tenant, kind, caller, ids, locale)`, and `ResourceResolver` has the matching method with a default
+  that does not look at the caller. A kind whose titles not everyone may know overrides it.
+
+### Fixed
+
+- Approvals: a database that stops answering in the middle of a step no longer loses an approval or misreports a
+  decision. An approved command keeps its approval until it is about to run, a recorded decision is answered as recorded,
+  and a new request is recorded together with the job that clears its content.
+- Module `auth`: the hourly clean-up of expired sign-in data deletes each row by its primary key and checks its age again
+  in the same statement, so a row used again meanwhile is kept.
+- Module `auth`: with a read replica, creating or replacing a role and approving an API key answer with the record as just
+  written, and revoking an API key or an OAuth approval checks its owner on current data.
+- Background jobs: with more than 256 tenants that always have due jobs, every tenant gets its turn; the worker goes on
+  after the tenant it served last instead of starting from the same tenants in each round. Finding the tenants whose
+  turn it is also costs less.
+- The daily trash purge reaches every tenant in each run, however many rows other tenants have in their trash and
+  whether or not those rows can be deleted.
+- Module `files`, files on disk: the daily cleanup removes temporary files left by a server that stopped in the middle
+  of a write, and the empty folders of finished uploads. A file being written is never touched.
+- Module `files`, files on disk: sending a file or a part over a slow network is no longer cut off at
+  `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`. It may take up to `AUTOXIDE_FILES_UPLOAD_LINK_SECONDS` while bytes arrive at
+  1 KiB per second or faster; slower is cut off with `503 request_body_too_slow`.
+- HTTP server (Linux): one large download over a slow network (2 KiB per second or faster) is no longer taken for a client that stopped reading.
+- Module `files`: a file cannot be named `.` or `..`.
+- Kernel: dropping the program (a `TestApp`, a stopping server) now drops everything modules registered, setting guards,
+  rules and stores, usage counters, tenant seeds and erase hooks, share targets, file storage and the sources of the work
+  inbox, search and figures included. A guard may hold its module's service: it no longer keeps the whole program alive.
+- Sharing a record with the permissions of an activated role, at the moment that activation ends early, no longer leaves a
+  share that lives until the planned end: the access is checked again when the share is stored (409
+  `kernel.share_access_ended`).
+- Sharing a record: the refusals that ask to send the request again (409 `kernel.share_access_ended`, `kernel.share_busy`)
+  are no longer kept for the `Idempotency-Key`. Sending again with the same key shares the record with the access held
+  then, over REST and MCP.
+- SQLite: opening the database no longer fails with "database is locked" or waits while another process is writing.
+  Gathering the query planner statistics is skipped then and done at a later opening or clean-up.
+- A tenant suspended, made read-only or deleted while the server was still waiting for the body of a
+  request: the request is refused as if the tenant had been in that state from the start, and nothing is
+  written for it. This holds for JSON bodies, raw bodies, uploads and MCP calls, and for the layers that read
+  the body first (idempotency keys, approval requests), and for file parts sent to an upload link.
+- A command refused because its tenant is suspended can be sent again with the same `Idempotency-Key` once the tenant is
+  active: the refusal is not kept as its result.
+- `kernel_cross_tenant_access_total` counts one access for each inbound webhook call instead of two.
+- The daily trash purge: rows that cannot be deleted no longer hold back the other rows of the same tenant for good. A
+  batch that fails is tried again in smaller parts, after the other tenants had their turn.
+- The daily trash purge: a module whose purge panics or never answers for one tenant no longer stops the purge of the
+  tenants after it. A call gets at most 100 rows and is cut after two minutes.
+- `autoxide upgrade --dry-run` creates nothing when the SQLite file does not exist yet (it left an empty database, a lock
+  file and the directory), and says that it plans a new install.
+- Opening a SQLite database whose write lock another process holds says so, instead of "pool timed out" or a report that
+  the database cannot be reached.
+- `autoxide migrate down` warns when `migrate up` of the same program would refuse the database afterwards, and that refusal
+  names `migrate down` as a possible cause. A failed `autoxide upgrade` says how to run again without a second backup.
+- Module `webhooks`: the daily clean-up keeps an old delivery that is set back to `pending` (sent again) while it runs.
+- Module `files`: images sent without their metadata. A TIFF with many pages, a very large JPEG or PNG (over 512 MiB) and
+  any image on S3 that takes long to read can now be made public, shared and attached: reading it takes far fewer requests
+  to S3, and it goes on when the request that started it times out (`503`), so repeating the request succeeds. SVG stays
+  limited to 20 MiB and TIFF to 1000 pages, smaller copies counted; `files.location_not_removable` names the limit.
+- Module `files`: a HEIC / AVIF image with a part of an unknown type, a bare JPEG XL codestream (save it in the JPEG XL
+  container instead), a TIFF with an unknown compression and an image whose metadata overlaps its picture are refused
+  with `409 files.location_not_removable` instead of being sent incomplete or with data the server cannot check. Metadata
+  inside WebP and JPEG 2000 tiles of a TIFF is removed.
+- Module `files`: of an animated HEIC / AVIF image only the frames and what is needed to play them are sent, without the
+  time it was made; one in fragments (`moof`) or with frames of an unknown type is refused.
+- Module `mail`: a mail with attachments asked for while the file storage cannot be read is accepted and sent once it can,
+  instead of being refused; if it never can, the mail ends as `failed` in the mail log.
+- A command of a signed-in caller sent with an `Idempotency-Key` while the tenant is suspended never runs without the key
+  being recorded, even when the tenant is made active again at that very moment: it is refused as before, and sending
+  it again with the same key runs it once.
+- A command sent with an `Idempotency-Key` that committed its change and then failed with a server error (the database too
+  busy to read the answer back, for example) no longer runs a second time when it is sent again with the same key: the
+  answer is `409 idempotency_result_unknown`, over REST and MCP. One that failed before it wrote anything still runs.
+- Opening a SQLite database that does not answer in time blames another process for holding the write lock only when one
+  does. Otherwise the message names what may be wrong: a lock released just then, the disk, or an overloaded machine.
+- `autoxide migrate down` warns that `migrate up` would refuse the database only when it would. When the database fails
+  during that check, the warning says that it could not be checked, and why.
+
+### Security
+
+- Module `files`: an image opened without signing in (public address, share link, address from `download-url`), or
+  through a record that only borrows it, is sent without its metadata (EXIF, XMP, IPTC, comments, appended data), which
+  may tell where it was taken. Images made public before are covered too; their `ETag` changes, so caches fetch the new
+  copy. Pixels, rotation and colour profile do not change, and the original stays for whoever may download the file.
+  An image whose metadata cannot be removed (camera raw, Photoshop, a damaged file) is refused with
+  `409 files.location_not_removable`; already public, it answers `404`. With files on S3, `download-url` of an image
+  with metadata leads through this API instead of the bucket.
+- Module `mail`: an image attached to an e-mail is sent without its metadata (EXIF, XMP, IPTC, comments…), which may tell
+  where it was taken; pixels are unchanged and other files are sent as uploaded. An image it cannot be removed from (camera
+  raw, Photoshop, damaged) is refused on `attachments[i]` with `mail.attachment_location_not_removable`; mail already
+  queued with one fails with that code instead of sending the original.
+- Arguments of an MCP tool that cannot be read (wrong type, missing or unknown field) are now answered like the same
+  REST body: `invalid_body`, one entry in `errors` per field, instead of `validation_failed` on `arguments`.
+- An `invalid_body` or `too_many_items` answer (REST and MCP) no longer repeats anything that was sent: no value in
+  `detail` or `errors`, and a key that does not look like a field name appears as `*`. The same holds for the unknown
+  argument names of `prompts/get`, and for the path in an `invalid_json` message. A body that is valid JSON but does
+  not fit the type (an extra item in a fixed-length array, a negative number for an unsigned 128-bit field, a text key
+  in a map keyed by numbers) is now `invalid_body` (422), no longer `invalid_json` (400).
+- Module `auth`: while the built-in `admin` role requires two-step sign-in (its `requires_mfa`, or the tenant setting
+  `auth.require_mfa`), nothing takes away the last active administrator who has it and whose `admin` membership has no
+  conditions: turning off TOTP, removing a passkey, changing the password with `revoke_other_credentials`, disabling
+  or deleting the account, changing its roles or memberships, or banning a permission in a role it holds answers 409
+  `auth.admin_needs_second_factor`, also when two such commands run at the same time. The server operator still can:
+  `autoxide user reset-mfa` and `autoxide user remove-passkeys`. Accepting an invitation whose role bans a permission
+  no longer takes the last administrator away either (409 `auth.last_admin`).
+- Module `auth`: an API key bound to a unit no longer changes an account that leaves the unit while the command runs:
+  the reach of the key is checked again, under lock, when the change is written.
+- Module `audit`: an API key bound to a unit no longer learns the names of people outside that unit from the audit log
+  (`include=actor`, exports, recent activity, a record's history, MCP tools): the name is `null` or `—`, as for a
+  deleted account, and the id stays. Sessions and keys that are not bound to a unit see the same as before.
+
 ## [0.10.0] - 2026-12-29
 
 ### Upgrade notes
@@ -3611,7 +3776,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/thuongtamduy/autoxide/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/thuongtamduy/autoxide/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/thuongtamduy/autoxide/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/thuongtamduy/autoxide/compare/v0.8.0...v0.9.0

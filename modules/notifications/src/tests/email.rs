@@ -58,6 +58,24 @@ impl Files for FakeFiles {
         Err(file_not_found())
     }
 
+    async fn open_cleaned(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<OpenedFile, Error> {
+        self.open(tenant, principal, id).await
+    }
+
+    async fn cleaned_size(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<u64, Error> {
+        Ok(self.find(tenant, principal, id).await?.size)
+    }
+
     async fn public_files(
         &self,
         _tenant: &TenantContext,

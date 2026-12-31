@@ -96,7 +96,7 @@ pub(super) fn tools(state: &Arc<HttpState>) -> Vec<Tool> {
                         mail_language(&state, &tenant, &principal, input.language.as_deref()).await?;
                     state
                         .verifications
-                        .send_current_by(&tenant, Actor::from(&principal), input.id, language)
+                        .send_current_by(&tenant, &principal, input.id, language)
                         .await?;
                     Ok::<_, Error>(MailQueued { queued: true })
                 }

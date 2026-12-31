@@ -246,8 +246,13 @@ async fn sync_batch(
     // lệnh, mà mỗi lệnh đã giữ kết quả theo key riêng và theo đúng luật của route đó (`no-store`, lỗi tạm, chờ duyệt).
     // Gửi lại cùng header thì từng lệnh tự trả lời: đã xong thì phát lại, chưa chạy hay lỗi tạm thì chạy.
     let mut response = NoStore(Data { data: results }).into_response();
-    response.extensions_mut().insert(super::idempotency::RetryLater);
+    response.extensions_mut().insert(super::idempotency::RetryLater::Passing);
     Ok(response)
+}
+
+/// Whether `path` is the write batch's. It writes nothing of its own: each write inside has its own idempotency key.
+pub(super) fn is_batch(path: &str) -> bool {
+    path.strip_prefix(super::API_PREFIX).is_some_and(|rest| rest == "/kernel/sync/batch")
 }
 
 /// Validates the whole batch before running any command; reports every error at once.

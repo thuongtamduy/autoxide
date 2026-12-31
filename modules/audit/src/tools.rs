@@ -180,7 +180,7 @@ pub(crate) fn all(service: &Arc<AuditService>) -> Vec<Tool> {
                     };
                     let page = service.list(&tenant, &principal, filter, &page.page()?).await?;
                     let with_actor = input.include_actor.unwrap_or(false);
-                    respond(&service, &tenant, page, with_actor).await
+                    respond(&service, &tenant, &principal, page, with_actor).await
                 }
             },
         )

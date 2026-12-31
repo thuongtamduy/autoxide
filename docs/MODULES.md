@@ -80,7 +80,8 @@ sent quoted, as the Structured Field string of the IETF draft (`Idempotency-Key:
 | Key empty or over 255 characters | `400 idempotency_key_invalid` |
 
 Why a `4xx` is replayed too: the same input would fail the same way, so the stored answer is the truth and a retry
-cannot double-run anything; fix the cause and send a new key. Temporary failures (`5xx`, `429`, `408`, a used-up quota or a read-only tenant) are **not** stored, so retrying with the same key runs the command.
+cannot double-run anything; fix the cause and send a new key. Temporary failures (a `5xx` of a command that saved nothing, `429`, `408`, a used-up quota or a read-only tenant) are **not** stored, so retrying with the same key runs the command.
+A command that had already saved something, or may have, when it failed on the server or ran out of time answers a retry with `409 idempotency_result_unknown`: look the result up, then use a new key.
 
 Retention: a stored response (body included, so it may hold personal data) is kept one day from the first request, then
 an hourly job removes it. After an account is deleted its stored responses disappear within that day. Listed in the

@@ -219,6 +219,17 @@ impl TenantContext {
         TenantContext(Arc::new(Inner { from_page_origin: true, ..inner }))
     }
 
+    /// Same tenant, for the command the current task runs (if any): what is written through this context counts as
+    /// written by that command, in whatever task it happens (`Database::counting`).
+    #[must_use]
+    pub(crate) fn counting(self) -> Self {
+        if crate::database::Commits::current().is_none() {
+            return self;
+        }
+        let inner = Arc::unwrap_or_clone(self.0);
+        TenantContext(Arc::new(Inner { database: inner.database.counting(), ..inner }))
+    }
+
     /// Whether the request came from a page on this tenant's own verified domain (CORS).
     pub(crate) fn is_from_page_origin(&self) -> bool {
         self.0.from_page_origin

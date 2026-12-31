@@ -144,7 +144,7 @@ fn group(kind: &str) -> &str {
 }
 
 /// Loại là chữ: `text/*`, `…+json`, `…+xml` (cả `image/svg+xml`), và vài loại chữ đứng dưới `application/`.
-fn is_text(kind: &str) -> bool {
+pub(crate) fn is_text(kind: &str) -> bool {
     const TEXT_APPLICATIONS: [&str; 12] = [
         "application/json",
         "application/xml",

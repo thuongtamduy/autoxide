@@ -304,6 +304,9 @@ impl McpServer {
         if super::idempotency::is_retryable(error) {
             caller.retry_later.store(true, Ordering::Relaxed);
         }
+        if error.kind().status() >= 500 {
+            caller.server_error.store(true, Ordering::Relaxed);
+        }
         if let Some(challenge) =
             error.challenge().filter(|value| value.contains("insufficient_scope"))
             && let Ok(mut slot) = caller.scope_challenge.lock()
@@ -315,7 +318,8 @@ impl McpServer {
     /// Turns a tool error into an error result body that the agent can read (`code`, `message`, `reason`,
     /// `current` and `version` of a conditional write, `errors`).
     fn failure_body(&self, tool: &str, error: &Error, language: Language) -> Value {
-        if error.kind() == ErrorKind::Internal {
+        // Lỗi tạm có nguyên nhân bên trong (`database_busy`) cũng vậy: nguyên nhân chỉ nằm ở log.
+        if error.kind() == ErrorKind::Internal || error.hides_cause() {
             tracing::error!(tool, error = ?error, "MCP tool failed");
         }
         // Câu của `precondition_failed` nhắc header `If-Match`, vô nghĩa với agent MCP: ở đây nói tham số `version`.

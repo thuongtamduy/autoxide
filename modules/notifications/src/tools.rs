@@ -329,7 +329,8 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
         Tool::new(
             "send_notification_email",
             "Send a notification of a declared kind by email only, to one user or address, with `cc`, \
-             `bcc` and attached files (ids of the `files` module that you can view). Always pass a \
+             `bcc` and attached files (ids of the `files` module that you can view; an image is sent without its metadata, \
+             and refused on `attachments[i]` when that cannot be removed). Always pass a \
              `dedupe_key` (unique within the kind and recipient). A raw `email`, `cc` or `bcc` also needs `notifications.send_external`. A kind that needs the recipient's consent takes no `cc` or `bcc` \
              (error `consent_required` on those fields). An AI agent is refused here: ask for a person's approval with \
              `POST /api/v1/notifications/messages/email`.",

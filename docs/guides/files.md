@@ -40,6 +40,7 @@ curl -sS "$API/api/v1/files/uploads" -H "Authorization: Bearer $TOKEN" -H "Idemp
 
 - Use exactly `target.method` and `target.headers`, before `target.expires_at` (`AUTOXIDE_FILES_UPLOAD_LINK_SECONDS`). **No** `Authorization`: the URL carries its own permission.
 - A `url` starting with `/` is this API (no `AUTOXIDE_HTTP_PUBLIC_URL` set): prefix your API address.
+- A slow network is fine: on disk a request may take as long as an address stays valid (`AUTOXIDE_FILES_UPLOAD_LINK_SECONDS`), 12 hours at most, while bytes keep arriving, at 1 KiB per second or faster (else `503 request_body_too_slow`: send it again).
 - Resending replaces what was sent: retries are safe. Disk stops at the declared size (`422 files.part_mismatch` for a wrong size); a wrong or expired address → `403 files.upload_link_invalid` / `files.upload_link_expired`, like S3.
 
 <!-- example: send-bytes -->
@@ -99,7 +100,7 @@ curl -sS -X POST "$API/api/v1/files/uploads/$WRONG/complete" -H "Authorization: 
 `GET /api/v1/files/{id}/content` (own files with `files.upload`, anyone's with `files.manage`), as `attachment`. Only files the virus scanner cleared (or never scanned).
 
 - `Range: bytes=start-end` (one range; `bytes=100-`, `bytes=-100`) → `206` + `Content-Range`; outside → `416 files.range_not_satisfiable` with `Content-Range: bytes */<size>`. `If-Range: <etag>` gets the whole file if it changed. Several ranges → whole file.
-- `GET /api/v1/files/{id}/download-url`: an address valid a few minutes (`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`) without sign-in, for a browser, `<img>` or player. S3/R2: a signed bucket URL; disk: `GET /api/v1/files/{id}/download?token=…`. Both take `Range`. Cannot be revoked, only expire; on disk it also dies when the file is trashed or quarantined.
+- `GET /api/v1/files/{id}/download-url`: an address valid a few minutes (`AUTOXIDE_FILES_DOWNLOAD_LINK_SECONDS`) without sign-in, for a browser, `<img>` or player. S3/R2: a signed bucket URL; disk, and an image with metadata anywhere: `GET /api/v1/files/{id}/download?token=…`. Both take `Range`. Cannot be revoked, only expire; on disk it also dies when the file is trashed or quarantined.
 
 <!-- example: download-range -->
 ```bash
@@ -119,6 +120,17 @@ curl -sS "$API/api/v1/files/$FILE/download-url" -H "Authorization: Bearer $TOKEN
 curl -sS "$API$DOWNLOAD"
 # expect: 200
 ```
+
+## Photos do not tell where they were taken
+
+A photo often records its location, date and camera. Whatever someone can open without signing in — a public address, a share link, an address from `download-url` — sends an image **without its metadata** (EXIF, XMP, IPTC, comments, data appended to the picture). Always on, no setting; also for images made public before. Pixels are not re-encoded; rotation and colour profile stay. `Content-Length`, `ETag` and `Range` are those of the copy sent, so its SHA-256 is not the file's `sha256`.
+
+- The original stays as uploaded: `GET /api/v1/files/{id}/content` gives whoever may download the file the exact bytes.
+- Handled: JPEG, PNG, WebP, GIF, TIFF (up to 1000 pages, smaller copies of a page counted), HEIC, AVIF, JPEG XL in its container, JPEG 2000, ICO, BMP, SVG up to 20 MiB (pictures embedded in it too). Other than SVG, no limit on the size of the file.
+- The server reads an image once before it first sends it. For a very large one that can take longer than a request may: `503 request_timeout`. The reading normally goes on meanwhile: repeat the request a little later (with a new `Idempotency-Key`, if it had one). Each server reads for itself, and leaves only a few such readings running per uploader.
+- Any other image type (camera raw, Photoshop, a bare JPEG XL codestream…), an image with a part the server does not know, and a damaged image: `409 files.location_not_removable` when you make it public, share it or ask for an address; one already public answers `404`. The message says why. Save it as JPEG, PNG, WebP or AVIF.
+- An image attached to an e-mail is sent without its metadata too; one it cannot be removed from is refused ([mail.md](mail.md)).
+- **Not** handled: videos, PDF and office documents, web pages (HTML), drawings (DWG, DXF, DjVu). They are sent as uploaded and may hold a location: check before you publish one.
 
 ## Delete
 
@@ -143,7 +155,7 @@ curl -sS "$API/api/v1/files?q=report&content_type=image/&created_from=2026-12-01
   -H "Authorization: Bearer $TOKEN"
 ```
 
-`PATCH /api/v1/files/{id}` renames a file (`{"name": "report-final.pdf"}`); the content and its type never change. The name is cleaned like at upload (surrounding spaces removed, 1 to 255 characters, no `/`, `\`, control or invisible characters, else `422`) and becomes the name in `Content-Disposition` on download. Access is the same as for deleting: your own files with `files.upload`, anyone's with `files.manage`; a file you may not see is `404`. `GET /api/v1/files/{id}` returns an `ETag`; send it back in `If-Match` and a rename made meanwhile by someone else answers `412 precondition_failed` instead of being overwritten. Every rename emits `files.file_updated` (`before` and `after` details). The MCP tool is `files.rename_file`.
+`PATCH /api/v1/files/{id}` renames a file (`{"name": "report-final.pdf"}`); the content and its type never change. The name is cleaned like at upload (surrounding spaces removed, 1 to 255 characters, not `.` or `..`, no `/`, `\`, control or invisible characters, else `422`) and becomes the name in `Content-Disposition` on download. Access is the same as for deleting: your own files with `files.upload`, anyone's with `files.manage`; a file you may not see is `404`. `GET /api/v1/files/{id}` returns an `ETag`; send it back in `If-Match` and a rename made meanwhile by someone else answers `412 precondition_failed` instead of being overwritten. Every rename emits `files.file_updated` (`before` and `after` details). The MCP tool is `files.rename_file`.
 
 ## Public share links
 
@@ -172,6 +184,7 @@ Made in the background for downloadable JPEG, PNG, WebP and still GIF images, si
 | --- | --- | --- |
 | 403 | `files.upload_link_invalid`, `files.upload_link_expired` | Fresh addresses: `GET /api/v1/files/uploads/{id}/parts` |
 | 403 | `files.download_link_invalid`, `files.download_link_expired` | Fresh address: `GET /api/v1/files/{id}/download-url` |
+| 409 | `files.location_not_removable` | Save the image as JPEG, PNG, WebP or AVIF and upload that |
 | 409 | `files.file_withheld` | Wait until the record holding the file is shown again |
 | 409 | `files.file_kept` | Do not retry: a record needs the file; end that need first, in the module the message names |
 | 409 | `files.upload_incomplete` | Send the missing part(s), complete again |
@@ -180,6 +193,7 @@ Made in the background for downloadable JPEG, PNG, WebP and still GIF images, si
 | 413 | `files.part_too_large` | Check `part_size` |
 | 415 / 422 | `files.type_not_allowed`, `files.upload_mismatch`, `files.type_mismatch` | Start again with the right file and type |
 | 422 | `files.part_mismatch` | Resend that part |
+| 503 | `request_body_too_slow` | Resend that part; smaller parts (`AUTOXIDE_FILES_UPLOAD_PART_BYTES`) help |
 
 ## MCP
 

@@ -1257,7 +1257,7 @@
                 "type": "string"
               },
               "actor_name": {
-                "description": "Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer\nexists; absent when no user made the change.",
+                "description": "Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer\nexists or is not one you can see (an API key bound to a unit sees the accounts of that unit\nonly); absent when no user made the change.",
                 "type": [
                   "string",
                   "null"
@@ -1775,7 +1775,7 @@
                 "type": "string"
               },
               "actor_name": {
-                "description": "Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer\nexists; absent when no user made the change.",
+                "description": "Display name of `actor_user_id`, with `include=actor`: `null` when the account no longer\nexists or is not one you can see (an API key bound to a unit sees the accounts of that unit\nonly); absent when no user made the change.",
                 "type": [
                   "string",
                   "null"
@@ -12947,7 +12947,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -13158,7 +13158,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Share a file with a public link (no sign-in needed to download) until `expires_at`, optionally for at most `max_downloads` downloads; `permanent: true` (no `expires_at`) makes a link with no end date, which also needs `files.share_permanent`. The answer holds the `url` once. Needs `files.share` and seeing the file (`files.upload` for your own, `files.manage` for anyone's); refused while the file is hidden with a record it is attached to (`files.file_withheld`).",
+      "description": "Share a file with a public link (no sign-in needed to download) until `expires_at`, optionally for at most `max_downloads` downloads; `permanent: true` (no `expires_at`) makes a link with no end date, which also needs `files.share_permanent`. Images are sent without their metadata (location, camera). The answer holds the `url` once. Needs `files.share` and seeing the file (`files.upload` for your own, `files.manage` for anyone's); refused while the file is hidden with a record it is attached to (`files.file_withheld`).",
       "input_schema": {
         "additionalProperties": false,
         "description": "A share link to create through MCP.",
@@ -13369,7 +13369,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Get an address to download a file (or, with `variant`, one of its thumbnails) without signing in, valid for a few minutes: for files of any size, and straight from S3-compatible storage when files are kept there. Same access as `get_file`.",
+      "description": "Get an address to download a file (or, with `variant`, one of its thumbnails) without signing in, valid for a few minutes: for files of any size, and straight from S3-compatible storage when files are kept there. An image comes without its metadata (location, camera), through this API. Same access as `get_file`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A file (or one of its thumbnails) to download.",
@@ -13528,7 +13528,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -13681,7 +13681,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -14236,7 +14236,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -14466,7 +14466,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -14909,7 +14909,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -15278,7 +15278,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Make a file public: anyone may download it at the returned `url` without signing in (for images on a website). The address stays the same when made public again. Needs `files.share`, `files.share_permanent` and seeing the file (`files.upload` for your own, `files.manage` for anyone's); the file must be cleared by the virus scan and not hidden with a record it is attached to (`files.file_withheld`).",
+      "description": "Make a file public: anyone may download it at the returned `url` without signing in (for images on a website). Images are served without their metadata (location, camera); one it cannot be removed from is refused (`files.location_not_removable`). The address stays the same when made public again. Needs `files.share`, `files.share_permanent` and seeing the file (`files.upload` for your own, `files.manage` for anyone's); the file must be cleared by the virus scan and not hidden with a record it is attached to (`files.file_withheld`).",
       "input_schema": {
         "additionalProperties": false,
         "description": "A file to act on.",
@@ -15508,7 +15508,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -15733,7 +15733,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -15956,7 +15956,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -16173,7 +16173,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -16346,7 +16346,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -16736,7 +16736,7 @@
                 ]
               },
               "sha256": {
-                "description": "SHA-256 of the content, as 64 hex digits: check a download against it.",
+                "description": "SHA-256 of the content, as 64 hex digits: check a download from `GET /api/v1/files/{id}/content` against it (a\npublic, shared or signed address sends an image without its metadata, so other bytes).",
                 "type": "string"
               },
               "size": {
@@ -29513,7 +29513,7 @@
                 "type": "string"
               },
               "failure": {
-                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where\nit was taken, and that cannot be removed from it); `null` otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -29942,7 +29942,7 @@
                 "type": "string"
               },
               "failure": {
-                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it); `null` otherwise.",
+                "description": "Why the mail failed on this server's side, e.g. `mail.attachment_unavailable` (an attached file was deleted or\nthe sender may no longer view it) or `mail.attachment_location_not_removable` (an attached image that may tell where\nit was taken, and that cannot be removed from it); `null` otherwise.",
                 "type": [
                   "string",
                   "null"
@@ -33312,7 +33312,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Send a notification of a declared kind by email only, to one user or address, with `cc`, `bcc` and attached files (ids of the `files` module that you can view). Always pass a `dedupe_key` (unique within the kind and recipient). A raw `email`, `cc` or `bcc` also needs `notifications.send_external`. A kind that needs the recipient's consent takes no `cc` or `bcc` (error `consent_required` on those fields). An AI agent is refused here: ask for a person's approval with `POST /api/v1/notifications/messages/email`.",
+      "description": "Send a notification of a declared kind by email only, to one user or address, with `cc`, `bcc` and attached files (ids of the `files` module that you can view; an image is sent without its metadata, and refused on `attachments[i]` when that cannot be removed). Always pass a `dedupe_key` (unique within the kind and recipient). A raw `email`, `cc` or `bcc` also needs `notifications.send_external`. A kind that needs the recipient's consent takes no `cc` or `bcc` (error `consent_required` on those fields). An AI agent is refused here: ask for a person's approval with `POST /api/v1/notifications/messages/email`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A notification sent by email only, with copies and attachments (flat fields: give `user_id` or `email`).",

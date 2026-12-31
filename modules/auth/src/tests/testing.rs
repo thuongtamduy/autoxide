@@ -209,6 +209,52 @@ pub async fn services(test: &TestDatabase) -> Services {
     }
 }
 
+/// Passkey thử của `user` (ghi thẳng: nghi thức WebAuthn không cần cho việc gỡ); trả id.
+pub async fn passkey(tenant: &TenantContext, user: uuid::Uuid) -> uuid::Uuid {
+    let id = uuid::Uuid::now_v7();
+    let write = tenant.db().begin_write().await.unwrap();
+    write
+        .insert(crate::passkey::entity::PasskeyRow {
+            id,
+            tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+            user_id: user,
+            credential_id: id.as_bytes().to_vec(),
+            user_handle: user.as_bytes().to_vec(),
+            static_state: Vec::new(),
+            dynamic_state: Vec::new(),
+            name: "key".to_owned(),
+            created_at: Timestamp::now(),
+            last_used_at: None,
+            aaguid: None,
+        })
+        .exec()
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
+    id
+}
+
+/// TOTP đã xác nhận của `user` ghi thẳng (lệnh tắt của quản trị viên không cần secret thật).
+pub async fn confirmed_totp(tenant: &TenantContext, user: uuid::Uuid) {
+    let write = tenant.db().begin_write().await.unwrap();
+    write
+        .insert(crate::mfa::entity::TotpRow {
+            id: uuid::Uuid::now_v7(),
+            tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+            user_id: user,
+            secret: "secret".to_owned(),
+            confirmed_at: Some(Timestamp::now()),
+            last_used_step: None,
+            created_at: Timestamp::now(),
+            failed_attempts: 0,
+            locked_until: None,
+        })
+        .exec()
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
+}
+
 /// Trao role `admin` (mọi permission) cho người dùng `user_id` của khách `tenant`.
 pub async fn grant_admin(tenant: &TenantContext, user_id: uuid::Uuid) {
     let transaction = tenant.db().begin_write().await.unwrap();
