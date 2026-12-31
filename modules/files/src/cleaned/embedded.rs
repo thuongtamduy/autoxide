@@ -207,14 +207,15 @@ fn run(text: &[u8], start: usize, named: bool, letters: &mut Vec<u8>) -> Run {
         at += length;
         end = at;
     }
-    // `srcset="data:… 2x"`: cỡ ảnh đứng sau địa chỉ, không thuộc chuỗi.
-    if let Some((count, before)) = broken
-        && let [first, .., b'x' | b'w'] = letters[count..]
-        && first.is_ascii_digit()
-        && letters.len() - count <= 6
-    {
-        letters.truncate(count);
-        end = before;
+    // `srcset="data:… 2x"`: cỡ ảnh đứng sau địa chỉ, không thuộc chuỗi. Cỡ lẻ (`1.5x`) thì chuỗi dừng ở dấu chấm.
+    if let Some((count, before)) = broken {
+        let tail = &letters[count..];
+        let whole = matches!(tail, [first, .., b'x' | b'w'] if first.is_ascii_digit());
+        let decimal = tail.iter().all(u8::is_ascii_digit) && text.get(at) == Some(&b'.');
+        if (whole || decimal) && !tail.is_empty() && tail.len() <= 6 {
+            letters.truncate(count);
+            end = before;
+        }
     }
     Run { end, next: at }
 }

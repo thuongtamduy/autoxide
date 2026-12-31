@@ -15,6 +15,7 @@ pub(crate) mod boxes;
 pub(crate) mod bytes;
 mod embedded;
 pub(crate) mod exif;
+mod film;
 mod gif;
 mod icon;
 mod jpeg;
@@ -50,7 +51,7 @@ static WHOLE: Semaphore = Semaphore::const_new(16);
 /// Số byte đầu được xem để nhận ra một SVG không khai là SVG.
 const SVG_HEAD: u64 = 64 * 1024;
 /// Phiên bản của cách làm sạch, nằm trong `ETag`: đổi byte phát ra thì tăng số này, để cache lấy bản mới.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 /// Số ảnh được nhớ, và tổng bộ nhớ các bản mô tả của chúng.
 const REMEMBERED: usize = 16 * 1024;
 const REMEMBERED_WEIGHT: usize = 64 * 1024 * 1024;
@@ -378,6 +379,9 @@ fn not_removable(file: &FileRow, reason: &'static str) -> Error {
 }
 
 #[cfg(test)]
+mod boxes_tests;
+
+#[cfg(test)]
 mod door_tests;
 
 #[cfg(test)]
@@ -385,6 +389,9 @@ mod embedded_tests;
 
 #[cfg(test)]
 mod limits_tests;
+
+#[cfg(test)]
+mod rare_tests;
 
 #[cfg(test)]
 pub(crate) mod tests;

@@ -3082,7 +3082,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   (`img-parts`, `little_exif`, `exifkit`, `cybermeta`) còn ở 0.x, chưa xem mã.
   Việc đọc ảnh chạy ở task sống lâu hơn request, làm nốt tối đa 6 việc mỗi tiến trình và 2 việc mỗi chủ file; hết chỗ thì
   dừng cùng request. Không trần cỡ file trừ SVG 20 MiB; công việc tối đa 512 MiB cộng 2 lần cỡ. JPEG XL trần, HEIF có mục
-  loại lạ, TIFF có kiểu nén không biết: từ chối thay vì đoán (31/12/2026, do AI chọn).
+  loại lạ, HEIF khai metadata trùm lên chính cấu trúc của file, TIFF có kiểu nén không biết: từ chối thay vì đoán (31/12/2026, do AI
+  chọn). JPEG XL trần: muốn biết ảnh hết ở đâu (có gì nối sau không) thì phải giải mã entropy cả hồ sơ màu lẫn bảng khối, dài hơn mọi bộ đọc
+  ở đây cộng lại; máy ảnh và điện thoại ghi JPEG XL trong hộp.
   Giới hạn: trên S3, ảnh còn metadata đi qua máy chủ thay vì thẳng từ bucket; video, PDF, tài liệu văn phòng, bản vẽ (DWG,
   DXF, DjVu) phát nguyên dù có thể mang vị trí, và sơ đồ draw.io dạng nén cất trong SVG cũng vậy; mô tả bằng chữ (tên nơi chụp) của SVG nhúng trong
   `<style>` / `<script>` viết bằng ký hiệu XML không được gỡ; GeoTIFF công khai mất toạ độ bản đồ; ảnh HDR (gain map) của JPEG và ảnh

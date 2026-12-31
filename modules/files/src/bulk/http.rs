@@ -133,8 +133,8 @@ async fn delete_files(
 
 /// Restore several files from the trash.
 ///
-/// Each file as `POST /api/v1/files/{id}/restore` would, with the same access. The answer has one result per file; one refused
-/// does not stop the others. Safe to send again as it is: a file that is not in the trash any more is `unchanged`.
+/// Each file as `POST /api/v1/files/{id}/restore` would: `files.upload` for your own files, `files.manage` for anyone's. The
+/// answer has one result per file; one refused does not stop the others. Safe to send again as it is: a file that is not in the trash any more is `unchanged`.
 #[endpoint(
     post,
     path = "/trash/restore",
