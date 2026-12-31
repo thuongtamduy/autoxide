@@ -360,7 +360,9 @@ async fn tung_doan_khop_ca_ban() {
         }
         use sha2::Digest as _;
         let expected = crate::uploads::hex(&sha2::Sha256::digest(&whole));
-        assert_eq!(plan.sha256(Reader::memory(source)).await.unwrap(), expected, "{name}");
+        let owner = (autoxide_kernel::unstable::tenancy::DEFAULT_TENANT, uuid::Uuid::nil());
+        let made = plan.sha256(Reader::memory(source), &Default::default(), owner).await;
+        assert_eq!(made.unwrap(), expected, "{name}");
     }
 }
 
@@ -656,4 +658,14 @@ fn cho_nho_co_tran() {
     assert!(held.weight <= super::REMEMBERED_WEIGHT, "{}", held.weight);
     assert_eq!(held.order.len(), held.cells.len());
     assert!(!held.cells.contains_key(&key(20)) && held.cells.contains_key(&key(10)));
+    drop(held);
+    // Ảnh đang được đọc ở lại dù cũ nhất: bỏ nó không trả lại bộ nhớ nào, mà mất phần đang làm.
+    let reading = plans.cell(key(1));
+    for id in 2..5 {
+        plans.cell(key(id));
+        plans.weigh(key(id), super::REMEMBERED_WEIGHT);
+    }
+    assert!(Arc::ptr_eq(&reading, &plans.cell(key(1))));
+    let held = plans.held();
+    assert!(held.weight <= super::REMEMBERED_WEIGHT && !held.cells.contains_key(&key(3)));
 }

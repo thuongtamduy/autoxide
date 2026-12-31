@@ -19,7 +19,7 @@ use uuid::Uuid;
 use super::plan::InPlace;
 use super::reader::{Reader, Stop};
 use super::tests::{
-    SECRET, XMP_TYPE, clean, codestream, heif_of, holds, jpeg, segment, tells, tiff, webp,
+    SECRET, XMP_TYPE, boxed, clean, codestream, heif_of, holds, jpeg, segment, tells, tiff, webp,
 };
 use super::{Plan, plan_of};
 use crate::testing::{no_limits, service_on, upload};
@@ -115,9 +115,10 @@ fn pages(count: usize, strip: &[u8], compression: u32, arrays: Arrays) -> Vec<u8
         let strips = file.len();
         file.extend(strip);
         file.extend(strip);
+        // Khối sau được kể trước: thứ tự trong thư mục không phải thứ tự trong file.
         let values = [
-            &four(strips)[..],
-            &four(strips + strip.len()),
+            &four(strips + strip.len())[..],
+            &four(strips),
             &four(strip.len()),
             &four(strip.len()),
             SECRET,
@@ -231,6 +232,62 @@ async fn request_bi_cat_khong_phai_lam_lai_tu_dau() {
     .unwrap();
 }
 
+/// Request bỏ đi để lại không quá vài việc, chia theo chủ file: một người gửi bao nhiêu ảnh nặng rồi ngắt cũng không giữ mãi bộ
+/// nhớ, và không chặn việc của người khác.
+#[tokio::test]
+async fn viec_khong_ai_cho_co_tran_theo_nguoi() {
+    TestDatabase::run(async |test| {
+        let far = Far::new();
+        let (files, database) = service_on(test, no_limits(), far.clone()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        let ada = Principal::with_all_permissions(Uuid::now_v7());
+        let source = jpeg(6);
+        let mut file = upload(&files, &tenant, &ada, "a.jpg", "image/jpeg", &source).await;
+        file.size = far.hold(vec![Bytes::from(source)]) as i64;
+        far.gate.forget_permits(Semaphore::MAX_PERMITS);
+        // Ảnh khác của `owner`, được hỏi rồi bị bỏ khi nơi lưu chưa trả lời.
+        let abandoned = async |owner: Uuid| {
+            let mut file = file.clone();
+            (file.id, file.owner_id) = (Uuid::now_v7(), owner);
+            tokio::select! {
+                biased;
+                () = far.waiting.notified() => {}
+                _ = files.cleaned(&tenant, &file) => panic!("nơi lưu chưa trả lời"),
+            }
+            file
+        };
+        let mut kept = Vec::new();
+        for index in 0..10 {
+            let file = abandoned(ada.user_id()).await;
+            if index < 2 {
+                kept.push(file);
+            }
+            assert_eq!(files.plans.leftover.count(), 2.min(index + 1));
+        }
+        kept.push(abandoned(Uuid::now_v7()).await);
+        assert_eq!(files.plans.leftover.count(), 3);
+        for _ in 0..10 {
+            abandoned(Uuid::now_v7()).await;
+        }
+        assert_eq!(files.plans.leftover.count(), 6);
+        // Việc được giữ lại làm tiếp tới xong, không mở lại nguồn; ảnh không còn chỗ thì vẫn đọc được trong request.
+        let before = far.opened();
+        far.gate.add_permits(1000);
+        for file in &kept {
+            assert!(files.cleaned(&tenant, file).await.unwrap().is_some());
+        }
+        assert_eq!(far.opened(), before);
+        far.gate.forget_permits(1000);
+        far.gate.add_permits(1000);
+        let mut other = file.clone();
+        other.id = Uuid::now_v7();
+        assert!(files.cleaned(&tenant, &other).await.unwrap().is_some());
+        assert_eq!(files.plans.leftover.count(), 0);
+    })
+    .await
+    .unwrap();
+}
+
 /// Ảnh phải đọc hết mà dài hơn phần công việc dành cho file nhỏ vẫn làm sạch được.
 #[tokio::test]
 async fn anh_rat_lon_van_lam_sach_duoc() {
@@ -279,8 +336,29 @@ async fn heif_khong_phat_anh_mat_hinh() {
         }
     }
     // Mục metadata khai độ dài 0, tức là cả file: xoá nó là xoá luôn ảnh.
-    let source = heif_of(2, &[(b"Exif", "", b""), thumbnail]);
+    let source = heif_of(2, &[(b"Exif", "", b""), (b"hvc1", "", &[9; 64])]);
+    let refused = clean("image/heif", &source).await.unwrap_err();
+    assert!(refused.contains("overlaps"), "{refused}");
+    // Hình nằm trong hộp sẽ bị xoá trắng hay cắt đi; phim cắt đoạn.
+    let source = heif_of(1, &[thumbnail]);
+    let data = source.windows(4).position(|name| name == b"mdat").unwrap();
+    for (kind, tail) in [(b"imda", &b""[..]), (b"free", &boxed(b"mdat", b"x")), (b"uuid", b"")] {
+        let mut hidden = source.clone();
+        hidden[data..data + 4].copy_from_slice(kind);
+        hidden.extend(tail);
+        assert!(clean("image/heif", &hidden).await.is_err(), "{kind:?}");
+    }
+    let source = [&source[..data - 4], &boxed(b"moof", b"index"), &source[data - 4..]].concat();
     assert!(clean("image/heif", &source).await.is_err());
+    // Thuộc tính không cần để hiện ảnh (giờ chụp, hệ toạ độ bản đồ, loại lạ) bị xoá, thuộc tính cần thì giữ.
+    let source = heif_of(1, &[thumbnail]);
+    let place = source.windows(4).position(|name| name == b"udes").unwrap();
+    for (kind, kept) in [(b"crtt", false), (b"mcrs", false), (b"zzzz", false), (b"colr", true)] {
+        let mut other = source.clone();
+        other[place..place + 4].copy_from_slice(kind);
+        let made = clean("image/heif", &other).await.unwrap().apply(&other);
+        assert_eq!(tells(&made), kept, "{kind:?}");
+    }
 
     for kind in [b"hvc1", b"av01", b"unci", b"hvt1", b"sato"] {
         let xmp = [b"<rdf:RDF exif:GPSLatitude=\"1\">", SECRET].concat();
@@ -346,6 +424,47 @@ async fn jpeg_xl_tran_bi_tu_choi() {
     let source = [b"\xFF\x0Apixels", SECRET].concat();
     let refused = clean("image/jxl", &source).await.unwrap_err();
     assert!(refused.contains("container"), "{refused}");
+    // Trong hộp mà hộp không ghi độ dài thì cũng vậy.
+    let boxes = |length: u32| {
+        let lead = [boxed(b"JXL ", b"\x0D\x0A\x87\x0A"), boxed(b"ftyp", b"jxl \0\0\0\0jxl ")];
+        [&lead.concat()[..], &length.to_be_bytes(), b"jxlc", b"\xFF\x0Apixels"].concat()
+    };
+    assert!(clean("image/jxl", &boxes(16)).await.is_ok());
+    let refused = clean("image/jxl", &boxes(0)).await.unwrap_err();
+    assert!(refused.contains("where the picture ends"), "{refused}");
+}
+
+/// TIFF: phần phải xoá lấn vào điểm ảnh thì từ chối, không phát ảnh thủng.
+#[tokio::test]
+async fn tiff_khong_phat_anh_mat_hinh() {
+    let source = tiff(true, 1, &[0; 400]);
+    assert!(clean("image/tiff", &source).await.is_ok());
+    let entry = |tag: u16| source.windows(2).rposition(|pair| pair == tag.to_le_bytes()).unwrap();
+    // Con trỏ GPS cũ trỏ vào giữa điểm ảnh; thẻ lạ khai vùng trùm lên ảnh.
+    for (tag, value) in [(34853, 100u32), (33922, 8), (270, 50)] {
+        let mut stale = source.clone();
+        let place = entry(tag) + 8;
+        stale[place..place + 4].copy_from_slice(&value.to_le_bytes());
+        let refused = clean("image/tiff", &stale).await.unwrap_err();
+        assert!(refused.contains("overlaps"), "{tag}: {refused}");
+    }
+    // Khối JPEG đầu khai dài trùm sang khối sau.
+    let picture = {
+        let whole = jpeg(1);
+        let end = whole.windows(2).position(|pair| pair == b"\xFF\xD9").unwrap() + 2;
+        whole[..end].to_vec()
+    };
+    let mut source = pages(1, &picture, 7, Arrays::After);
+    assert!(clean("image/tiff", &source).await.is_ok());
+    let place = source.len() - SECRET.len() - 4;
+    let longer = (picture.len() as u32 * 2).to_le_bytes();
+    source[place..place + 4].copy_from_slice(&longer);
+    assert!(clean("image/tiff", &source).await.unwrap_err().contains("overlaps"));
+    // Khai kiểu nén hai lần.
+    let mut source = tiff(true, 7, &picture);
+    let place = source.windows(2).rposition(|pair| pair == 262u16.to_le_bytes()).unwrap();
+    source[place..place + 2].copy_from_slice(&259u16.to_le_bytes());
+    assert!(clean("image/tiff", &source).await.is_err());
 }
 
 /// Giới hạn thật thì lời từ chối nêu đúng nó.

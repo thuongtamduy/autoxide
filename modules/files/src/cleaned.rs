@@ -32,21 +32,19 @@ use std::sync::{Arc, Mutex};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use sha2::{Digest as _, Sha256};
-use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use self::lasting::Lasting;
+use self::lasting::{Lasting, Leftover};
 pub(crate) use self::plan::Plan;
 pub(crate) use self::reader::Reader;
 use self::reader::{Step, Stop, refuse};
 use crate::entity::FileRow;
 use crate::service::FileService;
 
-/// Công việc được làm cho một ảnh ngoài phần tỉ lệ với cỡ của nó ([`work_max`]), tính bằng byte đọc. Ảnh lớn hơn mức này là
-/// ảnh lớn ([`LARGE`]).
+/// Công việc được làm cho một ảnh ngoài phần tỉ lệ với cỡ của nó ([`work_max`]), tính bằng byte đọc.
 const READ_MAX: u64 = 512 * 1024 * 1024;
-/// Số ảnh lớn được đọc cùng lúc: đọc hết một ảnh như vậy có thể mất vài phút.
-static LARGE: Semaphore = Semaphore::const_new(2);
+/// Ảnh tới cỡ này được đọc trọn vào bộ nhớ trước: một request tới S3, dù bộ đọc phải lùi bao nhiêu lần.
+const WHOLE_MAX: u64 = 4 * 1024 * 1024;
 /// Số byte đầu được xem để nhận ra một SVG không khai là SVG.
 const SVG_HEAD: u64 = 64 * 1024;
 /// Phiên bản của cách làm sạch, nằm trong `ETag`: đổi byte phát ra thì tăng số này, để cache lấy bản mới.
@@ -217,13 +215,25 @@ fn work_max(size: u64) -> u64 {
     READ_MAX.saturating_add(size.saturating_mul(2))
 }
 
+/// Bản sạch của ảnh nằm ở nơi lưu.
+async fn build(mut reader: Reader, content_type: &str) -> Step<Option<Plan>> {
+    let size = reader.size();
+    if size <= WHOLE_MAX {
+        reader = Reader::memory(reader.exact(size).await?);
+    }
+    plan_of(&mut reader.within(work_max(size)), content_type, 0).await
+}
+
 /// Kết quả nhớ được của một ảnh: bản sạch, `None` (không phải ảnh), hay lý do không làm được.
 type Outcome = Result<Option<Arc<Plan>>, &'static str>;
 
 /// Bản sạch của các ảnh phát ra gần đây, trong bộ nhớ của tiến trình này. Nội dung một file không bao giờ đổi nên không phải
 /// xoá mục nào.
 #[derive(Debug, Default, Clone)]
-pub(crate) struct Plans(Arc<Mutex<Remembered>>);
+pub(crate) struct Plans {
+    remembered: Arc<Mutex<Remembered>>,
+    leftover: Leftover,
+}
 
 type Cell = Arc<Lasting<Outcome>>;
 type Key = (TenantId, Uuid);
@@ -246,48 +256,57 @@ struct Entry {
 }
 
 impl Remembered {
-    /// Lấy ra ảnh lâu không dùng nhất.
-    fn take_oldest(&mut self) -> Option<Entry> {
-        let (_, key) = self.order.pop_first()?;
-        let entry = self.cells.remove(&key)?;
-        self.weight -= entry.weight;
-        Some(entry)
+    /// Lấy ra các ảnh lâu không dùng nhất cho tới khi vừa chỗ. Ảnh đang được đọc hay chờ (có người khác cùng giữ ô của nó) ở lại:
+    /// bỏ nó thì phần đang làm mất người nhận, và lần gọi sau làm lại từ đầu.
+    fn trim(&mut self) -> Vec<Entry> {
+        let mut gone = Vec::new();
+        while self.weight > REMEMBERED_WEIGHT || self.cells.len() > REMEMBERED {
+            let idle = |key: &Key| {
+                self.cells.get(key).is_none_or(|entry| Arc::strong_count(&entry.cell) == 1)
+            };
+            let oldest = self.order.iter().find(|(_, key)| idle(key));
+            let Some((used, key)) = oldest.map(|(used, key)| (*used, *key)) else { break };
+            self.order.remove(&used);
+            if let Some(entry) = self.cells.remove(&key) {
+                self.weight -= entry.weight;
+                gone.push(entry);
+            }
+        }
+        gone
     }
 }
 
 impl Plans {
     fn held(&self) -> std::sync::MutexGuard<'_, Remembered> {
         // Khoá bị "nhiễm độc" (một thread panic khi giữ): dữ liệu bên trong vẫn đúng, chỉ là chỗ nhớ.
-        self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+        self.remembered.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn cell(&self, key: Key) -> Cell {
         let mut held = self.held();
         held.clock += 1;
         let clock = held.clock;
-        if !held.cells.contains_key(&key) && held.cells.len() >= REMEMBERED {
-            held.take_oldest();
-        }
         let entry = held.cells.entry(key).or_default();
         let before = std::mem::replace(&mut entry.used, clock);
         let cell = entry.cell.clone();
         held.order.remove(&before);
         held.order.insert(clock, key);
+        // Bộ nhớ của ảnh bị bỏ được giải phóng sau khi đã nhả khoá.
+        let gone = held.trim();
+        drop(held);
+        drop(gone);
         cell
     }
 
     /// Ghi bộ nhớ mà ảnh `key` chiếm, bỏ ảnh cũ cho tới khi vừa.
     fn weigh(&self, key: Key, weight: usize) {
-        // Khai trước `held` nên được giải phóng sau khi đã nhả khoá.
-        let mut gone = Vec::new();
         let mut held = self.held();
         let Some(entry) = held.cells.get_mut(&key) else { return };
         let before = std::mem::replace(&mut entry.weight, weight);
         held.weight = held.weight - before + weight;
-        while held.weight > REMEMBERED_WEIGHT {
-            let Some(oldest) = held.take_oldest() else { break };
-            gone.push(oldest);
-        }
+        let gone = held.trim();
+        drop(held);
+        drop(gone);
     }
 }
 
@@ -303,20 +322,13 @@ impl FileService {
         }
         let key = (tenant.id(), file.id);
         let cell = self.plans.cell(key);
-        let outcome = cell.get(|| {
+        let owner = (tenant.id(), file.owner_id);
+        let outcome = cell.get(&self.plans.leftover, owner, || {
             // Chạy ở task riêng nên phải cầm bản của chính nó, không mượn được từ request.
             let (reader, plans) = (self.reader(tenant, file), self.plans.clone());
             let content_type = file.content_type.clone();
             async move {
-                let mut reader = reader?;
-                let size = reader.size();
-                // `LARGE` không bao giờ đóng nên `acquire` không lỗi.
-                let _turn = match size > READ_MAX {
-                    true => Some(LARGE.acquire().await.map_err(Error::internal)?),
-                    false => None,
-                };
-                reader = reader.within(work_max(size));
-                match plan_of(&mut reader, &content_type, 0).await {
+                match build(reader?, &content_type).await {
                     Ok(plan) => {
                         plans.weigh(key, plan.as_ref().map_or(0, Plan::weight));
                         Ok(Ok(plan.map(Arc::new)))
@@ -340,7 +352,8 @@ impl FileService {
         if plan.is_whole(u64::try_from(file.size).map_err(Error::internal)?) {
             return Ok(file.sha256.clone());
         }
-        plan.sha256(self.reader(tenant, file)?).await
+        let owner = (tenant.id(), file.owner_id);
+        plan.sha256(self.reader(tenant, file)?, &self.plans.leftover, owner).await
     }
 
     pub(crate) fn reader(&self, tenant: &TenantContext, file: &FileRow) -> Result<Reader, Error> {

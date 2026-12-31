@@ -10,7 +10,7 @@ use bytes::Bytes;
 use futures_util::StreamExt as _;
 use sha2::{Digest as _, Sha256};
 
-use super::lasting::Lasting;
+use super::lasting::{Lasting, Leftover, Owner};
 use super::reader::{Reader, Step, Stop, refuse};
 
 /// Số mảnh tối đa: file dựng để có hàng triệu mảnh vụn thì từ chối thay vì giữ chúng trong bộ nhớ.
@@ -148,9 +148,14 @@ impl Plan {
     }
 
     /// SHA-256 (hex) của bản sạch; đọc hết nội dung lần đầu được hỏi.
-    pub(crate) async fn sha256(self: &Arc<Self>, reader: Reader) -> Result<String, Error> {
+    pub(crate) async fn sha256(
+        self: &Arc<Self>,
+        reader: Reader,
+        leftover: &Leftover,
+        owner: Owner,
+    ) -> Result<String, Error> {
         let plan = self.clone();
-        let digest = self.sha256.get(|| async move {
+        let digest = self.sha256.get(leftover, owner, || async move {
             let mut hasher = Sha256::new();
             let whole = 0..plan.size;
             let mut content = plan.stream(reader, whole);
@@ -258,7 +263,16 @@ impl InPlace {
         Self::add(&mut self.drops, range)
     }
 
-    fn add(ranges: &mut Vec<Range<u64>>, range: Range<u64>) -> Step<()> {
+    /// Phần đã bỏ có lấn vào `pictures` không: bỏ nó là ảnh mất hình. Hỏi trước khi bỏ metadata BÊN TRONG từng khối ảnh.
+    pub(crate) fn spoils(&self, pictures: &[Range<u64>]) -> bool {
+        let pictures = merged(pictures.to_vec(), 0);
+        self.drops.iter().any(|drop| {
+            let near = pictures.partition_point(|picture| picture.end <= drop.start);
+            pictures.get(near).is_some_and(|picture| picture.start < drop.end)
+        })
+    }
+
+    pub(super) fn add(ranges: &mut Vec<Range<u64>>, range: Range<u64>) -> Step<()> {
         if range.start >= range.end {
             return Ok(());
         }
@@ -345,8 +359,16 @@ impl InPlace {
     }
 }
 
+/// Có hai khoảng KHÁC nhau của `ranges` chồng lên nhau không. Phần nối đuôi của ảnh này khi đó là hình của ảnh kia.
+pub(super) fn crossed(ranges: &[Range<u64>]) -> bool {
+    let mut ranges: Vec<_> = ranges.iter().map(|range| (range.start, range.end)).collect();
+    ranges.sort_unstable();
+    ranges.dedup();
+    ranges.windows(2).any(|pair| pair[1].0 < pair[0].1)
+}
+
 /// `ranges` theo thứ tự, không chồng nhau; hai khoảng cách nhau không quá `slack` byte thì nối liền.
-pub(super) fn merged(mut ranges: Vec<Range<u64>>, slack: u64) -> Vec<Range<u64>> {
+fn merged(mut ranges: Vec<Range<u64>>, slack: u64) -> Vec<Range<u64>> {
     ranges.sort_unstable_by_key(|range| range.start);
     let mut out: Vec<Range<u64>> = Vec::new();
     for range in ranges {

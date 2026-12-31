@@ -13,7 +13,7 @@ use bytes::Bytes;
 use super::bytes::Slice;
 use super::exif;
 use super::jpeg;
-use super::plan::{InPlace, Plan, merged};
+use super::plan::{InPlace, Plan, crossed};
 use super::reader::{Reader, Step, refuse};
 
 const BOXES_MAX: usize = 10_000;
@@ -34,6 +34,15 @@ const DESCRIPTIONS: [&[u8; 4]; 5] = [b"Exif", b"mime", b"uri ", b"rgan", b"it35"
 const META_KEPT: [&[u8; 4]; 9] =
     [b"hdlr", b"pitm", b"iloc", b"iinf", b"iref", b"iprp", b"idat", b"dinf", b"grpl"];
 
+/// Thuộc tính cần để hiện ảnh: kích thước, xoay, cắt, màu, độ sáng HDR, cấu hình của bộ giải nén, lớp, vai của ảnh phụ, ống kính
+/// của ảnh nổi.
+const PROPERTIES: [&[u8; 4]; 38] = [
+    b"ispe", b"pixi", b"pasp", b"irot", b"imir", b"clap", b"iscl", b"rloc", b"colr", b"clli",
+    b"mdcv", b"cclv", b"amve", b"ndwt", b"reve", b"hvcC", b"lhvC", b"av1C", b"avcC", b"vvcC",
+    b"evcC", b"j2kH", b"jpgC", b"uncC", b"cmpd", b"cmpC", b"icef", b"cpat", b"splz", b"a1op",
+    b"a1lx", b"lsel", b"tols", b"oinf", b"auxC", b"cmin", b"cmex", b"rref",
+];
+
 /// Hộp con của đầu ảnh JPEG 2000 cần để dựng ảnh.
 const JP2_HEADER: [&[u8; 4]; 7] = [b"ihdr", b"bpcc", b"colr", b"pclr", b"cmap", b"cdef", b"res "];
 
@@ -42,6 +51,8 @@ struct Boxed {
     kind: [u8; 4],
     start: u64,
     data: Range<u64>,
+    /// Không ghi độ dài: kéo tới hết phần chứa nó.
+    open: bool,
 }
 
 /// Các hộp cùng tầng của cả nội dung.
@@ -77,6 +88,7 @@ async fn top(reader: &mut Reader) -> Step<Vec<Boxed>> {
             kind: read.tag(4).unwrap_or_default(),
             start: at,
             data: at + header..end,
+            open: length == 0,
         });
         at = end;
     }
@@ -95,6 +107,7 @@ fn inside(bytes: &[u8], base: u64) -> Step<Vec<(Boxed, Range<usize>)>> {
         let (Some(length), Some(kind)) = (read.u32(at), read.tag(at + 4)) else {
             return refuse("its structure is damaged");
         };
+        let open = length == 0;
         let (length, header) = match length {
             0 => ((bytes.len() - at) as u64, 8),
             1 => (read.number(at + 8, 8).unwrap_or_default(), 16),
@@ -107,7 +120,7 @@ fn inside(bytes: &[u8], base: u64) -> Step<Vec<(Boxed, Range<usize>)>> {
         let end = at + length as usize;
         let data = at + header..end;
         let place = base + data.start as u64..base + data.end as u64;
-        found.push((Boxed { kind, start: base + at as u64, data: place }, data));
+        found.push((Boxed { kind, start: base + at as u64, data: place, open }, data));
         at = end;
     }
     Ok(found)
@@ -271,8 +284,12 @@ async fn cut(reader: &mut Reader, kept: &[&[u8; 4]], picture: &[&[u8; 4]]) -> St
     let mut pictured = false;
     for found in top(reader).await? {
         if kept.contains(&&found.kind) {
+            let shown = picture.contains(&&found.kind);
+            if shown && found.open {
+                return refuse("it does not say where the picture ends");
+            }
             plan.keep(found.start..found.data.end)?;
-            pictured |= picture.contains(&&found.kind);
+            pictured |= shown;
         }
     }
     if pictured { Ok(plan) } else { refuse("it holds no picture") }
@@ -294,6 +311,8 @@ pub(crate) async fn heif(reader: &mut Reader) -> Step<Plan> {
                 meta = Some(found);
             }
             b"meta" => return refuse("its structure is damaged"),
+            // Phim cắt thành nhiều đoạn, mỗi đoạn có mục lục khung riêng.
+            b"moof" => return refuse("it is a film in fragments"),
             b"moov" => {
                 edit.keep(found.start..found.data.end)?;
                 reader.seek(found.data.start).await?;
@@ -316,7 +335,7 @@ pub(crate) async fn heif(reader: &mut Reader) -> Step<Plan> {
         empty(&mut edit, found)?;
     }
     match meta {
-        Some(meta) => items(reader, meta, &mut edit).await?,
+        Some(meta) => items(reader, meta, end, &mut edit).await?,
         None if moving => {}
         None => return refuse("it holds no picture"),
     }
@@ -330,8 +349,9 @@ struct Item {
     extents: Vec<Range<u64>>,
 }
 
-/// Đọc hộp `meta`: giữ byte của mục là ảnh, xoá mục chỉ mô tả ảnh; mục loại khác, hay mục chính không phải ảnh, thì từ chối.
-async fn items(reader: &mut Reader, meta: &Boxed, edit: &mut InPlace) -> Step<()> {
+/// Đọc hộp `meta`: giữ byte của mục là ảnh, xoá mục chỉ mô tả ảnh; mục loại khác, hay mục chính không phải ảnh, thì từ chối. Nội
+/// dung sau `end` sẽ bị cắt.
+async fn items(reader: &mut Reader, meta: &Boxed, end: u64, edit: &mut InPlace) -> Step<()> {
     reader.seek(meta.data.start).await?;
     let bytes = reader.exact(meta.data.end - meta.data.start).await?;
     // 4 byte phiên bản và cờ rồi tới các hộp con.
@@ -375,43 +395,51 @@ async fn items(reader: &mut Reader, meta: &Boxed, edit: &mut InPlace) -> Step<()
     found.sort_by_key(|item| item.extents.first().map(|extent| extent.start));
     let mut pictures = Vec::new();
     for item in &found {
-        if matches!(&item.kind, b"jpeg" | b"j2k1") {
-            let [range] = &item.extents[..] else {
-                return refuse("its structure is not supported");
-            };
-            let payloads = match &item.kind {
-                b"jpeg" => jpeg::scan(reader, range.clone()).await?.payloads,
-                _ => codestream(reader, range.clone()).await?,
-            };
-            for payload in payloads {
-                edit.drop(payload)?;
-            }
-        }
         if PICTURES.contains(&&item.kind) {
             pictures.extend(item.extents.iter().cloned());
             for extent in &item.extents {
                 edit.keep(extent.clone())?;
             }
-        } else if !DESCRIPTIONS.contains(&&item.kind) {
+        } else if DESCRIPTIONS.contains(&&item.kind) {
+            describes(item, edit)?;
+        } else {
             return refuse("it holds an item of a type that is not supported");
         }
     }
-    let pictures = merged(pictures, 0);
-    for item in found.iter().filter(|item| DESCRIPTIONS.contains(&&item.kind)) {
-        for (index, extent) in item.extents.iter().enumerate() {
-            // Metadata khai chồng lên ảnh (vd độ dài 0: cả phần còn lại của file): xoá nó là xoá luôn hình.
-            let near = pictures.partition_point(|picture| picture.end <= extent.start);
-            if pictures.get(near).is_some_and(|picture| picture.start < extent.end) {
-                return refuse("its structure overlaps itself");
-            }
-            edit.drop(extent.clone())?;
-            // Vài bộ đọc từ chối cả ảnh khi khối EXIF không đọc được: để lại một khối hợp lệ không có mục nào.
-            let mut block = vec![0; 4];
-            block.extend_from_slice(&exif::minimal(None));
-            let room = extent.end - extent.start >= block.len() as u64;
-            if &item.kind == b"Exif" && index == 0 && room {
-                edit.write(extent.start, block)?;
-            }
+    // Hình nằm trong hộp sắp bị xoá hay cắt, hay metadata khai chồng lên hình (vd độ dài 0: cả phần còn lại của file).
+    if edit.spoils(&pictures) || pictures.iter().any(|picture| picture.end > end) {
+        return refuse("its structure overlaps itself");
+    }
+    let whole = |item: &&Item| matches!(&item.kind, b"jpeg" | b"j2k1");
+    if found.iter().any(|item| whole(&item)) && crossed(&pictures) {
+        return refuse("its structure overlaps itself");
+    }
+    // Hai kiểu nén mà dữ liệu là một file ảnh riêng, có thể mang metadata của chính nó.
+    for item in found.iter().filter(whole) {
+        let [range] = &item.extents[..] else {
+            return refuse("its structure is not supported");
+        };
+        let payloads = match &item.kind {
+            b"jpeg" => jpeg::scan(reader, range.clone()).await?.payloads,
+            _ => codestream(reader, range.clone()).await?,
+        };
+        for payload in payloads {
+            edit.drop(payload)?;
+        }
+    }
+    Ok(())
+}
+
+/// Xoá mục chỉ mô tả ảnh.
+fn describes(item: &Item, edit: &mut InPlace) -> Step<()> {
+    for (index, extent) in item.extents.iter().enumerate() {
+        edit.drop(extent.clone())?;
+        // Vài bộ đọc từ chối cả ảnh khi khối EXIF không đọc được: để lại một khối hợp lệ không có mục nào.
+        let mut block = vec![0; 4];
+        block.extend_from_slice(&exif::minimal(None));
+        let room = extent.end - extent.start >= block.len() as u64;
+        if &item.kind == b"Exif" && index == 0 && room {
+            edit.write(extent.start, block)?;
         }
     }
     Ok(())
@@ -508,15 +536,15 @@ fn locations(
     Some(())
 }
 
-/// Thuộc tính của ảnh: phần mô tả bằng chữ và phần riêng bị xoá, còn lại (kích thước, xoay, màu) giữ nguyên. Thứ tự của
-/// thuộc tính là số hiệu của nó nên không đổi loại hộp.
+/// Thuộc tính của ảnh: giữ thứ cần để hiện ảnh ([`PROPERTIES`]), phần khác (chữ mô tả, giờ chụp, toạ độ bản đồ, phần riêng) thành
+/// byte 0. Thứ tự của thuộc tính là số hiệu của nó nên không cắt.
 fn properties(data: &[u8], base: u64, edit: &mut InPlace) -> Step<()> {
     for (container, at) in inside(data, base)? {
         if &container.kind != b"ipco" {
             continue;
         }
         for (property, _) in inside(&data[at], container.data.start)? {
-            if matches!(&property.kind, b"udes" | b"uuid" | b"free" | b"skip") {
+            if !PROPERTIES.contains(&&property.kind) {
                 edit.drop(property.data)?;
             }
         }

@@ -33,8 +33,10 @@ pub(crate) fn refuse<T>(reason: &'static str) -> Step<T> {
 const SKIP_WITHIN: std::ops::RangeInclusive<u64> = 512 * 1024..=4 * 1024 * 1024;
 /// Khối liền lớn nhất được đọc vào bộ nhớ một lần.
 pub(crate) const BLOCK_MAX: usize = 8 * 1024 * 1024;
-/// Một lần mở lại nguồn tính bằng đọc chừng này byte; nội dung trong bộ nhớ cũng được đưa ra từng mảnh cỡ này.
-const OPEN_COST: u64 = 64 * 1024;
+/// Một lần mở lại nguồn tính bằng đọc chừng này byte.
+const OPEN_COST: u64 = 256 * 1024;
+/// Nội dung trong bộ nhớ được đưa ra từng mảnh cỡ này.
+const CHUNK: usize = 64 * 1024;
 /// Làm chừng này công việc thì nhường thread một lần: đọc từ bộ nhớ không bao giờ phải chờ, nên không nhường thì request khác
 /// đứng yên và hạn của request không cắt được.
 const YIELD_EVERY: u64 = 1024 * 1024;
@@ -162,7 +164,7 @@ impl Reader {
                     Source::Memory(content) => {
                         let start = usize::try_from(self.position).unwrap_or(usize::MAX);
                         let start = start.min(content.len());
-                        let end = content.len().min(start.saturating_add(OPEN_COST as usize));
+                        let end = content.len().min(start.saturating_add(CHUNK));
                         let chunk = content.slice(start..end);
                         self.spend(chunk.len() as u64).await?;
                         self.chunk = chunk;
