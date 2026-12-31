@@ -211,8 +211,8 @@ pub(super) fn admins_need_second_factor() -> Error {
          their permissions. First turn on two-step sign-in for another administrator, or add a second \
          method to the same account (`POST /api/v1/auth/me/mfa/totp`, or a passkey with \
          `POST /api/v1/auth/me/passkeys/registration`), then try again. An administrator who lost \
-         their device needs the server operator: `autoxide user reset-mfa` \
-         or `autoxide user remove-passkeys`.",
+         their device needs the server operator: `{program} user reset-mfa` \
+         or `{program} user remove-passkeys`.",
     )
 }
 
