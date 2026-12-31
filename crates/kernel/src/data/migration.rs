@@ -241,9 +241,10 @@ impl ModuleMigrations {
         if !self.where_installed {
             return Ok(false);
         }
-        let installed = history::installed(connection, &self.history_table())
-            .await
-            .map_err(|error| failure(self.module, "cannot read migration status", &error))?;
+        let installed =
+            history::installed(connection, &self.history_table()).await.map_err(|error| {
+                failure(self.module, "cannot read migration status", &error).caused_by(error)
+            })?;
         Ok(!installed)
     }
 

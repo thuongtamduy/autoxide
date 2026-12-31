@@ -172,15 +172,17 @@ async fn run(
     };
     // Khách người gọi đang làm việc (kể cả nhân sự nền tảng vào khách khác bằng header).
     let mut tenant = databases.tenant(principal.tenant_id()).await?;
-    // Khách tạm khoá: mọi lệnh bị từ chối vì một trạng thái sẽ qua — không lưu câu trả lời đó, để gửi lại cùng key sau
-    // khi khách mở lại thì lệnh được làm thật.
     // Người gọi chỉ đọc ("xem như", lần cấp hỗ trợ `read`): lệnh ghi luôn bị từ chối ở extractor; không đọc,
     // không lưu gì vào phạm vi key của người bị xem.
     // Khách chỉ đọc vẫn đi tiếp: route và tool đánh dấu `allowed_while_read_only` chạy thật nên gửi lại cùng key không được
     // làm hai lần; lời từ chối `tenant_read_only` thì `settle` không giữ (`is_retryable`).
-    if principal.is_read_only() || crate::tenancy::ensure_serving(&tenant).is_err() {
+    if principal.is_read_only() {
         return Ok(next.run(request).await);
     }
+    // Khách tạm khoá: từ chối ngay ở đây. Không để handler tự từ chối: nó hỏi lại khách, và khách vừa được mở lại thì lệnh
+    // chạy mà không có dòng nào giữ key — gửi lại cùng key là chạy hai lần. Cũng không ghi dòng nào cho khách đó, nên gửi lại
+    // cùng key sau khi khách mở lại thì lệnh được làm thật.
+    crate::tenancy::ensure_serving(&tenant)?;
     // Người gọi trong khách: cùng tài khoản (cùng `user_id`) ở hai khách là hai phạm vi. Khách mặc
     // định giữ phạm vi như bản một khách: nâng cấp không làm mất key đang còn hiệu lực.
     let api_key = principal.credential_id().map(|id| id.as_bytes().to_vec()).unwrap_or_default();
@@ -228,11 +230,9 @@ async fn run(
             Some(normalized) => content.extend_from_slice(&normalized),
             None => content.extend_from_slice(&bytes),
         }
-        // Khách có thể bị tạm khoá hay xoá trong lúc chờ thân: mở lại, không ghi dòng nào cho khách đó (handler tự từ chối).
+        // Khách có thể bị tạm khoá hay xoá trong lúc chờ thân: hỏi lại, và từ chối ngay ở đây vì cùng lý do như trên.
         tenant = databases.tenant(principal.tenant_id()).await?;
-        if crate::tenancy::ensure_serving(&tenant).is_err() {
-            return Ok(next.run(Request::from_parts(parts, Body::from(bytes))).await);
-        }
+        crate::tenancy::ensure_serving(&tenant)?;
         (Body::from(bytes.clone()), content, Some(bytes))
     };
     // Cùng key mà khác đường dẫn, query, loại nội dung, điều kiện (`If-Match`, `If-None-Match`) hay thân: là request khác

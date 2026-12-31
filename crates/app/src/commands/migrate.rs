@@ -122,9 +122,13 @@ async fn execute(
             if !reverted.is_empty()
                 && let Err(error) = migrator.check(database).await
             {
-                output.push_str(&format!(
-                    "Warning: `migrate up` of this program would refuse this database: {error}\n"
-                ));
+                // Có `source`: database hỏng nên không kiểm được, chưa biết `up` có từ chối hay không.
+                let found = if std::error::Error::source(&error).is_none() {
+                    "`migrate up` of this program would refuse this database"
+                } else {
+                    "could not check whether `migrate up` of this program would accept this database"
+                };
+                output.push_str(&format!("Warning: {found}: {error}\n"));
             }
             Ok(output)
         }
@@ -390,6 +394,87 @@ mod tests {
             for part in ["`migrate down`", "`m0002_create_draft`", "Nothing was changed"] {
                 assert!(refused.contains(part), "{refused}");
             }
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Phần kiểm của một migration, đổi được giữa bài: cho qua, từ chối, hay hỏng vì database.
+    #[derive(Clone, Default)]
+    struct Switched(std::sync::Arc<std::sync::atomic::AtomicU8>);
+
+    const REFUSES: u8 = 1;
+    const FAILS: u8 = 2;
+
+    impl Migration for Switched {
+        fn name(&self) -> &'static str {
+            "m0002_switched"
+        }
+
+        fn refuse(&self) -> Option<Box<dyn DataStep>> {
+            Some(Box::new(self.clone()))
+        }
+
+        fn up(&self, _: &mut Plan) {}
+
+        fn down(&self, _: &mut Plan) {}
+    }
+
+    #[autoxide_kernel::async_trait]
+    impl DataStep for Switched {
+        async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+            use autoxide_kernel::unstable::db::SqlQueries as _;
+            match self.0.load(std::sync::atomic::Ordering::SeqCst) {
+                REFUSES => Err(Error::internal("empty the drafts first")),
+                FAILS => db.sql("SELECT gone FROM notes_note").execute().await.map(drop),
+                _ => Ok(()),
+            }
+        }
+    }
+
+    /// Sau `down`, chỉ lời từ chối thật của `up` mới thành cảnh báo "sẽ từ chối". Không kiểm được (database hỏng giữa chừng) thì
+    /// nói đúng lỗi đó, và phần đã gỡ vẫn được báo.
+    #[tokio::test]
+    async fn khong_kiem_duoc_thi_khong_noi_la_up_se_tu_choi() {
+        TestDatabase::run(async |database| {
+            let db = connect(database).await;
+            let switch = Switched::default();
+            let first = CreateTable { name: "m0001_create_note", table: "notes_note" };
+            let migrator = Migrator::new(vec![
+                ModuleMigrations::new("notes", vec![Box::new(first), Box::new(switch.clone())]),
+                ModuleMigrations::new("tags", tags()),
+            ])
+            .unwrap();
+            let set = |to| switch.0.store(to, std::sync::atomic::Ordering::SeqCst);
+            let down = Action::Down { module: "notes".to_owned(), steps: 1 };
+            let again = async || {
+                set(0);
+                execute(&Action::Up, &migrator, &db).await.unwrap();
+            };
+
+            again().await;
+            set(REFUSES);
+            let refused = execute(&down, &migrator, &db).await.unwrap();
+            for part in ["Reverted 1 migration:", "would refuse this database", "empty the drafts"]
+            {
+                assert!(refused.contains(part), "{part}: {refused}");
+            }
+
+            again().await;
+            set(FAILS);
+            let broken = execute(&down, &migrator, &db).await.unwrap();
+            assert!(broken.starts_with("Reverted 1 migration:"), "{broken}");
+            assert!(!broken.contains("would refuse"), "{broken}");
+            assert!(broken.contains("could not check") && broken.contains("gone"), "{broken}");
+
+            // Không đọc được bảng lịch sử của một module: cũng là không kiểm được.
+            again().await;
+            let rename = "ALTER TABLE tags_migrations RENAME COLUMN version TO moved";
+            sea_orm::ConnectionTrait::execute_unprepared(db.write(), rename).await.unwrap();
+            let unread = execute(&down, &migrator, &db).await.unwrap();
+            assert!(unread.starts_with("Reverted 1 migration:"), "{unread}");
+            assert!(!unread.contains("would refuse"), "{unread}");
+            assert!(unread.contains("cannot read migration status"), "{unread}");
         })
         .await
         .unwrap();

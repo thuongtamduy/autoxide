@@ -15,11 +15,12 @@ use autoxide_kernel::migration::{Migration, Plan, Table, schema};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::Data;
 use autoxide_kernel::routes;
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::http::{RawBody, Upload};
 use autoxide_kernel::unstable::idempotency::{Begin, IdempotencyStore, StoredResponse};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_testkit::{MemoryIdempotencyStore, TestApp, TestDatabase};
 use futures_util::StreamExt as _;
 use serde::Deserialize;
@@ -156,6 +157,52 @@ async fn asked(
     keep(&tenant).await
 }
 
+/// Mở lại khách đang tạm khoá ngay trước khi handler hỏi khách: đứng đúng giữa lần kiểm của lớp idempotency và lần kiểm của
+/// handler.
+struct Reopens;
+
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for Reopens {
+    type Rejection = Error;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &S,
+    ) -> Result<Self, Error> {
+        let principal = Principal::from_request_parts(parts, state).await?;
+        let registry = parts.extensions.get::<DatabaseRegistry>().expect("the registry").clone();
+        set_status(&registry, principal.tenant_id(), "active").await;
+        Ok(Reopens)
+    }
+}
+
+/// Keep a note for a tenant that is active again just before the handler asks.
+#[endpoint(post, path = "/reopened", permission = "slow.keep", responses(
+    (status = 200, description = "Kept.", body = Data<bool>),
+))]
+async fn reopened(
+    _: Reopens,
+    tenant: TenantContext,
+    principal: Principal,
+    _: ValidJson<Note>,
+) -> Result<Data<bool>, Error> {
+    principal.require(&KEEP)?;
+    keep(&tenant).await
+}
+
+// Handler không hỏi khách của request: tự mở khách theo người gọi.
+/// Keep a note without asking for the tenant of the request.
+#[endpoint(post, path = "/unasked", permission = "slow.keep", responses(
+    (status = 200, description = "Kept.", body = Data<bool>),
+))]
+async fn unasked(
+    axum::Extension(registry): axum::Extension<DatabaseRegistry>,
+    principal: Principal,
+    _: ValidJson<Note>,
+) -> Result<Data<bool>, Error> {
+    principal.require(&KEEP)?;
+    keep(&registry.tenant(principal.tenant_id()).await?).await
+}
+
 struct Slow;
 
 impl Module for Slow {
@@ -164,7 +211,7 @@ impl Module for Slow {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.routes(routes![json_note, maybe, raw, plain, upload, asked])?;
+        context.routes(routes![json_note, maybe, raw, plain, upload, asked, reopened, unasked])?;
         // Trần thân lớn: lớp idempotency giữ key TRƯỚC khi đọc thân.
         let large: autoxide_kernel::http::Routes = routes![large];
         context.routes(large.body_limit(64 * 1024 * 1024))?;
@@ -215,16 +262,20 @@ impl IdempotencyStore for Counting {
 }
 
 async fn status(app: &TestApp, tenant: &TenantContext, status: &str) {
-    let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    set_status(app.registry(), tenant.id(), status).await;
+}
+
+async fn set_status(registry: &DatabaseRegistry, id: TenantId, status: &str) {
+    let write = autoxide_testkit::all_tenants(registry.control()).begin_write().await.unwrap();
     write
         .sql("UPDATE kernel_tenants SET status = :s WHERE id = :id")
         .bind("s", status.to_owned())
-        .bind("id", tenant.id().as_uuid())
+        .bind("id", id.as_uuid())
         .execute()
         .await
         .unwrap();
     write.commit().await.unwrap();
-    app.registry().invalidate(tenant.id());
+    registry.invalidate(id);
 }
 
 async fn count(app: &TestApp, table: &str) -> i64 {
@@ -258,10 +309,10 @@ async fn while_waiting(
     let request = app.post(path).token("robot").header("content-type", "application/json");
     let request = request.header("accept", "application/json, text/event-stream");
     let request = request.header("host", "localhost");
-    // Đường tải lên lớn cần cùng key ở mọi lần gửi; đường khác để testkit tự đặt key mới.
-    let large = path.ends_with("/large");
+    // Các đường này cần cùng key ở mọi lần gửi; đường khác để testkit tự đặt key mới.
+    let same = ["/large", "/reopened", "/unasked"].iter().any(|end| path.ends_with(end));
     let request =
-        if large { request.header("idempotency-key", &format!("large-{body}")) } else { request };
+        if same { request.header("idempotency-key", &format!("same-{body}")) } else { request };
     // `/mcp` không nằm trong tài liệu OpenAPI.
     let request = if path == "/mcp" { request.unchecked() } else { request };
     let (waiting, changed) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
@@ -390,4 +441,125 @@ async fn het_bi_chan_thi_gui_lai_cung_key_van_chay() {
     })
     .await
     .unwrap();
+}
+
+/// Tắt nhật ký request: nó mở khách ở nền sau mỗi request, nên có thể nạp lại trạng thái cũ vào bản nhớ của sổ khách đúng lúc bài
+/// đổi trạng thái.
+const NO_LOG: (&str, &str) = ("AUTOXIDE_REQUEST_LOG_DAYS", "0");
+
+/// Khách tạm khoá lúc lớp idempotency kiểm (trước khi đọc thân, hay trong lúc chờ thân) rồi được mở lại trước khi handler hỏi:
+/// lệnh không được chạy mà không giữ key, nên gửi lại cùng key không bao giờ ghi hai lần. Lời từ chối thì không bị giữ.
+#[tokio::test]
+async fn mo_lai_giua_hai_lan_kiem_thi_khong_chay_hai_lan() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .module(Slow)
+            .tenant("a")
+            .user_in("a", "robot", 9, &["slow.keep"])
+            .setting(NO_LOG.0, NO_LOG.1)
+            .provide::<dyn IdempotencyStore>(Arc::new(MemoryIdempotencyStore::default()))
+            .build()
+            .await
+            .unwrap();
+        let a = app.tenant("a").await.unwrap();
+        let mut wrong = Vec::new();
+        for path in ["/api/v1/slow/reopened", "/api/v1/slow/unasked"] {
+            for from_the_start in [true, false] {
+                let case = format!("{path}, suspended from the start: {from_the_start}");
+                let body = json!({"text": case}).to_string();
+                clear(&app).await;
+                let first = if from_the_start {
+                    status(&app, &a, "suspended").await;
+                    let request = app.post(path).token("robot");
+                    let request = request.header("idempotency-key", &format!("same-{body}"));
+                    let request = request.header("content-type", "application/json");
+                    let answer = request.bytes(body.clone()).send().await.unwrap();
+                    (answer.status_code().as_u16(), answer.text())
+                } else {
+                    while_waiting(&app, &a, path, &body, "suspended").await
+                };
+                let ran = kept(&app).await.0;
+                status(&app, &a, "active").await;
+                // Gửi lại hai lần: lần đầu chạy (hay phát lại), lần sau chỉ phát lại.
+                let second = while_waiting(&app, &a, path, &body, "active").await;
+                let third = while_waiting(&app, &a, path, &body, "active").await;
+                let notes = kept(&app).await.0;
+                let refused = first.0 == 403 && first.1.contains("tenant_suspended") && ran == 0;
+                if !(refused && second.0 == 200 && third.0 == 200 && notes == 1) {
+                    wrong.push(format!(
+                        "{case}: {ran} then {notes} notes; {first:?}, {second:?}, {third:?}"
+                    ));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    })
+    .await
+    .unwrap();
+}
+
+/// Mọi câu trả lời cho một khách không phục vụ, từ đầu và trong lúc chờ thân: trạng thái, header, thân.
+async fn refusals(store: bool) -> Vec<String> {
+    let mut answers = Vec::new();
+    TestDatabase::run(async |test| {
+        let builder = TestApp::builder(test).module(Slow).tenant("a");
+        let builder = builder.user_in("a", "robot", 9, &["slow.keep"]).setting(NO_LOG.0, NO_LOG.1);
+        let app = if store {
+            builder.provide::<dyn IdempotencyStore>(Arc::new(MemoryIdempotencyStore::default()))
+        } else {
+            builder
+        };
+        let app = app.build().await.unwrap();
+        let a = app.tenant("a").await.unwrap();
+        answers.clear();
+        let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "slow.keep", "arguments": {}}});
+        let ways = [
+            ("/api/v1/slow/json", json!({"text": "hi"})),
+            ("/api/v1/slow/raw", json!({"text": "hi"})),
+            ("/mcp", call),
+        ];
+        for state in ["suspended", "provisioning", "deleted"] {
+            for (path, body) in &ways {
+                status(&app, &a, state).await;
+                for language in ["en", "vi"] {
+                    let request = app.post(path).token("robot").header("host", "localhost");
+                    let request = request.header("accept-language", language);
+                    let request = request.header("accept", "application/json, text/event-stream");
+                    let answer = request.json(body.clone()).unchecked().send().await.unwrap();
+                    // Bỏ header đổi theo từng request, và `Vary`: nó dành cho cache dùng chung, thứ không lưu câu trả lời của
+                    // lệnh ghi.
+                    let mut headers = answer.header_pairs();
+                    headers.retain(|(name, _)| !["x-request-id", "vary"].contains(name));
+                    headers.sort_unstable();
+                    let code = answer.status_code().as_u16();
+                    answers.push(format!("{state} {path}: {code} {headers:?} {}", answer.text()));
+                }
+                status(&app, &a, "active").await;
+                let waited = while_waiting(&app, &a, path, &body.to_string(), state).await;
+                answers.push(format!("{state} {path} while waiting: {waited:?}"));
+            }
+        }
+        // ID của khách mới sinh ở mỗi app.
+        let id = a.id().to_string();
+        answers.iter_mut().for_each(|answer| *answer = answer.replace(&id, "<tenant>"));
+    })
+    .await
+    .unwrap();
+    answers
+}
+
+/// Lời từ chối vì khách không phục vụ là một, dù lớp idempotency hay handler trả: trạng thái, mã, câu (cả bản dịch), header.
+#[tokio::test]
+async fn loi_tu_choi_khong_doi_khi_co_lop_idempotency() {
+    let (with, without) = (refusals(true).await, refusals(false).await);
+    assert_eq!(with.len(), 27);
+    let differ: Vec<String> = with
+        .iter()
+        .zip(&without)
+        .filter(|(with, without)| with != without)
+        .map(|(with, without)| format!("with: {with}\nwithout: {without}"))
+        .collect();
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
+    assert!(with.iter().all(|answer| answer.contains("tenant_")), "{with:?}");
 }

@@ -31,7 +31,7 @@ pub(super) async fn open(
         Err(error) => {
             // Thông báo dùng URL đã che mật khẩu; lỗi của driver không chứa mật khẩu.
             let text = error.to_string();
-            if let Some(message) = locked_file(url, &text, wait) {
+            if let Some(message) = locked_file(url, &text, wait).await {
                 return Err(DatabaseError(message));
             }
             let mut message =
@@ -68,24 +68,60 @@ pub async fn sqlite_file_has_no_tables(path: &std::path::Path) -> bool {
     matches!(count, Ok(0))
 }
 
-// File SQLite đang bị tiến trình khác giữ quyền ghi suốt thời gian chờ: driver chỉ báo "pool timed out", đọc như sai địa chỉ.
-// File cục bộ không có mạng để chờ, nên file có sẵn mà mở quá hạn là đang chờ khoá. Lời báo không nêu địa chỉ (chỉ tên file):
-// báo cáo của `upgrade` được giữ nguyên văn câu này.
-pub(super) fn locked_file(url: &DatabaseUrl, error: &str, wait: Duration) -> Option<String> {
+// File SQLite có sẵn mà mở quá hạn: driver chỉ báo "pool timed out", đọc như sai địa chỉ. Thường là tiến trình khác giữ khoá
+// ghi, nhưng ổ đĩa treo hay máy quá bận cũng ra đúng lỗi đó: hỏi SQLite, chỉ nói khoá khi biết là khoá, không thì nêu các khả
+// năng. Lời báo không nêu địa chỉ (chỉ tên file): báo cáo của `upgrade` được giữ nguyên văn câu này.
+pub(super) async fn locked_file(url: &DatabaseUrl, error: &str, wait: Duration) -> Option<String> {
     let path = url.sqlite_path().filter(|path| path.is_file())?;
-    let locked = ["pool timed out", "database is locked", "database table is locked"]
-        .iter()
-        .any(|text| error.contains(text));
-    locked.then(|| {
+    let mut locked =
+        ["database is locked", "database table is locked"].iter().any(|text| error.contains(text));
+    if !locked {
+        if !error.contains("pool timed out") {
+            return None;
+        }
+        locked = write_lock_is_held(&path).await;
+    }
+    let file = path.file_name().unwrap_or(path.as_os_str()).display();
+    let seconds = wait.as_secs();
+    let setting = crate::config::database::WAIT_SECONDS.name;
+    Some(if locked {
         format!(
             "the database file `{file}` is there, but another process is holding its write lock (a long write, a \
              migration, a backup or an open SQLite shell). Nothing was changed: wait for that process or stop it, then \
-             run again; `{setting}` ({seconds} now) sets how many seconds to wait for the lock",
-            file = path.file_name().unwrap_or(path.as_os_str()).display(),
-            seconds = wait.as_secs(),
-            setting = crate::config::database::WAIT_SECONDS.name,
+             run again; `{setting}` ({seconds} now) sets how many seconds to wait for the lock"
+        )
+    } else {
+        format!(
+            "the database file `{file}` is there, but it could not be opened within {seconds} seconds. Either another \
+             process kept it locked until just now (a long write, a migration, a backup or an open SQLite shell), or the \
+             disk it is on is slow or not answering, or this machine is overloaded. Check these, then run again; \
+             `{setting}` sets how many seconds to wait"
         )
     })
+}
+
+/// How long [`write_lock_is_held`] waits for an answer: a disk that does not answer must not hold the error back.
+const LOCK_PROBE: Duration = Duration::from_secs(3);
+
+/// Whether SQLite itself says that someone holds the write lock of the file at `path` right now: asks for the lock once,
+/// without waiting, and gives it back. Any doubt (no answer, another error) is `false`.
+async fn write_lock_is_held(path: &std::path::Path) -> bool {
+    use sea_orm::sqlx::{ConnectOptions as _, Connection as _, Error, Executor as _};
+    let options = sea_orm::sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(false)
+        .busy_timeout(Duration::ZERO)
+        .disable_statement_logging();
+    let probe = async {
+        let mut connection = options.connect().await?;
+        connection.execute("BEGIN IMMEDIATE").await?;
+        connection.execute("ROLLBACK").await?;
+        connection.close().await
+    };
+    let answer: Result<Result<(), Error>, _> = tokio::time::timeout(LOCK_PROBE, probe).await;
+    let Ok(Err(error)) = answer else { return false };
+    let code = error.as_database_error().and_then(|database| database.code());
+    code.is_some_and(|code| super::is_transient_code(&code))
 }
 
 // Postgres ghi vào lỗi dòng mã nguồn của chính nó ("... does not exist at line 1021"): vô nghĩa với người dùng.
@@ -566,6 +602,42 @@ mod tests {
         let (config, _) = reader.finish(config).unwrap();
         let error = Database::connect(&config).await.unwrap_err().to_string();
         assert!(error.contains("malformed"), "{error}");
+    }
+
+    // Hết hạn chờ mà file không ai khoá (ổ đĩa treo, máy quá bận): không được khẳng định có tiến trình khác giữ khoá. Có bên
+    // giữ thật thì nói đúng là khoá, kể cả khi driver chỉ báo "pool timed out".
+    #[tokio::test]
+    async fn het_han_cho_chi_noi_khoa_khi_co_ben_giu_khoa() {
+        use sea_orm::sqlx::{ConnectOptions as _, Connection as _, Executor as _};
+        let dir = std::env::temp_dir().join(format!("autoxide-lockword-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let _cleanup = RemoveOnDrop(dir.clone());
+        let file = dir.join("app.sqlite");
+        let url: crate::config::DatabaseUrl =
+            format!("sqlite://{}", file.display()).parse().unwrap();
+        let wait = std::time::Duration::from_secs(7);
+        let explain = async |error: &str| super::locked_file(&url, error, wait).await;
+        let timed_out = "Connection Error: pool timed out while waiting for an open connection";
+        assert_eq!(explain(timed_out).await, None, "no file: another message");
+
+        let options = sea_orm::sqlx::sqlite::SqliteConnectOptions::new().filename(&file);
+        let mut other = options.create_if_missing(true).connect().await.unwrap();
+        other.execute("CREATE TABLE t (id INTEGER)").await.unwrap();
+        let unknown = explain(timed_out).await.unwrap();
+        assert!(!unknown.contains("is holding"), "{unknown}");
+        for part in ["`app.sqlite`", "7 seconds", "another process", "disk", "WAIT_SECONDS"] {
+            assert!(unknown.contains(part), "{part}: {unknown}");
+        }
+        assert!(!unknown.contains(&dir.display().to_string()), "only the name: {unknown}");
+
+        other.execute("BEGIN IMMEDIATE").await.unwrap();
+        for error in [timed_out, "error returned from database: (code: 5) database is locked"] {
+            let locked = explain(error).await.unwrap();
+            assert!(locked.contains("another process is holding its write lock"), "{locked}");
+        }
+        assert_eq!(explain("file is not a database").await, None);
+        other.close().await.unwrap();
     }
 
     struct RemoveOnDrop(std::path::PathBuf);

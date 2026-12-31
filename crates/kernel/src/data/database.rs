@@ -487,6 +487,11 @@ pub(crate) fn is_transient(error: &(dyn std::error::Error + 'static)) -> bool {
     code_in_chain(error).is_some_and(|code| is_transient_code(&code))
 }
 
+/// Whether a database error is in the cause chain of `error`: the database failed, not a rule of the code.
+pub(crate) fn is_from_database(error: &(dyn std::error::Error + 'static)) -> bool {
+    std::iter::successors(Some(error), |error| error.source()).any(|error| error.is::<DbErr>())
+}
+
 /// The [`database_code`] of the first database error in the cause chain of `error`, if any: safe to log, unlike the
 /// message of the database (which can quote a value).
 pub(crate) fn code_in_chain(error: &(dyn std::error::Error + 'static)) -> Option<String> {
