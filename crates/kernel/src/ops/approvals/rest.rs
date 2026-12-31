@@ -92,7 +92,8 @@ pub(super) async fn get_approval(
 /// A person holding every one of the command's permissions the agent holds, at least as widely as the agent that
 /// asked, signed in recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.
 /// The agent may then send the command again, once, before `expires_at`, while you could still approve it (your account
-/// active, with the permissions above). Emits `kernel.approval_decided`.
+/// active, with the permissions above). While the tenant is read-only, only a command whose
+/// endpoint or tool works in that state can be approved. Emits `kernel.approval_decided`.
 #[utoipa::path(
     post,
     path = "/approvals/{id}/approve",
@@ -103,7 +104,7 @@ pub(super) async fn get_approval(
     responses(
         (status = 200, description = "Approved.", body = Data<ApprovalView>),
         (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
-        (status = 403, description = "Not a person signed in with a session (an API key, an agent or an automation rule; code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you lack one the agent holds or hold it over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`).", body = Problem),
+        (status = 403, description = "Not a person signed in with a session (an API key, an agent or an automation rule; code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you lack one the agent holds or hold it over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`). Or the tenant is read-only and the command does not run then (code `tenant_read_only`): the request keeps waiting, approve it once the tenant can be written again.", body = Problem),
         (status = 404, description = "No such request for you; code `kernel.approval_not_found`.", body = Problem),
         (status = 409, description = "Not pending (decided or expired); code `kernel.approval_decided`.", body = Problem),
     )
@@ -120,8 +121,7 @@ pub(super) async fn approve_request(
 /// Reject an agent's command.
 ///
 /// A person holding every one of the command's permissions the agent holds, at least as widely as the agent that
-/// asked; `reason` is shown to the agent. Emits
-/// `kernel.approval_decided`.
+/// asked; `reason` is shown to the agent. Works while the tenant is read-only. Emits `kernel.approval_decided`.
 #[utoipa::path(
     post,
     path = "/approvals/{id}/reject",
@@ -251,7 +251,9 @@ pub(crate) fn tools(state: ApprovalsState) -> Vec<crate::mcp::Tool> {
         )
         .for_any_signed_in()
         // Service luôn từ chối API key và client OAuth (`decides_at_all`): không mời một lời gọi chắc chắn hỏng.
-        .not_for_api_keys(),
+        .not_for_api_keys()
+        // Như route: từ chối được cả khi khách chỉ đọc.
+        .allowed_while_read_only(),
     ]
 }
 
@@ -259,7 +261,15 @@ pub(crate) fn routes(state: ApprovalsState) -> OpenApiRouter {
     OpenApiRouter::new()
         .routes(routes!(list_approvals))
         .routes(routes!(get_approval))
+        .with_state(Arc::new(state))
+}
+
+/// The routes that decide a request. They run while the tenant is read-only: what may be decided then is checked in
+/// the service ([`decide`](super::decide)), for REST and MCP alike.
+pub(crate) fn decisions(state: ApprovalsState) -> crate::http::Routes {
+    let router = OpenApiRouter::new()
         .routes(routes!(approve_request))
         .routes(routes!(reject_request))
-        .with_state(Arc::new(state))
+        .with_state(Arc::new(state));
+    crate::http::Routes::from_router(router).allowed_while_read_only()
 }

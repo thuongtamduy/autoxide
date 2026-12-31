@@ -878,6 +878,10 @@ them `allowed_while_read_only()`:
   that also does ordinary work (give **or** withdraw) calls `TenantDirectory::ensure_writable` for the rest.
 - A route that takes the tenant from a token does not call `ensure_writable`; still mark it, because the request may name
   the tenant too.
+- An AI agent's call of a marked command that waits for approval can be asked, approved and run in that state; without the
+  mark, approving it answers `403 tenant_read_only` and the request keeps waiting. What the handler itself refuses
+  (`ensure_writable`) is refused only as the approved command runs, and the approval is used up. The marks combine on one tool
+  (`.allowed_while_read_only().requires_approval_over_mcp()`), in any order.
 - It lifts read-only alone: sign-in, permissions, limits, and a suspended tenant still refuse.
 - Mark a tool only when its REST endpoint is marked and it calls the same service with the same permission.
 
@@ -1124,6 +1128,8 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
 - Events and jobs run only when the test asks: `app.deliver_events()` is one delivery round, `app.run_jobs()` one round
   of due jobs (schedules queued first), **at most one job per module**. To finish everything, call
   both until they return 0.
+- Content for a scanner: `app.contents()` is the handle a scanner gets, without a scanner module: load a saved record, ask
+  what may be sent outside and who may read it ([guide](guides/content-scanning.md#test)).
 - Personal data: `app.personal_data_modules()` / `app.subject_data_modules()` name the modules that registered
   `PersonalData` / `SubjectData`. Assert yours is there, also with `.module_turned_off(…)`.
   `app.people_with_data(&tenant)` lists whom the modules say they hold data about (`PersonalData::people`): assert the
@@ -1133,7 +1139,8 @@ let client = app.mcp("ada").await.unwrap();              // a real MCP client
   `app.export_subject_data(…)` / `app.erase_subject_data(…)` do it for a person without an account.
 - Re-confirmation: `signed_in_long_ago(principal, &["shop.read"])` gives a caller whose next destructive, money or
   tenant-marked action answers `step_up_required`; hand it to `.principal(token, …)` on the builder.
-- Migrations on real data: `app.migrate_down("shop", 2)` then `app.migrate_up()`, as `autoxide migrate down` / `up` do.
+- Migrations on real data: `app.migrate_down("shop", 2)` then `app.migrate_up()`, as `autoxide migrate down` / `up` do;
+  `app.migrate_up_steps("shop", 1)` applies only the next one of your module, to write or check rows between two.
   Example of this and the two bullets above: `crates/testkit/tests/integration/person.rs`.
 - Time: each test has its own clock, `test.clock()` / `app.clock()` (`TestClock`). `set(at)` stops it, `advance(d)`
   moves it; `Timestamp::now()` in services, handlers and jobs reads it, and `app.run_jobs()` runs a job once its

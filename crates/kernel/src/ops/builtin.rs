@@ -596,6 +596,7 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
         // Đầu tiên sau bản 0.9: mang phần kiểm của mọi migration sau nó (`schema/refuse.rs`).
         Box::new(schema::TenantLimits),
         Box::new(schema::FlatTenants),
+        Box::new(schema::ApprovalWhileReadOnly),
     ]
 }
 

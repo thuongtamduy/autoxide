@@ -105,6 +105,7 @@ impl OverMcp {
             permissions: &permissions,
             requester: requester_snapshot(principal)?,
             hash,
+            while_read_only: tool.runs_while_read_only(),
         };
         // Người duyệt bấm, từ chối, hay lời gọi giống hệt dùng lượt đúng lúc này: xem lại từ đầu, vài lần.
         for _ in 0..4 {

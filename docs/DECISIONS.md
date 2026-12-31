@@ -293,6 +293,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `erase_personal_data` giao thẳng `auth.user_deleted` cho mọi bên nhận (kernel: `Dispatcher::hand_over`, chỉ có với
   feature `testing`), đúng như một lượt giao của server, không cần module tài khoản hay bảng event nào; không thử lại.
   `signed_in_long_ago` nhận `Principal` có sẵn thay vì thêm hàm dựng trên builder, nên dùng được cả ở test service.
+- **`TestApp::migrate_up_steps` và `TestApp::contents` là ổn định** (31/12/2026, chủ dự án): module ở repo riêng dừng được giữa hai
+  migration, và hỏi thẳng phần khai nội dung (`Contents`) của app, mà không bật `unstable` hay dựng module quét giả.
+  `migrate_up_steps` là hàm riêng, không thêm tham số vào `migrate_up`, để mỗi hàm khớp một lệnh: `migrate_up` là `autoxide migrate up`.
 - **`version::{text, expected, require}` là ổn định** (26/12/2026, do AI chọn, theo yêu cầu của module ở repo riêng); đường
   `unstable::version` cũ của ba hàm đã gỡ, `Precondition` ở lại thử nghiệm (tool MCP chưa có cách nói "tôi thấy chưa có gì").
   Vì: luật `mcp-parity` buộc tool của mọi lệnh sửa có `If-Match` nhận `version`, nên module nào cũng cần; sáu module của repo
@@ -1318,6 +1321,15 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Không ai duyệt qua MCP** (`kernel.approval_outside_mcp`), áp cho mọi yêu cầu, cả lệnh key agent xin qua REST lẫn yêu cầu do module tạo; từ
   chối qua MCP vẫn được vì không mở gì. Vì: duyệt ở đó là AI tự duyệt lệnh của AI. Giới hạn: kernel không phân biệt được người với
   chương trình cầm token phiên của họ gọi thẳng REST; chỗ chặn là step-up lúc duyệt.
+- **Khách chỉ đọc: chỉ duyệt được lệnh mang dấu `allowed_while_read_only`, từ chối thì luôn được** (chủ dự án, 31/12/2026). Yêu cầu
+  khác, kể cả yêu cầu do module tạo, trả 403 `tenant_read_only` trước khi ghi gì: vẫn chờ, khách ghi lại được là duyệt tiếp. Dấu lưu cùng yêu
+  cầu lúc xin (`kernel_approval_requests.while_read_only`); luật ở `approvals::decide`, chung cho REST và MCP. Duyệt không cấp quyền
+  chạy: lệnh gửi lại vẫn qua lớp kiểm chỉ đọc như gọi thẳng. Khách tạm khoá vẫn chặn cả duyệt lẫn từ chối.
+  Vì: lệnh có dấu là việc luật đặt hạn, agent xin được mà không ai duyệt được thì dấu vô nghĩa. Từ chối không mở gì, và là cách duy nhất
+  chặn một lệnh không mong muốn trước khi khách ghi lại được (lúc đó người khác có thể duyệt nó).
+  Giới hạn: route có dấu mà tự chặn một phần (cho đồng ý) thì duyệt được, nhưng lệnh vẫn nhận `tenant_read_only` lúc chạy và lượt
+  duyệt đã dùng, phải xin lại. Yêu cầu xin trước khi nâng lên bản có cột này coi như không dấu:
+  chờ khách ghi lại được, hay từ chối để agent xin lại.
 - **Agent không tự duyệt;** lệnh không cần permission do chính chủ agent duyệt.
 - **Người duyệt phải với tới ít nhất bằng agent lúc xin:** giữ MỌI permission của lệnh mà agent giữ, mỗi cái phủ mọi
   grant của agent (`access::covered`, `ops/approvals/who.rs`); thiếu → 403 `kernel.approval_out_of_scope`.
@@ -2805,9 +2817,9 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Căn cứ: Luật 91/2025/QH15 Điều 4 khoản 1 (rút đồng ý, xoá, phản đối), khoản 4 (không cản trở việc thực hiện quyền),
   Điều 23 khoản 1, 3 (báo vi phạm trong 72 giờ); NĐ 91/2020/NĐ-CP Điều 13 khoản 4 (người nhận từ chối thì ngừng gửi). Do
   AI rà, nguồn ở mục "Căn cứ và phạm vi" (chương Dữ liệu cá nhân) và "Căn cứ chống thư rác" (`mail`).
-  Giới hạn: vẫn chặn, người vận hành phải mở ghi để làm: tool MCP ghi khác (dùng REST), duyệt lệnh của AI agent,
-  xoá bản ghi dội (cũng là gỡ chặn), ghi ngày sinh của chủ thể, hồ sơ của `privacy`. Lệnh của agent cần
-  duyệt vẫn được nhận (202) nhưng hết hạn nếu khách không được mở ghi kịp. Kernel không biết nhân sự xoá tài khoản vì lý do
+  Giới hạn: vẫn chặn, người vận hành phải mở ghi để làm: tool MCP ghi khác (dùng REST),
+  xoá bản ghi dội (cũng là gỡ chặn), ghi ngày sinh của chủ thể, hồ sơ của `privacy`. Duyệt lệnh có
+  dấu thì được (mục "Duyệt lệnh rủi ro khi agent gọi"). Kernel không biết nhân sự xoá tài khoản vì lý do
   gì, nên lệnh xoá nào cũng chạy (vẫn đòi permission và xác nhận lại).
 - **Tạm khoá tách khỏi chỉ đọc**: khách chỉ đọc vẫn cho đăng nhập, đặt lại mật khẩu, link trong thư, rút đồng ý.
 - **Thứ tự từ chối như nhau ở REST và MCP**, lỗi không tự hết trước `quota_exhausted`, vì 429 + `Retry-After` hứa "chờ
