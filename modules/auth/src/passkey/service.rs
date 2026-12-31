@@ -290,13 +290,12 @@ impl PasskeyService {
         remover: Remover,
     ) -> Result<u64, Error> {
         let actor = by.actor();
-        let all_staff = self.users.mfa_policy().all_staff(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
         by.recheck(&transaction, tenant, user_id).await?;
         // Khoá dòng người dùng trước (như kích hoạt quyền tạm): mất yếu tố thứ hai cuối cùng và kích hoạt role cần MFA
         // xét lần lượt.
         crate::user::lock_row_in(&transaction, user_id).await?;
-        let admins = AdminsBefore::before_losing_factor(&transaction, user_id, all_staff).await?;
+        let admins = AdminsBefore::before_losing_factor(&transaction, user_id).await?;
         let rows =
             transaction.find::<PasskeyRow>().filter(PasskeyRow::USER_ID.eq(user_id)).all().await?;
         for row in &rows {
@@ -306,7 +305,7 @@ impl PasskeyService {
             self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
         }
         if remover != Remover::Operator {
-            admins.ensure_kept(&transaction).await?;
+            admins.ensure_kept(&transaction, tenant, self.users.mfa_policy()).await?;
         }
         if !rows.is_empty() {
             self.users
@@ -328,12 +327,11 @@ impl PasskeyService {
         remover: Remover,
     ) -> Result<(), Error> {
         let actor = by.actor();
-        let all_staff = self.users.mfa_policy().all_staff(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
         by.recheck(&transaction, tenant, user_id).await?;
         // Khoá dòng người dùng trước, như `remove_all`.
         crate::user::lock_row_in(&transaction, user_id).await?;
-        let admins = AdminsBefore::before_losing_factor(&transaction, user_id, all_staff).await?;
+        let admins = AdminsBefore::before_losing_factor(&transaction, user_id).await?;
         let row = transaction
             .find::<PasskeyRow>()
             .filter(PasskeyRow::ID.eq(id))
@@ -347,7 +345,7 @@ impl PasskeyService {
             transaction.rollback().await?;
             return Err(passkey_not_found(id));
         }
-        admins.ensure_kept(&transaction).await?;
+        admins.ensure_kept(&transaction, tenant, self.users.mfa_policy()).await?;
         let event = removed_event(&row.name, remover != Remover::Owner);
         self.outbox
             .record(&transaction, tenant, actor, events::user_subject(user_id), &event)

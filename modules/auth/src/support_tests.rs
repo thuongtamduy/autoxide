@@ -495,6 +495,8 @@ async fn khach_bat_mfa_cho_moi_nhan_su_ap_ca_nguoi_vao_ho_tro() {
             call(&setup, "POST", "/support-grants", &setup.platform_admin, None, Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{granted}");
 
+        // Quản trị viên của khách có MFA trước, không thì lệnh bật bị từ chối (`auth.admin_needs_second_factor`).
+        turn_on_totp(&setup.app, "shop", &setup.shop_admin).await;
         set_require_mfa(&setup.app, "shop", &setup.shop_admin, "true").await;
         let (status, refused) =
             call(&setup, "GET", "/end-users", &setup.agent, Some("shop"), None).await;

@@ -328,12 +328,14 @@ impl RoleService {
     ) -> Result<Role, Error> {
         let requires_mfa = input.requires_mfa;
         let (name, description, permissions) = self.check(input)?;
-        let all_staff = self.mfa_policy.all_staff(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
         // Khoá role toàn quyền rồi dòng role này TRƯỚC khi đọc (thứ tự khoá chung, `lock_admin_roles`): hai lần sửa
         // cùng role, hay sửa role xen với gán role / xoá role, nối đuôi nhau — lần sau kiểm theo luật lần trước đã
         // commit, không ghi đè nhau hay lọt qua kiểm "quản trị viên cuối cùng".
         lock_admin_roles(&transaction).await?;
+        if let Some(authority) = authority {
+            self.require_still_held(&transaction, tenant, authority).await?;
+        }
         let current = transaction
             .find::<RoleRow>()
             .filter(RoleRow::ID.eq(id))
@@ -429,7 +431,7 @@ impl RoleService {
         let admins = if permissions.denies.is_empty() {
             None
         } else {
-            Some(AdminsBefore::before(&transaction, all_staff).await?)
+            Some(AdminsBefore::before(&transaction).await?)
         };
         let mut update = transaction
             .update::<RoleRow>()
@@ -454,7 +456,7 @@ impl RoleService {
             .await?;
         insert_permissions(&transaction, tenant, id, &permissions).await?;
         if let Some(admins) = admins
-            && let Err(error) = admins.ensure_kept(&transaction).await
+            && let Err(error) = admins.ensure_kept(&transaction, tenant, &self.mfa_policy).await
         {
             transaction.rollback().await?;
             return Err(error);

@@ -12292,6 +12292,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
         default: Problem;
       };
@@ -12452,6 +12453,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         412: Problem;
         422: Problem;
         429: Problem;
@@ -13278,6 +13280,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
         default: Problem;
       };
@@ -13366,6 +13369,7 @@ export interface paths {
         403: Problem;
         404: OAuthErrorResponse;
         429: Problem;
+        503: OAuthErrorResponse;
         default: Problem;
       };
     };
@@ -13381,6 +13385,7 @@ export interface paths {
         403: Problem;
         404: OAuthErrorResponse;
         429: Problem;
+        503: OAuthErrorResponse;
         default: Problem;
       };
     };
@@ -14148,6 +14153,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
         default: Problem;
       };
@@ -14414,6 +14420,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
         default: Problem;
       };

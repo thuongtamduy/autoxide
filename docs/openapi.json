@@ -34909,6 +34909,16 @@
             },
             "description": "No key has this id; code `auth.api_key_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -35023,7 +35033,7 @@
                 }
               }
             },
-            "description": "The key does not wait for approval; code `auth.api_key_not_pending`."
+            "description": "The key does not wait for approval; code `auth.api_key_not_pending`. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -36117,7 +36127,7 @@
                 }
               }
             },
-            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -36392,6 +36402,16 @@
               }
             },
             "description": "No end-user account has this id; code `auth.end_user_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
           },
           "412": {
             "content": {
@@ -42539,6 +42559,16 @@
             },
             "description": "No such approval; code `auth.oauth_grant_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -43187,6 +43217,16 @@
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorResponse"
+                }
+              }
+            },
+            "description": "The server cannot answer right now (`temporarily_unavailable`): the token is as it was, send the request again after `Retry-After` seconds."
+          },
           "default": {
             "$ref": "#/components/responses/Problem"
           }
@@ -43269,6 +43309,16 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorResponse"
+                }
+              }
+            },
+            "description": "The server cannot answer right now (`temporarily_unavailable`): the token is as it was, send the request again after `Retry-After` seconds."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -45385,7 +45435,7 @@
                 }
               }
             },
-            "description": "The role is the built-in `admin`; code `auth.role_builtin`. The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The role is the built-in `admin`; code `auth.role_builtin`. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -45679,7 +45729,7 @@
                 }
               }
             },
-            "description": "Another role has this name (`auth.role_name_taken`), the last active administrator holds the role and it would ban a permission (`auth.last_admin`; `auth.admin_needs_second_factor` when only administrators without two-step sign-in would be left), the role is the built-in `admin` (`auth.role_builtin`), `requires_mfa` would turn on for `admin` while no active administrator has two-step sign-in, not counting one whose membership has conditions (`auth.admin_needs_second_factor`), or `requires_mfa` would turn on while a service account holds the role (`auth.role_held_by_service_account`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "Another role has this name (`auth.role_name_taken`), the last active administrator holds the role and it would ban a permission (`auth.last_admin`; `auth.admin_needs_second_factor` when only administrators without two-step sign-in would be left), the role is the built-in `admin` (`auth.role_builtin`), `requires_mfa` would turn on for `admin` while no active administrator has two-step sign-in, not counting one whose membership has conditions (`auth.admin_needs_second_factor`), or `requires_mfa` would turn on while a service account holds the role (`auth.role_held_by_service_account`). Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -45851,7 +45901,7 @@
                 }
               }
             },
-            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -46157,7 +46207,7 @@
                 }
               }
             },
-            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -46601,7 +46651,7 @@
                 }
               }
             },
-            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -46895,7 +46945,7 @@
                 }
               }
             },
-            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -47227,7 +47277,7 @@
                 }
               }
             },
-            "description": "The service account has too many keys; code `auth.api_key_limit`."
+            "description": "The service account has too many keys; code `auth.api_key_limit`. Or your own access was reduced while the command ran, so no key was made: send it again, with a new confirmation if you sent a one-time one (code `auth.access_changed`)."
           },
           "422": {
             "content": {
@@ -49168,7 +49218,7 @@
                 }
               }
             },
-            "description": "This is the last active administrator (code `auth.last_admin`), or the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), or a service account: delete it with `DELETE /api/v1/auth/service-accounts/{id}` (code `auth.not_a_person`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "This is the last active administrator (code `auth.last_admin`), or the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), or a service account: delete it with `DELETE /api/v1/auth/service-accounts/{id}` (code `auth.not_a_person`). Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -49452,7 +49502,7 @@
                 }
               }
             },
-            "description": "No active user would keep the `admin` role (code `auth.last_admin`), or no active administrator would have two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), or it is a service account: change it with `PATCH /api/v1/auth/service-accounts/{id}` (code `auth.not_a_person`)."
+            "description": "No active user would keep the `admin` role (code `auth.last_admin`), or no active administrator would have two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), or it is a service account: change it with `PATCH /api/v1/auth/service-accounts/{id}` (code `auth.not_a_person`). Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
           },
           "412": {
             "content": {
@@ -49581,7 +49631,7 @@
                 }
               }
             },
-            "description": "The address is already verified (code `auth.email_already_verified`), or the user is a service account, which has no email (code `auth.not_a_person`)."
+            "description": "The address is already verified (code `auth.email_already_verified`), or the user is a service account, which has no email (code `auth.not_a_person`). Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -49681,6 +49731,16 @@
               }
             },
             "description": "No staff user has this id; code `auth.user_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -49784,7 +49844,7 @@
                 }
               }
             },
-            "description": "The account does not hold the built-in `admin` role at the root unit; code `auth.emergency_needs_admin`."
+            "description": "The account does not hold the built-in `admin` role at the root unit; code `auth.emergency_needs_admin`. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -49910,7 +49970,7 @@
                 }
               }
             },
-            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {
@@ -50148,7 +50208,7 @@
                 }
               }
             },
-            "description": "The user is a service account; code `auth.not_a_person`."
+            "description": "The user is a service account; code `auth.not_a_person`. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
           },
           "422": {
             "content": {
@@ -50458,7 +50518,7 @@
                 }
               }
             },
-            "description": "The change would leave no active admin (code `auth.last_admin`), or no active administrator would have two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The change would leave no active admin (code `auth.last_admin`), or no active administrator would have two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`). Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -50618,7 +50678,7 @@
                 }
               }
             },
-            "description": "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and has no passkey. The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and has no passkey. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {
@@ -50758,7 +50818,7 @@
                 }
               }
             },
-            "description": "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and has no TOTP. The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and has no TOTP. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {
@@ -51056,7 +51116,7 @@
                 }
               }
             },
-            "description": "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and this is their only second factor. The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and this is their only second factor. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {
@@ -51206,7 +51266,7 @@
                 }
               }
             },
-            "description": "The account already has a password (code `auth.password_already_set`; its owner changes it with `POST /api/v1/auth/me/password` or resets it with `POST /api/v1/auth/password-reset`), or it is a service account, which never has one (code `auth.not_a_person`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The account already has a password (code `auth.password_already_set`; its owner changes it with `POST /api/v1/auth/me/password` or resets it with `POST /api/v1/auth/password-reset`), or it is a service account, which never has one (code `auth.not_a_person`). Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {
@@ -51358,7 +51418,7 @@
                 }
               }
             },
-            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -51648,7 +51708,7 @@
                 }
               }
             },
-            "description": "The user is a service account; code `auth.not_a_person`. The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The user is a service account; code `auth.not_a_person`. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -51992,7 +52052,7 @@
                 }
               }
             },
-            "description": "No user would keep the `admin` role (code `auth.last_admin`), or no active administrator would have two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "No user would keep the `admin` role (code `auth.last_admin`), or no active administrator would have two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`). Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -52140,6 +52200,16 @@
               }
             },
             "description": "No user has this id; code `auth.user_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

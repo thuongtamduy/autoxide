@@ -272,9 +272,8 @@ impl UserService {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        // Đọc trước transaction, và chỉ khi khoá tài khoản (việc duy nhất ở đây có thể lấy đi một quản trị viên).
+        // Khoá tài khoản: việc duy nhất ở đây có thể lấy đi một quản trị viên.
         let locks = changes.disabled == Some(true);
-        let all_staff = locks && self.mfa_policy.all_staff(tenant).await?;
         let transaction = tenant.db().begin_write().await?;
         by.recheck(&transaction, tenant, id).await?;
         // Khoá dòng ngay khi đọc: `search_text` mới ghép tên mới với email của `before`; không khoá thì trên Postgres
@@ -294,8 +293,7 @@ impl UserService {
         // các role toàn quyền (trong `AdminsBefore::before`) — cùng thứ tự với
         // `RoleService::set_user_roles`, nên hai việc chạy cùng lúc trên Postgres chờ nhau thay
         // vì deadlock.
-        let admins =
-            if locks { Some(AdminsBefore::before(&transaction, all_staff).await?) } else { None };
+        let admins = if locks { Some(AdminsBefore::before(&transaction).await?) } else { None };
         let now = Timestamp::now();
         let mut update = transaction.update::<UserRow>().set(UserRow::UPDATED_AT, now);
         if let Some(name) = name {
@@ -355,7 +353,7 @@ impl UserService {
             }
         }
         if let Some(admins) = admins
-            && let Err(error) = admins.ensure_kept(&transaction).await
+            && let Err(error) = admins.ensure_kept(&transaction, tenant, &self.mfa_policy).await
         {
             transaction.rollback().await?;
             return Err(error);

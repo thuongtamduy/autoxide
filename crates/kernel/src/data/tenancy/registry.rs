@@ -8,6 +8,7 @@
 
 use crate::time::Timestamp;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
@@ -36,6 +37,9 @@ struct Inner {
     default: TenantContext,
     tenants: Mutex<HashMap<TenantId, (Instant, TenantContext)>>,
     slugs: Mutex<HashMap<String, (Instant, TenantId)>>,
+    /// Raised by every [`DatabaseRegistry::invalidate`]: a row read before one is not cached after it
+    /// ([`DatabaseRegistry::context_of`]).
+    edits: AtomicU64,
     /// Every verified domain → its tenant, for CORS and `tenant_by_domain`: `None` until read, or after a domain
     /// changed on this server.
     verified: super::verified_domains::VerifiedDomains,
@@ -101,6 +105,7 @@ impl DatabaseRegistry {
             control,
             tenants: Mutex::default(),
             slugs: Mutex::default(),
+            edits: AtomicU64::new(0),
             verified: Default::default(),
             secret,
             storage: Slot::default(),
@@ -145,10 +150,13 @@ impl DatabaseRegistry {
         {
             return Ok(tenant);
         }
+        // Bản vừa commit, không phải bản sao đọc: khách vừa bị khoá mà bản sao chưa theo kịp thì dòng cũ nằm trong bản nhớ tới hết
+        // hạn. Mỗi khách nhiều nhất một câu mỗi hạn bản nhớ.
+        let edits = self.edits();
         let select = tenant_select().and_where(tenant_column("id").eq(id.as_uuid())).to_owned();
-        let row = self.0.control.read().query_one(&select).await?;
+        let row = self.0.control.fresh_connection().query_one(&select).await?;
         let row = row.ok_or_else(|| errors::tenant_not_found(&id.to_string()))?;
-        self.context_of(&row)
+        self.context_of(&row, edits)
     }
 
     /// Every tenant that still has data (in single-tenant mode: the default tenant), for commands that walk
@@ -159,11 +167,12 @@ impl DatabaseRegistry {
         if self.0.mode == TenancyMode::Single {
             return Ok(vec![self.default_tenant()]);
         }
+        let edits = self.edits();
         let select = tenant_select().and_where(tenant_column("status").ne("deleted")).to_owned();
-        let rows = self.0.control.read().query_all(&select).await?;
+        let rows = self.0.control.fresh_connection().query_all(&select).await?;
         let mut found = Vec::with_capacity(rows.len());
         for row in &rows {
-            match self.context_of(row) {
+            match self.context_of(row, edits) {
                 Ok(tenant) => found.push(tenant),
                 Err(error) => tracing::warn!(%error, "a tenant was skipped"),
             }
@@ -186,10 +195,11 @@ impl DatabaseRegistry {
         {
             return self.tenant(id).await;
         }
+        let edits = self.edits();
         let select = tenant_select().and_where(tenant_column("slug").eq(slug)).to_owned();
-        let row = self.0.control.read().query_one(&select).await?;
+        let row = self.0.control.fresh_connection().query_one(&select).await?;
         let row = row.ok_or_else(|| errors::tenant_not_found(slug))?;
-        self.context_of(&row)
+        self.context_of(&row, edits)
     }
 
     /// The tenant that owns the verified domain `host`, if any. `single` mode: always `None` (does not read
@@ -285,11 +295,23 @@ impl DatabaseRegistry {
 
     /// Drops tenant `id` from the cache (after editing the tenant on this server).
     pub fn invalidate(&self, id: TenantId) {
+        // Trước khi bỏ bản nhớ: lần đọc đang dở thấy số đã đổi thì không chèn lại dòng cũ nó cầm.
+        self.0.edits.fetch_add(1, Ordering::SeqCst);
         lock(&self.0.tenants).remove(&id);
         lock(&self.0.slugs).retain(|_, (_, known)| *known != id);
     }
 
-    fn context_of(&self, row: &QueryResult) -> Result<TenantContext, Error> {
+    /// How many times a tenant was edited on this server so far; taken BEFORE reading a row for
+    /// [`context_of`](Self::context_of).
+    fn edits(&self) -> u64 {
+        self.0.edits.load(Ordering::SeqCst)
+    }
+
+    /// The context of the tenant in `row`, kept in the cache unless a tenant was edited on this server since `edits` was
+    /// taken: the row may be the one from before that edit, and caching it would keep serving a tenant just suspended.
+    //
+    // Một số chung cho mọi khách: sửa khách hiếm, và lần đọc trùng lúc đó chỉ mất công đọc lại một lần.
+    fn context_of(&self, row: &QueryResult, edits: u64) -> Result<TenantContext, Error> {
         let id = TenantId::from_uuid(row.try_get::<Uuid>("", "id")?);
         let slug: String = row.try_get("", "slug")?;
         let name: String = row.try_get("", "name")?;
@@ -304,8 +326,17 @@ impl DatabaseRegistry {
             .with_data_shared_until(data_shared_until)
             .with_secret(Arc::clone(&self.0.secret));
         let now = Instant::now();
-        lock(&self.0.tenants).insert(id, (now, tenant.clone()));
-        lock(&self.0.slugs).insert(slug, (now, id));
+        // So trong lúc giữ khoá của từng bản nhớ: `invalidate` tăng số rồi mới chờ khoá đó để xoá, nên hoặc thấy số đã đổi ở đây,
+        // hoặc dòng vừa chèn bị chính lần xoá đó bỏ đi.
+        let mut tenants = lock(&self.0.tenants);
+        if self.edits() == edits {
+            tenants.insert(id, (now, tenant.clone()));
+        }
+        drop(tenants);
+        let mut slugs = lock(&self.0.slugs);
+        if self.edits() == edits {
+            slugs.insert(slug, (now, id));
+        }
         Ok(tenant)
     }
 }
@@ -320,4 +351,77 @@ fn tenant_select() -> SelectStatement {
         .columns(["id", "slug", "name", "status", "read_only", "data_shared_until"].map(Alias::new))
         .from(Alias::new("kernel_tenants"))
         .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicBool;
+
+    use sea_orm::DatabaseConnection;
+
+    use super::*;
+    use crate::config::{Config, ConfigReader, ConfigSource};
+
+    // Khách bị khoá trong lúc một request (hay việc nền: nhật ký request) đang đọc dòng của nó: dòng cũ đọc được không vào lại
+    // bản nhớ, nên lần hỏi kế tiếp thấy khách đã khoá, không chờ hết hạn bản nhớ. Tra bằng ID, bằng tên ngắn, và lượt duyệt mọi khách.
+    #[tokio::test]
+    async fn dong_doc_truoc_luc_khoa_khong_vao_lai_ban_nho() {
+        autoxide_testkit::TestDatabase::run(async |test| {
+            let app =
+                autoxide_testkit::TestApp::builder(test).tenant("acme").build().await.unwrap();
+            // Testkit dùng một bản dựng khác của kernel: kiểu khác nhau, chỉ UUID và kết nối SeaORM là chung.
+            let write = app.database().write().clone();
+            let id = TenantId::from_uuid(app.tenant("acme").await.unwrap().id().as_uuid());
+            let source = ConfigSource::from_pairs([
+                ("DATABASE_URL", test.url()),
+                ("AUTOXIDE_TENANCY_MODE", "multi"),
+                ("AUTOXIDE_TENANCY_CACHE_SECONDS", "3600"),
+            ]);
+            let mut reader = ConfigReader::new(&source);
+            let config = Config::read(&mut reader);
+            let (config, _) = reader.finish(config).unwrap();
+            for way in ["id", "slug", "every tenant"] {
+                set_status(&write, id, "active").await;
+                let mut database = Database::connect(&config.database).await.unwrap();
+                // Ngay khi câu đọc đầu tiên xong (dòng cũ đã nằm trong tay lần đọc) thì có người sửa khách trên máy này.
+                let edited: Arc<OnceLock<DatabaseRegistry>> = Arc::default();
+                let (seen, once) = (Arc::clone(&edited), AtomicBool::new(false));
+                database.observe_statements(Arc::new(move |sql: &str| {
+                    if sql.contains("kernel_tenants") && !once.swap(true, Ordering::SeqCst) {
+                        seen.get().unwrap().invalidate(id);
+                    }
+                }));
+                let tenants = registry(database, config.tenancy.clone());
+                edited.set(tenants.clone()).unwrap();
+                let before = match way {
+                    "id" => tenants.tenant(id).await.unwrap(),
+                    "slug" => tenants.tenant_by_slug("acme").await.unwrap(),
+                    _ => {
+                        let every = tenants.all_tenants().await.unwrap();
+                        every.into_iter().find(|tenant| tenant.id() == id).unwrap()
+                    }
+                };
+                assert_eq!(before.status(), TenantStatus::Active, "{way}");
+                set_status(&write, id, "suspended").await;
+                let after = tenants.tenant(id).await.unwrap();
+                assert_eq!(after.status(), TenantStatus::Suspended, "{way}");
+                // Không ai sửa trong lúc đọc: bản nhớ giữ như thường.
+                set_status(&write, id, "active").await;
+                let kept = tenants.tenant_by_slug("acme").await.unwrap();
+                assert_eq!(kept.status(), TenantStatus::Suspended, "{way}");
+                edited.get().unwrap().control().clone().close().await.unwrap();
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    async fn set_status(write: &DatabaseConnection, id: TenantId, status: &str) {
+        let update = Query::update()
+            .table(Alias::new("kernel_tenants"))
+            .value(Alias::new("status"), status)
+            .and_where(tenant_column("id").eq(id.as_uuid()))
+            .to_owned();
+        write.execute(&update).await.unwrap();
+    }
 }

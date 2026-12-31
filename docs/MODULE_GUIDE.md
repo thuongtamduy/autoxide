@@ -187,7 +187,8 @@ to another. Classify every table:
 
   It runs inside the write transaction: read only, no network call; the guards of one save get 2 seconds together
   (then 503 `kernel.setting_check_timeout`). It cannot see a change made at the same moment or later: also refuse to
-  delete the section a setting names, or ignore a value that no longer fits when you read it. Values changed
+  delete the section a setting names (read the setting last in that transaction, with `TenantSettings::get_locked`: it waits
+  for a save in progress), or ignore a value that no longer fits when you read it. Values changed
   because a unit moved are not checked. The guard may hold your service, also one that holds `TenantSettings`: the core
   drops everything modules registered when the program stops (in tests, when the `TestApp` is dropped), so there is no
   cycle to break with `Weak`. A request still running then is refused (503 `shutting_down`), never saved unchecked.

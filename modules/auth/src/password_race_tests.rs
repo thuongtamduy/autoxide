@@ -271,18 +271,14 @@ async fn dat_lai_mat_khau_cho_lan_ghi_dang_giu_dong_nguoi_dung() {
         // Lần ghi đang giữ dòng người dùng (như `UserService::update` khi khoá tài khoản).
         let held = tenant.db().begin_write().await.unwrap();
         crate::user::lock_row_in(&held, user).await.unwrap();
-        let confirm = {
-            let (services, token) = (services.clone(), token.clone());
-            tokio::spawn(async move {
-                services.resets.confirm(Some(&services.tenant), &token, RESET.to_owned()).await
-            })
+        let confirm = services.resets.confirm(Some(&services.tenant), &token, RESET.to_owned());
+        // Đặt lại băm xong mật khẩu và đang chờ khoá.
+        let commit = async {
+            crate::user::revoke_pending_in(&held, &tenant, user).await.unwrap();
+            held.commit().await.unwrap();
         };
-        // Để đặt lại băm xong mật khẩu và tới bước chờ khoá.
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-        crate::user::revoke_pending_in(&held, &tenant, user).await.unwrap();
-        held.commit().await.unwrap();
-
-        let refused = confirm.await.unwrap().unwrap_err();
+        let answer = test.while_held(&services.database, confirm, commit).await.unwrap();
+        let refused = answer.unwrap_err();
         assert_eq!(refused.code(), "auth.invalid_reset_token", "{refused:?}");
         services.sessions.check_password(&tenant, user, PASSWORD).await.unwrap();
     })

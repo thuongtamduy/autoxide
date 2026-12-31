@@ -357,7 +357,7 @@ async fn list_user_passkeys(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.passkeys.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id (code `auth.user_not_found`), or the user has no passkey with this id (code `auth.passkey_not_found`).", body = Problem),
-        (status = 409, description = "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and this is their only second factor.", body = Problem),
+        (status = 409, description = "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and this is their only second factor. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
     )
 )]
 async fn remove_user_passkey(
@@ -367,7 +367,7 @@ async fn remove_user_passkey(
     Path((id, passkey_id)): Path<(Uuid, Uuid)>,
 ) -> Result<NoContent, Error> {
     check_admin(&state, &tenant, &principal, id).await?;
-    state.passkeys.remove_for(&tenant, &principal, id, passkey_id).await?;
+    state.passkeys.remove_for(&tenant, state.roles.by(&principal), id, passkey_id).await?;
     Ok(NoContent)
 }
 
@@ -389,7 +389,7 @@ async fn remove_user_passkey(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.passkeys.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
-        (status = 409, description = "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and has no TOTP.", body = Problem),
+        (status = 409, description = "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and has no TOTP. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
     )
 )]
 async fn remove_user_passkeys(
@@ -399,7 +399,7 @@ async fn remove_user_passkeys(
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
     check_admin(&state, &tenant, &principal, id).await?;
-    state.passkeys.remove_all_for(&tenant, &principal, id).await?;
+    state.passkeys.remove_all_for(&tenant, state.roles.by(&principal), id).await?;
     Ok(NoContent)
 }
 

@@ -18,5 +18,8 @@ pub(crate) use autoxide_kernel::host::migration::rollback;
 pub(crate) use autoxide_kernel::host::database::{in_statement_scope, statement_scope};
 // Đóng băng bản đọc của một `Database` (mô phỏng bản sao đọc trễ, `TestDatabase::freeze_reads`).
 pub(crate) use autoxide_kernel::host::testing::{break_read_replica, serve_reads_from};
+// Một lệnh đã xin ghi chưa (`TestDatabase::while_held` trên SQLite).
+#[cfg(feature = "unstable")]
+pub(crate) use autoxide_kernel::host::testing::asked_to_write;
 #[cfg(feature = "unstable")]
 pub(crate) use autoxide_kernel::host::testing::{register_control_plane, register_tenant_tables};

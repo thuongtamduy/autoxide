@@ -365,7 +365,10 @@ impl Error {
     }
 
     /// Tells the client to wait `seconds` seconds before retrying: the response carries the `Retry-After`
-    /// header (RFC 9110). Used for 429 and 503. At least 1 second.
+    /// header (RFC 9110). For 429, 503, and a refusal whose answer may differ a moment later. At least 1 second.
+    ///
+    /// Such an answer is not kept as the result of its `Idempotency-Key`: the same key runs the command again. So return
+    /// it only when a second run does no part of the work twice.
     pub fn with_retry_after(mut self, seconds: u64) -> Self {
         let seconds = u32::try_from(seconds).unwrap_or(u32::MAX).max(1);
         self.extra.get_or_insert_default().retry_after = NonZeroU32::new(seconds);

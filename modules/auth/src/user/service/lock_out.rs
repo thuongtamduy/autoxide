@@ -80,7 +80,7 @@ impl UserService {
         // Dòng người dùng đã khoá ở câu trên. Trước khi xét `passkey_required_on`: lệnh bật `requires_mfa` của role `admin`
         // chạy song song nối đuôi, không cùng lúc thấy passkey còn mà passkey đang bị gỡ.
         let all_staff = self.mfa_policy().all_staff(tenant).await?;
-        let admins = AdminsBefore::before_losing_factor(transaction, id, all_staff).await?;
+        let admins = AdminsBefore::before_losing_factor(transaction, id).await?;
         SessionService::revoke_user(transaction, id).await?;
         self.end_temporary_access(transaction, tenant, actor, id).await?;
         // Link đăng nhập và token xác nhận lại đang chờ cũng là cửa vào của kẻ chiếm (link gửi tới email của nó trước
@@ -96,7 +96,7 @@ impl UserService {
         {
             crate::passkey::remove_all_in(transaction, tenant, outbox, actor, id, false).await?;
         }
-        admins.ensure_kept(transaction).await?;
+        admins.ensure_kept(transaction, tenant, self.mfa_policy()).await?;
         crate::api_key::revoke_all_in(transaction, tenant, outbox, actor, id).await?;
         revoke_durable_grants_in(transaction, tenant, &self.outbox, actor, id, "locked_out")
             .await?;

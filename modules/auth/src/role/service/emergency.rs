@@ -42,6 +42,7 @@ impl RoleService {
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng tài khoản trước: xoá tài khoản hay đổi role chạy song song nối đuôi, không để lại dấu của người đã xoá.
         crate::user::lock_row_in(&transaction, user_id).await?;
+        self.require_still_held(&transaction, tenant, actor).await?;
         let staff = transaction
             .find::<UserRow>()
             .filter(UserRow::ID.eq(user_id))

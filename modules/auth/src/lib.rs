@@ -9,6 +9,8 @@
 
 mod access;
 #[cfg(test)]
+mod access_changed_tests;
+#[cfg(test)]
 mod access_log_tests;
 #[cfg(test)]
 mod activation_sweep_tests;
@@ -273,6 +275,9 @@ impl Module for AuthModule {
         context.contribute::<dyn autoxide_kernel::find::FinderSource>(Arc::new(find::Users))?;
         context.contribute::<dyn autoxide_kernel::figures::FigureSource>(Arc::new(
             api_key::PendingKeys,
+        ))?;
+        context.contribute::<dyn autoxide_kernel::tenancy::SettingGuard>(Arc::new(
+            mfa::RequireMfaGuard,
         ))?;
         // Khách mới có role `admin` (mọi permission) như khách mặc định.
         context.contribute::<dyn autoxide_kernel::tenancy::TenantSeed>(Arc::new(

@@ -343,18 +343,78 @@ impl RoleService {
         // quyền thấp hơn qua được.
         let read = tenant.db().read_latest();
         super::branch::require_own_branch(&read, tenant, actor, target).await?;
-        let staff = read
-            .find::<UserRow>()
-            .filter(UserRow::ID.eq(target))
-            .filter(UserRow::REALM.eq("staff".to_owned()))
-            .exists()
-            .await?;
-        if !staff {
+        if !is_staff(&read, target).await? {
             return Err(crate::user::user_not_found(target));
         }
-        let held = self.principal(tenant, target).await?;
+        self.covers_on(&read, tenant, actor, target).await
+    }
+
+    /// [`require_covers`](Self::require_covers) lần nữa ĐẦU transaction ghi, dưới khoá dòng người dùng `target` (mọi lần đổi role của
+    /// một người khoá dòng đó trước): giữa lần kiểm trước transaction và lúc ghi, tài khoản kia có thể rời nhánh của key hay được
+    /// thêm quyền, và người gọi có thể bị rút quyền ([`require_still_held`](Self::require_still_held)). Tài khoản không có, hay là
+    /// người dùng cuối (không role nào để so), thì service trả lời như thường.
+    pub(super) async fn recheck_covers(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        actor: &Principal,
+        target: Uuid,
+    ) -> Result<(), Error> {
+        crate::user::lock_row_in(transaction, target).await?;
+        super::branch::recheck_own_branch(transaction, tenant, actor, target).await?;
+        if is_staff(transaction, target).await? {
+            self.covers_on(transaction, tenant, actor, target).await?;
+        }
+        self.require_still_held(transaction, tenant, actor).await
+    }
+
+    /// Quyền `caller` mang từ lúc xác thực request vẫn còn đủ trong `transaction`: role vừa bị gỡ hay thu hẹp, tài khoản vừa bị khoá
+    /// giữa lúc xác thực và lúc ghi thì từ chối cả lệnh — không xét riêng permission nào, gửi lại là nhận đúng câu trả lời theo quyền
+    /// mới. Điều kiện của membership (dải IP, khung giờ) đã xét lúc xác thực, ở đây coi như thoả.
+    ///
+    /// Lệnh của agent đã duyệt: xét quyền của riêng agent; quyền của người duyệt do lớp duyệt xét. Nhân sự nền tảng vào bằng lần cấp
+    /// hỗ trợ không có role ở khách này: lần cấp xét ở mỗi request. Quyền dựng trong tiến trình (không phiên, không credential)
+    /// không có lúc xác thực nào để cũ đi.
+    pub(crate) async fn require_still_held(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        caller: &Principal,
+    ) -> Result<(), Error> {
+        let caller = caller.alone().unwrap_or(caller);
+        let signed_in = caller.session_id().is_some() || caller.credential_id().is_some();
+        if !signed_in || !crate::access::is_home(caller) {
+            return Ok(());
+        }
+        let current = self.user_principal_on_handle(transaction, tenant, caller.user_id()).await?;
+        let holds = match current.filter(|(user, _)| user.is_active()) {
+            Some((_, now)) => super::grants::covers_all(transaction, tenant, &now, caller).await?,
+            None => false,
+        };
+        if holds {
+            return Ok(());
+        }
+        tracing::info!(user_id = %caller.user_id(), "command refused: the caller lost access while it ran");
+        Err(Error::conflict(
+            "auth.access_changed",
+            "Your own access was reduced while this command ran, so nothing was changed. Send it again: it is then judged \
+             by the access you have now.",
+        )
+        // Gửi lại được ngay: lớp idempotency không giữ câu này làm kết quả của key.
+        .with_retry_after(1))
+    }
+
+    /// `Ok` khi `actor` bao trùm mọi quyền của `target`, đọc trên `read`.
+    async fn covers_on<H: Handle<Access = InTenant> + autoxide_kernel::db::Executor>(
+        &self,
+        read: &H,
+        tenant: &TenantContext,
+        actor: &Principal,
+        target: Uuid,
+    ) -> Result<(), Error> {
+        let held = self.principal_on(read, tenant, target).await?;
         let covers =
-            async |who: &Principal| super::grants::covers_all(&read, tenant, who, &held).await;
+            async |who: &Principal| super::grants::covers_all(read, tenant, who, &held).await;
         if covers(actor).await? {
             return Ok(());
         }
@@ -363,6 +423,15 @@ impl RoleService {
         let own = if covers(alone).await? { Ok(()) } else { Err(target_has_more_permissions()) };
         Err(autoxide_kernel::unstable::access::who_lacks(refused, own))
     }
+}
+
+/// Người dùng `id` là nhân sự (có role, quản lý qua `/users`).
+async fn is_staff<H: Handle<Access = InTenant>>(read: &H, id: Uuid) -> Result<bool, Error> {
+    read.find::<UserRow>()
+        .filter(UserRow::ID.eq(id))
+        .filter(UserRow::REALM.eq("staff".to_owned()))
+        .exists()
+        .await
 }
 
 /// Lỗi khi người làm không bao trùm mọi quyền của người bị tác động, hay người đó không thuộc nhánh của API key.
@@ -491,7 +560,7 @@ pub(super) async fn principal_from_rows<H: Handle<Access = InTenant>>(
     // người khác giữ một câu.
     let active = if potential == Potential::No && rows.iter().any(|row| row.eligible == Some(true))
     {
-        super::activation::active_pairs(tenant, user_id).await?
+        super::activation::active_pairs(read, user_id).await?
     } else {
         std::collections::HashMap::new()
     };

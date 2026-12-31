@@ -275,7 +275,7 @@ async fn disable_totp(
         (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
-        (status = 409, description = "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and has no passkey.", body = Problem),
+        (status = 409, description = "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and has no passkey. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
     )
 )]
 async fn reset_user_mfa(
@@ -289,7 +289,7 @@ async fn reset_user_mfa(
     principal.require_fresh(&USERS_MANAGE)?;
     // `require_covers` đọc bản vừa commit và trả `auth.user_not_found` khi `id` không phải nhân sự của khách.
     state.roles.require_covers(&tenant, &principal, id).await?;
-    state.mfa.reset(&tenant, &principal, id).await?;
+    state.mfa.reset(&tenant, state.roles.by(&principal), id).await?;
     Ok(NoContent)
 }
 

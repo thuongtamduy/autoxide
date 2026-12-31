@@ -69,13 +69,10 @@ async fn xoa_lai_dung_luc_quet_thi_dau_moi_con() {
         let write = platform.db().begin_write().await.unwrap();
         write.delete::<UserRow>().filter(UserRow::ID.eq(back)).exec().await.unwrap();
         record(&write, platform, back, Deletion { staff: true, last_account: true }).await.unwrap();
-        let commit = async {
-            tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-            write.commit().await.unwrap();
-        };
+        let commit = async { write.commit().await.unwrap() };
         let ids = [back];
-        let (swept, ()) = tokio::join!(presence.gone(shop, &ids), commit);
-        swept.unwrap();
+        let swept = test.while_held(platform.database(), presence.gone(shop, &ids), commit).await;
+        swept.unwrap().unwrap();
         assert!(last_confirmed(platform, back).await);
         assert_eq!(presence.gone(shop, &ids).await.unwrap(), ids);
     })

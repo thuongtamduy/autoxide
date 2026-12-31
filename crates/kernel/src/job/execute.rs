@@ -76,6 +76,7 @@ pub(super) async fn run_job(
             return pass_over(database, table, worker, &job).await;
         }
     }
+    let mut key_release = None;
     let outcome = match (handlers.get_key_value(runner_key(&job)), tenant) {
         (None, _) => Err(format!("no handler is registered for job kind `{}`", job.kind)),
         (_, Err(error)) => Err(format!("tenant `{}`: {error}", job.tenant)),
@@ -83,14 +84,13 @@ pub(super) async fn run_job(
             Err(error) => Err(format!("the payload is not valid JSON: {error}")),
             Ok(payload) => {
                 let context = JobContext::claimed(
-                    job.id,
-                    job.kind.clone(),
+                    &job,
                     payload,
-                    job.attempts,
                     tenant,
                     database.clone(),
                     Sweeps::of_kind(kind, sweeps),
                 );
+                key_release = Some(context.key_release());
                 // Mặc định dừng trước khi hết hạn giữ, để không worker nào khác chạy chồng. Loại
                 // job khai thời gian dài hơn (`JobRegistration::timeout`) thì gia hạn giữ trong lúc
                 // chạy. Hạn giữ tính từ lúc nhận, không từ lúc chạy: tra khách chậm (database
@@ -192,6 +192,10 @@ pub(super) async fn run_job(
             // Xong rồi thì không cần dữ liệu nữa: xoá đi, để link chứa token (đặt lại mật
             // khẩu, xác minh email…) không nằm lại trong bảng job thêm nhiều ngày.
             update.value(Alias::new("payload"), "null");
+            // Cùng câu với `completed_at`: nhả trước thì tiến trình chết giữa hai câu, job cũ chạy lại trong khi job mới đã giữ khoá.
+            if key_release.is_some_and(|asked| asked.load(std::sync::atomic::Ordering::Relaxed)) {
+                update.value(Alias::new("unique_key"), Option::<String>::None);
+            }
             metrics::counter!("jobs_completed_total").increment(1);
         }
         Err(error) => {

@@ -319,7 +319,7 @@ impl UserService {
             matches!(mode, PasswordWrite::Recovery | PasswordWrite::ChangeRevokingAll);
         let all_staff = revokes_factor && self.mfa_policy().all_staff(tenant).await?;
         let admins = if revokes_factor {
-            Some(AdminsBefore::before_losing_factor(transaction, id, all_staff).await?)
+            Some(AdminsBefore::before_losing_factor(transaction, id).await?)
         } else {
             None
         };
@@ -344,7 +344,7 @@ impl UserService {
             };
             // Tự đổi mật khẩu kèm gỡ mọi cách vào khác mà passkey là yếu tố giữ quyền quản trị của cả khách: từ chối cả lần
             // đổi (đổi không kèm gỡ thì được).
-            admins.ensure_kept(transaction).await?;
+            admins.ensure_kept(transaction, tenant, self.mfa_policy()).await?;
             if removed > 0 {
                 // Passkey là yếu tố thứ hai cuối cùng: quyền tạm kết thúc, chia sẻ làm bằng nó bị rút (dòng người dùng đã
                 // khoá ở câu cập nhật trên, và chưa câu nào đụng dòng chia sẻ: thứ tự khoá như mọi đường).
