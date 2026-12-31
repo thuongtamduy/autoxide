@@ -20,7 +20,12 @@ fn wide(numbers: &[u32]) -> Vec<u8> {
 
 /// Ảnh `source` ([`heif_of`]) với hộp `uuid` trong `meta` của nó đổi thành `extra`; mọi chỗ trỏ tới dữ liệu dời theo.
 fn with(source: &[u8], extra: &[u8]) -> Vec<u8> {
-    let (meta, old) = (find(source, b"meta") - 4, find(source, b"uuid") - 4);
+    swap(source, b"uuid", extra)
+}
+
+/// Như [`with`], với hộp `name` đứng trước dữ liệu.
+fn swap(source: &[u8], name: &[u8; 4], extra: &[u8]) -> Vec<u8> {
+    let (meta, old) = (find(source, b"meta") - 4, find(source, name) - 4);
     let length = number(source, old) as usize;
     let moved = |value: u32| value + extra.len() as u32 - length as u32;
     let mut made = source.to_vec();
@@ -82,6 +87,13 @@ async fn quan_he_giua_cac_muc_chi_mang_so() {
         let made = made(&with(&source, &[links, groups].concat())).await;
         assert_eq!(made.is_ok(), fine, "{kind:?}");
     }
+    // Byte sau danh sách của nhóm thành 0; ảnh nhiều cỡ còn ghi số của nó ở đó.
+    for (kind, kept) in [(b"altr", false), (b"pymd", true)] {
+        let group = boxed(kind, &[&wide(&[0, 9, 1, 1])[..], b"GPS!"].concat());
+        let made = made(&with(&source, &boxed(b"grpl", &group))).await.unwrap();
+        assert!(holds(&made, &[&kind[..], &wide(&[0, 9, 1, 1])].concat()));
+        assert_eq!(holds(&made, b"GPS!"), kept, "{kind:?}");
+    }
 }
 
 #[tokio::test]
@@ -100,6 +112,10 @@ async fn chu_tu_do_trong_hop_duoc_giu_thanh_khong() {
     for kept in [&b"dref\0\0\0\0\0\0\0\x03"[..], &url(1, b""), b"alis"] {
         assert!(holds(&made_named, kept));
     }
+    // Sau số của mục chính.
+    let main = swap(&source, b"pitm", &boxed(b"pitm", &[&[0, 0, 0, 0, 0, 1][..], SECRET].concat()));
+    let made_main = made(&main).await.unwrap();
+    assert!(tells(&main) && !tells(&made_main) && holds(&made_main, b"pitm\0\0\0\0\0\x01"));
     // Bảng cụt.
     assert!(made(&with(&source, &boxed(b"dinf", &boxed(b"dref", &[0; 6])))).await.is_err());
 

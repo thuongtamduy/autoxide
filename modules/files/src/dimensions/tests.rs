@@ -100,8 +100,13 @@ async fn webp_khong_mat_mat_be_nhat() {
     content.push(0);
     assert!(content.len() < 30);
     assert_eq!(size("image/webp", &content).await, Some((2, 3)));
-    // Cụt ngay sau tên khối: không đoán.
-    assert_eq!(size("image/webp", &content[..20]).await, None);
+    // Cụt trước khi hết hai cạnh: không đoán, ở cả ba kiểu.
+    let whole = webp(1);
+    for at in [20, 21, 24] {
+        assert_eq!(size("image/webp", &content[..at]).await, None, "{at}");
+        assert_eq!(size("image/webp", &whole[..at]).await, None, "{at}");
+    }
+    assert_eq!(size("image/webp", &whole[..29]).await, None);
 }
 
 /// Hai cạnh đã biết, phần tìm hướng xoay không đọc được: file cụt thì vẫn trả hai cạnh, nơi lưu đứt giữa chừng thì là lỗi, không ghi

@@ -264,6 +264,7 @@ impl FileService {
             height: None,
             expires_at: new.expires_at,
             measured: None,
+            measure_again_at: None,
             alt_text: None,
             labels: None,
         };

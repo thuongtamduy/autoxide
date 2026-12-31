@@ -137,6 +137,7 @@ impl FileService {
         sweep: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<u64, Error> {
+        let started = std::time::Instant::now();
         let mut removed = 0;
         let mut failed = 0;
         let mut after: Option<(Timestamp, Uuid)> = None;
@@ -195,7 +196,7 @@ impl FileService {
         let evidence = self.sweep_evidence(tenants, &sweep, now).await?;
         let unscanned = self.sweep_unscanned(tenants, &sweep, now).await?;
         let expired = self.sweep_expired(tenants, &sweep, now).await?;
-        let measured = self.sweep_unmeasured(tenants, &sweep).await?;
+        let measured = self.sweep_unmeasured(tenants, &sweep, started, now).await?;
         let parts = [&ended, &stale, &evidence, &unscanned, &expired, &measured];
         failed += parts.iter().map(|part| part.failed).sum::<u64>();
         if removed > 0 || failed > 0 || parts.iter().any(|part| part.done > 0) {

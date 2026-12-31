@@ -53,8 +53,10 @@ pub(crate) struct FileRow {
     /// Lúc file tự bị xoá hẳn (`stored.rs`); `None`: không tự xoá. Đặt lúc lưu; chỉ đổi khi file
     /// phải mất cùng tài khoản một người (`stored::erased_with_account`).
     pub expires_at: Option<Timestamp>,
-    /// Máy chủ đã tìm kích thước của file (`Some(true)`, kể cả khi không có gì để đọc); `None`: chưa.
+    /// Máy chủ đã tìm kích thước của file (`Some(true)`, kể cả khi không có gì để đọc); `None`: chưa; `Some(false)`: nơi lưu lỗi,
+    /// thử lại từ `measure_again_at` (chỉ có giá trị ở trường hợp này).
     pub measured: Option<bool>,
+    pub measure_again_at: Option<Timestamp>,
     /// Chữ thay cho ảnh (`alt`), người ta viết.
     pub alt_text: Option<String>,
     /// Nhãn, mỗi dòng một nhãn, đã sắp (`labels.rs`); `None`: không nhãn nào. Để mọi câu trả lời về file có nhãn mà không

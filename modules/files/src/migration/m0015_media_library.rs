@@ -1,7 +1,8 @@
 //! What a picture library needs: `alt_text` and `labels` on `files_file` (labels one per line, sorted; `NULL`: none),
 //! `files_labels`, the same labels one row each, to find the files of a label and to list the labels in use; `measured` on
 //! `files_file`, whether the server has looked for the width and height of the file (`NULL`: not yet, true of every file
-//! stored before), with the partial index the hourly job finds those files by; and the index that pages the records of one
+//! stored before; `false`: it could not read the content and tries again at `measure_again_at`), with the partial indexes the
+//! hourly job finds those files by; and the index that pages the records of one
 //! file by when it was attached.
 
 use autoxide_kernel::migration::prelude::*;
@@ -23,6 +24,13 @@ impl autoxide_kernel::migration::Migration for Migration {
             Index::new("files_file_unmeasured_idx")
                 .on("files_file", ["id"])
                 .filter("\"measured\" IS NULL"),
+        );
+        let again = schema::timestamp_with_time_zone_null("measure_again_at");
+        plan.alter_table(Alter::table("files_file").add_column(again));
+        plan.create_index(
+            Index::new("files_file_measure_again_idx")
+                .on("files_file", ["measure_again_at", "id"])
+                .filter("\"measure_again_at\" IS NOT NULL"),
         );
         plan.create_table(
             Table::new("files_labels")
@@ -46,6 +54,8 @@ impl autoxide_kernel::migration::Migration for Migration {
     fn down(&self, plan: &mut Plan) {
         plan.drop_index("files_attachments_file_time_idx", "files_attachments");
         plan.drop_table("files_labels");
+        plan.drop_index("files_file_measure_again_idx", "files_file");
+        plan.alter_table(Alter::table("files_file").drop_column("measure_again_at"));
         plan.drop_index("files_file_unmeasured_idx", "files_file");
         plan.alter_table(Alter::table("files_file").drop_column("measured"));
         plan.alter_table(Alter::table("files_file").drop_column("labels"));

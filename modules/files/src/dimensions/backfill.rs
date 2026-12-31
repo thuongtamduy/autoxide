@@ -1,25 +1,30 @@
 //! Kích thước của ảnh lưu từ trước khi máy chủ đọc nó lúc lưu: job dọn mỗi giờ (`uploads/cleanup.rs`) đọc dần, mỗi lượt một số
-//! ảnh, nên nâng cấp không phải chờ. File chưa xét tìm bằng chỉ mục riêng (`files_file_unmeasured_idx`), xét xong thì ra khỏi
-//! chỉ mục đó: hết file cũ thì mỗi lượt chỉ còn một câu đọc rỗng.
+//! ảnh, nên nâng cấp không phải chờ. Hai hàng, mỗi hàng một chỉ mục riêng chỉ gồm file còn việc:
 //!
-//! Một ảnh không đọc được: lỗi của riêng nó (mất, cụt, bị khoá), hay nơi lưu đang hỏng? Hỏi nơi lưu về chính ảnh đó không phân biệt
-//! được: ổ đĩa chưa gắn cũng trả lời "không có file". Nên đọc thử một ảnh đã biết là tốt ([`FileService::storage_answers`]): đọc
-//! được thì ảnh kia thành "đã xét, không có kích thước" và không chặn đường ảnh sau nữa; không đọc được thì dừng lượt, không đánh
-//! dấu gì.
+//! - file chưa xét (`measured` là `NULL`), theo ID;
+//! - ảnh đọc lỗi (`measured` là `false`), theo giờ thử lại (`measure_again_at`).
+//!
+//! Đọc lỗi không bao giờ là kết luận: ổ đĩa chưa gắn cũng trả lời "không có file". Ảnh lỗi chỉ rời đầu hàng, thử lại sau
+//! [`AGAIN`], nên không ảnh nào mất kích thước vì nơi lưu hỏng tạm, và không ảnh hỏng nào chặn ảnh đứng sau nó.
 
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
+use autoxide_kernel::db::{AllTenants, Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{TenantContext, TenantDirectory, TenantId};
-use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::time::{Duration, Timestamp};
 use uuid::Uuid;
 
 use super::{Size, is_image, record};
 use crate::entity::FileRow;
 use crate::service::FileService;
 use crate::uploads::cleanup::{Swept, open_to_sweep};
+
+/// Ảnh đọc lỗi được thử lại sau chừng này.
+const AGAIN: Duration = Duration::from_hours(24);
+/// Số lỗi ghi log từng ảnh mỗi lượt; số còn lại chỉ nằm trong tổng.
+const LOGGED: u64 = 5;
 
 /// Trần của một lượt; còn lại để lượt sau.
 #[derive(Clone, Copy)]
@@ -28,25 +33,24 @@ struct Limits {
     batch: u64,
     /// Số ảnh đọc nội dung.
     images: u64,
-    /// Số ảnh hỏng khi chưa có ảnh tốt nào để so.
+    /// Số ảnh đọc lỗi: nơi lưu đang hỏng thì không gọi nó mãi.
     failures: u64,
-    /// Cả lượt, xét giữa hai ảnh. Cộng các lần đọc của ảnh cuối vẫn ngắn hơn hạn chạy của job (chưa tới 5 phút, chung với các
-    /// phần dọn khác), để lượt nào cũng kết thúc êm.
-    time: Duration,
+    /// Tính từ lúc job bắt đầu, gồm các phần dọn trước. Cộng một lần đọc vẫn ngắn hơn hạn chạy của job (chưa tới 5 phút).
+    time: std::time::Duration,
     /// Một lần đọc: nơi lưu treo thì mỗi lần đọc có thể chờ nhiều phút.
-    one: Duration,
+    one: std::time::Duration,
 }
-
-/// Số ảnh thử làm mẫu khi lượt chưa đọc được ảnh nào: một ảnh mẫu cũng có thể hỏng riêng nó.
-const SAMPLES: u64 = 3;
 
 const LIMITS: Limits = Limits {
     batch: 200,
     images: 2_000,
-    failures: 20,
-    time: Duration::from_secs(120),
-    one: Duration::from_secs(15),
+    failures: 200,
+    time: std::time::Duration::from_secs(150),
+    one: std::time::Duration::from_secs(15),
 };
+
+/// Một dòng của hàng: khách, file, loại nội dung, chiều rộng đã biết, giờ thử lại.
+type Waiting = (TenantKey, Uuid, String, Option<i64>, Option<Timestamp>);
 
 /// Việc của một khách trong lô.
 #[derive(Default)]
@@ -58,75 +62,126 @@ struct Due {
     images: Vec<Uuid>,
 }
 
+#[derive(Clone, Copy)]
+enum Queue {
+    New,
+    Again,
+}
+
 /// Một lượt đang chạy.
 struct Run {
     limits: Limits,
     started: Instant,
+    now: Timestamp,
     swept: Swept,
     images: u64,
     failures: u64,
-    /// Ảnh vừa đọc được: mẫu để biết nơi lưu còn trả lời.
-    good: Option<(TenantContext, FileRow)>,
-    /// Ảnh mẫu không đọc được: nơi lưu đang hỏng.
-    down: bool,
     /// Khách không mở hay không ghi được ở lượt này: bỏ qua, mỗi khách tính một lỗi và không ăn vào trần của khách khác.
     closed: HashSet<TenantId>,
 }
 
 impl Run {
     fn over(&self) -> bool {
-        self.down
-            || self.images >= self.limits.images
+        self.images >= self.limits.images
             || self.failures >= self.limits.failures
             || self.started.elapsed() >= self.limits.time
     }
 }
 
 impl FileService {
-    /// Xét các file chưa được đo trên database của `sweep` (mọi khách), theo ID, tới hết hay tới trần của một lượt.
+    /// Xét các file chưa được đo trên database của `sweep` (mọi khách), rồi thử lại ảnh đọc lỗi đã tới giờ, tới hết hay tới trần
+    /// của một lượt. `started`: lúc job bắt đầu.
     pub(crate) async fn sweep_unmeasured(
         &self,
         tenants: &TenantDirectory,
         sweep: &AllTenants<'_>,
+        started: Instant,
+        now: Timestamp,
     ) -> Result<Swept, Error> {
-        self.sweep_unmeasured_within(tenants, sweep, LIMITS).await
+        self.sweep_unmeasured_within(tenants, sweep, started, now, LIMITS).await
     }
 
     async fn sweep_unmeasured_within(
         &self,
         tenants: &TenantDirectory,
         sweep: &AllTenants<'_>,
+        started: Instant,
+        now: Timestamp,
         limits: Limits,
     ) -> Result<Swept, Error> {
-        let read = sweep.read_latest();
         let mut run = Run {
             limits,
-            started: Instant::now(),
+            started,
+            now,
             swept: Swept::default(),
             images: 0,
             failures: 0,
-            good: None,
-            down: false,
             closed: HashSet::new(),
         };
-        let mut after = None::<Uuid>;
-        loop {
-            let mut page =
-                read.find::<FileRow>().with_deleted().filter(FileRow::MEASURED.is_null());
-            if let Some(after) = after {
-                page = page.filter(FileRow::ID.gt(after));
-            }
+        for queue in [Queue::New, Queue::Again] {
+            self.sweep_queue(tenants, sweep, queue, &mut run).await?;
+        }
+        if run.failures > 0 {
+            tracing::warn!(
+                images = run.failures,
+                "the size of some images could not be read; they are tried again in a day"
+            );
+        }
+        Ok(run.swept)
+    }
+
+    async fn sweep_queue(
+        &self,
+        tenants: &TenantDirectory,
+        sweep: &AllTenants<'_>,
+        queue: Queue,
+        run: &mut Run,
+    ) -> Result<(), Error> {
+        let read = sweep.read_latest();
+        let mut after = None::<(Option<Timestamp>, Uuid)>;
+        while !run.over() {
+            let page = read.find::<FileRow>().with_deleted();
+            let page = match queue {
+                Queue::New => {
+                    let page = page.filter(FileRow::MEASURED.is_null()).order_asc(FileRow::ID);
+                    match after {
+                        Some((_, id)) => page.filter(FileRow::ID.gt(id)),
+                        None => page,
+                    }
+                }
+                Queue::Again => {
+                    let page = page
+                        .filter(FileRow::MEASURE_AGAIN_AT.lte(Some(run.now)))
+                        .order_asc(FileRow::MEASURE_AGAIN_AT)
+                        .order_asc(FileRow::ID);
+                    match after {
+                        Some((at @ Some(_), id)) => page.filter(
+                            Cond::any().with(FileRow::MEASURE_AGAIN_AT.gt(at)).with(
+                                Cond::all()
+                                    .with(FileRow::MEASURE_AGAIN_AT.eq(at))
+                                    .with(FileRow::ID.gt(id)),
+                            ),
+                        ),
+                        _ => page,
+                    }
+                }
+            };
             // tenant-scope: job dọn tìm file chưa đo của mọi khách trên database này.
-            let rows: Vec<(TenantKey, Uuid, String, Option<i64>)> = page
-                .order_asc(FileRow::ID)
-                .select((FileRow::TENANT_ID, FileRow::ID, FileRow::CONTENT_TYPE, FileRow::WIDTH))
-                .limit(limits.batch)
+            let rows: Vec<Waiting> = page
+                .select((
+                    FileRow::TENANT_ID,
+                    FileRow::ID,
+                    FileRow::CONTENT_TYPE,
+                    FileRow::WIDTH,
+                    FileRow::MEASURE_AGAIN_AT,
+                ))
+                .limit(run.limits.batch)
                 .all()
                 .await?;
-            let full = rows.len() as u64 == limits.batch;
-            after = rows.last().map(|(_, id, ..)| *id);
+            let full = rows.len() as u64 == run.limits.batch;
+            after = rows.last().map(|(_, id, _, _, at)| (*at, *id));
             let mut due: HashMap<TenantId, Due> = HashMap::new();
-            for (tenant, id, content_type, width) in rows {
+            for (tenant, id, content_type, width, _) in rows {
                 let tenant = TenantId::from_uuid(tenant.as_uuid());
                 if run.closed.contains(&tenant) {
                     continue;
@@ -140,24 +195,28 @@ impl FileService {
                 .push(id);
             }
             for (tenant, due) in due {
-                if let Err(error) = self.measure_due(tenants, sweep, (tenant, due), &mut run).await
-                {
+                if run.over() {
+                    break;
+                }
+                if let Err(error) = self.measure_due(tenants, tenant, due, run).await {
                     run.swept.failed += 1;
                     run.closed.insert(tenant);
                     tracing::warn!(tenant_id = %tenant, error = %error, "cannot read the image sizes of a tenant");
                 }
             }
-            if !full || run.over() {
-                return Ok(run.swept);
+            if !full {
+                break;
             }
         }
+        Ok(())
     }
 
+    /// `Err`: không mở được khách, hay lỗi database của khách.
     async fn measure_due(
         &self,
         tenants: &TenantDirectory,
-        sweep: &AllTenants<'_>,
-        (id, due): (TenantId, Due),
+        id: TenantId,
+        due: Due,
         run: &mut Run,
     ) -> Result<(), Error> {
         let Some(tenant) = open_to_sweep(tenants, id).await? else {
@@ -168,7 +227,7 @@ impl FileService {
             let transaction = tenant.db().begin_write().await?;
             let looked = || {
                 let update = transaction.update::<FileRow>().with_deleted();
-                update.set(FileRow::MEASURED, Some(true))
+                update.set(FileRow::MEASURED, Some(true)).filter(FileRow::MEASURED.is_null())
             };
             if !due.others.is_empty() {
                 looked().filter(FileRow::ID.is_in(due.others)).exec().await?;
@@ -185,7 +244,7 @@ impl FileService {
                 break;
             }
             run.images += 1;
-            self.measure_old(tenants, sweep, (&tenant, id), run).await?;
+            self.measure_old(&tenant, id, run).await?;
         }
         Ok(())
     }
@@ -193,50 +252,48 @@ impl FileService {
     /// Đọc và ghi kích thước của file `id` đã lưu, nếu nó còn và chưa lượt nào đo. `Err`: lỗi database của khách.
     async fn measure_old(
         &self,
-        tenants: &TenantDirectory,
-        sweep: &AllTenants<'_>,
-        (tenant, id): (&TenantContext, Uuid),
+        tenant: &TenantContext,
+        id: Uuid,
         run: &mut Run,
     ) -> Result<(), Error> {
         let read = tenant.db().read_latest();
         let found = read.find::<FileRow>().with_deleted().filter(FileRow::ID.eq(id)).one().await?;
-        let Some(mut file) = found.filter(|file| file.measured.is_none()) else { return Ok(()) };
-        let one = run.limits.one;
-        let size = match self.measured_soon(tenant, &file, one).await {
+        let Some(mut file) = found.filter(|file| file.measured != Some(true)) else {
+            return Ok(());
+        };
+        let mut sized = false;
+        match self.measured_soon(tenant, &file, run.limits.one).await {
             Ok(size) => {
-                if size.is_some() {
-                    run.good = Some((tenant.clone(), file.clone()));
-                }
-                size
+                record(&mut file, size);
+                sized = size.is_some();
             }
-            Err(error) if !self.storage_answers(tenants, sweep, run).await => {
+            Err(error) => {
                 run.failures += 1;
                 run.swept.failed += 1;
-                tracing::warn!(file_id = %id, error = %error, "cannot read the size of an image");
-                return Ok(());
+                if run.failures <= LOGGED {
+                    tracing::warn!(file_id = %id, error = %error, "cannot read the size of an image");
+                }
+                file.measured = Some(false);
+                file.measure_again_at = Some(run.now + AGAIN);
             }
-            // Nơi lưu vừa trả lời: thử lại một lần, còn lỗi thì là lỗi của riêng ảnh này, đọc lại mỗi giờ cũng không có gì.
-            Err(_) => self.measured_soon(tenant, &file, one).await.unwrap_or_else(|error| {
-                tracing::warn!(file_id = %id, error = %error, "an image cannot be read; its size stays unknown");
-                None
-            }),
-        };
-        record(&mut file, size);
+        }
         let transaction = tenant.db().begin_write().await?;
         let mut update = transaction
             .update::<FileRow>()
             .with_deleted()
             .set(FileRow::MEASURED, file.measured)
+            .set(FileRow::MEASURE_AGAIN_AT, file.measure_again_at)
             .set(FileRow::WIDTH, file.width)
             .set(FileRow::HEIGHT, file.height);
         // Câu trả lời về file vừa đổi: `ETag` cũ không còn đúng.
-        if size.is_some() {
+        if sized {
             update = update.set(FileRow::UPDATED_AT, Timestamp::now());
         }
-        let changed =
-            update.filter(FileRow::ID.eq(id)).filter(FileRow::MEASURED.is_null()).exec().await?;
+        let waiting =
+            Cond::any().with(FileRow::MEASURED.is_null()).with(FileRow::MEASURED.eq(Some(false)));
+        let changed = update.filter(FileRow::ID.eq(id)).filter(waiting).exec().await?;
         transaction.commit().await?;
-        run.swept.done += u64::from(changed > 0);
+        run.swept.done += u64::from(changed > 0 && file.measured == Some(true));
         Ok(())
     }
 
@@ -245,70 +302,13 @@ impl FileService {
         &self,
         tenant: &TenantContext,
         file: &FileRow,
-        limit: Duration,
+        limit: std::time::Duration,
     ) -> Result<Option<Size>, Error> {
         match tokio::time::timeout(limit, self.measured(tenant, file)).await {
             Ok(size) => size,
             Err(_) => Err(Error::internal("the storage did not answer in time")),
         }
     }
-
-    /// Nơi lưu còn trả lời: đọc lại được ảnh vừa đọc được trong lượt này, hay một trong những ảnh mới nhất đã biết kích thước.
-    /// Có ảnh mẫu mà không đọc được ảnh nào thì đánh dấu nơi lưu hỏng; chưa có ảnh mẫu nào thì chỉ là chưa biết.
-    async fn storage_answers(
-        &self,
-        tenants: &TenantDirectory,
-        sweep: &AllTenants<'_>,
-        run: &mut Run,
-    ) -> bool {
-        let samples = match run.good.take() {
-            Some(good) => vec![good],
-            None => match samples(tenants, sweep).await {
-                Ok(samples) => samples,
-                Err(error) => {
-                    tracing::warn!(error = %error, "cannot find an image to try the storage with");
-                    return false;
-                }
-            },
-        };
-        run.down = !samples.is_empty();
-        for (tenant, file) in samples {
-            if self.measured_soon(&tenant, &file, run.limits.one).await.is_ok() {
-                run.good = Some((tenant, file));
-                run.down = false;
-                return true;
-            }
-        }
-        false
-    }
-}
-
-/// Những ảnh mới nhất đã biết kích thước, của mọi khách.
-async fn samples(
-    tenants: &TenantDirectory,
-    sweep: &AllTenants<'_>,
-) -> Result<Vec<(TenantContext, FileRow)>, Error> {
-    // tenant-scope: ảnh mẫu để thử nơi lưu, của khách nào cũng được; chỉ đọc phần đầu, không trả cho ai.
-    let newest: Vec<(TenantKey, Uuid)> = sweep
-        .read_latest()
-        .find::<FileRow>()
-        .filter(FileRow::WIDTH.is_not_null())
-        .order_desc(FileRow::ID)
-        .select((FileRow::TENANT_ID, FileRow::ID))
-        .limit(SAMPLES)
-        .all()
-        .await?;
-    let mut samples = Vec::new();
-    for (tenant, id) in newest {
-        // Khách không mở được thì ảnh của họ không nói gì về nơi lưu.
-        let tenant = open_to_sweep(tenants, TenantId::from_uuid(tenant.as_uuid())).await;
-        let Ok(Some(tenant)) = tenant else { continue };
-        let read = tenant.db().read_latest();
-        if let Some(file) = read.find::<FileRow>().filter(FileRow::ID.eq(id)).one().await? {
-            samples.push((tenant, file));
-        }
-    }
-    Ok(samples)
 }
 
 #[cfg(test)]

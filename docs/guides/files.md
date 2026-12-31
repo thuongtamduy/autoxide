@@ -165,7 +165,7 @@ curl -sS "$API/api/v1/files?q=report&content_type=image/&created_from=2026-12-01
 
 A picture library also gets:
 
-- **`width`, `height`**: pixels as shown, after the rotation the camera asked for, known as soon as the upload completes. Set them on the `<img>` so the page does not jump. Read from JPEG, PNG, GIF, WebP, BMP, TIFF, HEIC and AVIF; `null` for other types (SVG, camera raw, JPEG XL) and unreadable images. Images stored by an earlier version of the server get theirs from an hourly job, up to 2,000 per hour; the `ETag` of the file changes then.
+- **`width`, `height`**: pixels as shown, after the rotation the camera asked for, known as soon as the upload completes. Set them on the `<img>` so the page does not jump. Read from JPEG, PNG, GIF, WebP, BMP, TIFF, HEIC and AVIF; `null` for other types (SVG, camera raw, JPEG XL) and unreadable images. Images stored by an earlier version of the server get theirs from an hourly job, up to 2,000 per hour; the `ETag` of the file changes then. One the storage cannot return is tried again a day later.
 - **`alt_text`**: `PATCH /api/v1/files/{id}` with `{"alt_text": "A blue teapot"}`, at most 1000 characters; `null` removes it. One text per file: a site in several languages keeps its own words with the record that shows the picture.
 - **`labels`**: `PATCH /api/v1/files/{id}/labels` with `{"add": ["product photo"], "remove": ["draft"]}`; what you do not name stays, so two people can label at once. At most 20 per file, 50 characters each, kept in lower case. `GET /api/v1/files/labels` lists the labels in use with how many of your files carry each (`files.manage`: of everyone's), the most used first.
 

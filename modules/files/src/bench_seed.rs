@@ -244,6 +244,7 @@ impl Plan {
             height: None,
             expires_at: None,
             measured: Some(true),
+            measure_again_at: None,
             alt_text: None,
             labels: None,
         }

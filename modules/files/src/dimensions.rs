@@ -60,6 +60,7 @@ pub(crate) fn record(file: &mut FileRow, size: Option<Size>) {
     file.width = size.map(|(width, _)| i64::from(width));
     file.height = size.map(|(_, height)| i64::from(height));
     file.measured = Some(true);
+    file.measure_again_at = None;
 }
 
 /// Kích thước của nội dung `reader` loại `content_type`; `None`: không phải ảnh, loại không đọc được, hay ảnh hỏng.
@@ -182,20 +183,21 @@ fn if_told(orientation: Step<Option<u8>>) -> Step<Option<u8>> {
 
 async fn webp(reader: &mut Reader) -> Step<Size> {
     // `RIFF`, cỡ, `WEBP`, rồi đầu khối thứ nhất và 10 byte dữ liệu của nó.
-    // Ảnh không mất mát bé nhất ngắn hơn 30 byte: thiếu thì coi như byte 0, dấu của từng kiểu vẫn phải đúng.
+    // Ảnh không mất mát bé nhất ngắn hơn 30 byte; hai kiểu kia cần đủ 30.
     let mut head = reader.exact(reader.size().min(30)).await?.to_vec();
+    let real = head.len();
     head.resize(30, 0);
     let read = Slice::little(&head);
     let size = match read.tag(12).unwrap_or_default().as_ref() {
-        b"VP8 " if head[23..26] == [0x9D, 0x01, 0x2A] => (
+        b"VP8 " if real == 30 && head[23..26] == [0x9D, 0x01, 0x2A] => (
             little(&head, 26, 2).map(|side| side & 0x3FFF),
             little(&head, 28, 2).map(|side| side & 0x3FFF),
         ),
-        b"VP8L" if head[20] == 0x2F => {
+        b"VP8L" if real >= 25 && head[20] == 0x2F => {
             let bits = read.u32(21);
             (bits.map(|bits| (bits & 0x3FFF) + 1), bits.map(|bits| ((bits >> 14) & 0x3FFF) + 1))
         }
-        b"VP8X" => {
+        b"VP8X" if real == 30 => {
             (little(&head, 24, 3).map(|side| side + 1), little(&head, 27, 3).map(|side| side + 1))
         }
         _ => (None, None),

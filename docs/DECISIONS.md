@@ -3185,7 +3185,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 - **Kích thước ảnh đọc một lần, lúc lưu file** (31/12/2026; chủ dự án duyệt tính năng, cách làm do AI chọn): `width` / `height` ở
   `files_file` (đã xoay theo EXIF / `irot`), đọc từ phần đầu của nội dung bằng bộ đọc của `cleaned` (`dimensions.rs`), không giải mã
   điểm ảnh, không cần ảnh thu nhỏ. Cột `measured` nói đã tìm chưa; ảnh lưu từ trước do job `files.sweep_uploads` đọc dần, tối đa 2.000
-  ảnh và hai phút mỗi giờ, đổi `updated_at` vì `ETag` của file che cả hai số này.
+  ảnh mỗi giờ, đổi `updated_at` vì `ETag` của file che cả hai số này. Ảnh đọc lỗi (kể cả "không có file": ổ đĩa chưa gắn cũng trả lời
+  vậy) không bao giờ bị kết luận là không có kích thước: xuống hàng riêng, thử lại sau một ngày, nên không chặn ảnh đứng sau.
   Vì: câu trả lời đầu tiên sau tải lên đã có số, không phải đợi job rồi đổi `ETag` dưới tay người đang sửa; nâng cấp không đọc nội dung nào.
   Giới hạn: SVG (không có cỡ theo pixel), ảnh thô, JPEG XL, BigTIFF để trống.
 - **Chữ thay ảnh (`alt_text`) là một chuỗi, không phải một chuỗi mỗi ngôn ngữ** (31/12/2026, do AI chọn).

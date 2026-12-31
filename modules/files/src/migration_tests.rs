@@ -441,8 +441,12 @@ async fn thu_vien_anh_nang_tu_ban_co_file_cu() {
         let tenants = crate::testing::tenants(database);
         let every = autoxide_testkit::all_tenants(database);
         let done = u64::from(unknown);
-        assert_eq!(files.sweep_unmeasured(&tenants, &every).await.unwrap().done, done);
-        assert_eq!(files.sweep_unmeasured(&tenants, &every).await.unwrap().done, 0);
+        let sweep = || {
+            let started = std::time::Instant::now();
+            files.sweep_unmeasured(&tenants, &every, started, Timestamp::now())
+        };
+        assert_eq!(sweep().await.unwrap().done, done);
+        assert_eq!(sweep().await.unwrap().done, 0);
         let found = read.find::<FileRow>().filter(FileRow::ID.eq(*file));
         let row = found.one().await.unwrap().unwrap();
         assert_eq!((row.width, row.height, row.measured), (Some(60), Some(40), Some(true)));

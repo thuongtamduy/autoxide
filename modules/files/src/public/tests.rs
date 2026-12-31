@@ -705,7 +705,9 @@ async fn ghi_kich_thuoc_anh_goc() {
         assert_eq!(unknown[&image.id].thumbnails, known[&image.id].thumbnails);
         let tenants = crate::testing::tenants(&database);
         let every = autoxide_testkit::all_tenants(&database);
-        assert_eq!(files.sweep_unmeasured(&tenants, &every).await.unwrap().done, 1);
+        let started = std::time::Instant::now();
+        let swept = files.sweep_unmeasured(&tenants, &every, started, Timestamp::now());
+        assert_eq!(swept.await.unwrap().done, 1);
         files.make_variants(&tenant, image.id).await.unwrap();
         assert_eq!(Files::public_files(&*files, &tenant, &[image.id]).await.unwrap(), known);
         assert_eq!(made().await, thumbnails);

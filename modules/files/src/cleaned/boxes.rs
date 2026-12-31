@@ -414,8 +414,15 @@ async fn items(
             b"grpl" => {
                 for (group, at) in inside(data, child.data.start)? {
                     if GROUPS.contains(&&group.kind) {
-                        // Số của nhóm, sau bản và cờ.
-                        groups.extend(Slice::big(&data[at]).number(4, 4));
+                        // Bản và cờ, số của nhóm, số mục, từng mục; sau đó chỉ ảnh nhiều cỡ còn ghi thêm số.
+                        let read = Slice::big(&data[at]);
+                        groups.extend(read.number(4, 4));
+                        let end = read.number(8, 4).map_or(8, |count| 12 + count * 4);
+                        if &group.kind != b"pymd" {
+                            edit.drop(
+                                (group.data.start + end).min(group.data.end)..group.data.end,
+                            )?;
+                        }
                     } else {
                         empty(edit, &group)?;
                     }
