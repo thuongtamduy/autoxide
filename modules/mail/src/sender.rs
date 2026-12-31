@@ -242,7 +242,7 @@ impl JobHandler for Sender {
         // Người nhận riêng tư: cả thư ở bảng riêng. Đã bị xoá: thất bại có mã, không gửi.
         let Some(mail) = crate::private::mail(tenant, job.id).await? else {
             tracing::warn!(job_id = %job.id, "mail not sent: its private recipient was already deleted");
-            self.fail(tenant, job.id, true, crate::private::FORGOTTEN).await;
+            self.fail(job, tenant, true, crate::private::FORGOTTEN).await;
             return Ok(());
         };
         let done = self.deliver(job, tenant, mail).await;
@@ -295,6 +295,8 @@ impl Sender {
         };
         if skip {
             self.note(tenant, job.id, mail.private, Status::Skipped, None).await;
+            // Như thư bị bỏ lúc xếp hàng, không giữ khoá: gỡ chặn rồi thì gửi lại được.
+            Self::release(job);
             return Ok(());
         }
         let route = match self.route_for(tenant, mail.private).await {
@@ -312,7 +314,7 @@ impl Sender {
                         .tell(tenant, SENDER_MISSING, "`mail.connection.smtp.from` is not set")
                         .await;
                 }
-                self.fail(tenant, job.id, mail.private, SENDER_MISSING).await;
+                self.fail(job, tenant, mail.private, SENDER_MISSING).await;
                 return Ok(());
             }
             // Máy chủ SMTP riêng của khách không phân giải được, hay địa chỉ không còn được phép: thử lại theo job queue.
@@ -365,7 +367,7 @@ impl Sender {
                 } else {
                     crate::attachments::UNAVAILABLE
                 };
-                self.fail(tenant, job.id, mail.private, failure).await;
+                self.fail(job, tenant, mail.private, failure).await;
                 metrics::counter!("mail_attachment_failures_total").increment(1);
                 return Ok(());
             }
@@ -477,6 +479,7 @@ impl Sender {
                         .await?;
                 }
                 transaction.commit().await?;
+                Self::release(job);
                 metrics::counter!("mail_rejected_total").increment(1);
             }
         }
@@ -517,7 +520,7 @@ impl Sender {
                 return Ok(true);
             }
             Ok(Answer::Absent) => {
-                self.fail(tenant, job.id, mail.private, SENDER_ABSENT).await;
+                self.fail(job, tenant, mail.private, SENDER_ABSENT).await;
                 return Ok(true);
             }
             Ok(Answer::Hold(wait)) => Deferred::by(wait).into(),
@@ -551,8 +554,20 @@ impl Sender {
         }
     }
 
-    /// Thư `id` thất bại vì phía mình (`failure`: mã lỗi), không thử lại. Lỗi ghi chỉ ghi log, như [`note`](Self::note).
-    async fn fail(&self, tenant: &TenantContext, id: uuid::Uuid, private: bool, failure: &str) {
+    /// Thư của `job` xong mà không đi: nhả khoá chống trùng (`Mail::dedupe_key`), để bên gửi sửa nguyên nhân rồi gửi lại đúng thư
+    /// đó. Giữ khoá thì lần gửi lại bị bỏ mà vẫn được trả lời như đã nhận.
+    //
+    // Chỉ ở lần chạy đầu: một lần chạy trước có thể đã trao thư cho máy chủ mà không nhận được câu trả lời (đứt kết nối, worker
+    // dừng); nhả lúc đó là để người nhận có thể nhận thư hai lần.
+    fn release(job: &JobContext) {
+        if job.is_first_run() {
+            job.release_unique_key();
+        }
+    }
+
+    /// Thư của `job` thất bại vì phía mình (`failure`: mã lỗi), không thử lại. Lỗi ghi chỉ ghi log, như [`note`](Self::note).
+    async fn fail(&self, job: &JobContext, tenant: &TenantContext, private: bool, failure: &str) {
+        let id = job.id;
         let marked = if private {
             tokio::time::timeout(
                 NOTE_LIMIT,
@@ -565,6 +580,7 @@ impl Sender {
         if let Ok(Err(error)) | Err(error) = marked.map_err(|_| Error::internal("timed out")) {
             tracing::warn!(job_id = %id, error = %error, "mail log not updated");
         }
+        Self::release(job);
     }
 
     /// Ghi trạng thái mới của thư `id` vào nhật ký (thư riêng tư: nhật ký riêng, `crate::private`). Lỗi chỉ ghi log: thư đã gửi (hay đã hoãn) thì một lần ghi nhật ký

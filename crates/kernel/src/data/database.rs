@@ -82,6 +82,10 @@ pub struct Database {
     // sau khi ứng dụng đã dựng vẫn áp cho mọi service đang giữ bản sao của `Database`.
     #[cfg(feature = "testing")]
     frozen: Arc<std::sync::OnceLock<DatabaseConnection>>,
+    // Chỉ cho test: việc nào (`observe::in_statement_scope`) đã xin ghi. SQLite chỉ có một bên ghi và không cho hỏi ai đang chờ
+    // nó; test cần biết "lệnh kia đã tới chỗ chờ" mà không đoán bằng thời gian (`autoxide_testkit::TestDatabase::while_held`).
+    #[cfg(feature = "testing")]
+    writers: Arc<std::sync::Mutex<std::collections::BTreeSet<u64>>>,
 }
 
 impl Database {
@@ -122,6 +126,8 @@ impl Database {
             commits: None,
             #[cfg(feature = "testing")]
             frozen: Arc::default(),
+            #[cfg(feature = "testing")]
+            writers: Arc::default(),
         })
     }
 
@@ -140,6 +146,8 @@ impl Database {
             commits: None,
             #[cfg(feature = "testing")]
             frozen: Arc::default(),
+            #[cfg(feature = "testing")]
+            writers: Arc::default(),
         }
     }
 
@@ -171,6 +179,19 @@ impl Database {
     // Hàm theo dõi câu SQL, nếu có: cho câu chạy thẳng trên sqlx (`db::bounded`).
     pub(crate) fn statement_observer(&self) -> Option<&StatementObserver> {
         self.observer.as_ref()
+    }
+
+    // Chỉ cho test: ghi nhận việc đang chạy xin ghi (`writers`). Việc nền ở task khác không thuộc phạm vi nào nên không lẫn vào.
+    #[cfg(feature = "testing")]
+    fn asked_by_scope(&self) {
+        if let Some(scope) = observe::statement_scope() {
+            self.writers.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(scope);
+        }
+    }
+
+    #[cfg(feature = "testing")]
+    pub(crate) fn asked_to_write(&self, scope: u64) -> bool {
+        self.writers.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(&scope)
     }
 
     // Chỉ cho test: từ giờ `read()` (và mọi handle đọc, snapshot trên pool đọc) đọc database ở `url` — bản chụp đứng
@@ -238,6 +259,8 @@ impl Database {
     /// statements that must succeed or fail together use [`begin_write`](Self::begin_write).
     #[autoxide_macros::unstable_pub(feature = "host")]
     pub fn write(&self) -> &DatabaseConnection {
+        #[cfg(feature = "testing")]
+        self.asked_by_scope();
         &self.write
     }
 
@@ -253,6 +276,8 @@ impl Database {
     /// instead of waiting.
     #[autoxide_macros::unstable_pub(feature = "host")]
     pub async fn begin_write(&self) -> Result<DatabaseTransaction, DbErr> {
+        #[cfg(feature = "testing")]
+        self.asked_by_scope();
         begin_immediate(&self.write).await
     }
 

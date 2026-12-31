@@ -234,6 +234,7 @@ async fn get_activation_rule(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or the role has permissions you do not have (code `auth.role_beyond_you`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No role has this id; code `auth.role_not_found`.", body = Problem),
+        (status = 409, description = "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
         (status = 422, description = "`max_minutes` is out of range; see `errors`.", body = Problem),
         (status = 412, description = "`If-Match` or `If-None-Match` does not hold: the record changed, was created or was removed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
@@ -273,6 +274,7 @@ async fn set_activation_rule(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or the role has permissions you do not have (code `auth.role_beyond_you`), or your API key is bound to a unit and this concerns the whole tenant (code `org_out_of_scope`).", body = Problem),
         (status = 404, description = "No role has this id; code `auth.role_not_found`.", body = Problem),
+        (status = 409, description = "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
@@ -445,7 +447,7 @@ async fn list_activations(
         (status = 401, description = "Not signed in, or no recent confirmation (code `step_up_required`).", body = Problem),
         (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), not holding every permission (`auth.emergency_admin_only`), or called with an API key (`auth.session_required`).", body = Problem),
         (status = 404, description = "No staff user has this id; code `auth.user_not_found`.", body = Problem),
-        (status = 409, description = "The account does not hold the built-in `admin` role at the root unit; code `auth.emergency_needs_admin`.", body = Problem),
+        (status = 409, description = "The account does not hold the built-in `admin` role at the root unit; code `auth.emergency_needs_admin`. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
     )
 )]
 async fn mark_emergency(
@@ -473,6 +475,7 @@ async fn mark_emergency(
         (status = 401, description = "Not signed in, or no recent confirmation (code `step_up_required`).", body = Problem),
         (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), not holding every permission (`auth.emergency_admin_only`), or called with an API key (`auth.session_required`).", body = Problem),
         (status = 404, description = "No staff user has this id; code `auth.user_not_found`.", body = Problem),
+        (status = 409, description = "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
     )
 )]
 async fn unmark_emergency(

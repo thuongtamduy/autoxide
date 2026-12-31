@@ -492,8 +492,8 @@ async fn hai_lan_doi_cung_ma_dong_thoi_khong_de_lai_token_song() {
     .unwrap();
 }
 
-/// Sau cuộc đua của hai lượt dùng cùng một mã hay refresh token: nhiều nhất một lượt nhận token (tuỳ lượt thua thu
-/// hồi trước hay sau lúc lượt thắng cấp), lượt còn lại `invalid_grant`; grant bị thu hồi, token đã trả (nếu có) không
+/// Sau cuộc đua của hai lượt dùng cùng một mã hay refresh token: đúng một lượt nhận token (đánh dấu đã dùng và cấp
+/// token cùng một transaction, nên lượt thua chỉ thấy "đã dùng" khi lượt thắng đã cấp xong), lượt còn lại `invalid_grant`; grant bị thu hồi, token đã trả không
 /// dùng được và KHÔNG còn token nào lưu lại — kể cả token lượt thắng ghi sau lúc lượt thua thu hồi.
 async fn assert_only_dead_tokens(
     app: &TestApp,
@@ -505,7 +505,7 @@ async fn assert_only_dead_tokens(
         .filter(|(status, _)| *status == StatusCode::OK)
         .map(|(_, body)| body)
         .collect();
-    assert!(wins.len() <= 1, "{answers:?}");
+    assert_eq!(wins.len(), 1, "{answers:?}");
     for (status, body) in &answers {
         if *status != StatusCode::OK {
             assert_eq!(*status, StatusCode::BAD_REQUEST, "{body}");
@@ -756,5 +756,6 @@ mod revoked_reuse;
 mod setup;
 mod statements;
 mod token_exchange;
+mod unavailable;
 
 use self::setup::{oauth_app, oauth_services, oauth_setup, oauth_setup_with};

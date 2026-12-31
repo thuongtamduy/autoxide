@@ -707,6 +707,17 @@ export type ChangeEmailRequest = {
   reauth_token?: string | null;
 };
 
+/** Labels to put on a file and to take off it. */
+export type ChangeLabelsRequest = {
+  /**
+   * Labels to add, each 1 to 50 characters without line breaks. Kept in lower case with spaces around them removed, so
+   * `Logo` and `logo` are one label. One the file already has changes nothing.
+   */
+  add?: string[];
+  /** Labels to remove, compared the same way. One the file does not have changes nothing. */
+  remove?: string[];
+};
+
 /** The current password and the new one. */
 export type ChangePasswordRequest = {
   current_password: string;
@@ -2216,6 +2227,8 @@ export type Data_FileResponse = {
    * `POST /api/v1/files/uploads`.
    */
   data: {
+    /** Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any. */
+    alt_text?: string | null;
     /**
      * Media type, read from the content when the upload completed (the declared one when the content has no
      * recognizable signature, e.g. text).
@@ -2227,7 +2240,11 @@ export type Data_FileResponse = {
      * such as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.
      */
     expires_at?: string | null;
+    /** Height of the image in pixels, as shown. See `width`. */
+    height?: number | null;
     id: string;
+    /** Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`). */
+    labels: string[];
     /** File name given at upload. */
     name: string;
     /**
@@ -2259,21 +2276,37 @@ export type Data_FileResponse = {
     /** Size in bytes. */
     size: number;
     /**
-     * When the file last changed: renamed, made public or not, or its scan result changed (its creation time if
-     * never). The `ETag` of the file is this version.
+     * When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became
+     * known (its creation time if never). The `ETag` of the file is this version.
      */
     updated_at: string;
     /**
      * Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`
-     * to the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.
+     * to the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.
      */
     version: string;
+    /**
+     * Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps
+     * for it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an
+     * unreadable image, or one stored before the server read sizes, until an hourly job has reached it.
+     */
+    width?: number | null;
     /**
      * Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden
      * (for example after a complaint): its public address and share links answer `404` and no new ones can be made,
      * until that record is shown again. `null`: not withheld.
      */
     withheld_at?: string | null;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_FileResults = {
+  /** One result per file, in the order asked. */
+  data: {
+    /** How many files were refused: `0` when everything is as asked. */
+    refused: number;
+    results: FileResult[];
   };
 };
 
@@ -4992,11 +5025,22 @@ export type FigureView = {
   screen?: string | null;
 };
 
+/** Files to act on. */
+export type FileIds = {
+  /** Ids of the files, 1 to 100. One given twice counts once. */
+  ids: string[];
+};
+
+/** What happened to one file. */
+export type FileOutcome = "changed" | "unchanged" | "refused";
+
 /**
  * An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with
  * `POST /api/v1/files/uploads`.
  */
 export type FileResponse = {
+  /** Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any. */
+  alt_text?: string | null;
   /**
    * Media type, read from the content when the upload completed (the declared one when the content has no
    * recognizable signature, e.g. text).
@@ -5008,7 +5052,11 @@ export type FileResponse = {
    * such as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.
    */
   expires_at?: string | null;
+  /** Height of the image in pixels, as shown. See `width`. */
+  height?: number | null;
   id: string;
+  /** Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`). */
+  labels: string[];
   /** File name given at upload. */
   name: string;
   /**
@@ -5040,21 +5088,67 @@ export type FileResponse = {
   /** Size in bytes. */
   size: number;
   /**
-   * When the file last changed: renamed, made public or not, or its scan result changed (its creation time if
-   * never). The `ETag` of the file is this version.
+   * When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became
+   * known (its creation time if never). The `ETag` of the file is this version.
    */
   updated_at: string;
   /**
    * Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`
-   * to the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.
+   * to the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.
    */
   version: string;
+  /**
+   * Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps
+   * for it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an
+   * unreadable image, or one stored before the server read sizes, until an hourly job has reached it.
+   */
+  width?: number | null;
   /**
    * Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden
    * (for example after a complaint): its public address and share links answer `404` and no new ones can be made,
    * until that record is shown again. `null`: not withheld.
    */
   withheld_at?: string | null;
+};
+
+/** The result of a request for one of its files. */
+export type FileResult = {
+  /**
+   * Why it was refused: the code the request for that file alone would answer, e.g. `files.file_not_found`. `null` unless
+   * `refused`.
+   */
+  code?: string | null;
+  id: string;
+  /** The reason in words, in the language of `Accept-Language`. `null` unless `refused`. */
+  message?: string | null;
+  /** `changed`; `unchanged`: it was already so; `refused`: not done, see `code`. */
+  outcome: FileOutcome;
+};
+
+/** One result per file, in the order asked. */
+export type FileResults = {
+  /** How many files were refused: `0` when everything is as asked. */
+  refused: number;
+  results: FileResult[];
+};
+
+/**
+ * A record a file is attached to. `record`, `kind`, `title` and `url` are all `null` for a record you may not see: the file
+ * is used, and that is all you are told.
+ */
+export type FileUsageResponse = {
+  /** When the file was attached to it. */
+  attached_at: string;
+  /** The kind of the record, `<module>.<kind>`. */
+  kind?: string | null;
+  /** Whether the record must keep the file: nobody can delete the file until it no longer does (`files.file_kept`). */
+  must_keep: boolean;
+  /** The record, `<module>.<kind>:<id>`: what `attached_to` of `GET /api/v1/files` takes. */
+  record?: string | null;
+  /** The name its module gives the record; `null` also when it gives none. */
+  title?: string | null;
+  /** The public path of the record, without the domain; `null` also when it has none. */
+  url?: string | null;
 };
 
 /** Records found, by type. */
@@ -5344,6 +5438,14 @@ export type JobRunView = {
   result?: unknown;
   /** `queued`, `running`, `succeeded` or `failed`. */
   status: string;
+};
+
+/** A label in use. */
+export type LabelResponse = {
+  /** How many of the files you may see carry it, the trash left out. */
+  files: number;
+  /** The label, as files carry it: give it as `label` to `GET /api/v1/files`. */
+  label: string;
 };
 
 /** The newest delivery to an endpoint. */
@@ -7645,6 +7747,8 @@ export type Page_FigureView = {
 export type Page_FileResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    /** Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any. */
+    alt_text?: string | null;
     /**
      * Media type, read from the content when the upload completed (the declared one when the content has no
      * recognizable signature, e.g. text).
@@ -7656,7 +7760,11 @@ export type Page_FileResponse = {
      * such as an export; in the past on a file in the trash that is being erased with an account. `null`: it stays until someone deletes it.
      */
     expires_at?: string | null;
+    /** Height of the image in pixels, as shown. See `width`. */
+    height?: number | null;
     id: string;
+    /** Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`). */
+    labels: string[];
     /** File name given at upload. */
     name: string;
     /**
@@ -7688,21 +7796,47 @@ export type Page_FileResponse = {
     /** Size in bytes. */
     size: number;
     /**
-     * When the file last changed: renamed, made public or not, or its scan result changed (its creation time if
-     * never). The `ETag` of the file is this version.
+     * When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became
+     * known (its creation time if never). The `ETag` of the file is this version.
      */
     updated_at: string;
     /**
      * Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`
-     * to the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.
+     * to the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.
      */
     version: string;
+    /**
+     * Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps
+     * for it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an
+     * unreadable image, or one stored before the server read sizes, until an hourly job has reached it.
+     */
+    width?: number | null;
     /**
      * Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden
      * (for example after a complaint): its public address and share links answer `404` and no new ones can be made,
      * until that record is shown again. `null`: not withheld.
      */
     withheld_at?: string | null;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_FileUsageResponse = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** When the file was attached to it. */
+    attached_at: string;
+    /** The kind of the record, `<module>.<kind>`. */
+    kind?: string | null;
+    /** Whether the record must keep the file: nobody can delete the file until it no longer does (`files.file_kept`). */
+    must_keep: boolean;
+    /** The record, `<module>.<kind>:<id>`: what `attached_to` of `GET /api/v1/files` takes. */
+    record?: string | null;
+    /** The name its module gives the record; `null` also when it gives none. */
+    title?: string | null;
+    /** The public path of the record, without the domain; `null` also when it has none. */
+    url?: string | null;
   }[];
   pagination: Pagination;
 };
@@ -7899,6 +8033,18 @@ export type Page_JobRunView = {
     result?: unknown;
     /** `queued`, `running`, `succeeded` or `failed`. */
     status: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_LabelResponse = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** How many of the files you may see carry it, the trash left out. */
+    files: number;
+    /** The label, as files carry it: give it as `label` to `GET /api/v1/files`. */
+    label: string;
   }[];
   pagination: Pagination;
 };
@@ -11369,14 +11515,20 @@ export type UpdateEndpointRequest = {
   url?: string | null;
 };
 
-/** Changes to a file. */
+/** Changes to a file; what is left out stays as it is. */
 export type UpdateFileRequest = {
+  /**
+   * Words that stand for the picture where it cannot be seen (`alt` of an `<img>`), at most 1000 characters on one line. One
+   * text, in the language of the site: a page in several languages keeps its own words with the record that shows the
+   * picture. `null`, or an empty text, removes it.
+   */
+  alt_text?: string | null;
   /**
    * New file name, 1 to 255 characters, not `.` or `..`, without `/`, `\\`, control or invisible formatting characters (the same
    * rule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the
    * file is downloaded. The content and its type do not change.
    */
-  name: string;
+  name?: string | null;
 };
 
 /** Changes to a unit group; omitted fields stay as they are. */
@@ -12140,6 +12292,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
         default: Problem;
       };
@@ -12300,6 +12453,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         412: Problem;
         422: Problem;
         429: Problem;
@@ -13126,6 +13280,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
         default: Problem;
       };
@@ -13214,6 +13369,7 @@ export interface paths {
         403: Problem;
         404: OAuthErrorResponse;
         429: Problem;
+        503: OAuthErrorResponse;
         default: Problem;
       };
     };
@@ -13229,6 +13385,7 @@ export interface paths {
         403: Problem;
         404: OAuthErrorResponse;
         429: Problem;
+        503: OAuthErrorResponse;
         default: Problem;
       };
     };
@@ -13996,6 +14153,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
         default: Problem;
       };
@@ -14262,6 +14420,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         429: Problem;
         default: Problem;
       };
@@ -14299,9 +14458,23 @@ export interface paths {
   "/api/v1/files": {
     /** List files. */
     get: {
-      parameters: { header: { "Accept-Language"?: string }; query: { owner_id?: string; q?: string; content_type?: string; created_from?: string; created_to?: string; scan_status?: string; attached_to?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      parameters: { header: { "Accept-Language"?: string }; query: { owner_id?: string; q?: string; content_type?: string; created_from?: string; created_to?: string; scan_status?: string; attached_to?: string; label?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_FileResponse;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/labels": {
+    /** List the labels in use. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_LabelResponse;
         401: Problem;
         403: Problem;
         422: Problem;
@@ -14376,6 +14549,34 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
       responses: {
         200: Page_TrashedFileResponse;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Move several files to the trash. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: FileIds;
+      responses: {
+        200: Data_FileResults;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/trash/restore": {
+    /** Restore several files from the trash. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: FileIds;
+      responses: {
+        200: Data_FileResults;
         401: Problem;
         403: Problem;
         422: Problem;
@@ -14509,7 +14710,7 @@ export interface paths {
         default: Problem;
       };
     };
-    /** Rename a file. */
+    /** Change the name or the alternative text of a file. */
     patch: {
       parameters: { header: { "If-Match"?: string | null; "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
       requestBody: UpdateFileRequest;
@@ -14581,6 +14782,23 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/{id}/labels": {
+    /** Add labels to a file, or remove some. */
+    patch: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: ChangeLabelsRequest;
+      responses: {
+        200: Data_FileResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };
@@ -14682,6 +14900,21 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/files/{id}/usages": {
+    /** List where a file is used. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_FileUsageResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };

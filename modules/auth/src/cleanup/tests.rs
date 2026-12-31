@@ -3,6 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use super::*;
+use autoxide_kernel::config::DatabaseBackend;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantId;
@@ -223,8 +224,7 @@ async fn nhieu_hon_mot_lo_van_don_het() {
 }
 
 /// Lượt dọn chạy trong lúc một transaction khác đang ghi "vừa dùng" cho một dòng của lô đầu: dòng đó ở lại, và lô đầu xoá
-/// thiếu một dòng không làm lượt dọn dừng trước lô sau. Khoảng chờ chỉ để hai bên chồng nhau; kết quả phải đúng dù
-/// bên nào đi trước.
+/// thiếu một dòng không làm lượt dọn dừng trước lô sau. Transaction kia commit khi lượt dọn đã chọn xong lô đầu và đang chờ nó.
 #[tokio::test]
 async fn dong_dang_duoc_dung_lai_khong_bi_xoa_va_khong_dung_luot_don() {
     TestDatabase::run(async |test| {
@@ -247,12 +247,9 @@ async fn dong_dang_duoc_dung_lai_khong_bi_xoa_va_khong_dung_luot_don() {
             .exec()
             .await
             .unwrap();
-        let commit = async {
-            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-            using.commit().await.unwrap();
-        };
-        let (removed, ()) =
-            tokio::join!(delete(&sweep, client_key(), unused_for_90_days(now)), commit);
+        let commit = async { using.commit().await.unwrap() };
+        let cleaning = delete(&sweep, client_key(), unused_for_90_days(now));
+        let removed = test.while_held(&database, cleaning, commit).await.unwrap();
 
         assert_eq!(removed.unwrap(), BATCH + 5);
         assert_eq!(clients_left(&sweep).await, [(TenantKey::new(tenant), reused)]);
@@ -373,6 +370,65 @@ async fn lenh_xoa_di_theo_khoa_chinh() {
                 assert!(steps[0].contains("sqlite_autoindex_"), "{table}: {steps:?}");
                 assert!(steps[0].ends_with(key), "{table}: {steps:?}");
             }
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Mọi câu chọn dòng của lượt dọn tìm theo index, không đọc cả bảng: job chạy mỗi giờ trên bảng chung của mọi khách. Lấy đúng các
+/// câu job gửi. Postgres: tắt quét tuần tự (bảng trống thì quét luôn rẻ nhất) để thấy có index nào dùng được không.
+#[tokio::test]
+async fn cau_chon_dong_de_don_di_theo_index() {
+    TestDatabase::run(async |test| {
+        let mut database = crate::testing::database(test).await;
+        let selects: Arc<Mutex<Vec<String>>> = Arc::default();
+        let seen = Arc::clone(&selects);
+        database.observe_statements(Arc::new(move |sql: &str| {
+            if sql.starts_with("SELECT") && sql.contains("LIMIT") {
+                seen.lock().unwrap().push(sql.to_owned());
+            }
+        }));
+        let context = JobContext::for_database(database.clone(), KIND, serde_json::Value::Null, 1)
+            .declared_by(&crate::testing::manifest());
+        Cleanup { signups: None }.run(&context).await.unwrap();
+
+        let planning = match test.backend() {
+            DatabaseBackend::Sqlite => database.clone(),
+            DatabaseBackend::Postgres => {
+                let joined = if test.url().contains('?') { '&' } else { '?' };
+                let url = format!("{}{joined}options[enable_seqscan]=off", test.url());
+                crate::testing::connect_to(&url).await
+            }
+        };
+        let sweep = autoxide_testkit::all_tenants(&planning);
+        let sent = selects.lock().unwrap().clone();
+        for table in ["auth_invitation", "auth_oauth_grants", "auth_refresh_token"] {
+            assert!(sent.iter().any(|sql| sql.contains(table)), "{table}: {sent:#?}");
+        }
+        for sql in &sent {
+            let steps: Vec<String> = match test.backend() {
+                DatabaseBackend::Sqlite => {
+                    let query = format!("EXPLAIN QUERY PLAN {sql}");
+                    let plan: Vec<(i64, i64, i64, String)> =
+                        sweep.read().sql(&query).all().await.unwrap();
+                    plan.into_iter().map(|step| step.3).collect()
+                }
+                DatabaseBackend::Postgres => {
+                    // Điền tham số: mốc thời gian, rồi số dòng mỗi lô.
+                    let filled = sql.replace("$1", "now()").replace("$2", "1000");
+                    let query = format!("EXPLAIN {filled}");
+                    let plan: Vec<(String,)> = sweep.read().sql(&query).all().await.unwrap();
+                    plan.into_iter().map(|(line,)| line).collect()
+                }
+            };
+            assert!(
+                !steps.iter().any(|step| step.starts_with("SCAN") || step.contains("Seq Scan")),
+                "{sql}: {steps:#?}"
+            );
+            // Đi theo khoá chính từ đầu tới cuối cũng là đọc cả bảng: phải có điều kiện tìm trên index.
+            let searches = |step: &String| step.contains("SEARCH") || step.contains("Index Cond");
+            assert!(steps.iter().any(searches), "{sql}: {steps:#?}");
         }
     })
     .await

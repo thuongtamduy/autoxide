@@ -2905,6 +2905,25 @@ class Operations:
             self._call('delete', '/api/v1/files/uploads/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def files_change_file_labels(
+        self,
+        id: str,
+        *,
+        body: ChangeLabelsRequest,
+        idempotency_key: str | None = None,
+    ) -> FileResponse:
+        """`PATCH /api/v1/files/{id}/labels`: Add labels to a file, or remove some.
+
+        Requires `files.upload` for your own files, `files.manage` for anyone's. Says what to add and what to remove, not the
+        whole list, so two people labelling a file at once both keep their labels, and sending it again changes nothing. A file
+        has at most 20 labels. Emits `files.file_updated` when something changed. Find the files of a label with
+        `GET /api/v1/files?label=…`.
+        """
+        return cast(
+            'FileResponse',
+            self._call('patch', '/api/v1/files/{id}/labels', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def files_complete_upload(
         self,
         id: str,
@@ -2963,6 +2982,24 @@ class Operations:
         return cast(
             'None',
             self._call('delete', '/api/v1/files/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def files_delete_files(
+        self,
+        *,
+        body: FileIds,
+        idempotency_key: str | None = None,
+    ) -> FileResults:
+        """`POST /api/v1/files/trash`: Move several files to the trash.
+
+        Each file as `DELETE /api/v1/files/{id}` would: `files.upload` for your own files, `files.manage` for anyone's, and a file a
+        record must keep (`files.file_kept`) or a quarantined one (`files.quarantined`) is refused. The answer has one result per
+        file; one refused does not stop the others. Safe to send again as it is: a file already in the trash is `unchanged`.
+        Restore them with `POST /api/v1/files/trash/restore`.
+        """
+        return cast(
+            'FileResults',
+            self._call('post', '/api/v1/files/trash', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def files_download_file(
@@ -3093,6 +3130,28 @@ class Operations:
             self._call('get', '/api/v1/files/uploads/{id}', path_params={'id': id}),
         )
 
+    def files_list_file_usages(
+        self,
+        id: str,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_FileUsageResponse:
+        """`GET /api/v1/files/{id}/usages`: List where a file is used.
+
+        The records of other modules the file is attached to, last attached first unless `order=asc`: look here before deleting
+        or replacing it. Requires `files.upload` for your own files, `files.manage` for anyone's. Seeing a file does not let you
+        see the records: one you may not see is still listed, with only when it was attached and whether it must keep the file. You see
+        a record when you hold `<module>.read` of its module across the whole tenant and that module names the record to you. A
+        file whose address was copied into a text without attaching it is not known here.
+        """
+        return cast(
+            'Page_FileUsageResponse',
+            self._call('get', '/api/v1/files/{id}/usages', path_params={'id': id}, query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
     def files_list_file_variants(
         self,
         id: str,
@@ -3124,6 +3183,7 @@ class Operations:
         created_to: str | None = None,
         scan_status: str | None = None,
         attached_to: str | None = None,
+        label: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
         order: Literal["asc", "desc"] | None = None,
@@ -3132,13 +3192,32 @@ class Operations:
         """`GET /api/v1/files`: List files.
 
         Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and
-        `owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time, scan state and
-        the record a file is attached to (`attached_to`).
+        `owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time, scan state, label
+        (`label`) and the record a file is attached to (`attached_to`).
         Newest first unless `order=asc` (with `q`, best name matches first).
         """
         return cast(
             'Page_FileResponse',
-            self._call('get', '/api/v1/files', query={'owner_id': owner_id, 'q': q, 'content_type': content_type, 'created_from': created_from, 'created_to': created_to, 'scan_status': scan_status, 'attached_to': attached_to, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+            self._call('get', '/api/v1/files', query={'owner_id': owner_id, 'q': q, 'content_type': content_type, 'created_from': created_from, 'created_to': created_to, 'scan_status': scan_status, 'attached_to': attached_to, 'label': label, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def files_list_labels(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_LabelResponse:
+        """`GET /api/v1/files/labels`: List the labels in use.
+
+        Requires `files.upload` or `files.manage`. The labels of your own files; with `files.manage`, of every file of the
+        tenant. The label most files carry comes first, equal ones by name (`order=desc` reverses it). Labels are not created
+        or deleted on their own: one exists while a file carries it.
+        """
+        return cast(
+            'Page_LabelResponse',
+            self._call('get', '/api/v1/files/labels', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def files_list_quarantined_files(
@@ -3320,6 +3399,22 @@ class Operations:
             self._call('post', '/api/v1/files/{id}/restore', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def files_restore_files(
+        self,
+        *,
+        body: FileIds,
+        idempotency_key: str | None = None,
+    ) -> FileResults:
+        """`POST /api/v1/files/trash/restore`: Restore several files from the trash.
+
+        Each file as `POST /api/v1/files/{id}/restore` would: `files.upload` for your own files, `files.manage` for anyone's. The
+        answer has one result per file; one refused does not stop the others. Safe to send again as it is: a file that is not in the trash any more is `unchanged`.
+        """
+        return cast(
+            'FileResults',
+            self._call('post', '/api/v1/files/trash/restore', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def files_revoke_share_link(
         self,
         id: str,
@@ -3400,11 +3495,11 @@ class Operations:
         if_match: str | None = None,
         idempotency_key: str | None = None,
     ) -> FileResponse:
-        """`PATCH /api/v1/files/{id}`: Rename a file.
+        """`PATCH /api/v1/files/{id}`: Change the name or the alternative text of a file.
 
         Requires `files.upload` for your own files, `files.manage` for anyone's (the same access as deleting). Send the
-        `ETag` you read in `If-Match` to avoid overwriting a rename made meanwhile. Renaming to the current name changes
-        nothing. Emits `files.file_updated`.
+        `ETag` you read in `If-Match` to avoid overwriting a change made meanwhile. Sending what the file already has changes
+        nothing. Emits `files.file_updated`. Labels have their own request, `PATCH /api/v1/files/{id}/labels`.
         """
         return cast(
             'FileResponse',

@@ -124,7 +124,14 @@ impl OAuthService {
             .tenants
             .open_other_tenant(id, &crate::cross_tenant::CREDENTIAL_TENANT)
             .await
-            .map_err(|_| OAuthError::invalid_grant("The code or token is not valid."))?;
+            // Chỉ khách không có là token sai. Sổ khách chưa đọc được (database bận) là lỗi tạm: báo `invalid_grant` thì client bỏ
+            // luôn một token còn tốt.
+            .map_err(|error| match error.kind() {
+                autoxide_kernel::error::ErrorKind::NotFound => {
+                    OAuthError::invalid_grant("The code or token is not valid.")
+                }
+                _ => error.into(),
+            })?;
         autoxide_kernel::unstable::tenancy::ensure_serving(&tenant)
             .map_err(|_| OAuthError::invalid_grant("The code or token is not valid."))?;
         Ok(tenant)
@@ -160,8 +167,9 @@ impl OAuthService {
             || OAuthError::invalid_grant("The code is not valid, has expired or was already used.");
         let tenant = self.tenant(tenant_of(code, CODE_PREFIX).ok_or_else(invalid)?).await?;
         let secret = code.get(CODE_PREFIX.len() + 33..).unwrap_or_default();
-        // Một transaction ngắn trên kết nối ghi: đọc mã, đánh dấu đã dùng (TRƯỚC mọi kiểm khác — mã chỉ đổi được một
-        // lần, kể cả khi lần này sai), đọc grant.
+        // MỘT transaction từ lúc đánh dấu mã đã dùng tới lúc ghi token mới: hỏng giữa chừng (database bận) thì mã còn nguyên và
+        // client gửi lại được; không thì lần gửi lại bị coi là dùng lại mã. Lần đổi sai (PKCE, client…) vẫn đốt mã: commit rồi từ
+        // chối. Giữ grant TRƯỚC khi đụng dòng token, cùng thứ tự với lệnh thu hồi (grant, rồi token), không khoá chéo trên Postgres.
         let transaction = tenant.db().begin_write().await?;
         let row = transaction
             .find::<TokenRow>()
@@ -171,6 +179,7 @@ impl OAuthService {
             .await?
             .ok_or_else(invalid)?;
         let now = Timestamp::now();
+        let held = hold_grant(&transaction, row.grant_id, now).await?;
         let claimed = mark_used(&transaction, row.id, now).await?;
         if !claimed {
             // Mã dùng lại: có thể đã bị đánh cắp. Thu hồi mọi thứ sinh từ nó trong CÙNG transaction với lúc phát hiện:
@@ -179,14 +188,39 @@ impl OAuthService {
             transaction.commit().await?;
             return Err(invalid());
         }
-        let grant = self.live_grant(&transaction, row.grant_id).await?;
-        transaction.commit().await?;
-        if row.expires_at <= now {
+        let grant = if held { self.live_grant(&transaction, row.grant_id).await? } else { None };
+        let Some(grant) = grant.filter(|_| row.expires_at > now) else {
+            transaction.commit().await?;
             return Err(invalid());
+        };
+        let checked = match self.check_exchange(&form, &grant, verifier, client_id) {
+            Ok(()) => self.ensure_user_alive_in(&transaction, &tenant, grant.user_id).await,
+            refused => refused,
+        };
+        if let Err(refused) = checked {
+            // Lỗi máy chủ thì huỷ transaction: mã chưa bị đốt.
+            if refused.status < 500 {
+                transaction.commit().await?;
+            }
+            return Err(refused);
         }
-        let grant = grant.ok_or_else(invalid)?;
+        let tokens = self.issue(&transaction, &tenant, &grant, now).await?;
+        transaction.commit().await?;
+        Ok(tokens)
+    }
+
+    /// Lệnh đổi mã khớp yêu cầu đã duyệt `grant`: client, `redirect_uri`, `resource`, PKCE, `scope`.
+    fn check_exchange(
+        &self,
+        form: &TokenForm,
+        grant: &GrantRow,
+        verifier: &str,
+        client_id: &str,
+    ) -> Result<(), OAuthError> {
         if grant.client_id != client_id {
-            return Err(invalid());
+            return Err(OAuthError::invalid_grant(
+                "The code is not valid, has expired or was already used.",
+            ));
         }
         if form.redirect_uri.as_deref().is_some_and(|uri| uri != grant.redirect_uri) {
             return Err(OAuthError::invalid_grant(
@@ -207,8 +241,7 @@ impl OAuthService {
                 "code_verifier does not match the code_challenge.",
             ));
         }
-        narrower_scope(form.scope.as_deref(), &grant)?;
-        self.issue(&tenant, &grant, now, None).await
+        narrower_scope(form.scope.as_deref(), grant)
     }
 
     async fn refresh(&self, form: TokenForm) -> Result<TokenResponse, OAuthError> {
@@ -260,14 +293,20 @@ impl OAuthService {
         }
         // Scope sai không được đốt mất refresh token: kiểm trước khi đánh dấu đã dùng.
         narrower_scope(form.scope.as_deref(), &grant)?;
+        // Như `exchange_code`: đánh dấu đã dùng và ghi cặp mới trong MỘT transaction, giữ grant trước. Grant vừa bị thu hồi thì không
+        // đánh dấu: token gửi tới vẫn là token mới nhất của client, gửi lại không bị coi là kẻ trộm.
         let transaction = tenant.db().begin_write().await?;
-        let claimed = mark_used(&transaction, row.id, now).await?;
+        let claimed = hold_grant(&transaction, grant.id, now).await?
+            && mark_used(&transaction, row.id, now).await?;
         if !claimed {
-            // Không đánh dấu được: hoặc một request khác vừa dùng token này (dùng lại), hoặc grant vừa bị thu hồi và
-            // dòng token đã bị xoá. Chỉ ca thứ nhất là dùng lại.
-            let still_there =
-                transaction.find::<TokenRow>().filter(TokenRow::ID.eq(row.id)).exists().await?;
-            if still_there {
+            // Hoặc một request khác vừa dùng token này (dùng lại), hoặc grant vừa bị thu hồi (dòng token đã bị xoá) hay hết hạn.
+            let used = transaction
+                .find::<TokenRow>()
+                .filter(TokenRow::ID.eq(row.id))
+                .filter(TokenRow::USED_AT.is_not_null())
+                .exists()
+                .await?;
+            if used {
                 // Không phân biệt được kẻ trộm với client gửi trùng, nên thu hồi cả grant (RFC 9700 §4.14.2, OAuth
                 // 2.1 §4.3.1), cùng transaction với lúc phát hiện. Client phải làm mới tuần tự. Đếm để đo báo nhầm
                 // (client làm mới song song) so với đánh cắp thật; grant bị thu hồi giữa chừng không bị đếm.
@@ -277,13 +316,15 @@ impl OAuthService {
             } else {
                 // Grant vừa bị thu hồi: nếu token này đã được một lượt khác dùng trước lúc thu hồi (dấu vết "đã dùng"),
                 // lượt này là lần dùng thứ hai — cảnh báo như gửi lại sau khi thu hồi.
-                revoked_reuse(&transaction, &tenant, &self.outbox, hash.clone()).await?;
+                revoked_reuse(&transaction, &tenant, &self.outbox, hash).await?;
             }
             transaction.commit().await?;
             return Err(invalid());
         }
+        self.ensure_user_alive_in(&transaction, &tenant, grant.user_id).await?;
+        let tokens = self.issue(&transaction, &tenant, &grant, now).await?;
         transaction.commit().await?;
-        self.issue(&tenant, &grant, now, Some(hash)).await
+        Ok(tokens)
     }
 
     /// Grant còn hiệu lực (chưa thu hồi, chưa hết hạn).
@@ -301,43 +342,20 @@ impl OAuthService {
             .filter(|grant| grant.revoked_at.is_none() && grant.expires_at > now))
     }
 
-    /// Cấp một cặp access + refresh token mới cho `grant`.
-    /// `rotated`: băm của refresh token vừa đánh dấu đã dùng để đổi lấy cặp này (đường làm mới).
+    /// Ghi một cặp access + refresh token mới cho `grant` trong `transaction`, SAU khi [`hold_grant`] đã giữ nó: một lần thu hồi
+    /// đồng thời hoặc xong trước (không giữ được, không cấp), hoặc chờ `transaction` commit rồi mới xoá token, thấy luôn token vừa
+    /// ghi. Không bao giờ còn token sống của một grant đã thu hồi, và client không nhận token chết. Bên gọi commit rồi mới trả.
     async fn issue(
         &self,
+        transaction: &TenantTx,
         tenant: &TenantContext,
         grant: &GrantRow,
         now: Timestamp,
-        rotated: Option<String>,
     ) -> Result<TokenResponse, OAuthError> {
-        self.ensure_user_alive(tenant, grant.user_id).await?;
         let tenant_hex = tenant.id().as_uuid().simple().to_string();
         let access = format!("{ACCESS_PREFIX}{tenant_hex}_{}", random_token(32)?);
         let refresh = format!("{REFRESH_PREFIX}{tenant_hex}_{}", random_token(32)?);
         let access_expires = now + self.config.access_ttl;
-        let transaction = tenant.db().begin_write().await?;
-        // Giữ grant trước khi ghi token: câu `UPDATE … WHERE revoked_at IS NULL` khoá dòng grant (Postgres) hay chạy
-        // trong lúc giữ quyền ghi (SQLite), nên một lần thu hồi đồng thời (lượt thua của cuộc đua refresh, người dùng
-        // bấm thu hồi) hoặc xong trước — ta thấy 0 dòng và không cấp — hoặc chờ ta commit rồi mới xoá token, thấy luôn
-        // token vừa ghi. Không bao giờ còn token sống của một grant đã thu hồi, và client không nhận token chết.
-        let held = hold_grant(&transaction, grant.id, now).await?;
-        if !held {
-            // Grant bị thu hồi sau khi refresh token gửi tới đã bị đánh dấu đã dùng, trước khi cặp mới được cấp: client
-            // không nhận gì, nên token đó vẫn là token mới nhất của nó — dấu vết ghi lại "chưa dùng", client gửi lại
-            // (thử lại) không bị coi là kẻ trộm.
-            if let Some(hash) = rotated {
-                transaction
-                    .update::<RevokedTokenRow>()
-                    .set(RevokedTokenRow::USED, false)
-                    .filter(RevokedTokenRow::TOKEN_HASH.eq(hash))
-                    .exec()
-                    .await?;
-                transaction.commit().await?;
-            }
-            return Err(OAuthError::invalid_grant(
-                "The approval was revoked or has expired; ask the person to connect again.",
-            ));
-        }
         for (kind, value, expires_at) in
             [(ACCESS, &access, access_expires), (REFRESH, &refresh, grant.expires_at)]
         {
@@ -355,7 +373,6 @@ impl OAuthService {
                 .exec()
                 .await?;
         }
-        transaction.commit().await?;
         Ok(TokenResponse {
             access_token: access,
             token_type: "Bearer",
@@ -372,13 +389,17 @@ impl OAuthService {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<(), OAuthError> {
-        let alive = self.roles.user_principal(tenant, user_id).await?;
-        if !alive.is_some_and(|(user, _)| user.is_active()) {
-            return Err(OAuthError::invalid_grant(
-                "The account that approved this client can no longer sign in.",
-            ));
-        }
-        Ok(())
+        require_active(self.roles.user_principal(tenant, user_id).await?)
+    }
+
+    /// [`ensure_user_alive`](Self::ensure_user_alive), đọc trong `transaction` cấp token.
+    async fn ensure_user_alive_in(
+        &self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<(), OAuthError> {
+        require_active(self.roles.user_principal_on_handle(transaction, tenant, user_id).await?)
     }
 
     /// Bộ xác thực: access token OAuth → người gọi. `invalid` là lỗi 401 chung của token.
@@ -394,7 +415,11 @@ impl OAuthService {
             .tenants
             .open_other_tenant(tenant_id, &crate::cross_tenant::CREDENTIAL_TENANT)
             .await
-            .map_err(|_| invalid())?;
+            // Như phiên và API key: sổ khách chưa đọc được là lỗi tạm, không phải token sai.
+            .map_err(|error| match error.kind() {
+                autoxide_kernel::error::ErrorKind::NotFound => invalid(),
+                _ => error,
+            })?;
         autoxide_kernel::unstable::tenancy::ensure_serving(&tenant)?;
         let now = Timestamp::now();
         // Bản vừa commit: grant vừa thu hồi (người dùng, đổi mật khẩu, khoá tài khoản) bị từ chối ngay.
@@ -458,12 +483,15 @@ impl OAuthService {
         let tenant_id =
             tenant_of(token, ACCESS_PREFIX).or_else(|| tenant_of(token, REFRESH_PREFIX));
         let Some(tenant_id) = tenant_id else { return Ok(()) };
-        let Ok(tenant) = self
-            .tenants
-            .open_other_tenant(tenant_id, &crate::cross_tenant::CREDENTIAL_TENANT)
-            .await
-        else {
-            return Ok(());
+        let opened =
+            self.tenants.open_other_tenant(tenant_id, &crate::cross_tenant::CREDENTIAL_TENANT);
+        let tenant = match opened.await {
+            Ok(tenant) => tenant,
+            Err(error) if error.kind() == autoxide_kernel::error::ErrorKind::NotFound => {
+                return Ok(());
+            }
+            // Chưa hỏi được sổ khách: 200 là nói đã thu hồi trong khi token còn sống (RFC 7009 §2.2.1: 503, client gửi lại).
+            Err(error) => return Err(error.into()),
         };
         // Bản vừa commit: token vừa cấp chưa tới bản sao vẫn thu hồi được.
         let read = tenant.db().read_latest();
@@ -480,6 +508,13 @@ impl OAuthService {
         }
         Ok(())
     }
+}
+
+fn require_active(found: Option<(crate::api::User, Principal)>) -> Result<(), OAuthError> {
+    if found.is_some_and(|(user, _)| user.is_active()) {
+        return Ok(());
+    }
+    Err(OAuthError::invalid_grant("The account that approved this client can no longer sign in."))
 }
 
 /// `scope` gửi kèm lệnh đổi token chỉ được liệt kê permission đã duyệt (OAuth 2.1 §4.3.1); token luôn mang đúng các

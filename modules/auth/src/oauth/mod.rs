@@ -218,11 +218,13 @@ pub(crate) struct OAuthError {
     pub status: u16,
     pub error: &'static str,
     pub description: String,
+    /// Số giây chờ trước khi gửi lại (header `Retry-After`), khi biết.
+    pub retry_after: Option<u64>,
 }
 
 impl OAuthError {
     pub(crate) fn new(status: u16, error: &'static str, description: impl Into<String>) -> Self {
-        OAuthError { status, error, description: description.into() }
+        OAuthError { status, error, description: description.into(), retry_after: None }
     }
 
     pub(crate) fn invalid_request(description: impl Into<String>) -> Self {
@@ -251,7 +253,13 @@ impl From<Error> for OAuthError {
     fn from(error: Error) -> Self {
         match error.kind() {
             autoxide_kernel::error::ErrorKind::Unavailable => {
-                OAuthError::new(503, "temporarily_unavailable", error.message())
+                // Nguyên nhân (database hết kết nối, đứng…) chỉ nằm trong `error`: câu trả lời theo RFC không mang nó, nên không
+                // ghi ở đây thì mất hẳn.
+                tracing::warn!(%error, code = error.code(), "OAuth endpoint temporarily unavailable");
+                OAuthError {
+                    retry_after: error.retry_after(),
+                    ..OAuthError::new(503, "temporarily_unavailable", error.message())
+                }
             }
             autoxide_kernel::error::ErrorKind::TooManyRequests => {
                 OAuthError::new(429, "slow_down", error.message())
@@ -278,9 +286,13 @@ impl OAuthError {
     /// Câu trả lời theo RFC 6749 §5.2: `{error, error_description}`, `Cache-Control: no-store`, kèm
     /// `WWW-Authenticate` khi 401. Lớp chuẩn hoá lỗi của kernel giữ nguyên thân này (không đổi sang Problem).
     pub(crate) fn reply(self) -> Reply {
-        let status = self.status;
+        let (status, retry_after) = (self.status, self.retry_after);
         let body = ErrorBody { error: self.error, error_description: self.description };
         let reply = Reply::json(status, &body).header("Cache-Control", "no-store");
+        let reply = match retry_after {
+            Some(seconds) => reply.header("Retry-After", seconds.to_string()),
+            None => reply,
+        };
         if status == 401 {
             reply.header("WWW-Authenticate", "Basic realm=\"oauth\"")
         } else {

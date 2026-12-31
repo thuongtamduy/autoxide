@@ -42,6 +42,9 @@ impl RoleService {
         // Cùng thứ tự khoá với `update_checked`: role toàn quyền, rồi dòng role này, rồi membership (xoá theo foreign
         // key) — gán role đang chạy song song không khoá ngược.
         lock_admin_roles(&transaction).await?;
+        if let Some(authority) = authority {
+            self.require_still_held(&transaction, tenant, authority).await?;
+        }
         let current = transaction
             .find::<RoleRow>()
             .filter(RoleRow::ID.eq(id))

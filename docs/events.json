@@ -6557,9 +6557,25 @@
               "after": {
                 "description": "A stored file, as events tell it.",
                 "properties": {
+                  "alt_text": {
+                    "description": "The words shown in place of the picture; absent when nobody wrote any.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "content_type": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "labels": {
+                    "description": "The labels of the file, by name.",
+                    "items": {
+                      "type": "string",
+                      "x-autoxide-untrusted": true
+                    },
+                    "type": "array"
                   },
                   "name": {
                     "description": "The file name given at upload.",
@@ -6589,16 +6605,33 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256"
+                  "sha256",
+                  "labels"
                 ],
                 "type": "object"
               },
               "before": {
                 "description": "A stored file, as events tell it.",
                 "properties": {
+                  "alt_text": {
+                    "description": "The words shown in place of the picture; absent when nobody wrote any.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "content_type": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "labels": {
+                    "description": "The labels of the file, by name.",
+                    "items": {
+                      "type": "string",
+                      "x-autoxide-untrusted": true
+                    },
+                    "type": "array"
                   },
                   "name": {
                     "description": "The file name given at upload.",
@@ -6628,7 +6661,8 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256"
+                  "sha256",
+                  "labels"
                 ],
                 "type": "object"
               }
@@ -6743,9 +6777,25 @@
           "FileSnapshot": {
             "description": "A stored file, as events tell it.",
             "properties": {
+              "alt_text": {
+                "description": "The words shown in place of the picture; absent when nobody wrote any.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
               "content_type": {
                 "type": "string",
                 "x-autoxide-untrusted": true
+              },
+              "labels": {
+                "description": "The labels of the file, by name.",
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": "array"
               },
               "name": {
                 "description": "The file name given at upload.",
@@ -6775,7 +6825,8 @@
               "name",
               "content_type",
               "size",
-              "sha256"
+              "sha256",
+              "labels"
             ],
             "type": "object"
           }
@@ -6862,9 +6913,25 @@
           "FileSnapshot": {
             "description": "A stored file, as events tell it.",
             "properties": {
+              "alt_text": {
+                "description": "The words shown in place of the picture; absent when nobody wrote any.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
               "content_type": {
                 "type": "string",
                 "x-autoxide-untrusted": true
+              },
+              "labels": {
+                "description": "The labels of the file, by name.",
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": "array"
               },
               "name": {
                 "description": "The file name given at upload.",
@@ -6894,7 +6961,8 @@
               "name",
               "content_type",
               "size",
-              "sha256"
+              "sha256",
+              "labels"
             ],
             "type": "object"
           },
@@ -6941,9 +7009,25 @@
               "after": {
                 "description": "A stored file, as events tell it.",
                 "properties": {
+                  "alt_text": {
+                    "description": "The words shown in place of the picture; absent when nobody wrote any.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "content_type": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "labels": {
+                    "description": "The labels of the file, by name.",
+                    "items": {
+                      "type": "string",
+                      "x-autoxide-untrusted": true
+                    },
+                    "type": "array"
                   },
                   "name": {
                     "description": "The file name given at upload.",
@@ -6973,16 +7057,33 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256"
+                  "sha256",
+                  "labels"
                 ],
                 "type": "object"
               },
               "before": {
                 "description": "A stored file, as events tell it.",
                 "properties": {
+                  "alt_text": {
+                    "description": "The words shown in place of the picture; absent when nobody wrote any.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "content_type": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "labels": {
+                    "description": "The labels of the file, by name.",
+                    "items": {
+                      "type": "string",
+                      "x-autoxide-untrusted": true
+                    },
+                    "type": "array"
                   },
                   "name": {
                     "description": "The file name given at upload.",
@@ -7012,7 +7113,8 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256"
+                  "sha256",
+                  "labels"
                 ],
                 "type": "object"
               }
@@ -7045,9 +7147,25 @@
               "after": {
                 "description": "A stored file, as events tell it.",
                 "properties": {
+                  "alt_text": {
+                    "description": "The words shown in place of the picture; absent when nobody wrote any.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "content_type": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "labels": {
+                    "description": "The labels of the file, by name.",
+                    "items": {
+                      "type": "string",
+                      "x-autoxide-untrusted": true
+                    },
+                    "type": "array"
                   },
                   "name": {
                     "description": "The file name given at upload.",
@@ -7077,16 +7195,33 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256"
+                  "sha256",
+                  "labels"
                 ],
                 "type": "object"
               },
               "before": {
                 "description": "A stored file, as events tell it.",
                 "properties": {
+                  "alt_text": {
+                    "description": "The words shown in place of the picture; absent when nobody wrote any.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "content_type": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "labels": {
+                    "description": "The labels of the file, by name.",
+                    "items": {
+                      "type": "string",
+                      "x-autoxide-untrusted": true
+                    },
+                    "type": "array"
                   },
                   "name": {
                     "description": "The file name given at upload.",
@@ -7116,7 +7251,8 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256"
+                  "sha256",
+                  "labels"
                 ],
                 "type": "object"
               }
@@ -7231,9 +7367,25 @@
           "FileSnapshot": {
             "description": "A stored file, as events tell it.",
             "properties": {
+              "alt_text": {
+                "description": "The words shown in place of the picture; absent when nobody wrote any.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
               "content_type": {
                 "type": "string",
                 "x-autoxide-untrusted": true
+              },
+              "labels": {
+                "description": "The labels of the file, by name.",
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": "array"
               },
               "name": {
                 "description": "The file name given at upload.",
@@ -7263,7 +7415,8 @@
               "name",
               "content_type",
               "size",
-              "sha256"
+              "sha256",
+              "labels"
             ],
             "type": "object"
           },
@@ -7316,7 +7469,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A file was renamed; `before` and `after` hold its details.",
+      "description": "The name, alternative text or labels of a file changed; `before` and `after` hold its details.",
       "hashed": [],
       "module": "files",
       "name": "files.file_updated",
@@ -7328,9 +7481,25 @@
               "after": {
                 "description": "A stored file, as events tell it.",
                 "properties": {
+                  "alt_text": {
+                    "description": "The words shown in place of the picture; absent when nobody wrote any.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "content_type": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "labels": {
+                    "description": "The labels of the file, by name.",
+                    "items": {
+                      "type": "string",
+                      "x-autoxide-untrusted": true
+                    },
+                    "type": "array"
                   },
                   "name": {
                     "description": "The file name given at upload.",
@@ -7360,16 +7529,33 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256"
+                  "sha256",
+                  "labels"
                 ],
                 "type": "object"
               },
               "before": {
                 "description": "A stored file, as events tell it.",
                 "properties": {
+                  "alt_text": {
+                    "description": "The words shown in place of the picture; absent when nobody wrote any.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "content_type": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "labels": {
+                    "description": "The labels of the file, by name.",
+                    "items": {
+                      "type": "string",
+                      "x-autoxide-untrusted": true
+                    },
+                    "type": "array"
                   },
                   "name": {
                     "description": "The file name given at upload.",
@@ -7399,7 +7585,8 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256"
+                  "sha256",
+                  "labels"
                 ],
                 "type": "object"
               }
@@ -7432,9 +7619,25 @@
               "after": {
                 "description": "A stored file, as events tell it.",
                 "properties": {
+                  "alt_text": {
+                    "description": "The words shown in place of the picture; absent when nobody wrote any.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "content_type": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "labels": {
+                    "description": "The labels of the file, by name.",
+                    "items": {
+                      "type": "string",
+                      "x-autoxide-untrusted": true
+                    },
+                    "type": "array"
                   },
                   "name": {
                     "description": "The file name given at upload.",
@@ -7464,16 +7667,33 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256"
+                  "sha256",
+                  "labels"
                 ],
                 "type": "object"
               },
               "before": {
                 "description": "A stored file, as events tell it.",
                 "properties": {
+                  "alt_text": {
+                    "description": "The words shown in place of the picture; absent when nobody wrote any.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "content_type": {
                     "type": "string",
                     "x-autoxide-untrusted": true
+                  },
+                  "labels": {
+                    "description": "The labels of the file, by name.",
+                    "items": {
+                      "type": "string",
+                      "x-autoxide-untrusted": true
+                    },
+                    "type": "array"
                   },
                   "name": {
                     "description": "The file name given at upload.",
@@ -7503,7 +7723,8 @@
                   "name",
                   "content_type",
                   "size",
-                  "sha256"
+                  "sha256",
+                  "labels"
                 ],
                 "type": "object"
               }

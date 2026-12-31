@@ -264,6 +264,14 @@ async fn dinh_kem_khong_xem_duoc_va_loi_dau_vao_bao_mot_lan() {
         assert_eq!(errors[0]["field"], "attachments[0]");
         assert_eq!(errors[0]["code"], errors[1]["code"]);
         assert_eq!(errors[0]["message"], errors[1]["message"]);
+        // File trùng: số ô theo đúng danh sách đã gửi, và nêu mọi ô của file đó.
+        let mut body = request("x");
+        body["attachments"] = json!([MINE, MINE, THEIRS, MINE, THEIRS]);
+        let (status, problem) = call(&fx.app, "POST", "/messages/email", "admin", Some(body)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        let fields: Vec<&Value> =
+            problem["errors"].as_array().unwrap().iter().map(|error| &error["field"]).collect();
+        assert_eq!(fields, ["attachments[2]", "attachments[4]"], "{problem}");
         // Người gửi khác (ID 3) không xem được `MINE`.
         let (status, problem) =
             call(&fx.app, "POST", "/messages/email", "sender", Some(request("y"))).await;

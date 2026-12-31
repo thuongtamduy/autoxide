@@ -49,10 +49,14 @@ Under `/api/v1/auth`: `GET /permissions`, `GET /roles[/{id}]` (`auth.roles.read`
   (lock, reset MFA, revoke keys) needs covering all its permissions (403 `auth.target_has_more_permissions`); removing
   a deny needs that permission at `tenant`; moving a unit must not widen the mover's access there or below (403
   `organizations.move_widens_access`).
+- Access is checked again when the command writes: an account given more permissions meanwhile answers 403
+  `auth.target_has_more_permissions`; if your own access was reduced meanwhile (a role taken away, your account locked) the
+  command changes nothing and answers 409 `auth.access_changed`: send it again.
 - Turning a role's `requires_mfa` on or off needs being able to give that role at the root unit (403
   `auth.role_beyond_you`): on takes its permissions from holders without MFA, off gives them back. For `admin`, on also
   needs one active administrator with MFA whose `admin` membership has no conditions (409
-  `auth.admin_needs_second_factor`).
+  `auth.admin_needs_second_factor`). Setting `auth.require_mfa` to `true` needs the same, unless `admin` already requires
+  MFA or the tenant has no administrator yet.
 - The last active administrator cannot be taken away (409 `auth.last_admin`), and while `admin` requires MFA (its
   `requires_mfa` or `auth.require_mfa`) neither can the last one with MFA and no conditions (409
   `auth.admin_needs_second_factor`): removing their last second factor, disabling or deleting them, changing their
@@ -71,7 +75,7 @@ Under `/api/v1/auth`: `GET /permissions`, `GET /roles[/{id}]` (`auth.roles.read`
 | What belongs to the whole tenant: end users, creating an account or a role, changing or deleting a role, its activation rule, emergency accounts, deleting an OIDC provider, support access (both sides) | 403 `org_out_of_scope` |
 
 An id that does not exist gets the same 403, so the key cannot probe for accounts. A command that changes an account checks
-this again under lock when it writes: an account that leaves the unit meanwhile is refused too. An account without a role belongs
+this again under lock when it writes: an account that leaves the unit meanwhile, alone or because the unit moves, is refused too. An account without a role belongs
 to the whole tenant; to bring someone into the unit, the key sends an invitation. A key bound to the root unit has no
 such limit.
 

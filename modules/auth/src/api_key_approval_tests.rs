@@ -227,3 +227,56 @@ async fn duyet_xet_lai_nguoi_duyet_duoi_khoa() {
     .await
     .unwrap();
 }
+
+/// Người duyệt bị gỡ role giữa lúc xác thực và lúc ghi (phiên vẫn sống): không duyệt key, không đặt dấu khẩn cấp. Gửi lại cùng
+/// `Idempotency-Key` khi có lại role thì làm được: lời từ chối đó không bị giữ làm kết quả của key.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn nguoi_duyet_bi_go_role_giua_chung_thi_khong_doi_gi() {
+    use autoxide_kernel::db::Queries as _;
+
+    use crate::api_key::entity::KeyRow;
+    use crate::role::entity::UserRoleRow;
+    TestDatabase::run(async |test| {
+        let Setup { app, services: _, tenant, boss, admin, key } = setup(test).await;
+        let id: uuid::Uuid = key["id"].as_str().unwrap().parse().unwrap();
+        let read = tenant.db().read_latest();
+        let row = read.find::<KeyRow>().filter(KeyRow::ID.eq(id)).one().await.unwrap().unwrap();
+        let eve = row.user_id;
+        crate::testing::grant_admin(&tenant, eve).await;
+        let send = async |method: Method, path: &str| {
+            let request = app.request(method, path).header("autoxide-tenant", TENANT);
+            let request = request.header("authorization", &admin);
+            let answer = request.header("idempotency-key", "one-key").send().await.unwrap();
+            let text = answer.text();
+            (answer.status_code(), serde_json::from_str(&text).unwrap_or(Value::Null))
+        };
+        let commands = [
+            (Method::POST, approve_path(&key)),
+            (Method::PUT, format!("/api/v1/auth/users/{eve}/emergency")),
+        ];
+        for (method, path) in commands {
+            let write = tenant.db().begin_write().await.unwrap();
+            crate::user::lock_row_in(&write, eve).await.unwrap();
+            crate::user::lock_row_in(&write, boss).await.unwrap();
+            let theirs = UserRoleRow::USER_ID.eq(boss);
+            let mine = write.find::<UserRoleRow>().filter(theirs.clone()).one().await.unwrap();
+            write.delete::<UserRoleRow>().filter(theirs).exec().await.unwrap();
+            let commit = async { write.commit().await.unwrap() };
+            let command = send(method.clone(), &path);
+            let (status, refused): (StatusCode, Value) =
+                test.while_held(app.database(), command, commit).await.unwrap();
+            assert_eq!(
+                (status, refused["code"].as_str()),
+                (StatusCode::CONFLICT, Some("auth.access_changed")),
+                "{path}: {refused}"
+            );
+            let write = tenant.db().begin_write().await.unwrap();
+            write.insert(mine.unwrap()).exec().await.unwrap();
+            write.commit().await.unwrap();
+            let (status, done): (StatusCode, Value) = send(method, &path).await;
+            assert!(status.is_success(), "{path}: {status} {done}");
+        }
+    })
+    .await
+    .unwrap();
+}

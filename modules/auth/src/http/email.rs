@@ -106,7 +106,7 @@ async fn resend_verification(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
-        (status = 409, description = "The address is already verified (code `auth.email_already_verified`), or the user is a service account, which has no email (code `auth.not_a_person`).", body = Problem),
+        (status = 409, description = "The address is already verified (code `auth.email_already_verified`), or the user is a service account, which has no email (code `auth.not_a_person`). Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
     )
 )]
 async fn resend_user_verification(
@@ -129,7 +129,7 @@ async fn resend_for_user(
     language: Language,
 ) -> Result<(), Error> {
     may_resend_for_user(state, tenant, principal, id).await?;
-    state.verifications.send_current_by(tenant, principal, id, language).await
+    state.verifications.send_current_by(tenant, state.roles.by(principal), id, language).await
 }
 
 /// Người gọi được gửi lại mail xác minh cho người `id` không: có `auth.users.manage`, người dùng có thật, và người gọi

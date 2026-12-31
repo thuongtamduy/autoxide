@@ -107,6 +107,7 @@ async fn authorize(
         (status = 200, description = "The new access token and refresh token.", body = TokenResponse),
         (status = 400, description = "RFC 6749 error: `invalid_request`, `invalid_grant` (code or refresh token unknown, expired, used; PKCE mismatch), `invalid_target`, `unsupported_grant_type`.", body = crate::oauth::ErrorBody),
         (status = 404, description = "OAuth sign-in is off on this server (`invalid_request`).", body = crate::oauth::ErrorBody),
+        (status = 503, description = "The server cannot answer right now (`temporarily_unavailable`): the token is as it was, send the request again after `Retry-After` seconds.", body = crate::oauth::ErrorBody),
     )
 )]
 async fn token(State(state): State<Arc<HttpState>>, body: Body) -> Reply {
@@ -136,6 +137,7 @@ async fn token(State(state): State<Arc<HttpState>>, body: Body) -> Reply {
         (status = 200, description = "Revoked (or nothing to revoke)."),
         (status = 400, description = "RFC 6749 error: `invalid_request` (no `token`).", body = crate::oauth::ErrorBody),
         (status = 404, description = "OAuth sign-in is off on this server (`invalid_request`).", body = crate::oauth::ErrorBody),
+        (status = 503, description = "The server cannot answer right now (`temporarily_unavailable`): the token is as it was, send the request again after `Retry-After` seconds.", body = crate::oauth::ErrorBody),
     )
 )]
 async fn revoke(State(state): State<Arc<HttpState>>, body: Body) -> Reply {
@@ -399,6 +401,7 @@ pub(crate) async fn revoke_any_grant(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.oauth_grants.manage` (code `permission_denied`), not a password session (code `auth.session_required`), or the approval belongs to someone with permissions you do not have (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No such approval; code `auth.oauth_grant_not_found`.", body = Problem),
+        (status = 409, description = "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
     )
 )]
 async fn revoke_grant(

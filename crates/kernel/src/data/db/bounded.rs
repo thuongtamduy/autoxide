@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use sea_orm::sqlx;
 use sea_orm::{
-    ConnectionTrait as _, DatabaseConnection, DbBackend, DbErr, QueryResult, RuntimeErr, Statement,
-    Value, Values,
+    ConnAcquireErr, ConnectionTrait as _, DatabaseConnection, DbBackend, DbErr, QueryResult,
+    RuntimeErr, Statement, Value, Values,
 };
 use sea_query_sqlx::SqlxValues;
 
@@ -169,7 +169,8 @@ async fn sqlite(
     let deadline = Instant::now().checked_add(limit);
     let acquired =
         tokio::time::timeout(limit, pool.acquire()).await.map_err(|_| query_timeout())?;
-    let mut guard = Guard { connection: Some(acquired.map_err(sqlx_error)?), stop: stop.clone() };
+    let mut guard =
+        Guard { connection: Some(acquired.map_err(acquire_error)?), stop: stop.clone() };
     let Some(pooled) = guard.connection.as_mut() else {
         return Err(Error::internal("time-limited read lost its connection"));
     };
@@ -198,6 +199,18 @@ async fn sqlite(
             Err(query_timeout())
         }
         Err(error) => Err(sqlx_error(error)),
+    }
+}
+
+// Không lấy được kết nối của pool: cùng kiểu lỗi SeaORM trả ở mọi câu khác, để hết hạn chờ (trần của câu dài hơn thời gian chờ
+// chung của pool) là 503 `database_busy`, không phải lỗi nội bộ.
+fn acquire_error(error: sqlx::Error) -> Error {
+    match error {
+        sqlx::Error::PoolTimedOut => DbErr::ConnectionAcquire(ConnAcquireErr::Timeout).into(),
+        sqlx::Error::PoolClosed => {
+            DbErr::ConnectionAcquire(ConnAcquireErr::ConnectionClosed).into()
+        }
+        error => sqlx_error(error),
     }
 }
 

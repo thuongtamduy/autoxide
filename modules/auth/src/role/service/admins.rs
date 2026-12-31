@@ -68,26 +68,24 @@ fn active_admins<'h, H: Handle<Access = InTenant>>(
 /// membership, khoá, xoá, gỡ yếu tố thứ hai…): [`before`](Self::before) hay
 /// [`before_losing_factor`](Self::before_losing_factor), đổi, rồi [`ensure_kept`](Self::ensure_kept) trước khi commit.
 /// Khoá role toàn quyền từ lúc xem tới hết transaction, nên các đường nối đuôi nhau, và nối đuôi lệnh bật `requires_mfa`
-/// (`update_checked` lấy cùng khoá).
+/// (`update_checked` lấy cùng khoá); lệnh bật `auth.require_mfa` thì nối đuôi ở khoá cài đặt của khách
+/// ([`MfaPolicy::all_staff_locked`](crate::mfa::MfaPolicy::all_staff_locked)).
 #[must_use]
 pub(crate) struct AdminsBefore {
     /// Có người còn hoạt động giữ role toàn quyền.
     active: bool,
-    /// Role toàn quyền đang đòi MFA và có người đủ điều kiện dùng nó ([`admin_with_second_factor`]).
+    /// Có quản trị viên đủ điều kiện dùng role toàn quyền khi nó đòi MFA ([`admin_with_second_factor`]).
     enrolled: bool,
 }
 
 impl AdminsBefore {
     /// Trước một thay đổi role, membership hay tài khoản. Bên gọi đã khoá dòng người dùng (nếu có): thứ tự khoá của
-    /// [`lock_admin_roles`]. `all_staff`: khách bắt mọi nhân sự bật MFA (`MfaPolicy::all_staff`), tức role toàn quyền
-    /// cũng đòi MFA dù cột `requires_mfa` của nó tắt.
-    pub(crate) async fn before(transaction: &TenantTx, all_staff: bool) -> Result<Self, Error> {
+    /// [`lock_admin_roles`].
+    pub(crate) async fn before(transaction: &TenantTx) -> Result<Self, Error> {
         lock_admin_roles(transaction).await?;
         // Chỉ chặn khi thay đổi này LẤY ĐI người cuối cùng: lúc mới cài chưa có ai thì không có gì để giữ.
         let active = count_active_admins_unlocked(transaction).await? > 0;
-        let enrolled = active
-            && (all_staff || admin_role_requires_mfa(transaction).await?)
-            && admin_with_second_factor(transaction).await?;
+        let enrolled = active && admin_with_second_factor(transaction).await?;
         Ok(AdminsBefore { active, enrolled })
     }
 
@@ -97,7 +95,6 @@ impl AdminsBefore {
     pub(crate) async fn before_losing_factor(
         transaction: &TenantTx,
         user_id: Uuid,
-        all_staff: bool,
     ) -> Result<Self, Error> {
         let full = transaction.sub(RoleRow::ID).filter(RoleRow::ALL_PERMISSIONS.eq(true));
         let holder = transaction
@@ -109,20 +106,45 @@ impl AdminsBefore {
         if !holder {
             return Ok(AdminsBefore { active: false, enrolled: false });
         }
-        Self::before(transaction, all_staff).await
+        Self::before(transaction).await
     }
 
     /// Sau thay đổi, trong cùng `transaction`: lỗi (bên gọi huỷ transaction) khi thay đổi lấy đi quản trị viên cuối cùng, hay
-    /// người cuối cùng còn dùng được role toàn quyền đang đòi MFA.
-    pub(crate) async fn ensure_kept(self, transaction: &TenantTx) -> Result<(), Error> {
+    /// người cuối cùng còn dùng được role toàn quyền đang đòi MFA (`requires_mfa` của nó, hay `auth.require_mfa` của khách theo
+    /// `policy`).
+    pub(crate) async fn ensure_kept(
+        self,
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        policy: &crate::mfa::MfaPolicy,
+    ) -> Result<(), Error> {
         if self.active && count_active_admins_unlocked(transaction).await? == 0 {
             return Err(last_admin());
         }
-        if self.enrolled && !admin_with_second_factor(transaction).await? {
+        // Chỉ khi thay đổi lấy đi người cuối cùng mới hỏi role có đòi MFA không: cài đặt của khách đọc dưới khoá của nó, nên lệnh
+        // bật nó chạy song song (kể cả ở máy chủ khác) hoặc đã thấy thay đổi này, hoặc được thấy ở đây.
+        if self.enrolled
+            && !admin_with_second_factor(transaction).await?
+            && (admin_role_requires_mfa(transaction).await?
+                || policy.all_staff_locked(transaction, tenant).await?)
+        {
             return Err(admins_need_second_factor());
         }
         Ok(())
     }
+}
+
+/// Lỗi khi bật `auth.require_mfa` bây giờ là mọi quản trị viên mất quyền: có quản trị viên đang hoạt động, role toàn quyền chưa
+/// tự đòi MFA (đòi rồi thì cài đặt không đổi gì với họ), mà không ai trong họ có yếu tố thứ hai. Khách chưa có quản trị viên nào
+/// (vừa dựng) thì không có ai để khoá.
+pub(crate) async fn refuse_mfa_without_admin(transaction: &TenantTx) -> Result<(), Error> {
+    if count_active_admins_unlocked(transaction).await? > 0
+        && !admin_role_requires_mfa(transaction).await?
+        && !admin_with_second_factor(transaction).await?
+    {
+        return Err(admins_need_second_factor());
+    }
+    Ok(())
 }
 
 /// Role toàn quyền có bật `requires_mfa` không.
@@ -201,7 +223,7 @@ pub(crate) async fn admin_with_second_factor(transaction: &TenantTx) -> Result<b
         .await
 }
 
-/// Lỗi khi một thay đổi (bật `requires_mfa` của role `admin`, hay lấy đi người cuối cùng) để role `admin` đòi MFA mà không
+/// Lỗi khi một thay đổi (bật `requires_mfa` của role `admin` hay `auth.require_mfa`, hay lấy đi người cuối cùng) để role `admin` đòi MFA mà không
 /// quản trị viên nào có yếu tố thứ hai.
 pub(super) fn admins_need_second_factor() -> Error {
     Error::conflict(

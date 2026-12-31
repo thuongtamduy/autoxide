@@ -250,6 +250,7 @@ async fn get_service_account(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.service_accounts.manage` (code `permission_denied`), or the service account has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No service account has this id; code `auth.service_account_not_found`.", body = Problem),
+        (status = 409, description = "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
@@ -288,6 +289,7 @@ async fn update_service_account(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.service_accounts.manage` (code `permission_denied`), or the service account has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No service account has this id; code `auth.service_account_not_found`.", body = Problem),
+        (status = 409, description = "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
@@ -356,7 +358,7 @@ async fn list_service_account_api_keys(
         (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), the session ended meanwhile (code `auth.session_ended`), the passkey is not one of yours (code `auth.passkey_sign_in_failed`), or the sign-in is not recent enough: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `auth.service_accounts.manage` (code `permission_denied`), the service account has permissions you lack (code `auth.target_has_more_permissions`), it is disabled (code `auth.user_disabled`), the request used an API key (code `auth.api_key_cannot_create_keys`), or the account signed up by itself and its email is not confirmed yet (code `auth.email_verification_required`).", body = Problem),
         (status = 404, description = "No service account has this id; code `auth.service_account_not_found`.", body = Problem),
-        (status = 409, description = "The service account has too many keys; code `auth.api_key_limit`.", body = Problem),
+        (status = 409, description = "The service account has too many keys; code `auth.api_key_limit`. Or your own access was reduced while the command ran, so no key was made: send it again, with a new confirmation if you sent a one-time one (code `auth.access_changed`).", body = Problem),
         (status = 422, description = "A value is invalid, e.g. a permission the service account or you do not have (`not_granted`); see `errors`.", body = Problem),
         (status = 429, description = "Too many wrong passwords (code `auth.login_throttled`) or codes (code `auth.mfa_locked`). Wait the number of seconds in the `Retry-After` header.", body = Problem),
     )

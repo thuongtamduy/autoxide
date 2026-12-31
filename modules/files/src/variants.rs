@@ -8,8 +8,6 @@
 //!   lại. Lỗi nơi lưu / database thì job thử lại.
 //! - Ảnh thu nhỏ TÍNH vào hạn mức dung lượng (`files.storage_bytes`): chiếm nơi lưu thật như mọi nội dung; mỗi ảnh giữ
 //!   chỗ dưới mã riêng `files.variant:<file>:<cỡ>`. Khách hết chỗ thì không có ảnh thu nhỏ (ảnh gốc vẫn dùng được).
-//! - Job cũng ghi rộng / cao của ảnh gốc (`files_file.width` / `height`), kể cả khi ảnh không có ảnh thu nhỏ nào, để trả
-//!   lời module (`api::Files::public_files`) mà không giải mã ảnh.
 //! - Tải: `GET /api/v1/files/{id}/content?variant=<cỡ>` (cùng quyền, cùng kiểm quét với file gốc), danh sách cỡ đã có ở
 //!   `GET /api/v1/files/{id}/variants`. Xoá vĩnh viễn file thì xoá cả ảnh thu nhỏ và trả hạn mức của chúng.
 
@@ -32,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;
 
-use crate::entity::{FileRow, ShareLinkRow, VariantRow};
+use crate::entity::{FileRow, LabelRow, ShareLinkRow, VariantRow};
 use crate::service::{FileService, STORAGE_LIMIT};
 
 /// Job dựng ảnh thu nhỏ của một file.
@@ -88,8 +86,7 @@ impl FileService {
         self.jobs.enqueue(transaction, tenant, &job, options).await.map(drop)
     }
 
-    /// Thân job [`MAKE_VARIANTS`]: dựng các cỡ còn thiếu của file `id`, ghi kích thước ảnh gốc nếu chưa biết. `Err`:
-    /// thử lại sau.
+    /// Thân job [`MAKE_VARIANTS`]: dựng các cỡ còn thiếu của file `id`. `Err`: thử lại sau.
     pub(crate) async fn make_variants(
         &self,
         tenant: &TenantContext,
@@ -118,7 +115,7 @@ impl FileService {
             .copied()
             .filter(|size| !existing.iter().any(|(made,)| *made == i64::from(*size)))
             .collect();
-        if sizes.is_empty() && file.width.is_some() {
+        if sizes.is_empty() {
             return Ok(());
         }
         let store = self.store(tenant);
@@ -135,12 +132,12 @@ impl FileService {
             drop(permit);
             made
         });
-        let (dimensions, made) = match tokio::time::timeout(RENDER_TIMEOUT, work).await {
-            Ok(Ok(render::Rendering { dimensions, thumbnails: Ok(made) })) => (dimensions, made),
-            Ok(Ok(render::Rendering { dimensions, thumbnails: Err(reason) })) => {
+        let made = match tokio::time::timeout(RENDER_TIMEOUT, work).await {
+            Ok(Ok(Ok(made))) => made,
+            Ok(Ok(Err(reason))) => {
                 tracing::info!(file_id = %id, reason, "no thumbnails for this image");
                 metrics::counter!("files_thumbnails_total", "result" => "skipped").increment(1);
-                (dimensions, Vec::new())
+                return Ok(());
             }
             Ok(Err(panic)) => {
                 // Bộ giải mã panic trên ảnh hỏng: coi như không dựng được, không thử lại.
@@ -190,11 +187,10 @@ impl FileService {
             }
             kept.push(row);
         }
-        let dimensions = dimensions.filter(|_| file.width.is_none());
-        if kept.is_empty() && dimensions.is_none() {
+        if kept.is_empty() {
             return Ok(());
         }
-        let skipped = match self.save_variants(tenant, id, dimensions, &kept).await {
+        let skipped = match self.save_variants(tenant, id, &kept).await {
             Ok(skipped) => skipped,
             Err(error) => {
                 self.drop_made(tenant, &kept).await;
@@ -223,7 +219,7 @@ impl FileService {
         Ok(())
     }
 
-    /// Lưu kích thước ảnh gốc (`dimensions`, nếu có) và dòng ảnh thu nhỏ, chỉ khi file còn dòng (khoá dòng file: lệnh
+    /// Lưu dòng ảnh thu nhỏ, chỉ khi file còn dòng (khoá dòng file: lệnh
     /// xoá vĩnh viễn chạy song song hoặc chờ transaction này rồi xoá luôn ảnh thu nhỏ, hoặc đã xoá xong và ta không lưu
     /// gì). Cỡ đã có dòng (một job khác lưu trước — khoá dòng file xếp hai job nối nhau) thì không lưu: trả ID các dòng
     /// bị bỏ.
@@ -231,7 +227,6 @@ impl FileService {
         &self,
         tenant: &TenantContext,
         id: Uuid,
-        dimensions: Option<(u32, u32)>,
         rows: &[VariantRow],
     ) -> Result<Vec<Uuid>, Error> {
         let transaction = tenant.db().begin_write().await?;
@@ -245,17 +240,6 @@ impl FileService {
         if file.is_none() {
             transaction.rollback().await?;
             return Err(crate::service::file_not_found(id));
-        }
-        if let Some((width, height)) = dimensions {
-            // Cả file vừa vào thùng rác: khôi phục thì vẫn có kích thước. Không đổi `updated_at` (`FileRow::width`).
-            transaction
-                .update::<FileRow>()
-                .with_deleted()
-                .set(FileRow::WIDTH, Some(i64::from(width)))
-                .set(FileRow::HEIGHT, Some(i64::from(height)))
-                .filter(FileRow::ID.eq(id))
-                .exec()
-                .await?;
         }
         let existing: Vec<(i64,)> = transaction
             .find::<VariantRow>()
@@ -316,7 +300,7 @@ impl FileService {
     }
 }
 
-/// Xoá trong `transaction` mọi thứ đi theo các file `ids` sắp bị xoá hẳn: link chia sẻ và dòng ảnh thu nhỏ. Trả dòng ảnh
+/// Xoá trong `transaction` mọi thứ đi theo các file `ids` sắp bị xoá hẳn: link chia sẻ, nhãn và dòng ảnh thu nhỏ. Trả dòng ảnh
 /// thu nhỏ đã xoá, để sau khi commit xoá nội dung và trả hạn mức ([`FileService::forget_variants`]).
 pub(crate) async fn drop_dependents(
     transaction: &TenantTx,
@@ -330,6 +314,11 @@ pub(crate) async fn drop_dependents(
     transaction
         .delete::<VariantRow>()
         .filter(VariantRow::FILE_ID.is_in(ids.iter().copied()))
+        .exec()
+        .await?;
+    transaction
+        .delete::<LabelRow>()
+        .filter(LabelRow::FILE_ID.is_in(ids.iter().copied()))
         .exec()
         .await?;
     transaction

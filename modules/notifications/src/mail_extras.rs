@@ -107,9 +107,11 @@ impl MailExtras {
     }
 
     /// Lỗi của các file đính kèm không có hay người gọi không xem được (báo như nhau: `files` trả cùng một lỗi cho cả
-    /// hai), để bên gọi gom với lỗi khác.
+    /// hai), để bên gọi gom với lỗi khác. `named`: danh sách như người gọi gửi, còn file trùng, để lỗi trỏ đúng ô (mọi ô nêu
+    /// file đó) của họ.
     pub(crate) async fn file_problems(
         &self,
+        named: &[Uuid],
         files: Option<&dyn Files>,
         tenant: &TenantContext,
         principal: &Principal,
@@ -118,8 +120,8 @@ impl MailExtras {
             return Ok(Vec::new());
         }
         let files = files.ok_or_else(attachments_unavailable)?;
-        let mut problems = Vec::new();
-        for (index, id) in self.attachments.iter().enumerate() {
+        let mut missing = Vec::new();
+        for id in &self.attachments {
             match files.find(tenant, principal, *id).await {
                 Ok(_) => {}
                 // Agent xem được, người duyệt thì không: nói đúng là họ thiếu.
@@ -128,16 +130,20 @@ impl MailExtras {
                 Err(error)
                     if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::Forbidden) =>
                 {
-                    problems.push(FieldError::new(
-                        format!("attachments[{index}]"),
-                        "not_found",
-                        "there is no such file, or you may not view it",
-                    ));
+                    missing.push(*id);
                 }
                 Err(error) => return Err(error),
             }
         }
-        Ok(problems)
+        let at = named.iter().enumerate().filter(|(_, id)| missing.contains(id));
+        let problem = |(index, _): (usize, &Uuid)| {
+            FieldError::new(
+                format!("attachments[{index}]"),
+                "not_found",
+                "there is no such file, or you may not view it",
+            )
+        };
+        Ok(at.map(problem).collect())
     }
 
     /// JSON để lưu; `None` khi không có gì thêm.

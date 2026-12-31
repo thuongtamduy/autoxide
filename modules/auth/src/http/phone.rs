@@ -266,7 +266,7 @@ async fn get_user_phone(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
-        (status = 409, description = "The user is a service account; code `auth.not_a_person`.", body = Problem),
+        (status = 409, description = "The user is a service account; code `auth.not_a_person`. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
         (status = 422, description = "The number is not a phone number; `errors` names the field `phone`.", body = Problem),
         (status = 412, description = "`If-Match` or `If-None-Match` does not hold: the record changed, was created or was removed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
@@ -303,6 +303,7 @@ async fn set_user_phone(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
+        (status = 409, description = "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`).", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it. Read it again and retry; code `precondition_failed`.", body = Problem),
     )
 )]
@@ -367,7 +368,7 @@ pub(crate) async fn set_for_user(
     seen: Precondition,
 ) -> Result<PhoneStatus, Error> {
     may_manage(state, tenant, principal, id).await?;
-    state.phones.set_verified(tenant, principal, id, phone, seen).await
+    state.phones.set_verified(tenant, state.roles.by(principal), id, phone, seen).await
 }
 
 pub(crate) async fn remove_for_user(
@@ -378,5 +379,5 @@ pub(crate) async fn remove_for_user(
     seen: Precondition,
 ) -> Result<(), Error> {
     may_manage(state, tenant, principal, id).await?;
-    state.phones.remove(tenant, principal, id, "administrator", seen).await
+    state.phones.remove(tenant, state.roles.by(principal), id, "administrator", seen).await
 }

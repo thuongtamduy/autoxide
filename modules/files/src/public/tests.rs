@@ -597,7 +597,9 @@ async fn public_files_kich_thuoc_va_cac_co_cua_anh() {
         // Job chưa chạy: có địa chỉ, kích thước chưa biết.
         let early = files.public_files(&tenant, &ids).await.unwrap();
         assert_eq!(early.len(), 5);
-        assert!(early.values().all(|file| file.width.is_none() && file.thumbnails.is_empty()));
+        // Kích thước đọc ngay lúc tải lên; ảnh thu nhỏ do job dựng sau.
+        assert_eq!((early[&ids[0]].width, early[&ids[0]].height), (Some(1500), Some(900)));
+        assert!(early.values().all(|file| file.thumbnails.is_empty()));
         let versions = |rows: Vec<FileRow>| rows.into_iter().map(|row| row.updated_at);
         let mut before = Vec::new();
         for id in &ids {
@@ -608,7 +610,7 @@ async fn public_files_kich_thuoc_va_cac_co_cua_anh() {
         for id in &ids {
             after.push(row(&app, &id.to_string()).await);
         }
-        // Ghi kích thước không đổi phiên bản (`ETag` / `If-Match`) của file.
+        // Dựng ảnh thu nhỏ không đổi phiên bản (`ETag` / `If-Match`) của file.
         assert!(versions(before).eq(versions(after)));
 
         let (one, single) = test.statements(files.public_files(&tenant, &ids[..1])).await;
@@ -671,8 +673,8 @@ async fn public_files_kich_thuoc_va_cac_co_cua_anh() {
     .unwrap();
 }
 
-/// Ảnh lưu từ trước khi có cột kích thước (đủ ảnh thu nhỏ, chưa có rộng / cao): trả ảnh thu nhỏ, kích thước để trống;
-/// lượt chạy sau của job điền kích thước mà không dựng lại ảnh thu nhỏ.
+/// Ảnh lưu từ trước khi máy chủ đọc kích thước lúc lưu (đủ ảnh thu nhỏ, chưa có rộng / cao): trả ảnh thu nhỏ, kích thước để
+/// trống; job dọn mỗi giờ điền kích thước mà không dựng lại ảnh thu nhỏ.
 #[tokio::test]
 async fn ghi_kich_thuoc_anh_goc() {
     use crate::entity::VariantRow;
@@ -693,6 +695,7 @@ async fn ghi_kich_thuoc_anh_goc() {
         let transaction = tenant.db().begin_write().await.unwrap();
         let old = transaction
             .update::<FileRow>()
+            .set(FileRow::MEASURED, None::<bool>)
             .set(FileRow::WIDTH, None::<i64>)
             .set(FileRow::HEIGHT, None::<i64>);
         old.filter(FileRow::ID.eq(image.id)).exec().await.unwrap();
@@ -700,6 +703,11 @@ async fn ghi_kich_thuoc_anh_goc() {
         let unknown = Files::public_files(&*files, &tenant, &[image.id]).await.unwrap();
         assert_eq!((unknown[&image.id].width, unknown[&image.id].height), (None, None));
         assert_eq!(unknown[&image.id].thumbnails, known[&image.id].thumbnails);
+        let tenants = crate::testing::tenants(&database);
+        let every = autoxide_testkit::all_tenants(&database);
+        let started = std::time::Instant::now();
+        let swept = files.sweep_unmeasured(&tenants, &every, started, Timestamp::now());
+        assert_eq!(swept.await.unwrap().done, 1);
         files.make_variants(&tenant, image.id).await.unwrap();
         assert_eq!(Files::public_files(&*files, &tenant, &[image.id]).await.unwrap(), known);
         assert_eq!(made().await, thumbnails);

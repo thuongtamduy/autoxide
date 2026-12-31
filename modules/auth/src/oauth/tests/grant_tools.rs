@@ -1,6 +1,7 @@
 //! Tool MCP `list_oauth_grants` / `revoke_oauth_grant`: cùng hàm và permission với REST; quyền đọc chỉ xem được,
 //! không thu hồi; khách khác không thấy, không thu hồi được grant của khách nhà. Cả SQLite và Postgres.
 
+use super::setup::oauth_services;
 use super::*;
 use autoxide_testkit::tool;
 
@@ -199,6 +200,30 @@ async fn trao_quyen_doc_grant_cho_client_can_xac_nhan_lai() {
             problem["errors"].as_array().unwrap().iter().any(|error| error["code"] == "required"),
             "{problem}"
         );
+    })
+    .await
+    .unwrap();
+}
+
+/// Token OAuth của người duyệt còn đủ quyền sửa được tài khoản người khác qua MCP: bước xét lại lúc ghi so đúng phạm vi của
+/// token, không từ chối nhầm (`auth.access_changed`).
+#[tokio::test]
+async fn token_oauth_con_du_quyen_sua_duoc_tai_khoan() {
+    TestDatabase::run(async |test| {
+        let (app, session, services) = oauth_services(test, |builder| builder).await;
+        let (client_id, code) = approved_code(&app, &session, &["auth.roles.read"]).await;
+        let (_, tokens) = exchange(&app, &client_id, &code, pkce_verifier()).await;
+        // Quyền này lúc duyệt đòi xác nhận lại; bài này chỉ cần một token mang nó.
+        let write = services.tenant.db().begin_write().await.unwrap();
+        let scope = write.update::<GrantRow>().set(GrantRow::SCOPE, "auth.users.manage".to_owned());
+        assert_eq!(scope.exec().await.unwrap(), 1);
+        write.commit().await.unwrap();
+        let bob = crate::testing::person(&services, &services.tenant, "bob@example.com").await;
+        let access = tokens["access_token"].as_str().unwrap();
+        let client = app.mcp(access).await.unwrap();
+        let input = json!({"id": bob, "name": "Bobby"});
+        let answer = client.call_tool(tool("auth.update_user", input)).await.unwrap();
+        assert_ne!(answer.is_error, Some(true), "{answer:?}");
     })
     .await
     .unwrap();

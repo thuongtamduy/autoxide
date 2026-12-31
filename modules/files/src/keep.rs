@@ -4,7 +4,7 @@
 //! Mọi đường làm mất một file, và chỗ chặn:
 //!
 //! - Đưa vào thùng rác (`DELETE /files/{id}`, tool `delete_file`) và xoá hẳn (`DELETE /files/trash/{id}`, tool
-//!   `purge_file`): [`ensure_deletable`], 409 nêu loại bản ghi. Dấu đặt dưới khoá dòng file và chỉ trên file còn sống, nên
+//!   `purge_file`): [`ensure_deletable`], 409 không nêu bản ghi nào. Dấu đặt dưới khoá dòng file và chỉ trên file còn sống, nên
 //!   file mang dấu không bao giờ nằm trong thùng rác; job dọn thùng rác vẫn bỏ qua file mang dấu ([`kept_among`]) cho chắc.
 //! - Xoá tài khoản người tải lên: liên kết đã giữ file (`service/privacy.rs`). Riêng liên kết tới bản ghi mang chính ID người
 //!   đó bị gỡ cả dấu: đó là dữ liệu về họ, quyền xoá của họ thắng (hợp đồng nói rõ cho module).
@@ -14,7 +14,7 @@
 //! File chỉ MƯỢN (`AttachmentRow::is_borrowed`) thì không đánh dấu được: không ai giữ mãi file của người khác bằng cách
 //! gắn nó lúc nó đang công khai.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 
 use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
@@ -31,7 +31,7 @@ use crate::takedown::{Writing, linked_to, links_of, lock, missing, named};
 impl RecordFiles {
     /// Marks `files` of `record` as files the record must keep: until [`unkeep`](Self::unkeep), or until the file is
     /// detached from the record, nobody moves them to the trash or deletes them, their uploader and `files.manage`
-    /// included (`409 files.file_kept`, which names the kind of the record). Marking again changes nothing.
+    /// included (`409 files.file_kept`). Marking again changes nothing.
     ///
     /// Only files the record holds in its own right: one [`borrowed`](Kept::borrowed) from its uploader, or already in the
     /// trash, is not kept. Read the answer before relying on it.
@@ -166,25 +166,18 @@ async fn keepers(transaction: &TenantTx, ids: &[Uuid]) -> Result<Vec<AttachmentR
         .await
 }
 
-/// Trong `transaction` đã khoá dòng file `id`: không bản ghi nào phải giữ nó, không thì 409 nêu các loại bản ghi. Chỉ nêu
-/// loại, không nêu ID: người xoá file có thể không được biết bản ghi nào.
+/// Trong `transaction` đã khoá dòng file `id`: không bản ghi nào phải giữ nó, không thì 409. Không nêu gì về bản ghi, kể cả loại:
+/// người tải ảnh có thể không được biết ảnh của mình nằm trong hồ sơ khiếu nại. Ai xem được bản ghi thì thấy nó ở `usages.rs`.
 pub(crate) async fn ensure_deletable(transaction: &TenantTx, id: Uuid) -> Result<(), Error> {
-    let kinds: BTreeSet<String> = keepers(transaction, &[id])
-        .await?
-        .iter()
-        .map(|link| link.record.split(':').next().unwrap_or_default().to_owned())
-        .collect();
-    if kinds.is_empty() {
+    if keepers(transaction, &[id]).await?.is_empty() {
         return Ok(());
     }
-    let kinds: Vec<String> = kinds.into_iter().collect();
     Err(Error::conflict(
         "files.file_kept",
-        "File `{id}` cannot be deleted: it is needed by a record of kind {kinds}. It can be deleted once that record no \
-         longer needs it.",
+        "File `{id}` cannot be deleted: a record needs it. It can be deleted once that record no longer needs it. The usages \
+         of the file (`GET /api/v1/files/{id}/usages`) name the record if you may see it.",
     )
-    .with_param("id", id)
-    .with_param("kinds", kinds.join(", ")))
+    .with_param("id", id))
 }
 
 /// Những file trong `ids` mà một bản ghi phải giữ.

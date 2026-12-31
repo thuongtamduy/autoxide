@@ -19,7 +19,12 @@ use autoxide_testkit::{TestApp, TestDatabase};
 
 /// Kết nối tới database trống của test và áp dụng mọi migration của module.
 pub async fn database(test: &TestDatabase) -> Database {
-    let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+    connect_to(test.url()).await
+}
+
+/// Như [`database`], tới `url` (vd URL của bài test kèm tham số kết nối).
+pub async fn connect_to(url: &str) -> Database {
+    let source = ConfigSource::from_pairs([("DATABASE_URL", url)]);
     let mut reader = ConfigReader::new(&source);
     let config = Config::read(&mut reader);
     let (config, _) = reader.finish(config).unwrap();

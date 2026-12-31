@@ -55,7 +55,8 @@ pub(super) enum RetryLater {
     ServerError,
 }
 
-/// Whether `error` is temporary for the idempotency layer: a server error, a temporary status (429, 408, 425), a
+/// Whether `error` is temporary for the idempotency layer: a server error, a temporary status (429, 408, 425), an error
+/// that says when to send the request again ([`Error::with_retry_after`](crate::error::Error::with_retry_after)), a
 /// refusal while the tenant is read-only or suspended, a share refused because of what happened at the same moment, or a
 /// challenge the caller answers and retries (`step_up_required`, `insufficient_scope`). A run that ended so is not kept.
 pub(crate) fn is_retryable(error: &Error) -> bool {
@@ -65,7 +66,8 @@ pub(crate) fn is_retryable(error: &Error) -> bool {
     matches!(
         error.code(),
         "tenant_read_only" | "tenant_suspended" | "kernel.share_busy" | "kernel.share_access_ended"
-    ) || error.challenge().is_some_and(answerable)
+    ) || error.retry_after().is_some()
+        || error.challenge().is_some_and(answerable)
         || StatusCode::from_u16(error.kind().status())
             .is_ok_and(|status| status.is_server_error() || is_temporary(status))
 }
@@ -702,6 +704,8 @@ mod tests {
             &Error::unauthenticated("invalid_token", "Bad.").with_challenge("Bearer")
         ));
         assert!(!is_retryable(&Error::conflict("x.taken", "Taken.")));
+        // Lỗi nêu lúc gửi lại: câu trả lời lần sau có thể khác, nên không giữ.
+        assert!(is_retryable(&Error::conflict("x.changed", "Again.").with_retry_after(1)));
         // Hai lời từ chối của chia sẻ bảo "gửi lại": không giữ, không thì lần gửi lại cùng key nhận lại chính nó.
         assert!(is_retryable(&Error::conflict("kernel.share_busy", "Again.")));
         assert!(is_retryable(&Error::conflict("kernel.share_access_ended", "Again.")));

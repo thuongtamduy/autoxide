@@ -1990,6 +1990,35 @@
         ],
         "type": "object"
       },
+      "ChangeLabelsRequest": {
+        "additionalProperties": false,
+        "description": "Labels to put on a file and to take off it.",
+        "properties": {
+          "add": {
+            "description": "Labels to add, each 1 to 50 characters without line breaks. Kept in lower case with spaces around them removed, so\n`Logo` and `logo` are one label. One the file already has changes nothing.",
+            "example": [
+              "product photo"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "remove": {
+            "description": "Labels to remove, compared the same way. One the file does not have changes nothing.",
+            "example": [
+              "draft"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
       "ChangePasswordRequest": {
         "additionalProperties": false,
         "description": "The current password and the new one.",
@@ -5828,6 +5857,15 @@
           "data": {
             "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
             "properties": {
+              "alt_text": {
+                "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.",
+                "example": "A blue teapot on a wooden table",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
               "content_type": {
                 "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                 "example": "application/pdf",
@@ -5846,9 +5884,30 @@
                   "null"
                 ]
               },
+              "height": {
+                "description": "Height of the image in pixels, as shown. See `width`.",
+                "example": 900,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
+              },
+              "labels": {
+                "description": "Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).",
+                "example": [
+                  "product photo"
+                ],
+                "items": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "type": "array"
               },
               "name": {
                 "description": "File name given at upload.",
@@ -5908,15 +5967,25 @@
                 "type": "integer"
               },
               "updated_at": {
-                "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
+                "description": "When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became\nknown (its creation time if never). The `ETag` of the file is this version.",
                 "format": "date-time",
                 "type": "string"
               },
               "version": {
-                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.",
                 "example": "1795132800000000",
                 "type": "string",
                 "x-autoxide-untrusted": true
+              },
+              "width": {
+                "description": "Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps\nfor it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an\nunreadable image, or one stored before the server read sizes, until an hourly job has reached it.",
+                "example": 1600,
+                "format": "int32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "withheld_at": {
                 "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
@@ -5932,11 +6001,43 @@
               "name",
               "content_type",
               "size",
+              "labels",
               "sha256",
               "scan_status",
               "created_at",
               "updated_at",
               "version"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_FileResults": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "One result per file, in the order asked.",
+            "properties": {
+              "refused": {
+                "description": "How many files were refused: `0` when everything is as asked.",
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "results": {
+                "items": {
+                  "$ref": "#/components/schemas/FileResult"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "results",
+              "refused"
             ],
             "type": "object"
           }
@@ -13330,9 +13431,48 @@
         ],
         "type": "object"
       },
+      "FileIds": {
+        "additionalProperties": false,
+        "description": "Files to act on.",
+        "properties": {
+          "ids": {
+            "description": "Ids of the files, 1 to 100. One given twice counts once.",
+            "example": [
+              "0190b6c1-7d1e-7c6a-9a51-3a3f7c1e9b20"
+            ],
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "type": "object"
+      },
+      "FileOutcome": {
+        "description": "What happened to one file.",
+        "enum": [
+          "changed",
+          "unchanged",
+          "refused"
+        ],
+        "type": "string"
+      },
       "FileResponse": {
         "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
         "properties": {
+          "alt_text": {
+            "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.",
+            "example": "A blue teapot on a wooden table",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "content_type": {
             "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
             "example": "application/pdf",
@@ -13351,9 +13491,30 @@
               "null"
             ]
           },
+          "height": {
+            "description": "Height of the image in pixels, as shown. See `width`.",
+            "example": 900,
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "id": {
             "format": "uuid",
             "type": "string"
+          },
+          "labels": {
+            "description": "Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).",
+            "example": [
+              "product photo"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
           },
           "name": {
             "description": "File name given at upload.",
@@ -13413,15 +13574,25 @@
             "type": "integer"
           },
           "updated_at": {
-            "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
+            "description": "When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became\nknown (its creation time if never). The `ETag` of the file is this version.",
             "format": "date-time",
             "type": "string"
           },
           "version": {
-            "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+            "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.",
             "example": "1795132800000000",
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "width": {
+            "description": "Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps\nfor it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an\nunreadable image, or one stored before the server read sizes, until an hourly job has reached it.",
+            "example": 1600,
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "withheld_at": {
             "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
@@ -13437,11 +13608,124 @@
           "name",
           "content_type",
           "size",
+          "labels",
           "sha256",
           "scan_status",
           "created_at",
           "updated_at",
           "version"
+        ],
+        "type": "object"
+      },
+      "FileResult": {
+        "description": "The result of a request for one of its files.",
+        "properties": {
+          "code": {
+            "description": "Why it was refused: the code the request for that file alone would answer, e.g. `files.file_not_found`. `null` unless\n`refused`.",
+            "example": "files.file_kept",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "message": {
+            "description": "The reason in words, in the language of `Accept-Language`. `null` unless `refused`.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/FileOutcome",
+            "description": "`changed`; `unchanged`: it was already so; `refused`: not done, see `code`."
+          }
+        },
+        "required": [
+          "id",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "FileResults": {
+        "description": "One result per file, in the order asked.",
+        "properties": {
+          "refused": {
+            "description": "How many files were refused: `0` when everything is as asked.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/FileResult"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "results",
+          "refused"
+        ],
+        "type": "object"
+      },
+      "FileUsageResponse": {
+        "description": "A record a file is attached to. `record`, `kind`, `title` and `url` are all `null` for a record you may not see: the file\nis used, and that is all you are told.",
+        "properties": {
+          "attached_at": {
+            "description": "When the file was attached to it.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The kind of the record, `<module>.<kind>`.",
+            "example": "shop.item",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "must_keep": {
+            "description": "Whether the record must keep the file: nobody can delete the file until it no longer does (`files.file_kept`).",
+            "type": "boolean"
+          },
+          "record": {
+            "description": "The record, `<module>.<kind>:<id>`: what `attached_to` of `GET /api/v1/files` takes.",
+            "example": "shop.item:0190a5b2-0000-7000-8000-000000000001",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "title": {
+            "description": "The name its module gives the record; `null` also when it gives none.",
+            "example": "Blue teapot",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "url": {
+            "description": "The public path of the record, without the domain; `null` also when it has none.",
+            "example": "/items/blue-teapot",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "attached_at",
+          "must_keep"
         ],
         "type": "object"
       },
@@ -14329,6 +14613,29 @@
           "label",
           "status",
           "created_at"
+        ],
+        "type": "object"
+      },
+      "LabelResponse": {
+        "description": "A label in use.",
+        "properties": {
+          "files": {
+            "description": "How many of the files you may see carry it, the trash left out.",
+            "example": 12,
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "label": {
+            "description": "The label, as files carry it: give it as `label` to `GET /api/v1/files`.",
+            "example": "product photo",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "label",
+          "files"
         ],
         "type": "object"
       },
@@ -20870,6 +21177,15 @@
             "items": {
               "description": "An uploaded file. The content is at `GET /api/v1/files/{id}/content`. Files are added with\n`POST /api/v1/files/uploads`.",
               "properties": {
+                "alt_text": {
+                  "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`). `null`: nobody wrote any.",
+                  "example": "A blue teapot on a wooden table",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
                 "content_type": {
                   "description": "Media type, read from the content when the upload completed (the declared one when the content has no\nrecognizable signature, e.g. text).",
                   "example": "application/pdf",
@@ -20888,9 +21204,30 @@
                     "null"
                   ]
                 },
+                "height": {
+                  "description": "Height of the image in pixels, as shown. See `width`.",
+                  "example": 900,
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
                 "id": {
                   "format": "uuid",
                   "type": "string"
+                },
+                "labels": {
+                  "description": "Labels people put on the file, by name (`PATCH /api/v1/files/{id}/labels`).",
+                  "example": [
+                    "product photo"
+                  ],
+                  "items": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "type": "array"
                 },
                 "name": {
                   "description": "File name given at upload.",
@@ -20950,15 +21287,25 @@
                   "type": "integer"
                 },
                 "updated_at": {
-                  "description": "When the file last changed: renamed, made public or not, or its scan result changed (its creation time if\nnever). The `ETag` of the file is this version.",
+                  "description": "When the file last changed: renamed, described, labelled, made public or not, its scan result or its image size became\nknown (its creation time if never). The `ETag` of the file is this version.",
                   "format": "date-time",
                   "type": "string"
                 },
                 "version": {
-                  "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.rename_file`, or in `If-Match` in REST, to rename the file only if nobody changed it since.",
+                  "description": "Version of the file (it changes with `updated_at`): the `ETag` of the REST responses. Send it back as `version`\nto the MCP tool `files.update_file`, or in `If-Match` in REST, to change the file only if nobody changed it since.",
                   "example": "1795132800000000",
                   "type": "string",
                   "x-autoxide-untrusted": true
+                },
+                "width": {
+                  "description": "Width of the image in pixels, as shown (after the rotation the camera asked for): with `height`, the room a page keeps\nfor it. `null`, always together with `height`: not an image, a type the size is not read of (SVG, camera raw, JPEG XL), an\nunreadable image, or one stored before the server read sizes, until an hourly job has reached it.",
+                  "example": 1600,
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
                 },
                 "withheld_at": {
                   "description": "Since when the file is withheld from people who are not signed in, because a record it is attached to is hidden\n(for example after a complaint): its public address and share links answer `404` and no new ones can be made,\nuntil that record is shown again. `null`: not withheld.",
@@ -20974,11 +21321,84 @@
                 "name",
                 "content_type",
                 "size",
+                "labels",
                 "sha256",
                 "scan_status",
                 "created_at",
                 "updated_at",
                 "version"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "Page_FileUsageResponse": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A record a file is attached to. `record`, `kind`, `title` and `url` are all `null` for a record you may not see: the file\nis used, and that is all you are told.",
+              "properties": {
+                "attached_at": {
+                  "description": "When the file was attached to it.",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "kind": {
+                  "description": "The kind of the record, `<module>.<kind>`.",
+                  "example": "shop.item",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "must_keep": {
+                  "description": "Whether the record must keep the file: nobody can delete the file until it no longer does (`files.file_kept`).",
+                  "type": "boolean"
+                },
+                "record": {
+                  "description": "The record, `<module>.<kind>:<id>`: what `attached_to` of `GET /api/v1/files` takes.",
+                  "example": "shop.item:0190a5b2-0000-7000-8000-000000000001",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "title": {
+                  "description": "The name its module gives the record; `null` also when it gives none.",
+                  "example": "Blue teapot",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "url": {
+                  "description": "The public path of the record, without the domain; `null` also when it has none.",
+                  "example": "/items/blue-teapot",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "attached_at",
+                "must_keep"
               ],
               "type": "object"
             },
@@ -21642,6 +22062,46 @@
                 "label",
                 "status",
                 "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "Page_LabelResponse": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A label in use.",
+              "properties": {
+                "files": {
+                  "description": "How many of the files you may see carry it, the trash left out.",
+                  "example": 12,
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "label": {
+                  "description": "The label, as files carry it: give it as `label` to `GET /api/v1/files`.",
+                  "example": "product photo",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "label",
+                "files"
               ],
               "type": "object"
             },
@@ -30953,18 +31413,27 @@
       },
       "UpdateFileRequest": {
         "additionalProperties": false,
-        "description": "Changes to a file.",
+        "description": "Changes to a file; what is left out stays as it is.",
         "properties": {
+          "alt_text": {
+            "description": "Words that stand for the picture where it cannot be seen (`alt` of an `<img>`), at most 1000 characters on one line. One\ntext, in the language of the site: a page in several languages keeps its own words with the record that shows the\npicture. `null`, or an empty text, removes it.",
+            "example": "A blue teapot on a wooden table",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "name": {
             "description": "New file name, 1 to 255 characters, not `.` or `..`, without `/`, `\\\\`, control or invisible formatting characters (the same\nrule as at upload; surrounding spaces are removed). It becomes the name in `Content-Disposition` when the\nfile is downloaded. The content and its type do not change.",
             "example": "report-final.pdf",
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "x-autoxide-untrusted": true
           }
         },
-        "required": [
-          "name"
-        ],
         "type": "object"
       },
       "UpdateGroupRequest": {
@@ -34440,6 +34909,16 @@
             },
             "description": "No key has this id; code `auth.api_key_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -34554,7 +35033,7 @@
                 }
               }
             },
-            "description": "The key does not wait for approval; code `auth.api_key_not_pending`."
+            "description": "The key does not wait for approval; code `auth.api_key_not_pending`. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -35648,7 +36127,7 @@
                 }
               }
             },
-            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -35923,6 +36402,16 @@
               }
             },
             "description": "No end-user account has this id; code `auth.end_user_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
           },
           "412": {
             "content": {
@@ -42070,6 +42559,16 @@
             },
             "description": "No such approval; code `auth.oauth_grant_not_found`."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -42718,6 +43217,16 @@
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorResponse"
+                }
+              }
+            },
+            "description": "The server cannot answer right now (`temporarily_unavailable`): the token is as it was, send the request again after `Retry-After` seconds."
+          },
           "default": {
             "$ref": "#/components/responses/Problem"
           }
@@ -42800,6 +43309,16 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthErrorResponse"
+                }
+              }
+            },
+            "description": "The server cannot answer right now (`temporarily_unavailable`): the token is as it was, send the request again after `Retry-After` seconds."
           },
           "default": {
             "$ref": "#/components/responses/Problem"
@@ -44916,7 +45435,7 @@
                 }
               }
             },
-            "description": "The role is the built-in `admin`; code `auth.role_builtin`. The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The role is the built-in `admin`; code `auth.role_builtin`. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -45210,7 +45729,7 @@
                 }
               }
             },
-            "description": "Another role has this name (`auth.role_name_taken`), the last active administrator holds the role and it would ban a permission (`auth.last_admin`; `auth.admin_needs_second_factor` when only administrators without two-step sign-in would be left), the role is the built-in `admin` (`auth.role_builtin`), `requires_mfa` would turn on for `admin` while no active administrator has two-step sign-in, not counting one whose membership has conditions (`auth.admin_needs_second_factor`), or `requires_mfa` would turn on while a service account holds the role (`auth.role_held_by_service_account`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "Another role has this name (`auth.role_name_taken`), the last active administrator holds the role and it would ban a permission (`auth.last_admin`; `auth.admin_needs_second_factor` when only administrators without two-step sign-in would be left), the role is the built-in `admin` (`auth.role_builtin`), `requires_mfa` would turn on for `admin` while no active administrator has two-step sign-in, not counting one whose membership has conditions (`auth.admin_needs_second_factor`), or `requires_mfa` would turn on while a service account holds the role (`auth.role_held_by_service_account`). Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -45382,7 +45901,7 @@
                 }
               }
             },
-            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -45688,7 +46207,7 @@
                 }
               }
             },
-            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -46132,7 +46651,7 @@
                 }
               }
             },
-            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -46426,7 +46945,7 @@
                 }
               }
             },
-            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -46758,7 +47277,7 @@
                 }
               }
             },
-            "description": "The service account has too many keys; code `auth.api_key_limit`."
+            "description": "The service account has too many keys; code `auth.api_key_limit`. Or your own access was reduced while the command ran, so no key was made: send it again, with a new confirmation if you sent a one-time one (code `auth.access_changed`)."
           },
           "422": {
             "content": {
@@ -48699,7 +49218,7 @@
                 }
               }
             },
-            "description": "This is the last active administrator (code `auth.last_admin`), or the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), or a service account: delete it with `DELETE /api/v1/auth/service-accounts/{id}` (code `auth.not_a_person`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "This is the last active administrator (code `auth.last_admin`), or the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), or a service account: delete it with `DELETE /api/v1/auth/service-accounts/{id}` (code `auth.not_a_person`). Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -48983,7 +49502,7 @@
                 }
               }
             },
-            "description": "No active user would keep the `admin` role (code `auth.last_admin`), or no active administrator would have two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), or it is a service account: change it with `PATCH /api/v1/auth/service-accounts/{id}` (code `auth.not_a_person`)."
+            "description": "No active user would keep the `admin` role (code `auth.last_admin`), or no active administrator would have two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), or it is a service account: change it with `PATCH /api/v1/auth/service-accounts/{id}` (code `auth.not_a_person`). Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
           },
           "412": {
             "content": {
@@ -49112,7 +49631,7 @@
                 }
               }
             },
-            "description": "The address is already verified (code `auth.email_already_verified`), or the user is a service account, which has no email (code `auth.not_a_person`)."
+            "description": "The address is already verified (code `auth.email_already_verified`), or the user is a service account, which has no email (code `auth.not_a_person`). Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -49212,6 +49731,16 @@
               }
             },
             "description": "No staff user has this id; code `auth.user_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -49315,7 +49844,7 @@
                 }
               }
             },
-            "description": "The account does not hold the built-in `admin` role at the root unit; code `auth.emergency_needs_admin`."
+            "description": "The account does not hold the built-in `admin` role at the root unit; code `auth.emergency_needs_admin`. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -49441,7 +49970,7 @@
                 }
               }
             },
-            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {
@@ -49679,7 +50208,7 @@
                 }
               }
             },
-            "description": "The user is a service account; code `auth.not_a_person`."
+            "description": "The user is a service account; code `auth.not_a_person`. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
           },
           "422": {
             "content": {
@@ -49989,7 +50518,7 @@
                 }
               }
             },
-            "description": "The change would leave no active admin (code `auth.last_admin`), or no active administrator would have two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The change would leave no active admin (code `auth.last_admin`), or no active administrator would have two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`). Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -50149,7 +50678,7 @@
                 }
               }
             },
-            "description": "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and has no passkey. The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and has no passkey. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {
@@ -50289,7 +50818,7 @@
                 }
               }
             },
-            "description": "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and has no TOTP. The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and has no TOTP. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {
@@ -50587,7 +51116,7 @@
                 }
               }
             },
-            "description": "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and this is their only second factor. The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The user is the last active administrator with two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`), and this is their only second factor. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {
@@ -50737,7 +51266,7 @@
                 }
               }
             },
-            "description": "The account already has a password (code `auth.password_already_set`; its owner changes it with `POST /api/v1/auth/me/password` or resets it with `POST /api/v1/auth/password-reset`), or it is a service account, which never has one (code `auth.not_a_person`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The account already has a password (code `auth.password_already_set`; its owner changes it with `POST /api/v1/auth/me/password` or resets it with `POST /api/v1/auth/password-reset`), or it is a service account, which never has one (code `auth.not_a_person`). Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "422": {
             "content": {
@@ -50889,7 +51418,7 @@
                 }
               }
             },
-            "description": "The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -51179,7 +51708,7 @@
                 }
               }
             },
-            "description": "The user is a service account; code `auth.not_a_person`. The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "The user is a service account; code `auth.not_a_person`. Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -51523,7 +52052,7 @@
                 }
               }
             },
-            "description": "No user would keep the `admin` role (code `auth.last_admin`), or no active administrator would have two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
+            "description": "No user would keep the `admin` role (code `auth.last_admin`), or no active administrator would have two-step sign-in while the `admin` role requires two-step sign-in (code `auth.admin_needs_second_factor`). Or your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`). The `Autoxide-Approval` header names no approved request for exactly this command by this credential (`kernel.approval_invalid`): it may be pending, rejected, expired, already used, or for another command. Or the person who approved it can no longer approve it (`kernel.approval_approver_revoked`): ask again without the header."
           },
           "412": {
             "content": {
@@ -51671,6 +52200,16 @@
               }
             },
             "description": "No user has this id; code `auth.user_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Your own access was reduced while the command ran, so nothing changed: send it again (code `auth.access_changed`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -51875,7 +52414,7 @@
     },
     "/api/v1/files": {
       "get": {
-        "description": "Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and\n`owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time, scan state and\nthe record a file is attached to (`attached_to`).\nNewest first unless `order=asc` (with `q`, best name matches first).",
+        "description": "Requires `files.upload` or `files.manage`. Your own files; with `files.manage`, every file of the tenant, and\n`owner_id` narrows them to one uploader. Narrow further by name (`q`), media type, creation time, scan state, label\n(`label`) and the record a file is attached to (`attached_to`).\nNewest first unless `order=asc` (with `q`, best name matches first).",
         "operationId": "files_list_files",
         "parameters": [
           {
@@ -51943,6 +52482,16 @@
             "example": "orders.order:0190a5b2-0000-7000-8000-000000000001",
             "in": "query",
             "name": "attached_to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only files that carry this label, ignoring case; the labels in use are at `GET /api/v1/files/labels`.",
+            "example": "product photo",
+            "in": "query",
+            "name": "label",
             "required": false,
             "schema": {
               "type": "string"
@@ -52064,6 +52613,136 @@
           }
         ],
         "summary": "List files.",
+        "tags": [
+          "files"
+        ],
+        "x-permissions": [
+          "files.upload",
+          "files.manage"
+        ]
+      }
+    },
+    "/api/v1/files/labels": {
+      "get": {
+        "description": "Requires `files.upload` or `files.manage`. The labels of your own files; with `files.manage`, of every file of the\ntenant. The label most files carry comes first, equal ones by name (`order=desc` reverses it). Labels are not created\nor deleted on their own: one exists while a file carries it.",
+        "operationId": "files_list_labels",
+        "parameters": [
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "asc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_LabelResponse"
+                }
+              }
+            },
+            "description": "One page of labels."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `files.upload`; code `permission_denied`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the labels in use.",
         "tags": [
           "files"
         ],
@@ -52643,6 +53322,218 @@
           }
         ],
         "summary": "List the files in the trash.",
+        "tags": [
+          "files"
+        ],
+        "x-permissions": [
+          "files.upload",
+          "files.manage"
+        ]
+      },
+      "post": {
+        "description": "Each file as `DELETE /api/v1/files/{id}` would: `files.upload` for your own files, `files.manage` for anyone's, and a file a\nrecord must keep (`files.file_kept`) or a quarantined one (`files.quarantined`) is refused. The answer has one result per\nfile; one refused does not stop the others. Safe to send again as it is: a file already in the trash is `unchanged`.\nRestore them with `POST /api/v1/files/trash/restore`.",
+        "operationId": "files_delete_files",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileIds"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_FileResults"
+                }
+              }
+            },
+            "description": "What happened to each file; look at `refused` even though the status is 200."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `files.upload` (code `permission_denied`), or your sign-in must be confirmed first (`step_up_required`). No file was changed. The tenant is read-only: its data can only be read (`tenant_read_only`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`ids` is empty, too long or not a list of ids; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Move several files to the trash.",
+        "tags": [
+          "files"
+        ],
+        "x-permissions": [
+          "files.upload",
+          "files.manage"
+        ]
+      }
+    },
+    "/api/v1/files/trash/restore": {
+      "post": {
+        "description": "Each file as `POST /api/v1/files/{id}/restore` would: `files.upload` for your own files, `files.manage` for anyone's. The\nanswer has one result per file; one refused does not stop the others. Safe to send again as it is: a file that is not in the trash any more is `unchanged`.",
+        "operationId": "files_restore_files",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileIds"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_FileResults"
+                }
+              }
+            },
+            "description": "What happened to each file; look at `refused` even though the status is 200."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `files.upload` (code `permission_denied`), or your sign-in must be confirmed first (`step_up_required`). No file was changed. The tenant is read-only: its data can only be read (`tenant_read_only`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`ids` is empty, too long or not a list of ids; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Restore several files from the trash.",
         "tags": [
           "files"
         ],
@@ -53648,7 +54539,7 @@
                 }
               }
             },
-            "description": "A record of a module must keep the file, whoever asks; code `files.file_kept`, and the message names the kind of the record. Or the file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`."
+            "description": "A record of a module must keep the file, whoever asks; code `files.file_kept`; `GET /files/{id}/usages` names the record to those who may see it. Or the file is quarantined (a virus was found) and only `files.manage` can delete it; code `files.quarantined`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -53713,7 +54604,7 @@
             "description": "The file.",
             "headers": {
               "ETag": {
-                "description": "Version of the record: send it back in `If-Match` when renaming it.",
+                "description": "Version of the record: send it back in `If-Match` when changing it.",
                 "schema": {
                   "type": "string"
                 }
@@ -53775,7 +54666,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `files.upload` for your own files, `files.manage` for anyone's (the same access as deleting). Send the\n`ETag` you read in `If-Match` to avoid overwriting a rename made meanwhile. Renaming to the current name changes\nnothing. Emits `files.file_updated`.",
+        "description": "Requires `files.upload` for your own files, `files.manage` for anyone's (the same access as deleting). Send the\n`ETag` you read in `If-Match` to avoid overwriting a change made meanwhile. Sending what the file already has changes\nnothing. Emits `files.file_updated`. Labels have their own request, `PATCH /api/v1/files/{id}/labels`.",
         "operationId": "files_update_file",
         "parameters": [
           {
@@ -53789,7 +54680,7 @@
             }
           },
           {
-            "description": "The `ETag` you read. When given, the rename is made only if nobody changed the file since; otherwise `412`.",
+            "description": "The `ETag` you read. When given, the change is made only if nobody changed the file since; otherwise `412`.",
             "in": "header",
             "name": "If-Match",
             "required": false,
@@ -53903,7 +54794,7 @@
                 }
               }
             },
-            "description": "The name is invalid; see `errors`."
+            "description": "The name or the alternative text is invalid; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -53920,7 +54811,7 @@
             "apiKey": []
           }
         ],
-        "summary": "Rename a file.",
+        "summary": "Change the name or the alternative text of a file.",
         "tags": [
           "files"
         ],
@@ -54316,6 +55207,151 @@
           }
         ],
         "summary": "Get an address to download a file from without signing in.",
+        "tags": [
+          "files"
+        ],
+        "x-permissions": [
+          "files.upload",
+          "files.manage"
+        ]
+      }
+    },
+    "/api/v1/files/{id}/labels": {
+      "patch": {
+        "description": "Requires `files.upload` for your own files, `files.manage` for anyone's. Says what to add and what to remove, not the\nwhole list, so two people labelling a file at once both keep their labels, and sending it again changes nothing. A file\nhas at most 20 labels. Emits `files.file_updated` when something changed. Find the files of a label with\n`GET /api/v1/files?label=…`.",
+        "operationId": "files_change_file_labels",
+        "parameters": [
+          {
+            "description": "Id of the file.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeLabelsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_FileResponse"
+                }
+              }
+            },
+            "description": "The file after the change, with its `labels`.",
+            "headers": {
+              "ETag": {
+                "description": "Version of the record: send it back in `If-Match` when changing it.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `files.upload`; code `permission_denied`. The tenant is read-only: its data can only be read (`tenant_read_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No file with this id that you may see; code `files.file_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The file would have more than 20 labels; code `files.too_many_labels`. Nothing changed."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A label is invalid, or both lists are empty; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Add labels to a file, or remove some.",
         "tags": [
           "files"
         ],
@@ -55173,6 +56209,156 @@
           }
         ],
         "summary": "Revoke a share link.",
+        "tags": [
+          "files"
+        ],
+        "x-permissions": [
+          "files.upload",
+          "files.manage"
+        ]
+      }
+    },
+    "/api/v1/files/{id}/usages": {
+      "get": {
+        "description": "The records of other modules the file is attached to, last attached first unless `order=asc`: look here before deleting\nor replacing it. Requires `files.upload` for your own files, `files.manage` for anyone's. Seeing a file does not let you\nsee the records: one you may not see is still listed, with only when it was attached and whether it must keep the file. You see\na record when you hold `<module>.read` of its module across the whole tenant and that module names the record to you. A\nfile whose address was copied into a text without attaching it is not known here.",
+        "operationId": "files_list_file_usages",
+        "parameters": [
+          {
+            "description": "Id of the file.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: a cursor sent with another `order` is refused (`422`, code `order_mismatch` on `cursor`).",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_FileUsageResponse"
+                }
+              }
+            },
+            "description": "One page of the records that use the file."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `files.upload`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No file with this id that you may see; code `files.file_not_found`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List where a file is used.",
         "tags": [
           "files"
         ],

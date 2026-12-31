@@ -30,6 +30,8 @@ pub(crate) struct FileFilter {
     pub scan_status: Option<String>,
     /// Khoá bản ghi (`api::RecordKey`) mà file gắn vào.
     pub attached_to: Option<String>,
+    /// Nhãn mà file mang (`labels.rs`).
+    pub label: Option<String>,
 }
 
 /// Trang xin và bộ lọc, kiểm cùng lúc: cả hai sai thì một lỗi 422 mang mọi trường sai. Lỗi không phải lỗi trường
@@ -63,6 +65,7 @@ pub(crate) struct CheckedFilter {
     scan_status: Option<String>,
     q: Option<String>,
     attached_to: Option<crate::api::RecordKey>,
+    label: Option<String>,
 }
 
 const SCAN_STATUSES: [&str; 5] =
@@ -111,10 +114,19 @@ impl FileFilter {
                 None
             }
         });
+        let label = self.label.as_deref().filter(|v| !v.trim().is_empty());
+        let label = label.and_then(|raw| {
+            let label = crate::labels::check_label(raw);
+            if label.is_none() {
+                problems.push(crate::labels::label_problem("label"));
+            }
+            label
+        });
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
         Ok(CheckedFilter {
+            label,
             attached_to,
             content_type,
             created_from: self.created_from,
@@ -146,7 +158,7 @@ fn type_match(raw: &str, problems: &mut Vec<FieldError>) -> Option<TypeMatch> {
 }
 
 impl CheckedFilter {
-    /// Thêm điều kiện lọc (không gồm `owner_id`, `q`) vào `select`.
+    /// Thêm điều kiện lọc trên chính dòng file (không gồm `owner_id`, `q`) vào `select`.
     pub(crate) fn apply<'h, H: Handle>(
         &self,
         mut select: Find<'h, H, FileRow>,
@@ -174,6 +186,10 @@ impl CheckedFilter {
 
     pub(crate) fn attached_to(&self) -> Option<&crate::api::RecordKey> {
         self.attached_to.as_ref()
+    }
+
+    pub(crate) fn label(&self) -> Option<&str> {
+        self.label.as_deref()
     }
 
     pub(crate) fn q(&self) -> Option<&str> {

@@ -279,6 +279,23 @@ pub trait TenantSettings: Send + Sync {
         tenant: &TenantContext,
         setting: &TenantSetting,
     ) -> Result<Option<SettingValue>, Error>;
+
+    /// The value of `setting` for a decision inside a write transaction of the module: takes the tenant's settings lock
+    /// until `transaction` ends, then reads what is stored, without the cache of [`get`](Self::get). A save of that
+    /// setting at the same moment, its [`SettingGuard`] included, runs entirely before or entirely after `transaction`:
+    /// the way to close the gap a guard cannot see (the data it approved changes while the setting is being saved).
+    ///
+    /// Call it last, after every other row the transaction locks (units of the organization tree above all: their lock
+    /// comes before this one). The default, for implementations in tests, is [`get`](Self::get).
+    async fn get_locked(
+        &self,
+        transaction: &crate::db::TenantTx,
+        tenant: &TenantContext,
+        setting: &TenantSetting,
+    ) -> Result<Option<SettingValue>, Error> {
+        let _ = transaction;
+        self.get(tenant, setting).await
+    }
 }
 
 /// A row of the table `kernel_tenant_settings` (primary key: tenant and name).
@@ -696,9 +713,33 @@ impl TenantSettings for SettingsService {
         setting: &TenantSetting,
     ) -> Result<Option<SettingValue>, Error> {
         let rows = self.stored(tenant).await?;
-        let Some(row) = setting.row_in(&rows) else {
-            return Ok(None);
-        };
+        match setting.row_in(&rows) {
+            Some(row) => self.value_of(tenant, setting, row).await.map(Some),
+            None => Ok(None),
+        }
+    }
+
+    async fn get_locked(
+        &self,
+        transaction: &crate::db::TenantTx,
+        tenant: &TenantContext,
+        setting: &TenantSetting,
+    ) -> Result<Option<SettingValue>, Error> {
+        match self.locked_row(transaction, tenant, setting.name).await? {
+            Some(row) => self.value_of(tenant, setting, &row).await.map(Some),
+            None => Ok(None),
+        }
+    }
+}
+
+impl SettingsService {
+    /// The value in the stored row `row` of `setting`, opened when it is sealed.
+    async fn value_of(
+        &self,
+        tenant: &TenantContext,
+        setting: &TenantSetting,
+        row: &SettingRow,
+    ) -> Result<SettingValue, Error> {
         // Theo khai báo, không theo cờ của dòng: dòng chữ trơn (`secret = false`) của setting khai secret là dòng bị sửa
         // hay ghi sai — không đọc thẳng. Dòng đã niêm phong của setting nay khai thường thì vẫn mở được.
         if setting.secret && !row.secret {
@@ -714,7 +755,7 @@ impl TenantSettings for SettingsService {
         } else {
             Zeroizing::new(row.value.clone())
         };
-        Ok(Some(SettingValue { value, secret: row.secret || setting.secret }))
+        Ok(SettingValue { value, secret: row.secret || setting.secret })
     }
 }
 

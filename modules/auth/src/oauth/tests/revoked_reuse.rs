@@ -332,3 +332,37 @@ async fn thu_hoi_dong_thoi_voi_lam_moi_dau_vet_khop_ket_qua() {
     .await
     .unwrap();
 }
+
+/// Thu hồi commit trong lúc lần làm mới đang chờ grant: client không nhận gì, dấu vết ghi "chưa dùng", gửi lại không cảnh báo.
+#[tokio::test]
+async fn thu_hoi_xong_truoc_thi_token_gui_toi_chua_bi_danh_dau() {
+    TestDatabase::run(async |test| {
+        let (app, session, services) = oauth_services(test, |builder| builder).await;
+        let tenant = &services.tenant;
+        let (client_id, tokens) = connected(&app, &session).await;
+        let pairs = refreshing(tokens["refresh_token"].as_str().unwrap(), &client_id);
+        let read = tenant.db().read_latest();
+        let grant = read.find::<GrantRow>().one().await.unwrap().unwrap().id;
+        let outbox = autoxide_kernel::event::Outbox::standalone("auth", crate::events::all());
+        let write = tenant.db().begin_write().await.unwrap();
+        let revoked = crate::oauth::grants::revoke_in(
+            &write,
+            tenant,
+            &outbox,
+            Actor::system(),
+            grant,
+            "test",
+        );
+        assert!(revoked.await.unwrap());
+        let commit = async { write.commit().await.unwrap() };
+        let refresh = form(&app, "/oauth/token", &pairs);
+        let (status, answer) = test.while_held(app.database(), refresh, commit).await.unwrap();
+        assert_eq!((status, &answer["error"]), (StatusCode::BAD_REQUEST, &json!("invalid_grant")));
+        let kept = traces(tenant).await;
+        assert_eq!(kept.iter().map(|trace| trace.used).collect::<Vec<_>>(), [false]);
+        assert_eq!(form(&app, "/oauth/token", &pairs).await.0, StatusCode::BAD_REQUEST);
+        assert!(reuse_payloads(tenant).await.is_empty());
+    })
+    .await
+    .unwrap();
+}

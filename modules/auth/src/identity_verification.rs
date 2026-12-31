@@ -70,10 +70,11 @@ impl IdentityDocument {
 }
 
 /// Phần chỉ lần ghi hộ mới có.
-#[derive(Debug, Default)]
-struct RecordedBy {
+#[derive(Default)]
+struct RecordedBy<'a> {
     document: Option<IdentityDocument>,
-    staff: Option<Uuid>,
+    /// Nhân viên ghi, và quyền của họ để xét lại dưới khoá.
+    staff: Option<(Uuid, By<'a>)>,
 }
 
 /// Một dòng của `auth_identity_verification`; khoá chính ghép (khách, tài khoản, phương thức).
@@ -179,6 +180,7 @@ impl IdentityVerificationService {
     pub(crate) async fn verify_in_person(
         &self,
         tenant: &TenantContext,
+        roles: &crate::role::RoleService,
         principal: &Principal,
         user_id: Uuid,
         document: IdentityDocument,
@@ -192,7 +194,10 @@ impl IdentityVerificationService {
             BUILT_IN_PROVIDER,
             Timestamp::now(),
         )?;
-        let by = RecordedBy { document: Some(document), staff: Some(principal.user_id()) };
+        let by = RecordedBy {
+            document: Some(document),
+            staff: Some((principal.user_id(), roles.by(principal))),
+        };
         let confirmation = IdentityConfirmation::by(principal);
         self.store(tenant, Actor::from(principal), user_id, identity, confirmation, by).await
     }
@@ -204,7 +209,7 @@ impl IdentityVerificationService {
         user_id: Uuid,
         identity: IdentityVerification,
         confirmation: IdentityConfirmation,
-        by: RecordedBy,
+        by: RecordedBy<'_>,
     ) -> Result<(), Error> {
         let session = match confirmation.session() {
             Some((_, None)) => return Err(crate::access::session_required()),
@@ -239,7 +244,7 @@ impl IdentityVerificationService {
             verified_at,
             reference_hash,
             document: by.document.map(|document| document.code().to_owned()),
-            recorded_by: by.staff,
+            recorded_by: by.staff.map(|(staff, _)| staff),
         };
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng tài khoản: hai lần ghi đồng thời (chưa có dòng xác thực nào để khoá) và lần khoá / nhận / xoá tài
@@ -269,9 +274,13 @@ impl IdentityVerificationService {
         {
             return Err(crate::token::session_ended());
         }
+        // Quyền của nhân viên trên tài khoản đó xét lại, sau khoá theo thứ tự ID ở trên (dòng tài khoản kia đã khoá, câu này không khoá thêm dòng người dùng nào).
+        if let Some((_, by)) = &by.staff {
+            by.recheck(&transaction, tenant, user_id).await?;
+        }
         // Tự xác thực: cùng tài khoản, hay cùng email — email chỉ duy nhất trong từng loại tài khoản, nên một người có thể
         // có cả tài khoản nhân sự lẫn tài khoản người dùng cuối với cùng email.
-        if let Some(staff) = by.staff {
+        if let Some((staff, _)) = by.staff {
             let same_email = |other: &UserRow| !user.email.is_empty() && other.email == user.email;
             if staff == user_id || users.iter().any(|other| other.id == staff && same_email(other))
             {

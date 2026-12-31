@@ -280,6 +280,8 @@ async fn viec_khong_ai_cho_co_tran_theo_nguoi() {
         let source = jpeg(6);
         let mut file = upload(&files, &tenant, &ada, "a.jpg", "image/jpeg", &source).await;
         file.size = far.hold(vec![Bytes::from(source)]) as i64;
+        // Lúc tải lên, máy chủ đã mở nơi lưu một lần để đọc kích thước ảnh: bỏ dấu báo của lần đó.
+        far.waiting.notified().await;
         far.gate.forget_permits(Semaphore::MAX_PERMITS);
         // Ảnh khác của `owner`, được hỏi rồi bị bỏ khi nơi lưu chưa trả lời.
         let abandoned = async |owner: Uuid| {

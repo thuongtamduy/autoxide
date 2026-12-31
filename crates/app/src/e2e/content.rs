@@ -31,6 +31,8 @@ async fn module_da_khai_thi_khai_du_va_khong_gui_gi_ra_ngoai() {
         assert_eq!(
             read,
             [
+                "files.file.alt_text",
+                "files.file.labels",
                 "files.file.name",
                 "organizations.group.description",
                 "organizations.group.name",
