@@ -1,5 +1,5 @@
 //! Kiểm đính kèm lúc xếp hàng với kho file giả: nơi lưu lỗi hay không trả lời thì vẫn nhận, theo cỡ file gốc; lỗi không đổi khi
-//! thử lại thì từ chối ngay. Cả hai database; không chờ giờ thật.
+//! thử lại thì từ chối ngay. Cả hai database.
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -21,8 +21,10 @@ const BROKEN: Uuid = Uuid::from_u128(2);
 const SILENT: Uuid = Uuid::from_u128(3);
 /// Nơi lưu không trả lời, và người gọi không xem được file.
 const HIDDEN: Uuid = Uuid::from_u128(4);
+const STUCK: Uuid = Uuid::from_u128(5);
 /// Mã của module `files` (hằng, để `xtask check` không coi là mã của `mail`).
 const FILES_NOT_FOUND: &str = "files.file_not_found";
+const FILES_NOT_REMOVABLE: &str = "files.location_not_removable";
 
 /// Mỗi file 60 byte lúc tải lên, 10 byte khi đã bỏ metadata.
 struct Storage;
@@ -50,8 +52,11 @@ impl Files for Storage {
     }
 
     async fn cleaned_size(&self, _: &TenantContext, _: &Principal, id: Uuid) -> Result<u64, Error> {
+        // Như bản thật: hỏi database trước, nên không bao giờ trả lời ngay ở lần hỏi đầu.
+        tokio::task::yield_now().await;
         match id {
             FINE => Ok(10),
+            STUCK => Err(Error::conflict(FILES_NOT_REMOVABLE, "x")),
             BROKEN => Err(Error::internal("the storage is down")),
             _ => std::future::pending().await,
         }
@@ -74,7 +79,7 @@ impl Files for Storage {
     }
 }
 
-/// Module thử cung cấp kho file giả và giữ một [`Attachments`] không chờ.
+/// Module thử cung cấp kho file giả và giữ một [`Attachments`] chờ rất ngắn.
 struct Direct(Arc<OnceLock<Attachments>>);
 
 impl Module for Direct {
@@ -86,7 +91,7 @@ impl Module for Direct {
         context.provide::<dyn Files>(Arc::new(Storage))?;
         let limits = Limits { recipients: 3, attachments: 5, attachment_bytes: 100 };
         let attachments = Attachments::new(context.later(), context.recheck(), limits);
-        assert!(self.0.set(attachments.waiting(Duration::ZERO)).is_ok());
+        assert!(self.0.set(attachments.waiting(Duration::from_millis(100))).is_ok());
         Ok(())
     }
 }
@@ -106,13 +111,19 @@ async fn noi_luu_loi_hay_im_lang_thi_tinh_theo_file_goc() {
         let tenant = app.default_tenant();
         let ada = Principal::new(Uuid::from_u128(0xada), ["files.upload".to_owned()]);
         let ada = ada.snapshot();
-        let check = async |ids: &[Uuid]| attachments.check(&tenant, &ada, ids, ids).await;
+        let check = async |ids: &[Uuid]| attachments.check(&tenant, &ada, ids, ids, false).await;
         let code = |checked: Result<(), Error>| checked.unwrap_err().code().to_owned();
         for ids in [&[FINE][..], &[BROKEN], &[SILENT], &[SILENT, FINE], &[FINE, BROKEN]] {
             check(ids).await.unwrap();
         }
         // Hai file 60 byte vượt 100; kèm file đã biết cỡ sạch thì tính đúng cỡ đó.
-        assert_eq!(code(check(&[BROKEN, SILENT]).await), "validation_failed");
+        let large = [BROKEN, SILENT];
+        assert_eq!(code(check(&large).await), "validation_failed");
+        // Thư đã nhận thì chưa kết luận khi mới biết cỡ file gốc.
+        attachments.check(&tenant, &ada, &large, &large, true).await.unwrap();
+        // File đầu im lặng không che câu trả lời của file sau.
+        let known = check(&[SILENT, STUCK]).await;
+        assert_eq!(code(known), crate::attachments::LOCATION_NOT_REMOVABLE);
         for ids in [&[HIDDEN][..], &[SILENT, HIDDEN]] {
             assert_eq!(code(check(ids).await), "mail.attachment_not_found");
         }

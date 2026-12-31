@@ -159,8 +159,16 @@ impl Plan {
             let mut hasher = Sha256::new();
             let whole = 0..plan.size;
             let mut content = plan.stream(reader, whole);
+            let mut work = 0;
             while let Some(chunk) = content.next().await {
-                hasher.update(&chunk?);
+                let chunk = chunk?;
+                hasher.update(&chunk);
+                // Phần toàn byte 0 không đọc gì nên không bao giờ phải chờ: tự nhường thread.
+                work += chunk.len();
+                if work >= 1024 * 1024 {
+                    work = 0;
+                    tokio::task::yield_now().await;
+                }
             }
             Ok(crate::uploads::hex(&hasher.finalize()))
         });

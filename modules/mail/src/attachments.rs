@@ -59,7 +59,7 @@ pub(crate) struct Attachments {
     files: Later<dyn Files>,
     recheck: Recheck,
     limits: Limits,
-    /// Lúc xếp hàng chờ nơi lưu chừng này cho cả thư.
+    /// Lúc xếp hàng chờ nơi lưu chừng này.
     patience: Duration,
 }
 
@@ -140,14 +140,17 @@ impl Attachments {
 
     /// Lúc xếp hàng: mọi file tồn tại và người gửi xem được, tổng dung lượng gửi đi trong giới hạn. Trả lỗi đầu tiên gặp
     /// (không xem được → `mail.attachment_not_found`), hay một lỗi nêu mọi ảnh không bỏ được metadata
-    /// ([`LOCATION_NOT_REMOVABLE`]) và giới hạn bị vượt. File xem được mà nơi lưu đang lỗi không phải lý do từ chối. `named`: danh sách như bên gọi viết (`ids` là bản đã bỏ trùng), để
-    /// lỗi trỏ đúng ô của họ.
+    /// ([`LOCATION_NOT_REMOVABLE`]) và giới hạn bị vượt. File xem được mà nơi lưu đang lỗi không phải lý do từ chối.
+    ///
+    /// `named`: danh sách như bên gọi viết (`ids` là bản đã bỏ trùng), để lỗi trỏ đúng ô của họ. `promised`: thư đã được nhận
+    /// (`send_in`), không còn ai để từ chối: vượt giới hạn mà mới chỉ biết cỡ file gốc thì để lúc gửi quyết.
     pub(crate) async fn check(
         &self,
         tenant: &TenantContext,
         snapshot: &PrincipalSnapshot,
         ids: &[Uuid],
         named: &[Uuid],
+        promised: bool,
     ) -> Result<(), Error> {
         let files = self.files.get()?.ok_or_else(unavailable)?;
         // Lúc xếp hàng: người gửi không kiểm lại được thì như không xem được file (không lộ file có tồn tại không).
@@ -160,13 +163,14 @@ impl Attachments {
         };
         let mut problems = Vec::new();
         let mut total: u64 = 0;
-        let until = tokio::time::Instant::now() + self.patience;
-        for id in ids {
-            // Hết giờ thì file sau vẫn được hỏi một lần: cỡ đã biết trả lời ngay.
-            let asked = files.cleaned_size(tenant, &caller, *id);
-            let asked =
-                tokio::time::timeout_at(until, asked).await.unwrap_or_else(|_| Err(silent()));
-            let size = match asked {
+        let mut estimated = false;
+        // Hỏi mọi file cùng lúc: một file mà nơi lưu im lặng không lấy mất phần chờ của file khác.
+        let asked = ids.iter().map(|id| {
+            tokio::time::timeout(self.patience, files.cleaned_size(tenant, &caller, *id))
+        });
+        let answers = futures_util::future::join_all(asked).await;
+        for (id, answer) in ids.iter().zip(answers) {
+            let size = match answer.unwrap_or_else(|_| Err(silent())) {
                 Ok(size) => size,
                 Err(error) => {
                     let index = named.iter().position(|one| one == id).unwrap_or_default();
@@ -181,6 +185,7 @@ impl Attachments {
                         LoadError::Temporary(error) => {
                             let found = files.find(tenant, &caller, *id).await;
                             let info = found.map_err(|error| hide(error, *id))?;
+                            estimated = true;
                             tracing::warn!(file_id = %id, error = %error, "mail accepted before its attachment could be read");
                             info.size
                         }
@@ -189,7 +194,9 @@ impl Attachments {
             };
             total = total.saturating_add(size);
         }
+        let undecided = promised && estimated;
         if total > self.limits.attachment_bytes
+            && !undecided
             && !self.fits_as_uploaded(files.as_ref(), tenant, &caller, ids).await?
         {
             if problems.is_empty() {
@@ -256,7 +263,7 @@ impl Attachments {
             let info = opened.info;
             total = total.saturating_add(info.size);
             if total > self.limits.attachment_bytes && !oversized {
-                // Lỗi ở đây (kể cả bản sao đọc trễ chưa thấy file vừa tải lên) là lỗi tạm: quyền đã kiểm ở trên.
+                // Lỗi ở đây là lỗi tạm: quyền đã kiểm ở trên.
                 oversized = self
                     .fits_as_uploaded(files.as_ref(), tenant, &caller, ids)
                     .await
