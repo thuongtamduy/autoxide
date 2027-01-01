@@ -692,14 +692,24 @@ async fn so_doi_tuong_tra_ten_nut_theo_lo() {
         let north = Principal::with_grants(Uuid::now_v7(), [(read, grant)]);
         let asked = vec![tree.r1.clone(), tree.r2.clone(), tree.s1.clone()];
         let key = caller.clone().via_api_key(Uuid::now_v7()).with_fence(org(&tree.r1));
-        for caller in [north, key] {
+        for caller in [&north, &key] {
             let found = resources
-                .resolve(&tenant, "organizations.unit", &caller, &asked, Language::En)
+                .resolve(&tenant, "organizations.unit", caller, &asked, Language::En)
                 .await
                 .unwrap();
             assert!(!found.contains_key(&tree.r2), "{found:?}");
             assert_eq!(found[&tree.r1].title, "Region North");
         }
+        // Nút vừa dời khỏi phạm vi thì mất tên ngay, dù bản sao đọc còn cũ.
+        test.freeze_reads(app.database()).await.unwrap();
+        let to = json!({"parent_id": tree.r2});
+        let path = format!("/units/{}/move", tree.s1);
+        expect(&app, "POST", &path, "admin", Some(to), StatusCode::OK).await;
+        let found = resources
+            .resolve(&tenant, "organizations.unit", &north, &asked, Language::En)
+            .await
+            .unwrap();
+        assert_eq!(found.keys().collect::<Vec<_>>(), [&tree.r1]);
         let nobody = Principal::new(Uuid::now_v7(), ["organizations.other".to_owned()]);
         let found =
             resources.resolve(&tenant, "organizations.unit", &nobody, &asked, Language::En).await;

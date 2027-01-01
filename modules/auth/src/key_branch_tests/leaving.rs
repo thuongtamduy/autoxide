@@ -280,3 +280,29 @@ async fn don_vi_bi_doi_ra_khoi_nhanh_giua_luc_kiem_va_luc_ghi() {
     .await
     .unwrap();
 }
+
+/// Tên cho module khác hiện (`auth.user`): người vừa rời nhánh thì key không còn được biết tên, dù bản sao đọc còn cũ.
+#[tokio::test]
+async fn roi_nhanh_thi_key_mat_ten_ngay() {
+    use autoxide_kernel::i18n::Language;
+    use autoxide_kernel::resource::ResourceResolver as _;
+    TestDatabase::run(async |test| {
+        let shop = Shop::open(test).await;
+        let tenant = &shop.services.tenant;
+        let user = shop.id("in-a");
+        let asked = [user.to_string()];
+        let key = Principal::with_all_permissions(Uuid::now_v7())
+            .in_tenant(tenant.id())
+            .via_api_key(Uuid::now_v7())
+            .with_fence(shop.a);
+        let resolver = crate::resource::UserResolver;
+        let before = resolver.resolve(tenant, &key, &asked, Language::En).await.unwrap();
+        assert_eq!(before.len(), 1);
+        test.freeze_reads(&shop.services.database).await.unwrap();
+        put_back(&shop, user, shop.b).await;
+        let after = resolver.resolve(tenant, &key, &asked, Language::En).await.unwrap();
+        assert!(after.is_empty(), "{after:?}");
+    })
+    .await
+    .unwrap();
+}

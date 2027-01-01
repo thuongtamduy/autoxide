@@ -1,11 +1,11 @@
-//! Sổ loại bản ghi: đăng ký, hỏi theo lô cho một người gọi, cây, nhãn tác giả.
+// Sổ loại bản ghi: đăng ký, hỏi theo lô cho một người gọi, cây, nhãn tác giả.
 
 use uuid::Uuid;
 
 use super::*;
 use crate::tenancy::test_tenant;
 
-/// Chỉ bản ghi `1` là có; `secret` chỉ cho người có `notes.write`.
+// Chỉ bản ghi `1` là có; `secret` chỉ cho người có `notes.write`.
 struct Fixed;
 
 #[async_trait::async_trait]
@@ -23,7 +23,7 @@ impl ResourceResolver for Fixed {
     }
 }
 
-/// Cây: `p` có hai con `c1`, `c2`.
+// Cây: `p` có hai con `c1`, `c2`.
 struct Shelves;
 
 #[async_trait::async_trait]

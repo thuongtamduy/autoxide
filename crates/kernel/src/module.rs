@@ -374,7 +374,8 @@ impl StartContext<'_> {
     }
 
     /// Registers a kind of record `kind` (`<module>.<kind>`) of this module: `resolver` names its records for the callers
-    /// who may see them (see [`crate::resource`]). A name that is not the module's own, or registered twice, is an error.
+    /// who may see them (see [`crate::resource`]). The module also declares the permission `<module>.read`: others are told
+    /// the names only when they hold it across the tenant. A name that is not the module's own, or registered twice, is an error.
     pub fn resource_type(
         &mut self,
         kind: &'static str,

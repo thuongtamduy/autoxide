@@ -626,7 +626,10 @@ record the caller may know of. Copy [`modules/notes/src/resource.rs`](../modules
 - The ids may be typed by the caller. Malformed, missing, in the trash and forbidden are all left out alike, never an error.
 - One query for all the ids, on `tenant.db().read_latest()`.
 
-Without it `GET /api/v1/files?attached_to=…` is empty for your records, `GET /api/v1/files/{id}/usages` does not name them, and
+Name a permission of the module exactly `<module>.read`: the kernel and `files` ask your resolver only for callers who hold it
+across the whole tenant, so without that permission nobody is told anything.
+
+Without a registered kind `GET /api/v1/files?attached_to=…` is empty for your records, `GET /api/v1/files/{id}/usages` does not name them, and
 they have no activity page. Experimental companions (feature `unstable`, `autoxide_kernel::unstable::resource`):
 `Manifest::resource_events` maps your events to `ResourceChange::Closed` / `Removed`; `context.badge_source(kind, &["seller"],
 resolver)` gives author badges (stable codes); `context.resource_tree(kind, tree)` lists a record's children;

@@ -140,3 +140,51 @@ async fn hoat_dong_chi_co_muc_nguoi_goi_doc_duoc() {
     .await
     .unwrap();
 }
+
+/// Trang hoạt động của một ghi chú (`GET /kernel/records/notes.note/{id}/activity`): người đọc ghi chú của cả khách thấy dòng, không
+/// thấy tiêu đề; với mọi người khác, ghi chú có thật, ở thùng rác hay không có đều trả cùng một lỗi.
+#[tokio::test]
+async fn trang_hoat_dong_cua_ghi_chu() {
+    TestDatabase::run(async |test| {
+        let Setup { app, north, .. } = setup(test).await;
+        let real = note(&app, "north", Some(north), "North salaries").await;
+        let trashed = note(&app, "north", Some(north), "Old salaries").await;
+        let path = format!("/api/v1/notes/{trashed}");
+        let (status, _) = call(&app, "north", "DELETE", &path, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        drain(&app).await;
+        let missing = Uuid::now_v7().to_string();
+        let answer = async |who: &str, id: &str| {
+            let uri = format!("/api/v1/kernel/records/notes.note/{id}/activity");
+            let (status, body) = call(&app, who, "GET", &uri, None).await;
+            (status, body["code"].as_str().map(str::to_owned), body)
+        };
+        let (status, _, body) = answer("admin", &real).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["data"][0]["action"], "notes.note_created");
+        assert!(!body.to_string().contains("salaries"), "{body}");
+
+        // `north` đọc được chính ghi chú đó, nhưng chỉ ở một nhánh: chưa đủ cho trang này.
+        for (who, id) in [
+            ("admin", &trashed),
+            ("admin", &missing),
+            ("north", &real),
+            ("north", &trashed),
+            ("north", &missing),
+        ] {
+            let (status, code, body) = answer(who, id).await;
+            let refused = (StatusCode::NOT_FOUND, Some("kernel.record_not_found"));
+            assert_eq!((status, code.as_deref()), refused, "{who}: {body}");
+        }
+
+        // Loại bản ghi hiện trong danh sách loại với đúng những người mở được trang đó.
+        for (who, listed) in [("admin", true), ("north", false)] {
+            let uri = "/api/v1/kernel/records/types?limit=200";
+            let (_, types) = call(&app, who, "GET", uri, None).await;
+            let kinds = types["data"].as_array().unwrap();
+            assert_eq!(kinds.iter().any(|one| one["kind"] == "notes.note"), listed, "{who}");
+        }
+    })
+    .await
+    .unwrap();
+}
