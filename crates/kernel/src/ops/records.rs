@@ -7,7 +7,7 @@
 //! "Able to read the record": the module that owns the kind names the record for this caller, and the caller has the
 //! permission `<module>.read` of the module that owns that kind across the whole tenant (the registry does not
 //! tell which unit a record belongs to, so a permission held only at some units does not count). Otherwise 404 as if it did not exist
-//! (existence is not disclosed).
+//! (existence is not disclosed). Who shared the record, and when, is shown only to those who may list its shares.
 
 use crate::time::Timestamp;
 use std::sync::Arc;
@@ -64,6 +64,7 @@ pub(crate) struct RecordsState {
     pub resources: ResourceDirectory,
     pub permissions: PermissionCatalog,
     pub history: HistorySlot,
+    pub shares: crate::access::Shares,
 }
 
 fn not_found(kind: &str, id: &str) -> Error {
@@ -132,7 +133,9 @@ impl RecordsState {
             )
         })?;
         let subject = format!("{kind}:{id}");
-        let lines = history.history_page(tenant, principal, &subject, &page, language).await?;
+        let hidden = self.shares.hidden_events(tenant, principal, kind, id).await?;
+        let lines =
+            history.history_page(tenant, principal, &subject, hidden, &page, language).await?;
         Ok(lines.map(|line| ActivityItem {
             id: line.id,
             at: line.at,
@@ -161,11 +164,7 @@ impl RecordsState {
                     .iter()
                     .find(|permission| permission.name() == reader)
                     .is_some_and(|permission| crate::ops::holds_tenant_wide(principal, permission));
-                readable.then(|| RecordType {
-                    kind: kind.to_owned(),
-                    module: module.to_owned(),
-                    has_children: self.resources.has_children(kind),
-                })
+                readable.then(|| RecordType { kind: kind.to_owned(), module: module.to_owned() })
             })
             .collect();
         // Loại bản ghi do module khai trong code (sổ tài nguyên cố định theo bản build): phân trang trong bộ nhớ
@@ -177,7 +176,8 @@ impl RecordsState {
 /// Get the activity of a record.
 ///
 /// Requires being able to read the record. The events the audit log recorded about it, by when
-/// each was recorded (its ID): newest first unless `order=asc`; paged with `limit` / `cursor`.
+/// each was recorded (its ID): newest first unless `order=asc`; paged with `limit` / `cursor`. Lines about
+/// sharing the record appear only to callers who may list its shares (`GET /api/v1/kernel/shares`).
 /// A program without the `audit` module keeps no activity: 404 `kernel.record_history_unavailable`.
 #[utoipa::path(
     get,
@@ -218,9 +218,6 @@ pub(crate) struct RecordType {
     kind: String,
     /// The module that owns the type.
     module: String,
-    /// `true` when records of this type form a tree (e.g. categories): a menu item can list a
-    /// record's children automatically.
-    has_children: bool,
 }
 
 /// List the types of record that links and embeds can point to.

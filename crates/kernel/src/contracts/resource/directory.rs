@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::companions::{BadgeResolver, ResourceRef, ResourceTree};
+use super::companions::BadgeResolver;
 use super::labels::{LabelSources, RecordLabels};
 use super::{Resource, ResourceResolver};
 use crate::access::Principal;
@@ -20,14 +20,12 @@ use crate::tenancy::TenantContext;
 type BadgeEntry = (&'static str, &'static str, &'static [&'static str], Arc<dyn BadgeResolver>);
 
 type Entry = (&'static str, Arc<dyn ResourceResolver>);
-type TreeEntry = (&'static str, Arc<dyn ResourceTree>);
 
 /// Registry of kinds of objects. Cheap to clone: every clone sees the same registry.
 #[derive(Clone, Default)]
 pub struct ResourceDirectory {
     // Ghi chỉ lúc khởi động; đọc mỗi lần tra. Không giữ khoá qua `await`.
     entries: Arc<Registrations<Vec<Entry>>>,
-    trees: Arc<Registrations<Vec<TreeEntry>>>,
     badges: Arc<Registrations<Vec<BadgeEntry>>>,
     labels: LabelSources,
 }
@@ -45,18 +43,6 @@ fn is_badge(code: &str) -> bool {
         && code.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
 }
 
-/// The name of a kind: `<module>.<lower_case_name>`, of the registering module itself.
-fn check_kind(module: &str, kind: &str) -> Result<(), Error> {
-    let name = kind.strip_prefix(module).and_then(|rest| rest.strip_prefix('.'));
-    let allowed = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
-    if name.is_some_and(|name| !name.is_empty() && name.chars().all(allowed)) {
-        return Ok(());
-    }
-    Err(Error::internal(format!(
-        "module `{module}` registers resource type `{kind}`; it must be `{module}.<lower_case_name>`"
-    )))
-}
-
 impl ResourceDirectory {
     /// Drops everything modules registered (the module registry does this when it is dropped): a module's service
     /// both holds this registry and is held by it, so without this the two keep each other alive after the program
@@ -64,7 +50,6 @@ impl ResourceDirectory {
     /// nobody registered must not take the empty registry for that.
     pub(crate) fn release(&self) {
         self.entries.release();
-        self.trees.release();
         self.badges.release();
         self.labels.release();
     }
@@ -93,32 +78,23 @@ impl ResourceDirectory {
         kind: &'static str,
         resolver: Arc<dyn ResourceResolver>,
     ) -> Result<(), Error> {
-        check_kind(module, kind)?;
+        let valid =
+            kind.strip_prefix(module).and_then(|rest| rest.strip_prefix('.')).is_some_and(|rest| {
+                !rest.is_empty()
+                    && rest
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+            });
+        if !valid {
+            return Err(Error::internal(format!(
+                "module `{module}` registers resource type `{kind}`; it must be `{module}.<lower_case_name>`"
+            )));
+        }
         self.entries.change(|entries| {
             if entries.iter().any(|(name, _)| *name == kind) {
                 return Err(Error::internal(format!("resource type `{kind}` is registered twice")));
             }
             entries.push((kind, resolver));
-            Ok(())
-        })?
-    }
-
-    /// Registers `tree` for kind `kind` of module `module`: its records have children. Modules use
-    /// [`StartContext::resource_tree`](crate::module::StartContext::resource_tree).
-    pub fn register_tree(
-        &self,
-        module: &str,
-        kind: &'static str,
-        tree: Arc<dyn ResourceTree>,
-    ) -> Result<(), Error> {
-        check_kind(module, kind)?;
-        self.trees.change(|entries| {
-            if entries.iter().any(|(name, _)| *name == kind) {
-                return Err(Error::internal(format!(
-                    "the tree of resource type `{kind}` is registered twice"
-                )));
-            }
-            entries.push((kind, tree));
             Ok(())
         })?
     }
@@ -154,37 +130,6 @@ impl ResourceDirectory {
             return Ok(HashMap::new());
         }
         self.resolver(kind)?.resolve(tenant, caller, ids, language).await
-    }
-
-    /// Whether kind `kind` has a tree (has [`children`](Self::children)); `false` also when not registered.
-    pub fn has_children(&self, kind: &str) -> bool {
-        self.tree(kind).is_ok_and(|tree| tree.is_some())
-    }
-
-    /// At most `limit` public children of `id` (kind `kind`); none for a kind without a tree. An error when there is no
-    /// resolver for this kind.
-    pub async fn children(
-        &self,
-        tenant: &TenantContext,
-        kind: &str,
-        id: &str,
-        language: Language,
-        limit: usize,
-    ) -> Result<Vec<ResourceRef>, Error> {
-        if limit == 0 {
-            return Ok(Vec::new());
-        }
-        self.resolver(kind)?;
-        let Some(tree) = self.tree(kind)? else { return Ok(Vec::new()) };
-        let mut found = tree.children(tenant, id, language, limit).await?;
-        found.truncate(limit);
-        Ok(found)
-    }
-
-    fn tree(&self, kind: &str) -> Result<Option<Arc<dyn ResourceTree>>, Error> {
-        self.trees.read(|entries| {
-            entries.iter().find(|(name, _)| *name == kind).map(|(_, tree)| tree.clone())
-        })
     }
 
     fn resolver(&self, kind: &str) -> Result<Arc<dyn ResourceResolver>, Error> {

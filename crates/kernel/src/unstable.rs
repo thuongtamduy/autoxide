@@ -38,12 +38,11 @@ pub mod privacy {
 }
 
 /// Asking about the records of other modules ([`resource::ResourceDirectory`]), and what goes with their kinds: lifecycle
-/// events, author badges, trees, the history of a record, names in approval requests. Registering a kind, with the names
+/// events, author badges, the history of a record, names in approval requests. Registering a kind, with the names
 /// of its records, stays in [`crate::resource`].
 pub mod resource {
     pub use crate::contracts::resource::companions::{
-        BadgeResolver, HistoryLine, RecordHistory, ResourceChange, ResourceEvent, ResourceRef,
-        ResourceTree,
+        BadgeResolver, HistoryLine, RecordHistory, ResourceChange, ResourceEvent,
     };
     pub use crate::contracts::resource::directory::ResourceDirectory;
     pub use crate::contracts::resource::labels::RecordLabels;

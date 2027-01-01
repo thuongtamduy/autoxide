@@ -1,9 +1,7 @@
-//! Sổ đối tượng trên chương trình thật, cả SQLite và Postgres: danh sách loại đối tượng kèm
-//! cờ "có cây", lọc theo quyền đọc của module.
+//! Sổ đối tượng trên chương trình thật, cả SQLite và Postgres: danh sách loại đối tượng, lọc theo quyền đọc của module.
 //!
-//! Module giữ lại không có loại đối tượng nào vừa có cây vừa có permission `<module>.read` (loại `auth.user`,
-//! `organizations.unit`, `organizations.store` không có permission đọc trùng tên module), nên bài thêm một module
-//! giả `library` cạnh mọi module của binary để kiểm đường của kernel.
+//! Loại của module trong binary (`auth.user`, `organizations.unit`) không có permission `<module>.read`, nên bài thêm một module giả
+//! `library` cạnh mọi module của binary để kiểm đường của kernel.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -14,7 +12,6 @@ use autoxide_kernel::i18n::Language;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::resource::{ResourceRef, ResourceTree};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::Value;
@@ -23,10 +20,10 @@ use serde_json::Value;
 #[cfg(test)]
 const LIBRARY_READ: Permission = Permission::new("library.read", "See the library.");
 
-/// Module giả: kệ sách có cây (kệ con), sách không có.
+/// Module giả: kệ sách và sách.
 struct Library;
 
-/// Resolver không tìm thấy gì, kệ nào cũng không có kệ con.
+/// Resolver không tìm thấy gì.
 struct Nothing;
 
 #[async_trait::async_trait]
@@ -42,19 +39,6 @@ impl ResourceResolver for Nothing {
     }
 }
 
-#[async_trait::async_trait]
-impl ResourceTree for Nothing {
-    async fn children(
-        &self,
-        _: &TenantContext,
-        _: &str,
-        _: Language,
-        _: usize,
-    ) -> Result<Vec<ResourceRef>, Error> {
-        Ok(Vec::new())
-    }
-}
-
 #[cfg(test)]
 impl Module for Library {
     fn manifest(&self) -> Manifest {
@@ -63,7 +47,6 @@ impl Module for Library {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         context.resource_type("library.shelf", Arc::new(Nothing))?;
-        context.resource_tree("library.shelf", Arc::new(Nothing))?;
         context.resource_type("library.book", Arc::new(Nothing))
     }
 }
@@ -94,13 +77,11 @@ async fn types(app: &TestApp, who: &str) -> Vec<Value> {
 }
 
 #[tokio::test]
-async fn loai_doi_tuong_kem_co_cay_theo_quyen_doc() {
+async fn loai_doi_tuong_theo_quyen_doc() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
         let editor = types(&app, "editor").await;
         let find = |kind: &str| editor.iter().find(|row| row["kind"] == kind).cloned();
-        assert_eq!(find("library.shelf").unwrap()["has_children"], true);
-        assert_eq!(find("library.book").unwrap()["has_children"], false);
         assert_eq!(find("library.book").unwrap()["module"], "library");
         // Không có permission đọc của module `organizations`: không thấy loại của module đó.
         assert!(find("organizations.unit").is_none());

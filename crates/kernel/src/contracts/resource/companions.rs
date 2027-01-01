@@ -7,7 +7,6 @@
 //!   (`context.badge_source(...)`), e.g. `owner` for the person managing a record, `verified_member` for
 //!   someone the owning module has verified. The asker receives stable badge codes and does not know which module
 //!   computed them.
-//! - **Trees** ([`ResourceTree`]): the children of a record of a kind that forms a tree (`context.resource_tree(...)`).
 //! - **History** ([`RecordHistory`]): what happened to a record, published by the module that keeps the log.
 
 use uuid::Uuid;
@@ -69,37 +68,6 @@ pub trait BadgeResolver: Send + Sync {
     ) -> Result<Vec<&'static str>, Error>;
 }
 
-/// Points to an object in the registry: kind (`<module>.<kind>`) and ID. Build it with [`ResourceRef::new`].
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub struct ResourceRef {
-    pub kind: String,
-    pub id: String,
-}
-
-impl ResourceRef {
-    /// The object `id` of type `kind`.
-    pub fn new(kind: impl Into<String>, id: impl Into<String>) -> Self {
-        ResourceRef { kind: kind.into(), id: id.into() }
-    }
-}
-
-/// The tree of a kind whose records have children (e.g. categories with sub-categories). A kind without one is flat.
-//
-// `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
-#[async_trait::async_trait]
-pub trait ResourceTree: Send + Sync {
-    /// At most `limit` direct children of `id`, in the owning module's display order, only those strangers can
-    /// see.
-    async fn children(
-        &self,
-        tenant: &TenantContext,
-        id: &str,
-        language: Language,
-        limit: usize,
-    ) -> Result<Vec<ResourceRef>, Error>;
-}
-
 /// One history row of a record: an event recorded about that record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -149,12 +117,14 @@ pub trait RecordHistory: Send + Sync {
     /// One page of the events with subject `subject` (`<kind>:<id>`), ordered by event ID (UUIDv7, so the order
     /// they were recorded): newest first unless `page` asks `asc`; the cursor is the ID of the last line. A keyset
     /// page in the provider's database. `principal` is the caller: data it may not see (personal data of the record
-    /// without the module's personal permission) stays out of the sentences.
+    /// without the module's personal permission) stays out of the sentences. Events named in `hidden` are left out as if
+    /// never recorded (in the query, so pages stay full and the total right): the caller may read the record but not those.
     async fn history_page(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         subject: &str,
+        hidden: &[&'static str],
         page: &crate::pagination::PageRequest,
         language: Language,
     ) -> Result<crate::pagination::Page<HistoryLine>, Error>;

@@ -3,7 +3,7 @@
 //! cùng phạm vi với REST đọc chính bản ghi đó; trang và cursor vẫn đúng. Bản ghi là ghi chú của module mẫu `notes`
 //! (thêm vào cạnh mọi module của binary), gắn với nút tổ chức.
 
-use autoxide_kernel::access::{Principal, Scope};
+use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
@@ -17,13 +17,27 @@ struct Setup {
     south: OrgId,
 }
 
+/// Người đọc ghi chú của cả khách, thêm các quyền `more`.
+fn readers(user: u128, more: &[(OrgId, &str, Scope)]) -> Principal {
+    let all = [(root_of(DEFAULT_TENANT), "notes.read", Scope::Tenant)];
+    let grants = all.iter().chain(more);
+    let grants = grants.map(|(org, name, scope)| ((*name).to_owned(), Grant::new(*org, *scope)));
+    Principal::with_grants(Uuid::from_u128(user), grants)
+}
+
 /// Cây: gốc → bắc, gốc → nam. `admin` có mọi quyền; `north` đọc và viết ghi chú chỉ ở nhánh bắc (`subtree`).
 async fn setup(test: &TestDatabase) -> Setup {
     let (north, south) = (OrgId::from_uuid(Uuid::now_v7()), OrgId::from_uuid(Uuid::now_v7()));
     let grants = [("notes.read", Scope::Subtree), ("notes.write", Scope::Subtree)];
     let mut builder = TestApp::builder(test)
         .principal("admin", Principal::with_all_permissions(Uuid::from_u128(1)))
-        .member("north", 2, north, &grants);
+        .member("north", 2, north, &grants)
+        .principal("reader", readers(3, &[]))
+        .principal("writes_north", readers(4, &[(north, "notes.write", Scope::Subtree)]))
+        .principal(
+            "writes_all",
+            readers(5, &[(root_of(DEFAULT_TENANT), "notes.write", Scope::Tenant)]),
+        );
     for module in crate::modules::all() {
         builder = builder.boxed_module(module);
     }
@@ -183,6 +197,75 @@ async fn trang_hoat_dong_cua_ghi_chu() {
             let (_, types) = call(&app, who, "GET", uri, None).await;
             let kinds = types["data"].as_array().unwrap();
             assert_eq!(kinds.iter().any(|one| one["kind"] == "notes.note"), listed, "{who}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Ai chia sẻ ghi chú, lúc nào: trang hoạt động chỉ kể cho người xem được danh sách chia sẻ của chính ghi chú đó; người khác thấy
+/// trang như thể không có dòng nào về chia sẻ (không thiếu dòng trong trang, tổng không đếm, con trỏ không dừng ở dòng bị giấu).
+#[tokio::test]
+async fn chia_se_trong_trang_hoat_dong_theo_quyen_xem_chia_se() {
+    TestDatabase::run(async |test| {
+        let Setup { app, south, .. } = setup(test).await;
+        let id = note(&app, "admin", Some(south), "South plan").await;
+        let path = format!("/api/v1/notes/{id}");
+        let edit = json!({"body": "changed"});
+        let share = json!({
+            "object_kind": "notes.note", "object_id": id, "subject_kind": "user",
+            "subject_id": Uuid::from_u128(0x77), "relation": "viewer",
+        });
+        // Thứ tự ghi: tạo, chia sẻ, sửa, thu hồi, chia sẻ lại. Dòng mới nhất là dòng bị giấu.
+        let shares = "/api/v1/kernel/shares";
+        let (status, made) = call(&app, "admin", "POST", shares, Some(share.clone())).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let (status, body) = call(&app, "admin", "PATCH", &path, Some(edit)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let revoke = format!("{shares}/{}", made["data"]["id"].as_str().unwrap());
+        assert_eq!(call(&app, "admin", "DELETE", &revoke, None).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(call(&app, "admin", "POST", shares, Some(share)).await.0, StatusCode::CREATED);
+        drain(&app).await;
+
+        let record = format!("/api/v1/kernel/records/notes.note/{id}/activity");
+        let listing = format!("{shares}?object_kind=notes.note&object_id={id}");
+        let plain = ["notes.note_updated", "notes.note_created"];
+        let full = [
+            "kernel.share_granted",
+            "kernel.share_revoked",
+            "notes.note_updated",
+            "kernel.share_granted",
+            "notes.note_created",
+        ];
+        for (who, manages) in
+            [("admin", true), ("writes_all", true), ("reader", false), ("writes_north", false)]
+        {
+            let (status, _) = call(&app, who, "GET", &listing, None).await;
+            assert_eq!(status == StatusCode::OK, manages, "{who}");
+            let expected: &[&str] = if manages { &full } else { &plain };
+            // Từng trang một dòng: trang nào cũng đầy, tổng đúng bằng số dòng người đó thấy.
+            let mut seen = Vec::new();
+            let mut uri = format!("{record}?limit=1&count=true");
+            loop {
+                let (status, page) = call(&app, who, "GET", &uri, None).await;
+                assert_eq!(status, StatusCode::OK, "{who}: {page}");
+                if seen.is_empty() {
+                    assert_eq!(page["pagination"]["total"], expected.len(), "{who}: {page}");
+                }
+                assert_eq!(page["data"].as_array().unwrap().len(), 1, "{who}: {page}");
+                seen.push(page["data"][0]["action"].as_str().unwrap().to_owned());
+                let Some(next) = page["pagination"]["next_cursor"].as_str() else { break };
+                uri = format!("{record}?limit=1&cursor={next}");
+            }
+            assert_eq!(seen, expected, "{who}");
+
+            // Tool MCP đi cùng đường.
+            let mcp = app.mcp(who).await.unwrap();
+            let input = json!({"kind": "notes.note", "id": id});
+            let tool = autoxide_testkit::tool("kernel.get_record_activity", input);
+            let answer = mcp.call_tool(tool).await.unwrap().structured_content.unwrap();
+            assert_eq!(answer["data"].as_array().unwrap().len(), expected.len(), "{who}");
+            mcp.cancel().await.unwrap();
         }
     })
     .await

@@ -632,7 +632,7 @@ across the whole tenant, so without that permission nobody is told anything.
 Without a registered kind `GET /api/v1/files?attached_to=…` is empty for your records, `GET /api/v1/files/{id}/usages` does not name them, and
 they have no activity page. Experimental companions (feature `unstable`, `autoxide_kernel::unstable::resource`):
 `Manifest::resource_events` maps your events to `ResourceChange::Closed` / `Removed`; `context.badge_source(kind, &["seller"],
-resolver)` gives author badges (stable codes); `context.resource_tree(kind, tree)` lists a record's children;
+resolver)` gives author badges (stable codes);
 `ResourceDirectory` asks about other modules' records.
 
 **Files on your records** (`autoxide_files::api`, stable). `Attachments` links uploaded files to a record

@@ -269,6 +269,7 @@ async fn ten_nguoi_ngoai_don_vi_khong_toi_key_gan_don_vi() {
                     &app.default_tenant(),
                     &caller,
                     "branch.note:1",
+                    &[],
                     &PageRequest::first(5, Order::Desc),
                     autoxide_kernel::i18n::Language::En,
                 )

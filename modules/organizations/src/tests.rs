@@ -683,9 +683,6 @@ async fn so_doi_tuong_tra_ten_nut_theo_lo() {
         assert_eq!(found.len(), 2);
         assert_eq!(found[&tree.r1].title, "Region North");
         assert_eq!(found[&tree.s1].title, "Store Hà Nội");
-        // Tên nội bộ, không công khai.
-        assert!(!found[&tree.s1].public);
-
         // Cùng luật với danh sách nút: nút ngoài phạm vi vắng như nút không có; không có quyền xem nút thì vắng hết, không lỗi.
         let read = crate::permissions::UNITS_READ.permission().name().to_owned();
         let grant = autoxide_kernel::access::Grant::new(org(&tree.r1), Scope::Subtree);

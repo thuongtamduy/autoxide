@@ -1,7 +1,6 @@
 //! Loại đối tượng `auth.user` trong sổ đối tượng của kernel: module khác lấy tên hiển
 //! thị của người dùng theo lô — vd `audit` trả tên người làm (`include=actor`, đề bài giao diện
-//! B2) — mà không phụ thuộc module `auth`. Tài khoản luôn riêng tư; chủ của nó
-//! là chính người đó.
+//! B2) — mà không phụ thuộc module `auth`. Tài khoản luôn riêng tư.
 
 use std::collections::HashMap;
 
@@ -43,10 +42,6 @@ impl ResourceResolver for UserResolver {
             .select((UserRow::ID, UserRow::NAME))
             .all()
             .await?;
-        Ok(rows.into_iter().map(|(id, name)| (id.to_string(), account(id, name))).collect())
+        Ok(rows.into_iter().map(|(id, name)| (id.to_string(), Resource::new(name))).collect())
     }
-}
-
-fn account(id: Uuid, name: String) -> Resource {
-    Resource::new(name).owner_user_ids(vec![id])
 }

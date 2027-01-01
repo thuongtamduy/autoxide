@@ -1,5 +1,5 @@
 //! Loại đối tượng `organizations.unit` trong sổ đối tượng của kernel: module khác lấy
-//! tên của nút tổ chức theo lô mà không phụ thuộc module `organizations`. Nút luôn riêng tư (`public = false`).
+//! tên của nút tổ chức theo lô mà không phụ thuộc module `organizations`.
 //! Cùng file: tên nút cho người đọc yêu cầu duyệt (`org_id` / `org_ids` trong chi tiết lệnh). Hai đường một luật: chỉ nút
 //! trong phạm vi `organizations.units.read` của người hỏi.
 

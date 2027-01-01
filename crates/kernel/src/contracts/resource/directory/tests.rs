@@ -1,4 +1,4 @@
-// Sổ loại bản ghi: đăng ký, hỏi theo lô cho một người gọi, cây, nhãn tác giả.
+// Sổ loại bản ghi: đăng ký, hỏi theo lô cho một người gọi, nhãn tác giả.
 
 use uuid::Uuid;
 
@@ -20,26 +20,6 @@ impl ResourceResolver for Fixed {
         let known = |id: &&String| *id == "1" || (*id == "secret" && caller.allows("notes.write"));
         let named = |id: &String| Resource::new(format!("{id}@{}", language.tag()));
         Ok(ids.iter().filter(known).map(|id| (id.clone(), named(id))).collect())
-    }
-}
-
-// Cây: `p` có hai con `c1`, `c2`.
-struct Shelves;
-
-#[async_trait::async_trait]
-impl ResourceTree for Shelves {
-    async fn children(
-        &self,
-        _: &TenantContext,
-        id: &str,
-        _: Language,
-        _: usize,
-    ) -> Result<Vec<ResourceRef>, Error> {
-        Ok(if id == "p" {
-            vec![ResourceRef::new("shop.tree", "c1"), ResourceRef::new("shop.tree", "c2")]
-        } else {
-            Vec::new()
-        })
     }
 }
 
@@ -72,31 +52,6 @@ async fn tra_theo_lo_cho_dung_nguoi_goi() {
     assert!(none.unwrap().is_empty());
 }
 
-#[tokio::test]
-async fn loai_co_cay_thi_co_ban_ghi_con() {
-    let directory = ResourceDirectory::default();
-    let tenant = test_tenant();
-    directory.register("notes", "notes.note", Arc::new(Fixed)).unwrap();
-    directory.register("shop", "shop.tree", Arc::new(Fixed)).unwrap();
-    directory.register_tree("shop", "shop.tree", Arc::new(Shelves)).unwrap();
-    assert!(directory.register_tree("shop", "shop.tree", Arc::new(Shelves)).is_err(), "twice");
-    assert!(
-        directory.register_tree("shop", "notes.note", Arc::new(Shelves)).is_err(),
-        "not its own"
-    );
-
-    assert!(!directory.has_children("notes.note"), "default: no tree");
-    assert!(directory.has_children("shop.tree"));
-    assert!(!directory.has_children("forms.form"), "unknown kinds have no tree");
-    let (tenant, language) = (&tenant, Language::En);
-    let flat = directory.children(tenant, "notes.note", "1", language, 5).await;
-    assert!(flat.unwrap().is_empty());
-    let cut = directory.children(tenant, "shop.tree", "p", language, 1).await;
-    assert_eq!(cut.unwrap(), [ResourceRef::new("shop.tree", "c1")], "cut at the limit");
-    assert!(directory.children(tenant, "shop.tree", "p", language, 0).await.unwrap().is_empty());
-    assert!(directory.children(tenant, "forms.form", "p", language, 5).await.is_err());
-}
-
 #[test]
 fn ten_loai_thuoc_module_dang_ky() {
     let directory = ResourceDirectory::default();
@@ -107,15 +62,6 @@ fn ten_loai_thuoc_module_dang_ky() {
     assert!(directory.register("notes", "notes.Bad", Arc::new(Fixed)).is_err());
     assert!(directory.register("notes", "notes.", Arc::new(Fixed)).is_err());
     assert!(early.knows("notes.note"), "clones see later registrations");
-}
-
-#[cfg(feature = "unstable")]
-#[test]
-fn dung_ban_ghi() {
-    let image = Uuid::now_v7();
-    let resource = Resource::new("A").image(Some(image)).url(Some("/a".to_owned()));
-    assert_eq!((resource.image, resource.url.as_deref()), (Some(image), Some("/a")));
-    assert!(!resource.public);
 }
 
 struct Author;

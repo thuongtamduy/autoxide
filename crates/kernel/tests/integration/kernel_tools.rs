@@ -80,6 +80,7 @@ impl autoxide_kernel::unstable::resource::RecordHistory for TwoLines {
         _: &autoxide_kernel::tenancy::TenantContext,
         _: &autoxide_kernel::access::Principal,
         subject: &str,
+        _: &[&'static str],
         page: &autoxide_kernel::pagination::PageRequest,
         _: autoxide_kernel::i18n::Language,
     ) -> Result<

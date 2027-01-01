@@ -428,16 +428,6 @@ impl StartContext<'_> {
         self.resources.clone()
     }
 
-    /// The records of this module's kind `kind` form a tree: `tree` lists the children of one.
-    #[cfg(feature = "unstable")]
-    pub fn resource_tree(
-        &mut self,
-        kind: &'static str,
-        tree: Arc<dyn crate::resource::companions::ResourceTree>,
-    ) -> Result<(), Error> {
-        self.resources.register_tree(self.module, kind, tree)
-    }
-
     /// Registers an author-label calculator for object kind `kind` (of any module), with every label
     /// `codes` it may return (see `unstable::resource`).
     #[cfg(feature = "unstable")]

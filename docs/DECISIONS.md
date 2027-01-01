@@ -330,8 +330,10 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
     ghi, không có gì báo. Trang hoạt động của bản ghi nay cũng hỏi theo người gọi.
   - Sai dạng, không có, trong thùng rác, không được biết: cùng VẮNG, không lỗi. Đọc `read_latest()`: câu trả lời quyết định người
     gọi mở được gì, và quyền vừa thu hồi không được còn hiệu lực trên bản sao trễ.
-  - `Resource` ổn định chỉ có `title`, `url`; năm trường kia không ai trong core đọc nên còn thử nghiệm. Cây (`has_children`,
-    `children`) tách thành `ResourceTree`, đăng ký bằng `resource_tree`; bên hỏi và các sổ đi kèm giữ hạng thử nghiệm.
+  - `Resource` chỉ có `title`, `url`. Năm trường khác (`public`, `summary`…) và cây bản ghi (`has_children`, `children`, cả trường
+    `has_children` của `GET /kernel/records/types`) không ai đọc nên đã gỡ; bên hỏi và các sổ đi kèm giữ hạng thử nghiệm.
+  - Trang hoạt động chỉ kể event chia sẻ (`kernel.share_*`) cho người xem được danh sách chia sẻ của bản ghi: kernel, chủ của event,
+    quyết; `audit` bỏ chúng ngay trong câu truy vấn nên trang và tổng vẫn đúng.
   - Tên nút của `organizations` nay theo `organizations.units.read` của người hỏi, như nhãn trong yêu cầu duyệt.
 - **`http::PublicCache` và `http::NoStore` lên ổn định** (21/12/2026, do AI chọn): module nào có endpoint công khai
   cần `Cache-Control: public, no-cache` + ETag cho lớp cache / CDN của kernel, hay trả secret chỉ hiện một lần, đều cần
@@ -2875,7 +2877,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ## Module nền: file, liên lạc, địa chỉ
 
 ### Chung
-- **Link chéo module qua `ResourceDirectory`** (`resolve`, `children`): hỏi cho một người gọi, bản ghi họ không được biết thì vắng.
+- **Link chéo module qua `ResourceDirectory::resolve`**: hỏi cho một người gọi, bản ghi họ không được biết thì vắng.
 
 ### mail
 - **Gửi qua job.** `Mailer::send` chỉ kiểm rồi xếp job `mail.send` trên database của khách; `lettre` (rustls / `aws-lc-rs`)

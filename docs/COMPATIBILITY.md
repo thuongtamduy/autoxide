@@ -297,9 +297,8 @@ The unstable tier holds:
   `unstable::response` (`WithStatus`, `problem_type`), `unstable::version` (`Precondition`: `If-Match` or
   `If-None-Match: *` of a command that creates or replaces), `unstable::db::is_transient`,
   `unstable::pagination::text_key_cursor` (with `PageRequest::text_key_after`: lists ordered by an aggregate);
-- the rest of `resource`: `unstable::resource` (asking: `ResourceDirectory`; `ResourceEvent`, `BadgeResolver`, `ResourceTree`,
-  `RecordLabels`, `RecordHistory`) and the other fields of `Resource` (`public`, `summary`, `locale`, `owner_user_ids`,
-  `image`), which nothing in the core reads;
+- the rest of `resource`: `unstable::resource` (asking: `ResourceDirectory`; `ResourceEvent`, `BadgeResolver`, `RecordLabels`,
+  `RecordHistory`);
 - the non-stable parts of `antispam` and `throttle`: `unstable::antispam` (building a `SpamGuard` by hand, issuing a
   token, replacing the challenge, a content classifier), `Throttle::{check, record, take, purge}` with
   `unstable::throttle::Taken`;

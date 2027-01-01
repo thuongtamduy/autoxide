@@ -56,18 +56,12 @@ pub(crate) mod labels;
 
 use std::collections::HashMap;
 
-#[cfg(feature = "unstable")]
-use uuid::Uuid;
-
 use crate::access::Principal;
 use crate::error::Error;
 use crate::i18n::Language;
 use crate::tenancy::TenantContext;
 
 /// What the caller may know about a record. Build it with [`Resource::new`].
-//
-// Trường chỉ bên hỏi ở hạng thử nghiệm đọc thì cũng chỉ có ở hạng đó: module điền chúng mà không ai trong core đọc là một
-// lời hứa rỗng.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Resource {
@@ -75,78 +69,17 @@ pub struct Resource {
     pub title: String,
     /// Path of the record's page (without the domain), when there is one.
     pub url: Option<String>,
-    /// Whether a stranger may see it (e.g. the article is published).
-    #[cfg(feature = "unstable")]
-    pub public: bool,
-    /// Summary of the record.
-    #[cfg(feature = "unstable")]
-    pub summary: String,
-    /// Language of the record (BCP 47), when there is one.
-    #[cfg(feature = "unstable")]
-    pub locale: Option<String>,
-    /// Users who "own" the record (e.g. the author), to notify them when needed.
-    #[cfg(feature = "unstable")]
-    pub owner_user_ids: Vec<Uuid>,
-    /// Representative image (ID of a file in `files`), when there is one. The asker checks itself whether the image is public.
-    #[cfg(feature = "unstable")]
-    pub image: Option<Uuid>,
 }
 
 impl Resource {
     /// A record named `title`, with nothing else known about it.
     pub fn new(title: impl Into<String>) -> Self {
-        Resource {
-            title: title.into(),
-            url: None,
-            #[cfg(feature = "unstable")]
-            public: false,
-            #[cfg(feature = "unstable")]
-            summary: String::new(),
-            #[cfg(feature = "unstable")]
-            locale: None,
-            #[cfg(feature = "unstable")]
-            owner_user_ids: Vec::new(),
-            #[cfg(feature = "unstable")]
-            image: None,
-        }
+        Resource { title: title.into(), url: None }
     }
 
     /// Sets the path of the record's page (without the domain).
     pub fn url(mut self, url: Option<String>) -> Self {
         self.url = url;
-        self
-    }
-}
-
-#[cfg(feature = "unstable")]
-impl Resource {
-    /// Sets whether strangers may see the record.
-    pub const fn public(mut self, public: bool) -> Self {
-        self.public = public;
-        self
-    }
-
-    /// Sets the summary.
-    pub fn summary(mut self, summary: impl Into<String>) -> Self {
-        self.summary = summary.into();
-        self
-    }
-
-    /// Sets the language (BCP 47).
-    pub fn locale(mut self, locale: Option<String>) -> Self {
-        self.locale = locale;
-        self
-    }
-
-    /// Sets the users who own the record.
-    pub fn owner_user_ids(mut self, owner_user_ids: Vec<Uuid>) -> Self {
-        self.owner_user_ids = owner_user_ids;
-        self
-    }
-
-    /// Sets the representative image (an ID in the media library).
-    pub const fn image(mut self, image: Option<Uuid>) -> Self {
-        self.image = image;
         self
     }
 }

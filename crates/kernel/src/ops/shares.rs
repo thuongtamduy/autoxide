@@ -249,6 +249,31 @@ impl Shares {
         Ok(target)
     }
 
+    /// Names of the events about record `kind` / `id` that `principal` may not know of: who shared it, and when, belongs
+    /// to those who may list its shares ([`page`](Self::page), the same rule).
+    pub(crate) async fn hidden_events(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        kind: &str,
+        id: &str,
+    ) -> Result<&'static [&'static str], Error> {
+        use crate::error::ErrorKind::{Forbidden, NotFound, Unauthenticated};
+        const SHARED: &[&str] =
+            &[<Granted as crate::event::Event>::NAME, <Revoked as crate::event::Event>::NAME];
+        // Loại không chia sẻ được (nữa), ID không phải UUID: không ai liệt kê được chia sẻ của nó, nên giấu.
+        let (Some((kind, _, _)), Ok(id)) = (self.kinds.get(kind), id.parse()) else {
+            return Ok(SHARED);
+        };
+        match self.require_manage(tenant, principal, &kind, id).await {
+            Ok(_) => Ok(&[]),
+            Err(error) if matches!(error.kind(), NotFound | Forbidden | Unauthenticated) => {
+                Ok(SHARED)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     // Được trao `relation` trên bản ghi `id`: quản lý được chia sẻ của nó, qua rào của loại, và tự có mọi thứ quan hệ cho.
     async fn require_grant(
         &self,

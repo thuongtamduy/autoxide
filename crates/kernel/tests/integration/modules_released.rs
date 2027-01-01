@@ -27,7 +27,7 @@ use autoxide_kernel::unstable::access::{ShareKind, ShareRelation, ShareTarget, S
 use autoxide_kernel::unstable::connections::ConnectionProbe;
 use autoxide_kernel::unstable::entitlement::{Limit, UsageCounter};
 use autoxide_kernel::unstable::resource::{
-    BadgeResolver, HistoryLine, RecordHistory, RecordLabels, ResourceRef, ResourceTree,
+    BadgeResolver, HistoryLine, RecordHistory, RecordLabels,
 };
 use autoxide_kernel::unstable::storage::{Storage, StoredFile};
 use autoxide_kernel::unstable::tenancy::{
@@ -137,6 +137,7 @@ implement! {
             _: &TenantContext,
             _: &Principal,
             _: &str,
+            _: &[&'static str],
             page: &autoxide_kernel::pagination::PageRequest,
             _: autoxide_kernel::i18n::Language,
         ) -> Result<autoxide_kernel::pagination::Page<HistoryLine>, Error> {
@@ -238,17 +239,6 @@ implement! {
             Ok(HashMap::new())
         }
     }
-    ResourceTree {
-        async fn children(
-            &self,
-            _: &TenantContext,
-            _: &str,
-            _: Language,
-            _: usize,
-        ) -> Result<Vec<ResourceRef>, Error> {
-            Ok(Vec::new())
-        }
-    }
     BadgeResolver {
         async fn badges(
             &self,
@@ -274,7 +264,7 @@ implement! {
 /// Một chỗ góp: tên, và cách module góp service của mình vào đó.
 type Part = (&'static str, fn(&mut StartContext<'_>, Arc<Knot>) -> Result<(), Error>);
 
-const PARTS: [Part; 22] = [
+const PARTS: [Part; 21] = [
     ("shareable", |context, knot| context.shareable(ITEMS, knot)),
     ("setting guard", |context, knot| context.contribute::<dyn SettingGuard>(knot)),
     ("setting rule", |context, knot| {
@@ -299,7 +289,6 @@ const PARTS: [Part; 22] = [
     ("personal data", |context, knot| context.contribute::<dyn PersonalData>(knot)),
     ("subject data", |context, knot| context.contribute::<dyn SubjectData>(knot)),
     ("resource type", |context, knot| context.resource_type("knot.item", knot)),
-    ("resource tree", |context, knot| context.resource_tree("knot.item", knot)),
     ("badge source", |context, knot| context.badge_source("knot.item", &["tied"], knot)),
     ("record labels", |context, knot| context.record_labels(&["knot_id"], knot)),
 ];
