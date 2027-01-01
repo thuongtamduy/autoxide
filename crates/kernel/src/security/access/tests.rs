@@ -138,8 +138,11 @@ fn phien_xem_nhu_chi_co_khi_dang_xem() {
     assert_eq!(restored.view_session(), Some(session));
 }
 
+mod bound;
 mod principal;
+mod shared;
 mod tree;
+mod units;
 mod values;
 
 // Luật tự động và việc chạy sau từ bản chụp không phải phiên đăng nhập của người: chỗ "chỉ phiên của chính người"

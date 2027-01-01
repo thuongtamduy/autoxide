@@ -112,3 +112,23 @@ impl PhoneVerification {
         self.by_owner && self.vietnam_mobile
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Luật đòi CẢ hai: chính chủ nhập mã, và số di động Việt Nam. Thiếu một là chưa đủ.
+    #[test]
+    fn chi_chinh_chu_xac_nhan_so_di_dong_viet_nam_moi_du() {
+        for (phone, by_owner, vietnam_mobile, enough) in [
+            (PhoneVerification::by_owner(true), true, true, true),
+            (PhoneVerification::by_owner(false), true, false, false),
+            (PhoneVerification::by_administrator(true), false, true, false),
+            (PhoneVerification::by_administrator(false), false, false, false),
+        ] {
+            assert_eq!(phone.is_by_owner(), by_owner, "{phone:?}");
+            assert_eq!(phone.is_vietnam_mobile(), vietnam_mobile, "{phone:?}");
+            assert_eq!(phone.owner_proved_vietnam_mobile(), enough, "{phone:?}");
+        }
+    }
+}
