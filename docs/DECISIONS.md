@@ -777,9 +777,11 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `GET /kernel/records/{kind}/{id}/activity` kiểm đọc được bản ghi TRƯỚC rồi mới báo 404 khi không có audit. Không có
   endpoint "event theo bản ghi": dùng `GET /audit?subject=`.
 - **Giới hạn người xem một event ở hoạt động của bản ghi:** `EventInfo::activity_only_for(&[…])`, giữ một trong các quyền trên
-  cả khách là đủ. Giấu theo TÊN event lúc đọc (tham số `hidden` của `RecordHistory`), nên dòng cũ cũng theo và không
-  đổi bảng. Quyền của `activity` và `streamable` phải nằm trong danh sách, không thì không khởi động.
-  Vì: hai nơi ấy tự nêu người xem; bắt khớp lúc khởi động thì không phải kiểm thêm lúc chạy và không khai mâu thuẫn được.
+  cả khách là đủ (đòi xác nhận lại mà phiên chưa xác nhận thì coi như không có). Giấu theo TÊN event lúc đọc (tham số
+  `hidden` của `RecordHistory`), nên dòng cũ cũng theo và không đổi bảng. Quyền của `activity` và `streamable` phải nằm trong danh sách, và không đi cùng `to_audience` (gửi cả payload
+  cho người không có quyền), không thì không khởi động.
+  Vì: các nơi ấy tự nêu người xem; bắt khớp lúc khởi động thì không phải kiểm thêm lúc chạy. `/audit/activity` và SSE vẫn
+  xét quyền theo phạm vi của chúng, không đòi cả khách. Bản xuất dữ liệu cá nhân không lọc: chủ thể có quyền biết.
   Không áp cho `audit.read` và `webhooks.manage` (quyền quản trị, mô tả nói rõ thấy mọi event); webhook siết bằng
   `streamable` / `personal`. Event của module đang tắt vẫn theo khai báo.
   Giới hạn: bỏ khai event, hay gỡ hẳn module đã ghi nó, thì không còn ai nói quyền: dòng cũ lại hiện.

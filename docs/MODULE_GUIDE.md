@@ -596,10 +596,11 @@ pub(crate) const NOTE_CREATED: EventInfo = EventInfo::of::<NoteCreated>("A note 
   `GET /api/v1/kernel/events/stream` to everyone with that permission.
 - `.activity_only_for(&[PERMISSION, …])`: only holders of one of them across the whole tenant see the event in a
   record's activity (`GET /api/v1/kernel/records/{kind}/{id}/activity`); without it, whoever may read the record does.
-  It also covers lines recorded before you declared it: keep declaring an event you no longer record. Recorded under the
-  record's own key, no second key needed.
+  It also covers lines recorded before you declared it: keep declaring an event you no longer record. Name permissions of
+  your module or of one it `depends_on`.
 - Changes: a new event (`notes.note_created_v2`), the old one `.deprecated("YYYY-MM-DD", "…_v2")` and still
-  published until the next major. A new `Option<T>` field needs nothing; a new required field is a break.
+  published until the next major. Declare `.activity_only_for(…)` again on the new event: it is not inherited. A new
+  `Option<T>` field needs nothing; a new required field is a break.
 
 ## Other modules
 

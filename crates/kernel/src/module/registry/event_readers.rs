@@ -17,7 +17,7 @@ pub(super) fn unknown_permissions(
         {
             problems.push(format!(
                 "event `{name}` of module `{module}` is streamable with permission `{}`, which no \
-                 module declares",
+                 module declares, or its module is turned off",
                 permission.name()
             ));
         }
@@ -25,7 +25,7 @@ pub(super) fn unknown_permissions(
             if !permissions.contains(permission.name()) {
                 problems.push(format!(
                     "event `{name}` of module `{module}` is declared `activity_only_for` permission `{}`, which no \
-                     module declares",
+                     module declares, or its module is turned off",
                     permission.name()
                 ));
             }
@@ -65,7 +65,7 @@ mod tests {
         assert!(
             error.contains(
                 "event `notes.reported` of module `notes` is declared `activity_only_for` permission `notes.moderat`, \
-                 which no module declares"
+                 which no module declares, or its module is turned off"
             ),
             "{error}"
         );

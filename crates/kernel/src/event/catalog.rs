@@ -200,6 +200,14 @@ fn activity_problems(event: &EventInfo) -> Vec<String> {
             event.name
         )];
     }
+    // Người có tên trong `audience` nhận cả payload qua luồng mà không cần quyền nào.
+    let audience = event.has_audience().then(|| {
+        format!(
+            "event `{}` is declared both `activity_only_for` and `to_audience`, which sends it to people who hold none of \
+             the listed permissions; keep one of the two",
+            event.name
+        )
+    });
     let line = event.activity_line().map(|(_, reader)| ("activity", reader));
     let stream = event.stream_permission().map(|reader| ("streamable", reader));
     line.into_iter()
@@ -213,6 +221,7 @@ fn activity_problems(event: &EventInfo) -> Vec<String> {
                 reader.name()
             )
         })
+        .chain(audience)
         .collect()
 }
 
@@ -332,6 +341,7 @@ mod tests {
             event("notes.a").activity_only_for(&[]),
             limited("notes.a").activity("{actor}", READ),
             limited("notes.a").streamable(READ),
+            limited("notes.a").streamable(LEGAL).to_audience(),
             limited("notes.a").to_recipient(),
         ] {
             let problems = EventCatalog::new(vec![("notes", vec![wrong])]).unwrap_err();

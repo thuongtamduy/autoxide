@@ -132,5 +132,10 @@ is limited as above, per the storage-limitation principle of the Personal Data P
 
 Nothing to call: declare events (`Manifest::events`), write them in the change's transaction (`Outbox::record`) with
 `{"before": …, "after": …}` and the record's `org_id`. Mark personal-data payloads with `EventInfo::personal(…)`; add
-`EventInfo::activity(…)` to show a sentence in recent activity, `EventInfo::activity_only_for(…)` to limit who sees the
-event in a record's activity (holders of `audit.read` still see it in the log).
+`EventInfo::activity(…)` to show a sentence in recent activity.
+
+`EventInfo::activity_only_for(…)` limits who sees the event in a record's activity. It does not limit:
+
+- the audit log (`audit.read`);
+- recent activity and the real-time stream, which apply the event's own permission with its scope (one unit can be enough);
+- the export of a person's own data (`GET /api/v1/auth/me/export`): events about their account and those they caused.

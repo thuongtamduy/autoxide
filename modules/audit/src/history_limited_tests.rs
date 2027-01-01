@@ -108,6 +108,13 @@ fn fraud_to_confirm() -> Principal {
         .with_step_up(step_up.with_marked(["shop.fraud".to_owned()]))
 }
 
+/// API key của người giữ đủ quyền cả khách, nhưng gắn vào một nhánh.
+fn key_of_a_branch() -> Principal {
+    Principal::new(Uuid::from_u128(1), ["shop.read".to_owned(), "shop.fraud".to_owned()])
+        .via_api_key(Uuid::from_u128(0xA))
+        .with_fence(OrgId::from_uuid(Uuid::from_u128(0xB)))
+}
+
 async fn app(test: &TestDatabase, limited: bool, watch: Option<bool>) -> TestApp {
     let builder = TestApp::builder(test)
         .user("fraud", 1, &["shop.read", "shop.fraud"])
@@ -116,6 +123,7 @@ async fn app(test: &TestDatabase, limited: bool, watch: Option<bool>) -> TestApp
         .user("watcher", 6, &["shop.read", "watch.read"])
         .principal("branch", fraud_at_a_branch())
         .principal("unconfirmed", fraud_to_confirm())
+        .principal("key", key_of_a_branch())
         .module(Shop { limited })
         .module(crate::module());
     let builder = match watch {
@@ -206,6 +214,22 @@ async fn event_gioi_han_chi_hien_voi_nguoi_giu_quyen() {
             let newest: Vec<&str> = expected.into_iter().rev().collect();
             assert_eq!(seen(&after, who, "desc").await, newest, "{who}");
         }
+
+        // Key gắn vào một nhánh không mở được hoạt động của bản ghi nào (không biết bản ghi thuộc nút nào), dù chủ của nó giữ
+        // đủ quyền: không dòng nào, cả REST lẫn MCP.
+        let uri = "/api/v1/kernel/records/shop.customer/1/activity";
+        let answer = after.get(uri).token("key").unchecked().send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::NOT_FOUND, "{}", answer.text());
+        assert_eq!(answer.json()["code"], "kernel.record_not_found");
+        let mcp = after.mcp("key").await.unwrap();
+        let input = json!({"kind": "shop.customer", "id": "1"});
+        let call = autoxide_testkit::tool("kernel.get_record_activity", input);
+        let refused = mcp.call_tool(call).await.unwrap();
+        assert_eq!(refused.is_error, Some(true));
+        let refused = refused.structured_content.unwrap().to_string();
+        assert!(refused.contains("kernel.record_not_found"), "{refused}");
+        assert!(!refused.contains(FLAGGED), "{refused}");
+        mcp.cancel().await.unwrap();
     })
     .await
     .unwrap();

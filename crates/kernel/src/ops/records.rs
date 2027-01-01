@@ -194,7 +194,8 @@ impl RecordsState {
 /// Requires being able to read the record. The events the audit log recorded about it, by when
 /// each was recorded (its ID): newest first unless `order=asc`; paged with `limit` / `cursor`. Lines about
 /// sharing the record appear only to callers who may list its shares now (`GET /api/v1/kernel/shares`).
-/// A module can limit an event to holders of a permission: others get no line for it, and the total does not count it.
+/// A module can limit an event to those who hold a permission across the whole tenant: others get no line for it, and
+/// the total does not count it.
 /// Reads of its sensitive data are only in the audit log (`GET /api/v1/audit`).
 /// A program without the `audit` module keeps no activity: 404 `kernel.record_history_unavailable`.
 #[utoipa::path(
@@ -304,7 +305,7 @@ pub(crate) fn tools(state: RecordsState) -> Vec<crate::mcp::Tool> {
             "get_record_activity",
             "Get the activity of a record you may read: the events the audit log recorded about it (who did what, \
              when), newest first. Lines about sharing the record appear only if you may list its shares; lines \
-             a module limits to a permission only if you hold it; reads of its \
+             a module limits to a permission only if you hold it across the whole tenant; reads of its \
              sensitive data are only in the audit log. Needs the `audit` module.",
             move |tenant: TenantContext, principal: Principal, input: ActivityInput| {
                 let activity = activity.clone();

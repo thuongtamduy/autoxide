@@ -4129,7 +4129,8 @@ class Operations:
         Requires being able to read the record. The events the audit log recorded about it, by when
         each was recorded (its ID): newest first unless `order=asc`; paged with `limit` / `cursor`. Lines about
         sharing the record appear only to callers who may list its shares now (`GET /api/v1/kernel/shares`).
-        A module can limit an event to holders of a permission: others get no line for it, and the total does not count it.
+        A module can limit an event to those who hold a permission across the whole tenant: others get no line for it, and
+        the total does not count it.
         Reads of its sensitive data are only in the audit log (`GET /api/v1/audit`).
         A program without the `audit` module keeps no activity: 404 `kernel.record_history_unavailable`.
         """
