@@ -1128,10 +1128,13 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   như file nhập: không phình database và backup, không giữ bên ghi duy nhất của SQLite. Đổi lại phải tự lo file mồ côi: mỗi lần
   chạy ghi một tên riêng, ghi tên đó vào dòng trước khi ghi file; job dọn của khách xoá file không còn lượt nào cần.
 - **Người xuất kiểm lại trước mỗi trang; file chỉ giao cho chính người đó** khi họ còn với tới MỌI thứ lúc bắt đầu file
-  (`ops/exports/reach.rs`: toàn bộ quyền, rào, role; không đơn vị nào bị dời khỏi nhánh; không chia sẻ bản ghi nào kết thúc; key
+  (`ops/exports/reach.rs`: toàn bộ quyền, rào, role, đơn vị họ là thành viên; không đơn vị nào bị dời khỏi nhánh; không chia sẻ bản ghi nào kết thúc; key
   "chỉ bản ghi đã chọn" thì phải đúng key đó), không chỉ còn permission của exporter. Vì: hàm đọc có thể mở thêm cột
   theo permission khác mà kernel không biết; thà bắt xuất lại còn hơn giao file rộng hơn quyền hiện tại.
   Giới hạn: một bản ghi tự đổi đơn vị hay chủ thì file cũ không đóng (kernel không biết bản ghi nào nằm trong file).
+  Lên quyền cả khách mà rời đơn vị cũ thì vẫn mất chia sẻ cho đơn vị đó (file cũ đóng, job đang chờ không thấy bản ghi ấy);
+  chỉ người có mọi quyền là không mất gì (điều phối, 01/01/2027). Vì: xét theo từng permission phức tạp hơn nhiều, cái giá chỉ là
+  xuất lại hay xếp lại.
   `kernel.exports.manage` thấy và xoá mọi lượt, không tải được: người giữ nó có thể không có quyền xem dữ liệu của module.
 - **Hạn giữ `AUTOXIDE_EXPORT_RETENTION_DAYS` (7, tối đa 30)**, `Manifest::retention` `kernel.exports`, loại `sensitive` vì kernel không
   biết module khai cột nào. Cùng căn cứ thời hạn với lượt nhập (Luật 91/2025/QH15 Điều 3 khoản 3). Không dài hơn `AUTOXIDE_SYNC_RETENTION_DAYS`, vì
@@ -1353,7 +1356,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   duyệt, mỗi người với quyền của riêng họ). Vì: phần chung không trả lời được loại luật này; agent tới file vì là chủ, người
   duyệt tới vì có `files.manage` thì cả hai đều được, dù không có quyền nào chung. `check_on` / `require_on` / `scope_on` /
   `access_on` của kernel tự hỏi cả hai. Dùng ở `auth` (`require_home_account`, `role::behind`) và `files`
-  (`visible`). Giới hạn: job do lệnh đó tạo ra mang phần chung và role chung (trừ thư có file đính kèm: quyền của riêng agent, xem dưới); bản ghi chia sẻ thẳng cho chủ agent thì job vẫn
+  (`visible`). Giới hạn: job do lệnh đó tạo ra mang phần chung, role chung và đơn vị cả hai cùng là thành viên (trừ thư có file đính kèm: quyền của riêng agent, xem dưới); bản ghi chia sẻ thẳng cho chủ agent thì job vẫn
   tới được (chưa lệnh chờ duyệt nào trong repo đi đường này).
 - **Lệnh đã duyệt bị từ chối thì nói đúng ai thiếu:** luật vừa từ chối phần chung được hỏi lại với riêng agent lúc này
   (`Principal::alone`); agent qua được → 403 `kernel.approval_too_narrow` (agent có thêm quyền sau lúc xin, hay người duyệt

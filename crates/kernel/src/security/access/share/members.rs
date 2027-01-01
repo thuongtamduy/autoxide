@@ -19,7 +19,9 @@ impl Principal {
     }
 
     /// Shares to a unit go on reaching the caller only for the units they and `limit` are both a member of. A side with
-    /// every permission reaches every record without a share, so it takes none of the other side's units away.
+    /// every permission reaches every record without a share, so it takes none of the other side's units away;
+    /// one who holds only some permissions across the tenant does, on purpose: whoever left a unit no longer gets what is shared
+    /// with it, even when they moved up.
     pub(crate) fn keep_units_of(&mut self, limit: &Principal) {
         let Some(theirs) = limit.member_units() else { return };
         self.sharing.units = Some(match self.member_units() {

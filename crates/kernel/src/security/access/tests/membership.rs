@@ -91,6 +91,7 @@ async fn roi_don_vi_thi_viec_dang_cho_khong_con_nhan_chia_se() {
                 true,
             ),
             ("lên đơn vị cha", branch(a1), branch(a), None, false),
+            // Cố ý: có quyền cả khách nhưng không còn là thành viên A1 thì mất chia sẻ của A1 (xuất lại file, xếp lại việc).
             ("lên cả khách", branch(a1), reading(&[(root(), Scope::Tenant)]), None, false),
             ("sang nhánh khác", branch(a1), branch(b), None, false),
             ("mới xuống đơn vị con", branch(a), branch(a1), None, false),
