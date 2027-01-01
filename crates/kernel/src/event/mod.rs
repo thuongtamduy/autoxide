@@ -78,6 +78,8 @@ pub struct EventInfo {
     recipient: bool,
     /// Payload fields (dotted paths) a long-term store keeps only as a hash.
     hashed: &'static [&'static str],
+    /// Who sees this event in the activity of a record: holders of one of these; `None`: whoever reads the record.
+    activity_only_for: Option<&'static [crate::access::Permission]>,
 }
 
 // Kiểu payload của một event, giữ dạng con trỏ hàm vì `EventInfo` là hằng (`const`) dựng lúc biên dịch: chưa gọi được
@@ -139,6 +141,7 @@ impl EventInfo {
             personal: None,
             recipient: false,
             hashed: &[],
+            activity_only_for: None,
         }
     }
 
@@ -223,6 +226,46 @@ impl EventInfo {
         self
     }
 
+    /// In the activity of a record (`GET /api/v1/kernel/records/{kind}/{id}/activity` and the tool
+    /// `kernel.get_record_activity`), only callers who hold one of `readers` across the whole tenant see this event.
+    /// For anyone else who may read the record the line does not exist: pages stay full and the total does not count
+    /// it. Without this, whoever may read the record sees that the event happened, when, and who caused it.
+    ///
+    /// The declaration applies when the activity is read, so it also covers lines recorded before it was added. Keep
+    /// declaring an event the module no longer records: its old lines follow the declaration.
+    ///
+    /// - The permissions of [`activity`](Self::activity) and [`streamable`](Self::streamable), when declared too, must
+    ///   be among `readers`: the program refuses to start otherwise, as it does for an empty list or a permission no
+    ///   module declares.
+    /// - Holders of `audit.read` see every event in the audit log, and a webhook endpoint (`webhooks.manage`) may
+    ///   subscribe to the event unless [`streamable`](Self::streamable) or [`personal`](Self::personal) asks its creator
+    ///   for more.
+    ///
+    /// ```
+    /// use autoxide_kernel::access::Permission;
+    /// use autoxide_kernel::event::EventInfo;
+    ///
+    /// const NOTES_MODERATE: Permission = Permission::new("notes.moderate", "Moderate notes.");
+    /// const NOTES_LEGAL: Permission = Permission::new("notes.legal", "Handle legal requests about notes.");
+    ///
+    /// const NOTE_REPORTED: EventInfo = EventInfo::new("notes.note_reported", "A note was reported.")
+    ///     .activity_only_for(&[NOTES_MODERATE, NOTES_LEGAL]);
+    /// assert_eq!(NOTE_REPORTED.activity_readers(), Some(&[NOTES_MODERATE, NOTES_LEGAL][..]));
+    /// ```
+    pub const fn activity_only_for(
+        mut self,
+        readers: &'static [crate::access::Permission],
+    ) -> Self {
+        self.activity_only_for = Some(readers);
+        self
+    }
+
+    /// The permissions of which a caller needs one to see the event in the activity of a record, when the event
+    /// declares [`activity_only_for`](Self::activity_only_for).
+    pub fn activity_readers(&self) -> Option<&'static [crate::access::Permission]> {
+        self.activity_only_for
+    }
+
     /// This event is pushed through the real-time stream (`GET /api/v1/kernel/events/stream`) to
     /// people with `reader` - the same permission as reading the record through REST, because the payload
     /// contains the record's data. Not streamed by default: only events a module explicitly declares go out
@@ -303,7 +346,8 @@ impl EventInfo {
     ///   it is not audited and never leaves the server; a module that needs it subscribes to it by name.
     ///
     /// Do not combine it with [`streamable`](Self::streamable), [`to_audience`](Self::to_audience),
-    /// [`activity`](Self::activity) or [`personal`](Self::personal): the catalog refuses such an event. Keep the
+    /// [`activity`](Self::activity), [`activity_only_for`](Self::activity_only_for) or [`personal`](Self::personal):
+    /// the catalog refuses such an event. Keep the
     /// payload to ids and states (the client reads the content over REST): it stays in the module's event
     /// table for the stream's backfill window.
     pub const fn to_recipient(mut self) -> Self {

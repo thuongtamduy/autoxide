@@ -93,6 +93,8 @@ pub(crate) struct KernelModule {
     /// Object registry and permission registry (activity of records); available after `start`.
     resources:
         Option<(crate::resource::directory::ResourceDirectory, crate::access::PermissionCatalog)>,
+    /// Every event of the program (who sees which in the activity of a record); available after `start`.
+    events: crate::event::EventCatalog,
     /// Translations of all modules (translating permission and event descriptions in the module registry); available after `start`.
     translations: crate::i18n::Translations,
     /// Scheduled backup: settings, and the runner available after `start`.
@@ -145,6 +147,7 @@ impl KernelModule {
             stream_config: Default::default(),
             stream: None,
             resources: None,
+            events: Default::default(),
             keys,
             tenant_settings,
             settings: None,
@@ -389,6 +392,7 @@ impl Module for KernelModule {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         self.resources = Some((context.resources(), context.permissions().clone()));
+        self.events = context.event_catalog().clone();
         self.database = Some(context.database().clone());
         self.translations = context.translations().clone();
         self.outbox = Some(context.outbox()?);
