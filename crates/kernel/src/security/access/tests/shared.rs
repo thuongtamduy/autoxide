@@ -261,7 +261,7 @@ async fn chia_se_da_het_cua_nguoi_giu_rat_nhieu_role() {
 // Loại có dữ liệu che bớt với người đọc nêu thêm một quyền mới được chia tiếp; loại khác thì không.
 #[test]
 fn loai_che_du_lieu_neu_quyen_de_chia_tiep() {
-    const PERSONAL: Permission = Permission::new("notes.read_personal", "Read personal data.");
+    const PERSONAL: Permission = Permission::new("notes.read_personal", "Read notes.");
     assert_eq!(NOTE_SHARES.guard(), None);
     assert_eq!(NOTE_SHARES.guarded_by(PERSONAL).guard(), Some(PERSONAL));
 }
