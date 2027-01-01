@@ -22166,7 +22166,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Get the activity of a record you may read: the events the audit log recorded about it (who did what, when), newest first. Needs the `audit` module.",
+      "description": "Get the activity of a record you may read: the events the audit log recorded about it (who did what, when), newest first. Lines about sharing the record appear only if you may list its shares; reads of its sensitive data are only in the audit log. Needs the `audit` module.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which record, and which page of its activity.",
@@ -26603,10 +26603,6 @@
           "RecordType": {
             "description": "A type of record in the resource directory.",
             "properties": {
-              "has_children": {
-                "description": "`true` when records of this type form a tree (e.g. categories): a menu item can list a\nrecord's children automatically.",
-                "type": "boolean"
-              },
               "kind": {
                 "description": "`<module>.<type>`, e.g. `notes.note`.",
                 "example": "organizations.unit",
@@ -26619,8 +26615,7 @@
             },
             "required": [
               "kind",
-              "module",
-              "has_children"
+              "module"
             ],
             "type": "object"
           }

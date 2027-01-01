@@ -616,11 +616,24 @@ do without: if a module publishes it after you asked and found nothing, the star
 with `handle.get()?` while serving (`None`: nobody publishes the trait). `context.later_contributions::<dyn Trait>()`
 is the same for contributed traits.
 
-**Records others attach things to** (`autoxide_kernel::unstable::resource`): `context.resource_type("shop.item",
-resolver)` (exists, public, title, path, `Resource::image`; `resolve_many`, `has_children`, `children` have defaults;
-override `resolve_many_for` when not every caller may know the titles, such as people's names, or that the record exists);
-`Manifest::resource_events` maps your events to `ResourceChange::Closed` / `Removed`;
-`context.badge_source(kind, &["seller"], resolver)` gives author badges (stable codes).
+**Records others attach things to** (`autoxide_kernel::resource`, stable): `context.resource_type("shop.item",
+Arc::new(ItemResolver))?` in `start`, for each kind of record people may meet outside your module. `ResourceResolver` has
+one function, `resolve(tenant, caller, ids, language)`: it returns a `Resource` (`Resource::new(title)`, `.url(…)`) for each
+record the caller may know of. Copy [`modules/notes/src/resource.rs`](../modules/notes/src/resource.rs):
+
+- Filter as your own list does (`caller.scope(…)`: permission, units, the unit an API key is bound to). Nobody checks after
+  you: a filter you forget shows names, and that the record exists, to people who may not see it. Mask a title you mask elsewhere.
+- The ids may be typed by the caller. Malformed, missing, in the trash and forbidden are all left out alike, never an error.
+- One query for all the ids, on `tenant.db().read_latest()`.
+
+Name a permission of the module exactly `<module>.read`: the kernel and `files` ask your resolver only for callers who hold it
+across the whole tenant, so without that permission nobody is told anything.
+
+Without a registered kind `GET /api/v1/files?attached_to=…` is empty for your records, `GET /api/v1/files/{id}/usages` does not name them, and
+they have no activity page. Experimental companions (feature `unstable`, `autoxide_kernel::unstable::resource`):
+`Manifest::resource_events` maps your events to `ResourceChange::Closed` / `Removed`; `context.badge_source(kind, &["seller"],
+resolver)` gives author badges (stable codes);
+`ResourceDirectory` asks about other modules' records.
 
 **Files on your records** (`autoxide_files::api`, stable). `Attachments` links uploaded files to a record
 (`<module>.<kind>:<id>`). `Files::public_files` gives the addresses of public ones, up to 200 per call; for an image also
@@ -682,11 +695,10 @@ must come down, detaching is not enough: a public file stays open at its address
   may tell where it was taken; `Attachments::open` gives the original.
 - Attach every file a record shows, at every write: a record that only stores a file's id does not keep it public.
 - `GET /api/v1/files/{id}/usages` tells people which records use a file. It names yours only if you register the kind
-  (`resource_type`, above), to callers who hold `<module>.read` across the tenant and whom `resolve_many_for` answers;
+  (`resource_type`, above), to callers who hold `<module>.read` across the tenant and whom your `ResourceResolver` answers;
   otherwise it says "a record you may not see". `GET /api/v1/files?attached_to=…` follows the same rule, and lists nothing for a
-  record the caller may not see. So for a confidential kind (a complaint) override `resolve_many_for` to answer by caller. The
-  ids it gets may be typed by the caller: leave out the malformed, the missing and the forbidden alike, never answer an error.
-  For callers whose right is narrower than the tenant, list the files in your own route with `Attachments::list`.
+  record the caller may not see. For callers whose right is narrower than the tenant, list the files in your own route with
+  `Attachments::list`.
 - Mark the route or tool that takes content down `allowed_while_read_only()` ([below](#work-that-must-run-while-a-tenant-is-read-only)),
   not the one that shows it again.
 - This server refuses the file at once; a CDN and signed download addresses take a little longer. Limits and the rest of

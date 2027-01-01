@@ -549,8 +549,10 @@ impl EntitlementsHandle {
 mod catalog;
 mod errors;
 pub(crate) mod provider;
+#[cfg(feature = "unstable")]
+pub use catalog::CatalogLimit;
+pub use catalog::EntitlementCatalog;
 pub(crate) use catalog::key_problem;
-pub use catalog::{CatalogLimit, EntitlementCatalog};
 pub use errors::{hold_missing, limit_exceeded, quota_exhausted, reference_reused};
 
 #[cfg(test)]

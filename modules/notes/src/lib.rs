@@ -20,6 +20,7 @@ mod listing;
 mod migration;
 mod permissions;
 mod personal;
+mod resource;
 mod service;
 mod tools;
 
@@ -47,6 +48,8 @@ mod list_plan_tests;
 mod list_tests;
 #[cfg(test)]
 mod personal_tests;
+#[cfg(test)]
+mod resource_tests;
 #[cfg(test)]
 mod share_plan_tests;
 #[cfg(test)]
@@ -176,6 +179,8 @@ impl Module for NotesModule {
         context.contribute::<dyn FigureSource>(Arc::new(figures::NoteCount))?;
         // Tìm ghi chú từ ô tìm chung (`GET /api/v1/kernel/find`).
         context.contribute::<dyn FinderSource>(Arc::new(find::NoteFinder))?;
+        // Tên ghi chú cho module khác chỉ giữ khoá của nó (file gắn vào ghi chú, hoạt động của ghi chú).
+        context.resource_type(resource::NOTE, Arc::new(resource::NoteResolver))?;
         // Nội dung ghi chú cho bộ quét, theo đúng phần khai trong `manifest`.
         context.contribute::<dyn ContentSource>(Arc::new(content::NoteContent))?;
         // Tài khoản bị xoá: xoá ghi chú của người đó.

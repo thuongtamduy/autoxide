@@ -2,14 +2,17 @@
 //! route của `files` không mở thêm quyền theo khoá bản ghi; hai khách tách biệt; xoá tài khoản giữ file gắn bản ghi
 //! (bỏ dấu người tải) và xoá file cá nhân; bản ghi bị xoá thì gỡ liên kết.
 
+use std::collections::HashMap;
+
 use super::*;
 use autoxide_kernel::access::Permission;
 use autoxide_kernel::database::Database;
+use autoxide_kernel::i18n::Language;
 use autoxide_kernel::pagination::Order;
 use autoxide_kernel::privacy::{PeoplePage, PersonalData as _};
+use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::unstable::access::PermissionCatalog;
 use autoxide_kernel::unstable::db::SqlQueries as _;
-use autoxide_kernel::unstable::resource::{Resource, ResourceResolver};
 use autoxide_testkit::TestDatabase;
 use bytes::Bytes;
 use futures_util::TryStreamExt as _;
@@ -39,8 +42,14 @@ struct Orders;
 
 #[autoxide_kernel::async_trait]
 impl ResourceResolver for Orders {
-    async fn resolve(&self, _: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
-        Ok(Some(Resource::new(format!("Order {id}"))))
+    async fn resolve(
+        &self,
+        _: &TenantContext,
+        _: &Principal,
+        ids: &[String],
+        _: Language,
+    ) -> Result<HashMap<String, Resource>, Error> {
+        Ok(ids.iter().map(|id| (id.clone(), Resource::new(format!("Order {id}")))).collect())
     }
 }
 

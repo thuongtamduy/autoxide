@@ -10,8 +10,8 @@ pub(super) fn checked_resource_events(
     modules: &[Loaded],
     events: &EventCatalog,
     problems: &mut Vec<String>,
-) -> Vec<crate::resource::ResourceEvent> {
-    let mut found: Vec<crate::resource::ResourceEvent> = Vec::new();
+) -> Vec<crate::resource::companions::ResourceEvent> {
+    let mut found: Vec<crate::resource::companions::ResourceEvent> = Vec::new();
     for module in modules {
         let name = module.name();
         let own = |text: &str| {

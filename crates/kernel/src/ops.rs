@@ -30,7 +30,8 @@ pub mod work;
 use crate::access::{Permission, Principal, Scope};
 
 /// Whether `principal` holds `permission` across the whole tenant: a grant at depth `tenant` (every permission
-/// that is not `scoped` is) or `subtree` at the root unit, no unit fence and no "selected records only" fence.
+/// that is not `scoped` is) or `subtree` at the root unit, no unit fence and, for a permission shares can give, no
+/// "selected records only" fence.
 ///
 /// For the kernel's pages about another module's record (notes, activity, usages, tags): the resource registry
 /// does not tell which unit a record belongs to, so a `scoped` permission held only at some units cannot be checked

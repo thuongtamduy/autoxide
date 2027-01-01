@@ -27,6 +27,7 @@ mod document;
 mod lint;
 
 pub use document::OpenApiDocument;
+#[cfg(feature = "unstable")]
 pub use lint::lint;
 pub(crate) use lint::{schema_conflicts, untranslated_text};
 

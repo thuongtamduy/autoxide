@@ -8677,11 +8677,6 @@ export type Page_PurposeResponse = {
 export type Page_RecordType = {
   /** The items of this page, in the requested order. */
   data: {
-    /**
-     * `true` when records of this type form a tree (e.g. categories): a menu item can list a
-     * record's children automatically.
-     */
-    has_children: boolean;
     /** `<module>.<type>`, e.g. `notes.note`. */
     kind: string;
     /** The module that owns the type. */
@@ -9982,11 +9977,6 @@ export type RecordRequestBody = {
 
 /** A type of record in the resource directory. */
 export type RecordType = {
-  /**
-   * `true` when records of this type form a tree (e.g. categories): a menu item can list a
-   * record's children automatically.
-   */
-  has_children: boolean;
   /** `<module>.<type>`, e.g. `notes.note`. */
   kind: string;
   /** The module that owns the type. */

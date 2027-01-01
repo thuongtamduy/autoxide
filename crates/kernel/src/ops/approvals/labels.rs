@@ -21,7 +21,7 @@ pub(super) async fn name_records(
 ) {
     let Some(resources) = &state.resources else { return };
     // Gom ID theo module trả lời (theo con trỏ của `Arc`): một lần hỏi cho mỗi module, không phải mỗi trường.
-    let mut asked: Vec<(Arc<dyn crate::resource::RecordLabels>, Vec<Uuid>)> = Vec::new();
+    let mut asked: Vec<(Arc<dyn crate::resource::labels::RecordLabels>, Vec<Uuid>)> = Vec::new();
     let mut total = 0;
     for field in &mut details.fields {
         let name = field.name.strip_prefix('?').unwrap_or(&field.name);

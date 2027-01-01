@@ -73,7 +73,7 @@ pub struct Manifest {
     pub(crate) permissions: Vec<Permission>,
     pub(crate) conflicts: Vec<crate::access::PermissionConflict>,
     pub(crate) events: Vec<EventInfo>,
-    pub(crate) resource_events: Vec<crate::resource::ResourceEvent>,
+    pub(crate) resource_events: Vec<crate::resource::companions::ResourceEvent>,
     pub(crate) schedules: Vec<crate::job::Schedule>,
     pub(crate) after_missed_events: Option<&'static str>,
     pub(crate) deprecations: Vec<crate::http::Deprecation>,
@@ -179,7 +179,7 @@ impl Manifest {
 
     /// The declared lifecycle events of the module's object kinds.
     #[cfg(feature = "unstable")]
-    pub fn declared_resource_events(&self) -> &[crate::resource::ResourceEvent] {
+    pub fn declared_resource_events(&self) -> &[crate::resource::companions::ResourceEvent] {
         &self.resource_events
     }
 
@@ -449,7 +449,7 @@ impl Manifest {
     #[cfg(feature = "unstable")]
     pub fn resource_events(
         mut self,
-        events: impl IntoIterator<Item = crate::resource::ResourceEvent>,
+        events: impl IntoIterator<Item = crate::resource::companions::ResourceEvent>,
     ) -> Self {
         self.resource_events.extend(events);
         self

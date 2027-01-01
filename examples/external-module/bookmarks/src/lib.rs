@@ -14,6 +14,7 @@ mod events;
 mod http;
 mod migration;
 mod permissions;
+mod resource;
 mod retention;
 mod service;
 mod tools;
@@ -94,6 +95,8 @@ impl Module for BookmarksModule {
             retention::CLEANUP,
             Arc::new(retention::Cleanup::new(retention_days)),
         ))?;
+        // The name of a bookmark, for modules that hold only its key (files attached to it, its activity).
+        context.resource_type(resource::BOOKMARK, Arc::new(resource::BookmarkResolver))?;
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;
         // Other modules see only the trait: `Arc<BookmarkService>` becomes `Arc<dyn Bookmarks>`.

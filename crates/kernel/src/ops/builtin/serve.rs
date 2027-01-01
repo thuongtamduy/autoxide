@@ -199,6 +199,7 @@ impl KernelModule {
             resources: resources.clone(),
             permissions: permissions.clone(),
             history: self.catalog.history(),
+            shares: self.shares.clone()?,
         })
     }
 

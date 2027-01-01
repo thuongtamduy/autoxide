@@ -7,8 +7,8 @@ use std::sync::Arc;
 use autoxide_kernel::access::{Grant, Permission, ScopedPermission};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::resource::ResourceResolver;
 use autoxide_kernel::tenancy::OrgId;
-use autoxide_kernel::unstable::resource::ResourceResolver;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -30,24 +30,19 @@ struct Items;
 
 #[autoxide_kernel::async_trait]
 impl ResourceResolver for Items {
-    async fn resolve(&self, _: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
-        let item = Resource::new(format!("Item {id}")).url(Some(format!("/items/{id}")));
-        Ok((id != "gone").then_some(item))
-    }
-
-    async fn resolve_many_for(
+    async fn resolve(
         &self,
-        tenant: &TenantContext,
+        _: &TenantContext,
         caller: &Principal,
         ids: &[String],
-        locale: Option<&str>,
+        language: Language,
     ) -> Result<HashMap<String, Resource>, Error> {
-        assert!(matches!(locale, Some("en" | "vi")));
-        let mut found = self.resolve_many(tenant, ids, locale).await?;
-        if caller.user_id() != Uuid::from_u128(0xf0) {
-            found.remove("secret");
-        }
-        Ok(found)
+        assert!(matches!(language, Language::En | Language::Vi));
+        let founder = caller.user_id() == Uuid::from_u128(0xf0);
+        let known = |id: &&String| *id != "gone" && (founder || *id != "secret");
+        let item =
+            |id: &String| Resource::new(format!("Item {id}")).url(Some(format!("/items/{id}")));
+        Ok(ids.iter().filter(known).map(|id| (id.clone(), item(id))).collect())
     }
 }
 

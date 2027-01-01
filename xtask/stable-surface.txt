@@ -287,6 +287,10 @@ autoxide_kernel::figures::FigureSource
 autoxide_kernel::figures::Figure
 autoxide_kernel::figures::FigureValue
 
+# ---- loại bản ghi: module khai tên bản ghi của mình cho module khác (hỏi, nhãn, lịch sử: `unstable::resource`) ----
+autoxide_kernel::resource::ResourceResolver
+autoxide_kernel::resource::Resource
+
 # ---- nội dung cho bộ quét: module khai trường được đọc và nạp bản ghi, bộ quét (module ở repo riêng) đọc ----
 autoxide_kernel::content
 

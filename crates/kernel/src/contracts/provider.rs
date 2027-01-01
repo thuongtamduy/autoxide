@@ -22,6 +22,7 @@
 
 mod api_url;
 
+#[cfg(feature = "unstable")]
 pub use api_url::api_base_url;
 
 use std::sync::Arc;

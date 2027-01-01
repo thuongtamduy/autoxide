@@ -1,6 +1,6 @@
 //! The "migrations pending" error of the CLI commands (internal tier, feature `host`).
 
-use super::MigrationState;
+use super::migrator::MigrationState;
 use crate::error::Error;
 
 /// The "database not migrated" error (`kernel.migrations_pending`) for CLI commands: states only the COUNT

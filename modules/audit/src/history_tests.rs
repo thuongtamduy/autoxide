@@ -2,15 +2,17 @@
 //! qua `RecordHistory` — chỉ event của đúng bản ghi, trang keyset không trùng không sót, chỉ cho người đọc được bản ghi,
 //! dữ liệu cá nhân trong câu được che như danh sách audit.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use autoxide_kernel::access::Permission;
+use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, EventInfo};
+use autoxide_kernel::i18n::Language;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::resource::{Resource, ResourceResolver};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -27,8 +29,14 @@ struct Everything;
 
 #[autoxide_kernel::async_trait]
 impl ResourceResolver for Everything {
-    async fn resolve(&self, _: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
-        Ok(Some(Resource::new(format!("Customer {id}"))))
+    async fn resolve(
+        &self,
+        _: &TenantContext,
+        _: &Principal,
+        ids: &[String],
+        _: Language,
+    ) -> Result<HashMap<String, Resource>, Error> {
+        Ok(ids.iter().map(|id| (id.clone(), Resource::new(format!("Customer {id}")))).collect())
     }
 }
 

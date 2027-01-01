@@ -13,31 +13,33 @@ use crate::tenancy::{OrgTree, TenantContext};
 use crate::time::{Duration, Timestamp};
 use autoxide_testkit::TestDatabase;
 
-const READ: Permission = ScopedPermission::new("notes.read", "Read notes.").permission();
-const WRITE: Permission = ScopedPermission::new("notes.write", "Write notes.").permission();
-const NOTE_SHARES: ShareKind = ShareKind::new(
+pub(super) const READ: Permission = ScopedPermission::new("notes.read", "Read notes.").permission();
+pub(super) const WRITE: Permission =
+    ScopedPermission::new("notes.write", "Write notes.").permission();
+pub(super) const NOTE_SHARES: ShareKind = ShareKind::new(
     "notes.note",
     WRITE,
     &[ShareRelation::new("viewer", &[READ]), ShareRelation::new("editor", &[READ, WRITE])],
 );
-const EXPORT_SHARES: ShareKind = ShareKind::new("notes.export", WRITE, &[]);
+pub(super) const EXPORT_SHARES: ShareKind = ShareKind::new("notes.export", WRITE, &[]);
 
-struct Tree {
-    tenant: TenantContext,
-    a: OrgId,
-    a1: OrgId,
-    b: OrgId,
+pub(super) struct Tree {
+    pub(super) tenant: TenantContext,
+    pub(super) a: OrgId,
+    pub(super) a1: OrgId,
+    pub(super) b: OrgId,
 }
 
-fn org() -> OrgId {
+pub(super) fn org() -> OrgId {
     OrgId::from_uuid(Uuid::now_v7())
 }
 
-fn user() -> Uuid {
+pub(super) fn user() -> Uuid {
     Uuid::from_u128(1)
 }
 
-async fn tree(test: &TestDatabase) -> Tree {
+// Khách mặc định trên database đã có bảng của kernel, chưa dựng cây tổ chức.
+pub(super) async fn treeless(test: &TestDatabase) -> TenantContext {
     let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
     let mut reader = ConfigReader::new(&source);
     let config = Config::read(&mut reader);
@@ -48,7 +50,11 @@ async fn tree(test: &TestDatabase) -> Tree {
         .up(&database)
         .await
         .unwrap();
-    let tenant = TenantContext::default_on(database);
+    TenantContext::default_on(database)
+}
+
+pub(super) async fn tree(test: &TestDatabase) -> Tree {
+    let tenant = treeless(test).await;
     let (a, a1, b) = (org(), org(), org());
     let write = tenant.db().begin_write().await.unwrap();
     let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
@@ -59,7 +65,7 @@ async fn tree(test: &TestDatabase) -> Tree {
     Tree { tenant, a, a1, b }
 }
 
-fn holding(grants: &[(Permission, OrgId, Scope)]) -> Principal {
+pub(super) fn holding(grants: &[(Permission, OrgId, Scope)]) -> Principal {
     Principal::with_grants(
         user(),
         grants.iter().map(|(permission, org, scope)| {
@@ -381,7 +387,7 @@ async fn gioi_han_theo_ban_chup_voi_nhanh() {
     .unwrap();
 }
 
-async fn share(
+pub(super) async fn share(
     tree: &Tree,
     kind: &ShareKind,
     object: Uuid,

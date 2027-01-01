@@ -322,6 +322,20 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   - Đang lọc theo một trường thì loại không có trường đó không bị hỏi (trước đây trả cả những dòng không lọc).
   - Không nêu đơn vị thì quyền theo đơn vị giữ ở đâu cũng được hỏi, trong phạm vi người đó thấy; trước đây đòi quyền ở gốc nên
     người một nhánh không tìm được gì. REST: `scope` là `unit` hay `subtree` (mặc định khi có `org_id`).
+- **Khai loại bản ghi là ổn định** (01/01/2027; chủ dự án duyệt việc, hình dạng do AI chọn): `StartContext::resource_type`,
+  `resource::{ResourceResolver, Resource}`; đường `unstable::resource` cũ của hai kiểu đã gỡ. Vì: `GET /files?attached_to=` và
+  `GET /files/{id}/usages` chỉ kể bản ghi của loại đã khai, mà module nghiệp vụ chỉ dùng API ổn định. Hình dạng chốt trước khi hứa:
+  - `ResourceResolver` có MỘT hàm, bắt buộc cài, theo lô, luôn nhận người gọi: `resolve(tenant, caller, ids, language)`. Đã gỡ
+    `resolve` không người gọi, `resolve_many` và `resolve_many_for` có mặc định "trả hết": quên ghi đè là lộ tên và sự tồn tại của bản
+    ghi, không có gì báo. Trang hoạt động của bản ghi nay cũng hỏi theo người gọi.
+  - Sai dạng, không có, trong thùng rác, không được biết: cùng VẮNG, không lỗi. Đọc `read_latest()`: câu trả lời quyết định người
+    gọi mở được gì, và quyền vừa thu hồi không được còn hiệu lực trên bản sao trễ.
+  - `Resource` chỉ có `title`, `url`. Năm trường khác (`public`, `summary`…) và cây bản ghi (`has_children`, `children`, cả trường
+    `has_children` của `GET /kernel/records/types`) không ai đọc nên đã gỡ; bên hỏi và các sổ đi kèm giữ hạng thử nghiệm.
+  - Trang hoạt động chỉ kể event chia sẻ (`kernel.share_*`) cho người xem được danh sách chia sẻ của bản ghi: kernel, chủ của event,
+    quyết; `audit` bỏ chúng ngay trong câu truy vấn nên trang và tổng vẫn đúng. Phiên phải xác nhận lại tính như chưa xem được. Dòng "ai đã
+    đọc dữ liệu nhạy cảm" (`kernel.sensitive_data_read`) không bao giờ kể ở đây: đó là vết kiểm toán, xem bằng `audit.read`.
+  - Tên nút của `organizations` nay theo `organizations.units.read` của người hỏi, như nhãn trong yêu cầu duyệt.
 - **`http::PublicCache` và `http::NoStore` lên ổn định** (21/12/2026, do AI chọn): module nào có endpoint công khai
   cần `Cache-Control: public, no-cache` + ETag cho lớp cache / CDN của kernel, hay trả secret chỉ hiện một lần, đều cần
   hai kiểu bọc này; bắt module bật `unstable` cho chúng là trái hợp đồng "module chỉ dùng API ổn định". Chữ ký không lộ
@@ -1128,10 +1142,14 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   như file nhập: không phình database và backup, không giữ bên ghi duy nhất của SQLite. Đổi lại phải tự lo file mồ côi: mỗi lần
   chạy ghi một tên riêng, ghi tên đó vào dòng trước khi ghi file; job dọn của khách xoá file không còn lượt nào cần.
 - **Người xuất kiểm lại trước mỗi trang; file chỉ giao cho chính người đó** khi họ còn với tới MỌI thứ lúc bắt đầu file
-  (`ops/exports/reach.rs`: toàn bộ quyền, rào, role; không đơn vị nào bị dời khỏi nhánh; không chia sẻ bản ghi nào kết thúc; key
+  (`ops/exports/reach.rs`: toàn bộ quyền, rào, role, đơn vị họ là thành viên; không đơn vị nào bị dời khỏi nhánh; không chia sẻ bản ghi nào kết thúc; key
   "chỉ bản ghi đã chọn" thì phải đúng key đó), không chỉ còn permission của exporter. Vì: hàm đọc có thể mở thêm cột
   theo permission khác mà kernel không biết; thà bắt xuất lại còn hơn giao file rộng hơn quyền hiện tại.
   Giới hạn: một bản ghi tự đổi đơn vị hay chủ thì file cũ không đóng (kernel không biết bản ghi nào nằm trong file).
+  Lên quyền cả khách mà rời đơn vị cũ thì vẫn mất chia sẻ cho đơn vị đó (file cũ đóng, job đang chờ không thấy bản ghi ấy);
+  chỉ người có mọi quyền là không mất gì (điều phối, 01/01/2027). Role admin kèm một quyền bị cấm chỉ tính là thành viên
+  ở gốc, nên file cũ của họ có thể phải xuất lại dù chưa rời đơn vị. Vì: xét theo từng permission phức tạp hơn nhiều, cái giá chỉ là
+  xuất lại hay xếp lại.
   `kernel.exports.manage` thấy và xoá mọi lượt, không tải được: người giữ nó có thể không có quyền xem dữ liệu của module.
 - **Hạn giữ `AUTOXIDE_EXPORT_RETENTION_DAYS` (7, tối đa 30)**, `Manifest::retention` `kernel.exports`, loại `sensitive` vì kernel không
   biết module khai cột nào. Cùng căn cứ thời hạn với lượt nhập (Luật 91/2025/QH15 Điều 3 khoản 3). Không dài hơn `AUTOXIDE_SYNC_RETENTION_DAYS`, vì
@@ -1353,7 +1371,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   duyệt, mỗi người với quyền của riêng họ). Vì: phần chung không trả lời được loại luật này; agent tới file vì là chủ, người
   duyệt tới vì có `files.manage` thì cả hai đều được, dù không có quyền nào chung. `check_on` / `require_on` / `scope_on` /
   `access_on` của kernel tự hỏi cả hai. Dùng ở `auth` (`require_home_account`, `role::behind`) và `files`
-  (`visible`). Giới hạn: job do lệnh đó tạo ra mang phần chung và role chung (trừ thư có file đính kèm: quyền của riêng agent, xem dưới); bản ghi chia sẻ thẳng cho chủ agent thì job vẫn
+  (`visible`). Giới hạn: job do lệnh đó tạo ra mang phần chung, role chung và đơn vị cả hai cùng là thành viên (trừ thư có file đính kèm: quyền của riêng agent, xem dưới); bản ghi chia sẻ thẳng cho chủ agent thì job vẫn
   tới được (chưa lệnh chờ duyệt nào trong repo đi đường này).
 - **Lệnh đã duyệt bị từ chối thì nói đúng ai thiếu:** luật vừa từ chối phần chung được hỏi lại với riêng agent lúc này
   (`Principal::alone`); agent qua được → 403 `kernel.approval_too_narrow` (agent có thêm quyền sau lúc xin, hay người duyệt
@@ -1851,7 +1869,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   gọi `snapshot.recheck(&tenant, &recheck, Rights::…, &[&PERMISSION])`; `Recheck::new` / `authenticator` ở hạng thử
   nghiệm. Dùng ở: nhập hàng loạt (lúc tạo lượt và trước MỖI lô), thư gửi thay
   (`Mail::on_behalf_of`, lúc xếp hàng và lúc gửi), chủ endpoint webhooks (mỗi event). Bản chụp thu hẹp theo quyền
-  HIỆN TẠI (grant và role chia sẻ), giữ key, rào, chỉ-đọc của bản chụp. Lỗi 403: `credential_revoked` (key / OAuth thu
+  HIỆN TẠI (grant, role và đơn vị nhận chia sẻ), giữ key, rào, chỉ-đọc của bản chụp. Lỗi 403: `credential_revoked` (key / OAuth thu
   hồi, `credential_active`), `actor_revoked` (tài khoản xoá / khoá, phiên đăng nhập bắt đầu việc đã kết thúc —
   `Authenticator::session_active`, bản chụp giữ `session_id` — bản chụp khách khác hay người vào từ khách khác, không
   có bộ xác thực; tên khác event `auth.access_revoked` để một code một nghĩa), `permission_revoked` (thiếu permission việc cần). `Rights::Acting`
@@ -1909,7 +1927,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `auth.target_has_more_permissions` (mọi lệnh ghi xét lại dưới khoá dòng tài khoản và khoá chia sẻ ở nút gốc của cây, nên lần dời
   cả đơn vị ra khỏi nhánh cũng nối đuôi; `By::recheck`), đứng trước mọi câu trả lời khác nên ID
   không có thật cũng nhận đúng mã đó; nhãn tên trong yêu cầu duyệt cũng lọc theo nó; tên người làm
-  trong nhật ký cũng lọc theo nó (`ResourceResolver::resolve_many_for`): ngoài nhánh thì như không tìm thấy, ID vẫn còn; thứ của cả khách (người dùng cuối,
+  trong nhật ký cũng lọc theo nó (`ResourceResolver::resolve`): ngoài nhánh thì như không tìm thấy, ID vẫn còn; thứ của cả khách (người dùng cuối,
   tài khoản mới, tạo / sửa / xoá role và luật kích hoạt của nó, tài khoản khẩn cấp, xoá nhà cung cấp OIDC, mọi lệnh và
   danh sách về quyền hỗ trợ) → `org_out_of_scope`. Người chưa ở đơn vị nào là của cả khách: đưa họ vào nhánh bằng lời
   mời. Vì: permission quản lý tài khoản không theo nút, role không có permission nào thì không có gì để so, và gán được
@@ -2864,8 +2882,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ## Module nền: file, liên lạc, địa chỉ
 
 ### Chung
-- **Link chéo module qua `ResourceDirectory`** (`resolve`, `resolve_many`, `children`); bộ tra không trả `title` /
-  `summary` khi `public = false`.
+- **Link chéo module qua `ResourceDirectory::resolve`**: hỏi cho một người gọi, bản ghi họ không được biết thì vắng.
 
 ### mail
 - **Gửi qua job.** `Mailer::send` chỉ kiểm rồi xếp job `mail.send` trên database của khách; `lettre` (rustls / `aws-lc-rs`)
@@ -3236,7 +3253,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: danh sách nhãn đang dùng đếm trên mọi nhãn của khách ở mỗi trang. Đo câu đó với 100.000 file, 300.000 nhãn: 0,2 giây trên
   SQLite, 0,05 giây trên PostgreSQL, nên chưa cần bảng đếm riêng.
 - **"File đang dùng ở đâu" nêu bản ghi theo quyền trên bản ghi, không theo quyền trên file** (31/12/2026, do AI chọn): cần
-  `<module>.read` trên cả khách VÀ sổ đối tượng trả bản ghi cho đúng người gọi (`resolve_many_for`), như trang hoạt động của kernel. Bản
+  `<module>.read` trên cả khách VÀ sổ đối tượng trả bản ghi cho đúng người gọi (`ResourceResolver::resolve`), như trang hoạt động của kernel. Bản
   ghi không xem được vẫn là một dòng, không loại, không khoá, không tên; loại không ai đăng ký thì không ai thấy chi tiết.
   Lọc file theo bản ghi (`GET /files?attached_to=`, tool `list_files`) theo đúng luật đó, cả với `files.manage`: bản ghi không xem được
   thì trả y hệt bản ghi không có file nào, không phải 403 hay 404 (chủ dự án, 31/12/2026).

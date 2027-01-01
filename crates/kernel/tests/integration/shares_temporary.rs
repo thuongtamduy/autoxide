@@ -329,6 +329,55 @@ async fn quyen_tam_ket_thuc_dung_luc_dang_chia_thi_khong_chia() {
     .unwrap();
 }
 
+// Lúc ghi, quyền thường trực của người đang dùng quyền tạm được đọc lại và có thể mang nút khác với request: role quản trị kèm
+// một quyền bị cấm chỉ còn grant ở gốc. Mọi quyền lúc vào vẫn còn nên chia được; chia bằng quyền tạm thì vẫn theo hạn của nó.
+#[tokio::test]
+async fn quyen_con_du_o_nut_khac_thi_van_chia_duoc() {
+    TestDatabase::run(async |test| {
+        let until =
+            Timestamp::from_unix_seconds(Timestamp::now().as_unix_seconds() + 3600).unwrap();
+        let temp = || manager(TEMP).with_temporary_access(Some(until), false, [], []);
+        let between = Between::default();
+        let app = TestApp::builder(test)
+            .principal("temp", temp())
+            .publish_users()
+            .module(InterruptedProbe(Arc::new(OnceLock::new()), between.clone()))
+            .build()
+            .await
+            .unwrap();
+        let write = all_tenants(app.database()).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, NODE, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let at_root = |names: &[&str]| {
+            let whole = Grant::new(root, Scope::Tenant);
+            let grants = names.iter().map(|name| ((*name).to_owned(), whole));
+            Principal::with_grants(Uuid::from_u128(TEMP), grants).with_temporary_access(
+                Some(until),
+                false,
+                [],
+                [],
+            )
+        };
+        for (now, status) in [
+            (at_root(&["probe.read", "probe.write"]), StatusCode::CREATED),
+            (at_root(&["probe.read"]), StatusCode::CONFLICT),
+        ] {
+            app.users().set("temp", temp());
+            let users = app.users().clone();
+            *between.lock().unwrap() = Some(Box::pin(async move { users.set("temp", now) }));
+            let (got, answer) = share_with(&app, "temp", Uuid::now_v7(), None).await;
+            assert!(between.lock().unwrap().is_none(), "the change ran");
+            assert_eq!(got, status, "{answer}");
+            if got == StatusCode::CREATED {
+                assert_eq!(at(&answer), until);
+            }
+        }
+    })
+    .await
+    .unwrap();
+}
+
 // Lời từ chối "quyền tạm vừa kết thúc, gửi lại" không bị giữ theo `Idempotency-Key`: gửi lại cùng key thì chạy thật với
 // quyền lúc đó, và chỉ chia một lần. Cả REST lẫn tool MCP.
 #[tokio::test]

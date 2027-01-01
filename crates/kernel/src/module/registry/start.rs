@@ -134,7 +134,9 @@ impl Modules {
         let shared_storage = dormant_started.storage;
         self.dns.fill(self.apis.get::<dyn crate::tenancy::DnsTxtLookup>());
         self.orgs.fill(self.apis.get::<dyn crate::tenancy::OrgNodes>());
-        self.catalog.history().fill(self.apis.get::<dyn crate::resource::RecordHistory>());
+        self.catalog
+            .history()
+            .fill(self.apis.get::<dyn crate::resource::companions::RecordHistory>());
         self.entitlements.fill(self.apis.get::<dyn crate::entitlement::Entitlements>());
         self.entitlements.catalog().fill(self.apis.required(), counters);
         // Kho file chung (module `files` công bố).
