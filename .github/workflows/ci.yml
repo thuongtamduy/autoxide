@@ -338,7 +338,8 @@ jobs:
             echo "::notice title=Already green on this tree::the gate did not run again; the evidence is in the summary of the plan job"
             exit 0
           fi
-          if [ "$GATE" = cancelled ] && superseded; then
+          # `plan` bị huỷ thì gate chưa kịp chạy: `parts` là `skipped`, không phải `cancelled`.
+          if { [ "$GATE" = cancelled ] || [ "$PLAN" = cancelled ]; } && superseded; then
             echo "::notice title=Superseded::this run was cancelled by a newer commit"
             exit 0
           fi

@@ -5,6 +5,7 @@ import importlib.util
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta, timezone
@@ -70,22 +71,31 @@ class Reuse(unittest.TestCase):
         git("commit", "-q", "-m", name)
         return git("rev-parse", "HEAD")
 
-    def ran(self, event: str, sha: str, green: list[str], skipped: tuple = (), **changes):
+    def ran(self, event: str, sha: str, green: list[str], skipped: tuple = (), failed: tuple = (), ago: float = 0.1,
+            **changes):
+        """Một lần chạy tạo cách đây `ago` ngày, xong sau ~1 giờ; `failed`: job đỏ."""
         number = len(self.runs) + 1
         run = {"id": number, "event": event, "head_sha": sha, "head_branch": "batch", "conclusion": "success",
-               "head_repository": {"full_name": REPO}, "html_url": f"run/{number}", "created_at": days_ago(0.1)}
+               "head_repository": {"full_name": REPO}, "html_url": f"run/{number}", "created_at": days_ago(ago)}
         self.runs.append(run | changes)
-        self.jobs[number] = [{"name": name, "conclusion": "success"} for name in green if name not in skipped]
-        self.jobs[number] += [{"name": name, "conclusion": "skipped"} for name in skipped]
+        times = {"started_at": days_ago(ago), "completed_at": days_ago(ago - 0.04)}
+        self.jobs[number] = [times | {"name": name, "conclusion": "success"} for name in green
+                             if name not in skipped + failed]
+        self.jobs[number] += [times | {"name": name, "conclusion": "skipped"} for name in skipped]
+        self.jobs[number] += [times | {"name": name, "conclusion": "failure"} for name in failed]
 
     def gh(self, path: str):
         if "/workflows/ci.yml/runs?" in path:
-            return {"workflow_runs": [run for run in self.runs if f"head_sha={run['head_sha']}&" in path]}
-        return {"jobs": self.jobs[int(path.split("/runs/")[1].split("/")[0])]}
+            runs = [run for run in self.runs if f"head_sha={run['head_sha']}&" in path]
+            return {"total_count": len(runs), "workflow_runs": runs}
+        jobs = self.jobs[int(path.split("/runs/")[1].split("/")[0])]
+        return {"total_count": len(jobs), "jobs": jobs}
 
-    def plan(self, branch: str, event: str = "push", coverage: str = "true", gh=None, switch: str = "") -> str:
+    def plan(self, branch: str, event: str = "push", coverage: str = "true", gh=None, switch: str = "",
+             attempt: str = "1") -> str:
         env = {"GITHUB_EVENT_NAME": event, "GITHUB_REF": f"refs/heads/{branch}", "GITHUB_REPOSITORY": REPO,
-               "GITHUB_RUN_ID": "99", "API_COVERAGE_GATE": coverage, "CI_REUSE": switch, "GITHUB_STEP_SUMMARY": ""}
+               "GITHUB_RUN_ID": "99", "API_COVERAGE_GATE": coverage, "CI_REUSE": switch,
+               "GITHUB_RUN_ATTEMPT": attempt, "GITHUB_STEP_SUMMARY": ""}
         out = StringIO()
         with mock.patch.dict(os.environ, env), mock.patch.object(reuse, "gh_json", gh or self.gh), \
                 redirect_stdout(out), redirect_stderr(StringIO()):
@@ -142,9 +152,9 @@ class Reuse(unittest.TestCase):
         self.assertEqual(self.plan("develop"), "gate=false reuse=")
 
     def test_lan_chay_qua_cu(self):
-        self.ran("workflow_dispatch", self.batch, FULL, created_at=days_ago(3.1))
+        self.ran("workflow_dispatch", self.batch, FULL, ago=3.1)
         self.assertEqual(self.plan("main"), self.ALL)
-        self.ran("workflow_dispatch", self.batch, FULL, created_at=days_ago(2.9))
+        self.ran("workflow_dispatch", self.batch, FULL, ago=2.9)
         self.assertEqual(self.plan("main"), "gate=true reuse=example,postgres,sqlite")
 
     def test_cong_tac_tat(self):
@@ -153,15 +163,85 @@ class Reuse(unittest.TestCase):
         self.assertEqual(self.plan("develop", switch="off"), self.ALL)
 
     def test_doi_thu_vien_hay_toolchain_thi_vi_du_van_chay_de_ghi_cache(self):
-        for name, content in (("Cargo.lock", LOCK.format(own="2", serde="2")), ("rust-toolchain.toml", "x")):
+        manifest = '[package]\nversion = "{}"\n'
+        changes = [("Cargo.lock", LOCK.format(own="2", serde="2"), True), ("rust-toolchain.toml", "x", True),
+                   ("example/.cargo/config.toml", "x", True), ("Cargo.toml", manifest.format(1), True),
+                   ("Cargo.toml", manifest.format(2), False), ("Cargo.toml", manifest.format(2) + 'x = "1"', True)]
+        for name, content, runs in changes:
             git("checkout", "-q", "batch")
+            Path(name).parent.mkdir(parents=True, exist_ok=True)
             Path(name).write_text(content)
-            batch = self.commit(f"bump {name}")
+            batch = self.commit(f"bump {name.replace(chr(47), chr(45))}")
             git("checkout", "-q", "main")
             git("merge", "-q", "--no-ff", "-m", "merge", "batch")
             git("update-ref", "refs/remotes/origin/main", "HEAD")
             self.ran("workflow_dispatch", batch, FULL)
-            self.assertEqual(self.plan("main"), "gate=true reuse=postgres,sqlite", name)
+            self.assertEqual(self.plan("main"), f"gate=true reuse={'' if runs else 'example,'}postgres,sqlite", content)
+
+    def test_phan_do_sau_bang_chung_thi_chay_lai(self):
+        self.ran("workflow_dispatch", self.batch, FULL, ago=0.5)
+        # Lần push `main` bị job canh huỷ vì một shard đỏ.
+        self.ran("push", self.merge, [], failed=("gate / postgres 3/6",), ago=0.3, conclusion="cancelled")
+        self.assertEqual(self.plan("main"), "gate=true reuse=example,sqlite")
+        self.assertEqual(self.plan("develop"), "gate=false reuse=")
+        # Xanh lại ở một lần chạy bắt đầu sau lúc đỏ.
+        self.ran("workflow_dispatch", self.batch, FULL, ago=0.1)
+        self.assertEqual(self.plan("main"), "gate=true reuse=example,postgres,sqlite")
+
+    def test_moi_phan_do_deu_chan_phan_cua_no(self):
+        reused = {"gate / sqlite 2/4": "example,postgres", "gate / sqlite 1/2 (affected crates only)": "example,postgres",
+                  "gate / api coverage": "example,postgres", "gate / external module example": "postgres,sqlite"}
+        for job in (*reused, "gate / lint", "gate / build tests"):
+            self.runs.clear()
+            self.ran("workflow_dispatch", self.batch, FULL, ago=0.5)
+            # Hai lần chạy chồng nhau: job đỏ bắt đầu trước bằng chứng nhưng đỏ sau khi bằng chứng bắt đầu.
+            self.ran("push", self.merge, [], failed=(job,), ago=0.51, conclusion="failure")
+            self.assertEqual(self.plan("main"), f"gate=true reuse={reused.get(job, 'example,postgres,sqlite')}", job)
+            develop = "gate=false reuse=" if job == "gate / external module example" else self.ALL
+            self.assertEqual(self.plan("develop"), develop, job)
+
+    def test_lan_chay_bi_huy_khong_co_job_do_thi_bo_qua(self):
+        self.ran("workflow_dispatch", self.batch, FULL, ago=0.5)
+        self.ran("push", self.merge, COMMON, ago=0.3, conclusion="cancelled")
+        self.assertEqual(self.plan("main"), "gate=true reuse=example,postgres,sqlite")
+
+    def test_re_run_khong_dung_lai(self):
+        self.ran("workflow_dispatch", self.batch, FULL)
+        self.assertEqual(self.plan("main", attempt="2"), self.ALL)
+        self.assertEqual(self.plan("develop", attempt="2"), self.ALL)
+
+    def test_danh_sach_khong_vua_mot_trang_thi_chay_du(self):
+        self.ran("workflow_dispatch", self.batch, FULL)
+        self.assertEqual(self.plan("main", gh=lambda path: self.gh(path) | {"total_count": 101}), self.ALL)
+
+    def test_gh_treo_thi_chay_du(self):
+        Path("bin").mkdir()
+        Path("bin/gh").write_text("#!/bin/sh\nexec sleep 30\n")
+        Path("bin/gh").chmod(0o755)
+        with mock.patch.dict(os.environ, {"PATH": f"{os.getcwd()}/bin:{os.environ['PATH']}"}), \
+                mock.patch.object(reuse, "deadline", time.monotonic() + 1):
+            self.assertEqual(self.plan("main", gh=reuse.gh_json), self.ALL)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                reuse.gh_json("anything")
+        # Job `plan` có 5 phút.
+        self.assertLess(reuse.TIME_LIMIT, 180)
+
+    def test_develop_can_do_phu(self):
+        self.ran("workflow_dispatch", self.batch, FULL, skipped=("gate / api coverage",))
+        self.assertEqual(self.plan("develop"), self.ALL)
+        self.assertEqual(self.plan("develop", coverage=""), "gate=false reuse=")
+
+    def test_pr_chi_lam_chung_cho_merge_commit_cua_no_tren_main(self):
+        self.ran("pull_request", self.batch, PR_ALL)
+        self.assertEqual(self.plan("main"), "gate=true reuse=postgres")
+        # HEAD không (còn) nằm trên `main`.
+        git("update-ref", "refs/remotes/origin/main", f"{self.merge}^1")
+        self.assertEqual(self.plan("main"), self.ALL)
+        # PR mà đầu nhánh không phải cha thứ hai của HEAD: không biết nó đã gộp thử với gì.
+        git("update-ref", "refs/remotes/origin/main", self.merge)
+        self.runs.clear()
+        self.ran("pull_request", self.merge, PR_ALL)
+        self.assertEqual(self.plan("main"), self.ALL)
 
     def test_tree_khac_thi_khong_tinh(self):
         self.ran("workflow_dispatch", self.batch, FULL)
@@ -211,7 +291,14 @@ class Reuse(unittest.TestCase):
         gate = (HERE.parent / ".github/workflows/gate.yml").read_text()
         for name in ("lint", "build tests", "external module example", "api coverage"):
             self.assertIn(f"\n    name: {name}\n", gate)
-        self.assertIn("' (affected crates only)'", gate)
+        suffix = "${{ needs.build.outputs.complete != 'true' && ' (affected crates only)' || '' }}"
+        self.assertIn("\n    name: ${{ matrix.target.name }}" + suffix + "\n", gate)
+        # Tên shard `sqlite k/n` do xtask đặt.
+        shards = (HERE.parent / "xtask/src/test_shards.rs").read_text()
+        self.assertIn('let shard = format!("{k}/{n}");', shards)
+        self.assertIn('"name": format!("{part} {shard}")', shards)
+        self.assertIn('entry("sqlite", k, sqlite)', shards)
+        self.assertIn('entry("postgres", k, postgres)', shards)
         ci = (HERE.parent / ".github/workflows/ci.yml").read_text()
         self.assertIn("'SQLite and PostgreSQL' }})", ci)
         self.assertIn("\n    name: gate\n", ci)

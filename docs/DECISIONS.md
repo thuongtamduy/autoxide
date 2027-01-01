@@ -4571,11 +4571,12 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   bỏ được shard PostgreSQL, shard SQLite (chỉ khi độ phủ API cũng đã xanh), ví dụ module ngoài; lint, dựng test (doc-test,
   ghi cache), test nâng cấp và mọi job khác luôn chạy. `develop`: bỏ cả gate khi đủ lint, test SQLite, doc-test, độ phủ. PR chỉ
   làm chứng khi đã chạy mọi test (filterset `all()`, như PR phát hành) và là PR vào `main` không tụt sau `main`. Bằng chứng
-  tối đa 3 ngày tuổi, không nhận lần chạy từ fork. Lượt đêm, chạy tay, PR không bỏ gì. Tắt: biến repo `CI_REUSE` = `off`.
+  tối đa 3 ngày tuổi, không nhận lần chạy từ fork. Lượt đêm, chạy tay, PR không bỏ gì. Phần từng đỏ trên
+  cùng tree chỉ được bỏ khi có lần xanh bắt đầu sau lúc đỏ; Re-run chạy đủ. Tắt: biến repo `CI_REUSE` = `off`.
   Vì: một tree từng chạy CI ba lần, mà phát hành phải chờ lượt `main`. `auto-release` giữ nguyên nghĩa: phần thiếu bằng
   chứng vẫn chạy, nên `success` trên `main` là đủ mọi phần của mức 3 xanh trên tree đó; không chắc hay lỗi API thì chạy đủ.
   Giới hạn: bằng chứng tìm theo tên job (test giữ khớp với `gate.yml`). Cache: lint và dựng test luôn chạy trên `main`; ví
-  dụ vẫn chạy khi thư viện ngoài hay toolchain đổi (khoá cache đổi), còn lại lượt đêm giữ nó khỏi bị xoá.
+  dụ vẫn chạy khi thư viện ngoài, `Cargo.toml` hay toolchain đổi (khoá cache đổi), còn lại lượt đêm giữ nó khỏi bị xoá.
 - **Dựng thử image chỉ ở lượt đêm** (và chạy tay), không trên PR hay push (chủ dự án, 25/12/2026): job `image-build` của
   `ci.yml` dựng Dockerfile rồi đi hết Quickstart của README (`scripts/quickstart-check.sh`). Vì: không bản phát hành nào
   đăng image nữa, job ~25 phút. Giới hạn: Dockerfile hỏng lộ ra sau tối đa một ngày, có thể sau khi tag đã gắn.
