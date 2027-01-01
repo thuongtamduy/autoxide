@@ -287,7 +287,7 @@ autoxide_kernel::figures::FigureSource
 autoxide_kernel::figures::Figure
 autoxide_kernel::figures::FigureValue
 
-# ---- loại bản ghi: module khai tên bản ghi của mình cho module khác (hỏi, cây, nhãn, lịch sử: `unstable::resource`) ----
+# ---- loại bản ghi: module khai tên bản ghi của mình cho module khác (hỏi, nhãn, lịch sử: `unstable::resource`) ----
 autoxide_kernel::resource::ResourceResolver
 autoxide_kernel::resource::Resource
 

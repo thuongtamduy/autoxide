@@ -6,4 +6,4 @@
 - `GET /api/v1/kernel/records/{kind}/{id}/activity` and the tool `kernel.get_record_activity` answer
   `404 kernel.record_not_found` for a record its module does not name to the caller, even when they may read the rest of the
   module, and show who shared the record (`kernel.share_granted`, `kernel.share_revoked`) only to callers who may list its
-  shares.
+  shares. Who read the record's sensitive data (`kernel.sensitive_data_read`) is no longer shown there, only in the audit log.

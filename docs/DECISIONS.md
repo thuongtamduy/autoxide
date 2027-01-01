@@ -333,7 +333,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   - `Resource` chỉ có `title`, `url`. Năm trường khác (`public`, `summary`…) và cây bản ghi (`has_children`, `children`, cả trường
     `has_children` của `GET /kernel/records/types`) không ai đọc nên đã gỡ; bên hỏi và các sổ đi kèm giữ hạng thử nghiệm.
   - Trang hoạt động chỉ kể event chia sẻ (`kernel.share_*`) cho người xem được danh sách chia sẻ của bản ghi: kernel, chủ của event,
-    quyết; `audit` bỏ chúng ngay trong câu truy vấn nên trang và tổng vẫn đúng.
+    quyết; `audit` bỏ chúng ngay trong câu truy vấn nên trang và tổng vẫn đúng. Phiên phải xác nhận lại tính như chưa xem được. Dòng "ai đã
+    đọc dữ liệu nhạy cảm" (`kernel.sensitive_data_read`) không bao giờ kể ở đây: đó là vết kiểm toán, xem bằng `audit.read`.
   - Tên nút của `organizations` nay theo `organizations.units.read` của người hỏi, như nhãn trong yêu cầu duyệt.
 - **`http::PublicCache` và `http::NoStore` lên ổn định** (21/12/2026, do AI chọn): module nào có endpoint công khai
   cần `Cache-Control: public, no-cache` + ETag cho lớp cache / CDN của kernel, hay trả secret chỉ hiện một lần, đều cần

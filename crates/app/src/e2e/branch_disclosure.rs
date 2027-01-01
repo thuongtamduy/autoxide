@@ -4,7 +4,10 @@
 //! (thêm vào cạnh mọi module của binary), gắn với nút tổ chức.
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
+use autoxide_kernel::privacy::SensitiveReads;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
+use autoxide_kernel::time::Duration;
+use autoxide_kernel::unstable::access::StepUp;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -34,6 +37,11 @@ async fn setup(test: &TestDatabase) -> Setup {
         .member("north", 2, north, &grants)
         .principal("reader", readers(3, &[]))
         .principal("writes_north", readers(4, &[(north, "notes.write", Scope::Subtree)]))
+        .principal("stale", {
+            let step_up = StepUp::new(None, Duration::from_mins(15));
+            readers(6, &[(root_of(DEFAULT_TENANT), "notes.write", Scope::Tenant)])
+                .with_step_up(step_up.with_marked(["notes.write".to_owned()]))
+        })
         .principal(
             "writes_all",
             readers(5, &[(root_of(DEFAULT_TENANT), "notes.write", Scope::Tenant)]),
@@ -225,7 +233,16 @@ async fn chia_se_trong_trang_hoat_dong_theo_quyen_xem_chia_se() {
         let revoke = format!("{shares}/{}", made["data"]["id"].as_str().unwrap());
         assert_eq!(call(&app, "admin", "DELETE", &revoke, None).await.0, StatusCode::NO_CONTENT);
         assert_eq!(call(&app, "admin", "POST", shares, Some(share)).await.0, StatusCode::CREATED);
+        // Một lần đọc dữ liệu nhạy cảm của ghi chú: không ai thấy dòng này ở đây, chỉ ở audit log.
+        let reads = app.api::<SensitiveReads>().unwrap();
+        let inspector = Principal::with_all_permissions(Uuid::from_u128(1));
+        let ids = [id.parse().unwrap()];
+        let tenant = app.default_tenant();
+        reads.record(&tenant, &inspector, "notes", "notes.note", &ids, &["body"]).await.unwrap();
         drain(&app).await;
+        let log = format!("/api/v1/audit?subject=notes.note:{id}");
+        let (_, log) = call(&app, "admin", "GET", &log, None).await;
+        assert!(log.to_string().contains("kernel.sensitive_data_read"), "{log}");
 
         let record = format!("/api/v1/kernel/records/notes.note/{id}/activity");
         let listing = format!("{shares}?object_kind=notes.note&object_id={id}");
@@ -237,9 +254,13 @@ async fn chia_se_trong_trang_hoat_dong_theo_quyen_xem_chia_se() {
             "kernel.share_granted",
             "notes.note_created",
         ];
-        for (who, manages) in
-            [("admin", true), ("writes_all", true), ("reader", false), ("writes_north", false)]
-        {
+        for (who, manages) in [
+            ("admin", true),
+            ("writes_all", true),
+            ("reader", false),
+            ("writes_north", false),
+            ("stale", false),
+        ] {
             let (status, _) = call(&app, who, "GET", &listing, None).await;
             assert_eq!(status == StatusCode::OK, manages, "{who}");
             let expected: &[&str] = if manages { &full } else { &plain };
@@ -258,6 +279,10 @@ async fn chia_se_trong_trang_hoat_dong_theo_quyen_xem_chia_se() {
                 uri = format!("{record}?limit=1&cursor={next}");
             }
             assert_eq!(seen, expected, "{who}");
+
+            let (_, oldest) = call(&app, who, "GET", &format!("{record}?order=asc"), None).await;
+            let oldest = oldest["data"].as_array().unwrap().iter().rev();
+            assert!(oldest.map(|line| line["action"].as_str().unwrap()).eq(seen.iter()), "{who}");
 
             // Tool MCP đi cùng đường.
             let mcp = app.mcp(who).await.unwrap();

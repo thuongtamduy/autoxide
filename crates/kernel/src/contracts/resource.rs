@@ -7,7 +7,7 @@
 //! - Used by `GET /api/v1/files/{id}/usages` and `GET /api/v1/files?attached_to=…` (which records a file is attached to),
 //!   the names in the audit log, and the activity of a record (`GET /api/v1/kernel/records/{kind}/{id}/activity`). A kind
 //!   nobody registers has no name there and no activity: a caller learns nothing about its records.
-//! - The routes on files and on activity ask only for a caller who holds the permission named exactly `<module>.read` across
+//! - The routes on files and on the activity of a record ask only for a caller who holds the permission named exactly `<module>.read` across
 //!   the whole tenant, so declare one: without it the kind is registered but never named. The registry does not tell which unit a record belongs to;
 //!   for callers limited to some units, show what your records hold in your own routes.
 //! - Every question carries the caller. Only the owning module knows who may see a record, so it decides; the kernel

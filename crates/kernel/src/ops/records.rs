@@ -7,7 +7,8 @@
 //! "Able to read the record": the module that owns the kind names the record for this caller, and the caller has the
 //! permission `<module>.read` of the module that owns that kind across the whole tenant (the registry does not
 //! tell which unit a record belongs to, so a permission held only at some units does not count). Otherwise 404 as if it did not exist
-//! (existence is not disclosed). Who shared the record, and when, is shown only to those who may list its shares.
+//! (existence is not disclosed). Who shared the record, and when, is shown only to those who may list its shares;
+//! who read its sensitive data is never shown here (the audit log keeps it).
 
 use crate::time::Timestamp;
 use std::sync::Arc;
@@ -133,9 +134,14 @@ impl RecordsState {
             )
         })?;
         let subject = format!("{kind}:{id}");
-        let hidden = self.shares.hidden_events(tenant, principal, kind, id).await?;
+        // Ai đã đọc dữ liệu nhạy cảm của bản ghi là vết kiểm toán, không phải hoạt động của nó: chỉ người có `audit.read` xem, ở
+        // `GET /audit`. Ai chia sẻ nó thì theo quyền xem danh sách chia sẻ.
+        let mut hidden = vec![crate::privacy::SENSITIVE_DATA_READ.name()];
+        if !self.shares.may_list(tenant, principal, kind, id).await? {
+            hidden.extend(crate::ops::shares::SHARE_EVENTS);
+        }
         let lines =
-            history.history_page(tenant, principal, &subject, hidden, &page, language).await?;
+            history.history_page(tenant, principal, &subject, &hidden, &page, language).await?;
         Ok(lines.map(|line| ActivityItem {
             id: line.id,
             at: line.at,
@@ -177,7 +183,8 @@ impl RecordsState {
 ///
 /// Requires being able to read the record. The events the audit log recorded about it, by when
 /// each was recorded (its ID): newest first unless `order=asc`; paged with `limit` / `cursor`. Lines about
-/// sharing the record appear only to callers who may list its shares (`GET /api/v1/kernel/shares`).
+/// sharing the record appear only to callers who may list its shares now (`GET /api/v1/kernel/shares`).
+/// Reads of its sensitive data are only in the audit log (`GET /api/v1/audit`).
 /// A program without the `audit` module keeps no activity: 404 `kernel.record_history_unavailable`.
 #[utoipa::path(
     get,
@@ -285,7 +292,8 @@ pub(crate) fn tools(state: RecordsState) -> Vec<crate::mcp::Tool> {
         crate::mcp::Tool::new(
             "get_record_activity",
             "Get the activity of a record you may read: the events the audit log recorded about it (who did what, \
-             when), newest first. Needs the `audit` module.",
+             when), newest first. Lines about sharing the record appear only if you may list its shares; reads of its \
+             sensitive data are only in the audit log. Needs the `audit` module.",
             move |tenant: TenantContext, principal: Principal, input: ActivityInput| {
                 let activity = activity.clone();
                 async move {

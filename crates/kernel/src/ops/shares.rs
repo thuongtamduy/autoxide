@@ -68,6 +68,10 @@ struct Granted(ShareChanged);
 #[serde(transparent)]
 struct Revoked(ShareChanged);
 
+/// The events that tell who shared a record, and when.
+pub(crate) const SHARE_EVENTS: [&str; 2] =
+    [<Granted as crate::event::Event>::NAME, <Revoked as crate::event::Event>::NAME];
+
 impl crate::event::Event for Granted {
     const NAME: &'static str = "kernel.share_granted";
 }
@@ -249,26 +253,25 @@ impl Shares {
         Ok(target)
     }
 
-    /// Names of the events about record `kind` / `id` that `principal` may not know of: who shared it, and when, belongs
-    /// to those who may list its shares ([`page`](Self::page), the same rule).
-    pub(crate) async fn hidden_events(
+    /// Whether `principal` may list the shares of record `kind` / `id` now ([`page`](Self::page), the same rule): who shared
+    /// it, and when, is told to nobody else.
+    pub(crate) async fn may_list(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         kind: &str,
         id: &str,
-    ) -> Result<&'static [&'static str], Error> {
+    ) -> Result<bool, Error> {
         use crate::error::ErrorKind::{Forbidden, NotFound, Unauthenticated};
-        const SHARED: &[&str] =
-            &[<Granted as crate::event::Event>::NAME, <Revoked as crate::event::Event>::NAME];
-        // Loại không chia sẻ được (nữa), ID không phải UUID: không ai liệt kê được chia sẻ của nó, nên giấu.
+        // Loại không chia sẻ được (nữa), ID không phải UUID: không ai liệt kê được chia sẻ của nó.
         let (Some((kind, _, _)), Ok(id)) = (self.kinds.get(kind), id.parse()) else {
-            return Ok(SHARED);
+            return Ok(false);
         };
         match self.require_manage(tenant, principal, &kind, id).await {
-            Ok(_) => Ok(&[]),
+            Ok(_) => Ok(true),
+            // Phiên phải xác nhận lại (401) cũng là chưa xem được, như ở route danh sách chia sẻ.
             Err(error) if matches!(error.kind(), NotFound | Forbidden | Unauthenticated) => {
-                Ok(SHARED)
+                Ok(false)
             }
             Err(error) => Err(error),
         }
