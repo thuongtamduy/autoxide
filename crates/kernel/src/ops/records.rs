@@ -8,7 +8,8 @@
 //! permission `<module>.read` of the module that owns that kind across the whole tenant (the registry does not
 //! tell which unit a record belongs to, so a permission held only at some units does not count). Otherwise 404 as if it did not exist
 //! (existence is not disclosed). Who shared the record, and when, is shown only to those who may list its shares;
-//! who read its sensitive data is never shown here (the audit log keeps it).
+//! who read its sensitive data is never shown here (the audit log keeps it). An event its module declares
+//! `EventInfo::activity_only_for` is shown only to those who hold one of its permissions across the whole tenant.
 
 use crate::time::Timestamp;
 use std::sync::Arc;
@@ -22,6 +23,7 @@ use uuid::Uuid;
 
 use crate::access::{PermissionCatalog, Principal};
 use crate::error::Error;
+use crate::event::EventCatalog;
 use crate::i18n::Language;
 use crate::module::WeakSlot;
 use crate::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
@@ -66,6 +68,7 @@ pub(crate) struct RecordsState {
     pub permissions: PermissionCatalog,
     pub history: HistorySlot,
     pub shares: crate::access::Shares,
+    pub events: EventCatalog,
 }
 
 fn not_found(kind: &str, id: &str) -> Error {
@@ -140,6 +143,13 @@ impl RecordsState {
         if !self.shares.may_list(tenant, principal, kind, id).await? {
             hidden.extend(crate::ops::shares::SHARE_EVENTS);
         }
+        // Xét trên cả khách như quyền đọc bản ghi (sổ không biết bản ghi thuộc nút nào). Theo TÊN event lúc đọc nên dòng ghi từ
+        // trước khi event được khai cũng theo.
+        hidden.extend(
+            self.events.hidden_in_activity(|permission| {
+                crate::ops::holds_tenant_wide(principal, permission)
+            }),
+        );
         let lines =
             history.history_page(tenant, principal, &subject, &hidden, &page, language).await?;
         Ok(lines.map(|line| ActivityItem {
@@ -184,6 +194,8 @@ impl RecordsState {
 /// Requires being able to read the record. The events the audit log recorded about it, by when
 /// each was recorded (its ID): newest first unless `order=asc`; paged with `limit` / `cursor`. Lines about
 /// sharing the record appear only to callers who may list its shares now (`GET /api/v1/kernel/shares`).
+/// A module can limit an event to those who hold a permission across the whole tenant: others get no line for it, and
+/// the total does not count it.
 /// Reads of its sensitive data are only in the audit log (`GET /api/v1/audit`).
 /// A program without the `audit` module keeps no activity: 404 `kernel.record_history_unavailable`.
 #[utoipa::path(
@@ -292,7 +304,8 @@ pub(crate) fn tools(state: RecordsState) -> Vec<crate::mcp::Tool> {
         crate::mcp::Tool::new(
             "get_record_activity",
             "Get the activity of a record you may read: the events the audit log recorded about it (who did what, \
-             when), newest first. Lines about sharing the record appear only if you may list its shares; reads of its \
+             when), newest first. Lines about sharing the record appear only if you may list its shares; lines \
+             a module limits to a permission only if you hold it across the whole tenant; reads of its \
              sensitive data are only in the audit log. Needs the `audit` module.",
             move |tenant: TenantContext, principal: Principal, input: ActivityInput| {
                 let activity = activity.clone();

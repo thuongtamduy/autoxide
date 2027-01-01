@@ -200,6 +200,7 @@ impl KernelModule {
             permissions: permissions.clone(),
             history: self.catalog.history(),
             shares: self.shares.clone()?,
+            events: self.events.clone(),
         })
     }
 

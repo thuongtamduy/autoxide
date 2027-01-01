@@ -425,6 +425,9 @@ impl Modules {
         let mut registered = Modules::build(selected.modules).map_err(SelectionError::Modules)?;
         registered.selection_text = selection.text.clone();
         registered.inactive = selected.inactive;
+        let turned_off: Vec<_> =
+            selected.dormant.iter().flat_map(|module| module.manifest().events).collect();
+        registered.events = std::mem::take(&mut registered.events).with_turned_off(&turned_off);
         registered.dormant = selected.dormant;
         registered.implied = selected.implied;
         Ok(registered)

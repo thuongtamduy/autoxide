@@ -3,6 +3,7 @@
 //! with modules (the `Module` trait, `StartContext`) is in `module.rs`.
 
 mod contributed;
+mod event_readers;
 mod order;
 mod read;
 mod resource_events;
@@ -53,7 +54,7 @@ pub struct Modules {
     // một danh sách và gọi qua trait.
     modules: Vec<Loaded>,
     permissions: PermissionCatalog,
-    events: EventCatalog,
+    pub(super) events: EventCatalog,
     translations: Translations,
     /// The bell that wakes the event dispatcher, shared by every `Outbox`.
     wake: Arc<tokio::sync::Notify>,
@@ -195,19 +196,7 @@ impl Modules {
             problems.extend(errors);
             EventCatalog::default()
         });
-        // Event stream được phải trỏ tới permission có thật.
-        for (module, event) in events.streamable() {
-            if let Some(permission) = event.stream_permission()
-                && !permissions.contains(permission.name())
-            {
-                problems.push(format!(
-                    "event `{}` of module `{module}` is streamable with permission `{}`, which no \
-                     module declares",
-                    event.name(),
-                    permission.name()
-                ));
-            }
-        }
+        problems.extend(event_readers::unknown_permissions(&events, &permissions));
         let resource_events =
             resource_events::checked_resource_events(&modules, &events, &mut problems);
         let mut seen = Vec::new();

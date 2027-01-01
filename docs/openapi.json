@@ -62414,7 +62414,7 @@
     },
     "/api/v1/kernel/records/{kind}/{id}/activity": {
       "get": {
-        "description": "Requires being able to read the record. The events the audit log recorded about it, by when\neach was recorded (its ID): newest first unless `order=asc`; paged with `limit` / `cursor`. Lines about\nsharing the record appear only to callers who may list its shares now (`GET /api/v1/kernel/shares`).\nReads of its sensitive data are only in the audit log (`GET /api/v1/audit`).\nA program without the `audit` module keeps no activity: 404 `kernel.record_history_unavailable`.",
+        "description": "Requires being able to read the record. The events the audit log recorded about it, by when\neach was recorded (its ID): newest first unless `order=asc`; paged with `limit` / `cursor`. Lines about\nsharing the record appear only to callers who may list its shares now (`GET /api/v1/kernel/shares`).\nA module can limit an event to those who hold a permission across the whole tenant: others get no line for it, and\nthe total does not count it.\nReads of its sensitive data are only in the audit log (`GET /api/v1/audit`).\nA program without the `audit` module keeps no activity: 404 `kernel.record_history_unavailable`.",
         "operationId": "kernel_get_record_activity",
         "parameters": [
           {

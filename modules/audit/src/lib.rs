@@ -23,6 +23,8 @@ mod events;
 mod export;
 mod forgotten;
 #[cfg(test)]
+mod history_limited_tests;
+#[cfg(test)]
 mod history_tests;
 mod http;
 #[cfg(test)]

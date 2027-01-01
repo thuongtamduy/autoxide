@@ -15,7 +15,7 @@ Endpoint details (filters, paging, errors): OpenAPI under `/api/v1/audit`; MCP t
 | Export (NDJSON / CSV) | `GET /api/v1/audit/export?format=ndjson\|csv` | `audit.read` |
 | Tamper check: start / latest result | `POST` / `GET /api/v1/audit/verification` | `audit.verify` at the root unit |
 | Recent activity as sentences | `GET /api/v1/audit/activity` | signed in |
-| Activity of one record | `GET /api/v1/kernel/records/{kind}/{id}/activity` | able to read the record; lines about sharing it: able to list its shares; never who read its sensitive data |
+| Activity of one record | `GET /api/v1/kernel/records/{kind}/{id}/activity` | able to read the record; lines about sharing it: able to list its shares; an event its module limits (`EventInfo::activity_only_for`): one of its permissions across the tenant; never who read its sensitive data |
 
 - Filters (AND, same on list, export and tool): `actor_user_id`, `actor_kind` (`user`, `agent`, `service`, `support`,
   `app`, `system`, `public`; `scim` finds entries of 0.9 and earlier), `subject` (`auth.user:<id>`), `action` (event
@@ -133,3 +133,9 @@ is limited as above, per the storage-limitation principle of the Personal Data P
 Nothing to call: declare events (`Manifest::events`), write them in the change's transaction (`Outbox::record`) with
 `{"before": …, "after": …}` and the record's `org_id`. Mark personal-data payloads with `EventInfo::personal(…)`; add
 `EventInfo::activity(…)` to show a sentence in recent activity.
+
+`EventInfo::activity_only_for(…)` limits who sees the event in a record's activity. It does not limit:
+
+- the audit log (`audit.read`);
+- recent activity and the real-time stream, which apply the event's own permission with its scope (one unit can be enough);
+- the export of a person's own data (`GET /api/v1/auth/me/export`): events about their account and those they caused.

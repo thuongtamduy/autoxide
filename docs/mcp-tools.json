@@ -22166,7 +22166,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Get the activity of a record you may read: the events the audit log recorded about it (who did what, when), newest first. Lines about sharing the record appear only if you may list its shares; reads of its sensitive data are only in the audit log. Needs the `audit` module.",
+      "description": "Get the activity of a record you may read: the events the audit log recorded about it (who did what, when), newest first. Lines about sharing the record appear only if you may list its shares; lines a module limits to a permission only if you hold it across the whole tenant; reads of its sensitive data are only in the audit log. Needs the `audit` module.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which record, and which page of its activity.",
