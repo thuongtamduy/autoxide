@@ -1869,7 +1869,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   gọi `snapshot.recheck(&tenant, &recheck, Rights::…, &[&PERMISSION])`; `Recheck::new` / `authenticator` ở hạng thử
   nghiệm. Dùng ở: nhập hàng loạt (lúc tạo lượt và trước MỖI lô), thư gửi thay
   (`Mail::on_behalf_of`, lúc xếp hàng và lúc gửi), chủ endpoint webhooks (mỗi event). Bản chụp thu hẹp theo quyền
-  HIỆN TẠI (grant và role chia sẻ), giữ key, rào, chỉ-đọc của bản chụp. Lỗi 403: `credential_revoked` (key / OAuth thu
+  HIỆN TẠI (grant, role và đơn vị nhận chia sẻ), giữ key, rào, chỉ-đọc của bản chụp. Lỗi 403: `credential_revoked` (key / OAuth thu
   hồi, `credential_active`), `actor_revoked` (tài khoản xoá / khoá, phiên đăng nhập bắt đầu việc đã kết thúc —
   `Authenticator::session_active`, bản chụp giữ `session_id` — bản chụp khách khác hay người vào từ khách khác, không
   có bộ xác thực; tên khác event `auth.access_revoked` để một code một nghĩa), `permission_revoked` (thiếu permission việc cần). `Rights::Acting`
