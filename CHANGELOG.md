@@ -8,6 +8,46 @@ release may contain breaking changes, which are always listed under **Changed** 
 
 ## [Unreleased]
 
+## [0.13.0] - 2027-01-01
+
+### Added
+
+- Naming a module's records for the rest of the program is stable: `StartContext::resource_type` with
+  `autoxide_kernel::resource::{ResourceResolver, Resource}`, without the feature `unstable`. A business module that registers its
+  kinds is named by `GET /api/v1/files/{id}/usages`, found by `GET /api/v1/files?attached_to=…`, and has activity pages. The
+  sample module `notes` and the example module of `cargo autoxide new` register theirs.
+
+### Changed
+
+- **Breaking for module authors:** `ResourceResolver` has one required function, `resolve(tenant, caller, ids, language)`, which
+  returns the records the caller may know of. It replaces `resolve` without a caller, `resolve_many` and `resolve_many_for`, whose
+  default named every record to everyone. `Resource` and `ResourceResolver` moved from `autoxide_kernel::unstable::resource` to
+  `autoxide_kernel::resource`; `ResourceDirectory::resolve` replaces its `resolve` and `resolve_many_for`.
+  `RecordHistory::history_page` takes the names of the events to leave out.
+- `GET /api/v1/kernel/records/{kind}/{id}/activity` and the tool `kernel.get_record_activity` answer
+  `404 kernel.record_not_found` for a record its module does not name to the caller, even when they may read the rest of the
+  module, and show who shared the record (`kernel.share_granted`, `kernel.share_revoked`) only to callers who may list its
+  shares. Who read the record's sensitive data (`kernel.sensitive_data_read`) is no longer shown there, only in the audit log.
+
+### Removed
+
+- **Breaking:** the tree of a record type, which no module used: the field `has_children` of
+  `GET /api/v1/kernel/records/types` and of the tool `kernel.list_record_types`, and in Rust `ResourceResolver::has_children`,
+  `children` and `ResourceRef`. Also the fields of `Resource` nobody read: `public`, `summary`, `locale`, `owner_user_ids` and
+  `image`.
+
+### Fixed
+
+- A record shared with an organization unit stops reaching the pending jobs (`PrincipalSnapshot::recheck`) and the exported files
+  of a person who left that unit: a file made while they were a member is refused with `export_access_narrowed`. Work queued by an
+  approved command reaches such a record only when both the agent and the person who approved it are members of the unit; when
+  that person has every permission, it goes by the units of the agent's owner.
+  Someone with every permission loses nothing: they reach every record without a share. An API key of theirs, or a role that
+  denies them one permission, does not count as every permission. Work an approved command queued before the upgrade is checked
+  as before (against the agent's owner only) until it has run.
+- `Principal::access_on` and `Principal::access_on_many` give the same answer for an approved command: `RecordAccess::Share` only
+  when the record is shared with both the agent and the person who approved it.
+
 ## [0.12.0] - 2026-12-31
 
 ### Breaking (Rust)
@@ -3858,7 +3898,8 @@ Not published: the release workflow failed at signing during an outage of the pu
 - Module `files`: `HEAD` on a file's content and on a download address answers with the headers only, without
   reading the content from storage.
 
-[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/thuongtamduy/autoxide/compare/v0.13.0...HEAD
+[0.13.0]: https://github.com/thuongtamduy/autoxide/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/thuongtamduy/autoxide/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/thuongtamduy/autoxide/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/thuongtamduy/autoxide/compare/v0.9.1...v0.10.0
