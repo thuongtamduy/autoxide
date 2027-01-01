@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Phần nào của gate đã xanh trên đúng cây mã (tree) này ở một lần chạy CI khác, nên lần chạy này không chạy lại.
+
+Job `plan` của ci.yml gọi ở push `main` và push `develop`; in ra hai dòng cho `$GITHUB_OUTPUT`:
+
+    gate=true|false      `false`: bỏ cả gate (chỉ push `develop`)
+    reuse=<danh sách>    phần của gate.yml không chạy lại: `example`, `sqlite`, `postgres` (chỉ push `main`)
+
+Bằng chứng là một lần chạy ci.yml kết thúc `success` trên HEAD hay một commit tổ tiên có CÙNG tree (git: tree giống nhau
+là mọi file giống nhau, kể cả workflow và chính script này). Job bị bỏ qua, job lạ tên, hay thiếu một shard thì không
+tính. Pull request chạy trên bản gộp tạm với nhánh đích, nên chỉ tính khi bản gộp đó chắc chắn là cùng tree (xem
+`merged_pull_request`) và PR đã chạy MỌI test (gate.yml gắn đuôi vào tên shard khi không phải vậy).
+
+Chỗ nào không chắc, hay lỗi khi hỏi GitHub: chạy đủ. Test: scripts/test-ci-reuse.py.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+# Đủ để đi qua một merge commit tới đầu nhánh của nó; tree trùng ở xa hơn không đáng tìm.
+ANCESTORS = 200
+
+
+def git(*args: str) -> str:
+    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def gh_json(path: str):
+    return json.loads(subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout)
+
+
+def runs_everything(event: str, branch: str) -> bool:
+    """Lần chạy đó có dựng ví dụ module ngoài không; ở bản nhanh job ấy vẫn báo `success` mà không làm gì."""
+    script = HERE / "ci-full-run.sh"
+    out = subprocess.run([script, event, f"refs/heads/{branch}"], check=True, capture_output=True, text=True).stdout
+    return out.strip() == "true"
+
+
+def all_shards(database: str, green: set[str]) -> bool:
+    """Đủ shard 1..n của một database. Tên có đuôi (PR chỉ chọn một phần test) không khớp."""
+    found: dict[int, set[int]] = {}
+    for name in green:
+        if match := re.fullmatch(rf"gate / {database} (\d+)/(\d+)", name):
+            found.setdefault(int(match[2]), set()).add(int(match[1]))
+    return any(parts == set(range(1, total + 1)) for total, parts in found.items())
+
+
+def proven(run: dict, jobs: list[dict]) -> set[str]:
+    """Các phần mà một lần chạy xanh đã thật sự chạy."""
+    green = {job["name"] for job in jobs if job["conclusion"] == "success"}
+    if not all_shards("sqlite", green):
+        # PR chỉ chọn một phần test thì lint của nó cũng có thể đã bỏ clippy: không tính phần nào.
+        return set()
+    parts = {"sqlite"}
+    if all_shards("postgres", green):
+        parts.add("postgres")
+    if "gate / lint" in green:
+        parts.add("lint")
+    if "gate / api coverage" in green:
+        parts.add("coverage")
+    # Doc-test chạy trong job dựng test, trừ ở pull request.
+    if run["event"] != "pull_request" and "gate / build tests" in green:
+        parts.add("doc-tests")
+    # Tên job gộp nói lần chạy có PostgreSQL: chạy tay chỉ SQLite thì ví dụ cũng chỉ thử SQLite.
+    if (
+        "gate / external module example" in green
+        and "gate (SQLite and PostgreSQL)" in green
+        and runs_everything(run["event"], run["head_branch"])
+    ):
+        parts.add("example")
+    return parts
+
+
+def merged_pull_request(commit: str, head: str, on_main: bool) -> bool:
+    """Lần chạy PR của `commit` có chắc đã chạy đúng tree của `head` không.
+
+    PR chạy trên bản gộp tạm của đầu PR với `main` lúc đó. `head` là merge commit trên `main` gộp `commit`, và `main` trước
+    khi gộp (cha thứ nhất) đã nằm trong `commit`, thì mọi `main` trước đó cũng vậy: bản gộp tạm chính là tree của `commit`.
+    PR vào nhánh khác `main` đã bị loại bằng đuôi tên shard (gate.yml).
+    """
+    parents = git("rev-list", "--parents", "-n", "1", head).split()[1:]
+    if not on_main or len(parents) != 2 or parents[1] != commit:
+        return False
+    return subprocess.run(["git", "merge-base", "--is-ancestor", parents[0], commit], check=False).returncode == 0
+
+
+def evidence(repo: str, head: str, on_main: bool, own_run: str) -> tuple[set[str], list[str]]:
+    """Hợp các phần đã xanh trên tree của `head`, và link các lần chạy làm chứng."""
+    tree = git("rev-parse", f"{head}^{{tree}}")
+    history = (line.split() for line in git("log", f"-{ANCESTORS}", "--format=%H %T", head).splitlines())
+    parts: set[str] = set()
+    links: list[str] = []
+    for commit in [commit for commit, its_tree in history if its_tree == tree]:
+        query = f"head_sha={commit}&status=success&per_page=100"
+        for run in gh_json(f"repos/{repo}/actions/workflows/ci.yml/runs?{query}")["workflow_runs"]:
+            if run["conclusion"] != "success" or run["head_sha"] != commit or str(run["id"]) == own_run:
+                continue
+            # PR từ fork: tên nhánh và code là của người ngoài, không dùng làm chứng.
+            if (run["head_repository"] or {}).get("full_name") != repo:
+                continue
+            if run["event"] == "pull_request" and not merged_pull_request(commit, head, on_main):
+                continue
+            listed = gh_json(f"repos/{repo}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100")
+            # Hơn một trang (CI có ~45 job): phần thiếu chỉ làm chạy lại nhiều hơn, không bao giờ bỏ nhầm.
+            new = proven(run, listed["jobs"])
+            if new:
+                parts |= new
+                links.append(f"{run['html_url']} ({run['event']}: {', '.join(sorted(new))})")
+    return parts, links
+
+
+def decide(event: str, ref: str, parts: set[str], on_main: bool, coverage_gate: bool) -> tuple[bool, list[str]]:
+    """(có chạy gate không, các phần của gate không chạy lại)."""
+    coverage = "coverage" in parts or not coverage_gate
+    if event == "push" and ref == "refs/heads/develop":
+        # Mức 1 là lint và mọi test SQLite. Doc-test và độ phủ API còn thiếu (chỉ có bằng chứng từ PR) thì lần push
+        # `main` của chính commit này chạy chúng.
+        rest = on_main or ("doc-tests" in parts and coverage)
+        return not ({"lint", "sqlite"} <= parts and rest), []
+    if event == "push" and ref == "refs/heads/main":
+        # Lint và dựng test luôn chạy: hai job đó ghi cache mà mọi nhánh đọc, kiểm phần đổi theo thời gian (lỗ hổng mới
+        # công bố) và doc-test, và không dài hơn test nâng cấp là phần luôn chạy.
+        reuse = [part for part in ("example", "postgres") if part in parts]
+        # Độ phủ API đo từ chính các shard SQLite.
+        if "sqlite" in parts and coverage:
+            reuse.append("sqlite")
+        return True, sorted(reuse)
+    return True, []
+
+
+def main() -> int:
+    event, ref = os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"]
+    gate, reuse, links = True, [], []
+    if event == "push":
+        try:
+            head = git("rev-parse", "HEAD")
+            on_main = head in git("rev-list", "--first-parent", "origin/main").split()
+            parts, links = evidence(os.environ["GITHUB_REPOSITORY"], head, on_main, os.environ["GITHUB_RUN_ID"])
+            gate, reuse = decide(event, ref, parts, on_main, os.environ.get("API_COVERAGE_GATE") == "true")
+        except (subprocess.CalledProcessError, OSError, ValueError, KeyError, TypeError) as error:
+            detail = (getattr(error, "stderr", None) or str(error)).strip().replace("\n", " ")
+            print(f"::warning title=CI reuse::could not look for earlier results, running everything: {detail}", file=sys.stderr)
+            gate, reuse = True, []
+    if not gate or reuse:
+        what = ", ".join(reuse) if gate else "the whole gate"
+        print(f"::notice title=Already green on this tree::not run again: {what}. Evidence: {'; '.join(links)}", file=sys.stderr)
+        if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(summary, "a", encoding="utf-8") as handle:
+                handle.write(f"Already green on this exact tree, not run again: **{what}**.\n\n")
+                handle.writelines(f"- {link}\n" for link in links)
+    print(f"gate={str(gate).lower()}")
+    print(f"reuse={','.join(reuse)}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
