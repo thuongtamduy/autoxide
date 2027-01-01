@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use super::{EventInfo, EventScope};
+use crate::access::Permission;
 use crate::module::is_identifier;
 
 /// Who may read the payload of a recorded event ([`EventCatalog::payload_readers`]).
@@ -23,6 +24,9 @@ pub enum PayloadReaders {
 #[derive(Debug, Clone, Default)]
 pub struct EventCatalog {
     events: Arc<Vec<(&'static str, EventInfo)>>,
+    /// The events declared [`EventInfo::activity_only_for`], with their readers: collected once, so reading a record's
+    /// activity does not go through every event.
+    limited: Arc<[(&'static str, &'static [Permission])]>,
 }
 
 impl EventCatalog {
@@ -50,14 +54,16 @@ impl EventCatalog {
                     && (event.stream_permission().is_some()
                         || event.has_audience()
                         || event.activity_line().is_some()
+                        || event.activity_readers().is_some()
                         || event.personal_permission().is_some())
                 {
                     problems.push(format!(
                         "event `{}` is declared `to_recipient`: it reaches its recipient alone, so it cannot also be \
-                         `streamable`, `to_audience`, `activity` or `personal`",
+                         `streamable`, `to_audience`, `activity`, `activity_only_for` or `personal`",
                         event.name
                     ));
                 }
+                problems.extend(activity_problems(&event));
                 problems.extend(hashed_problems(&event));
                 events.push((module, event));
             }
@@ -82,7 +88,27 @@ impl EventCatalog {
             return Err(problems);
         }
         events.sort_by_key(|(_, event)| *event);
-        Ok(EventCatalog { events: Arc::new(events) })
+        let limited = limited(events.iter().map(|(_, event)| event)).collect();
+        Ok(EventCatalog { events: Arc::new(events), limited })
+    }
+
+    /// Adds what the turned-off modules declare [`EventInfo::activity_only_for`]: their events are not in the
+    /// catalog, but lines they recorded about records of running modules still are in the audit log.
+    pub(crate) fn with_turned_off(mut self, events: &[EventInfo]) -> Self {
+        self.limited = self.limited.iter().copied().chain(limited(events.iter())).collect();
+        self
+    }
+
+    /// The events a caller must not learn about in the activity of a record ([`EventInfo::activity_only_for`]): those
+    /// for which `holds` is false for every permission declared.
+    pub(crate) fn hidden_in_activity(
+        &self,
+        holds: impl Fn(&Permission) -> bool,
+    ) -> impl Iterator<Item = &'static str> {
+        self.limited
+            .iter()
+            .filter(move |(_, readers)| !readers.iter().any(&holds))
+            .map(|(name, _)| *name)
     }
 
     pub fn contains(&self, name: &str) -> bool {
@@ -155,6 +181,50 @@ impl EventCatalog {
     }
 }
 
+/// The events declared [`EventInfo::activity_only_for`]: (name, readers).
+fn limited<'a>(
+    events: impl Iterator<Item = &'a EventInfo>,
+) -> impl Iterator<Item = (&'static str, &'static [Permission])> {
+    events.filter_map(|event| Some((event.name, event.activity_readers()?)))
+}
+
+/// What is wrong with the [`EventInfo::activity_only_for`] of `event`: no reader at all, or another declaration that
+/// tells people outside the list about the event.
+// `activity` (trang hoạt động gần đây) và `streamable` (luồng SSE) tự nêu ai được thấy event. Bắt quyền đó nằm trong danh
+// sách thì hai nơi ấy không phải kiểm thêm gì lúc chạy, và không có khai báo nào tự mâu thuẫn.
+fn activity_problems(event: &EventInfo) -> Vec<String> {
+    let Some(readers) = event.activity_readers() else { return Vec::new() };
+    if readers.is_empty() {
+        return vec![format!(
+            "event `{}` is declared `activity_only_for` nobody; name at least one permission",
+            event.name
+        )];
+    }
+    // Người có tên trong `audience` nhận cả payload qua luồng mà không cần quyền nào.
+    let audience = event.has_audience().then(|| {
+        format!(
+            "event `{}` is declared both `activity_only_for` and `to_audience`, which sends it to people who hold none of \
+             the listed permissions; keep one of the two",
+            event.name
+        )
+    });
+    let line = event.activity_line().map(|(_, reader)| ("activity", reader));
+    let stream = event.stream_permission().map(|reader| ("streamable", reader));
+    line.into_iter()
+        .chain(stream)
+        .filter(|(_, reader)| !readers.iter().any(|listed| listed.name() == reader.name()))
+        .map(|(shown, reader)| {
+            format!(
+                "event `{}` is declared `{shown}` for `{}`, which its `activity_only_for` does not list; use one of \
+                 the listed permissions, or list this one too",
+                event.name,
+                reader.name()
+            )
+        })
+        .chain(audience)
+        .collect()
+}
+
 /// What is wrong with the [`EventInfo::hashed`] paths of `event`: a path that is not lowercase identifiers joined by
 /// `.`, a path named twice, a path missing from the declared payload schema.
 fn hashed_problems(event: &EventInfo) -> Vec<String> {
@@ -217,4 +287,66 @@ fn schema_has_path(
 /// Whether `name` has the form `<module>.<segment>`.
 fn has_module_prefix(module: &str, name: &str) -> bool {
     name.split_once('.').is_some_and(|(prefix, rest)| prefix == module && is_identifier(rest))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const READ: Permission = Permission::new("notes.read", "Read notes.");
+    const MODERATE: Permission = Permission::new("notes.moderate", "Moderate notes.");
+    const LEGAL: Permission = Permission::new("notes.legal", "Handle legal requests.");
+
+    fn event(name: &'static str) -> EventInfo {
+        EventInfo::new(name, "Something happened.")
+    }
+
+    fn hidden(catalog: &EventCatalog, held: &[Permission]) -> Vec<&'static str> {
+        catalog.hidden_in_activity(|permission| held.contains(permission)).collect()
+    }
+
+    #[test]
+    fn giau_event_voi_nguoi_khong_giu_quyen_nao_trong_danh_sach() {
+        let catalog = EventCatalog::new(vec![(
+            "notes",
+            vec![
+                event("notes.created").activity("{actor} created", READ),
+                event("notes.reported").activity_only_for(&[MODERATE, LEGAL]),
+                event("notes.warned").activity_only_for(&[MODERATE]),
+            ],
+        )])
+        .unwrap();
+        assert_eq!(hidden(&catalog, &[READ]), ["notes.reported", "notes.warned"]);
+        assert_eq!(hidden(&catalog, &[READ, LEGAL]), ["notes.warned"]);
+        assert!(hidden(&catalog, &[MODERATE]).is_empty());
+
+        let off = [event("tags.a"), event("tags.b").activity_only_for(&[LEGAL])];
+        let catalog = catalog.with_turned_off(&off);
+        assert_eq!(hidden(&catalog, &[MODERATE]), ["tags.b"]);
+        assert!(
+            !catalog.contains("tags.b"),
+            "a turned-off module's event stays out of the catalog"
+        );
+    }
+
+    #[test]
+    fn khai_gioi_han_mau_thuan_bi_chan() {
+        let limited = |name| event(name).activity_only_for(&[MODERATE, LEGAL]);
+        EventCatalog::new(vec![(
+            "notes",
+            vec![limited("notes.a").activity("{actor}", MODERATE).streamable(LEGAL)],
+        )])
+        .unwrap();
+        for wrong in [
+            event("notes.a").activity_only_for(&[]),
+            limited("notes.a").activity("{actor}", READ),
+            limited("notes.a").streamable(READ),
+            limited("notes.a").streamable(LEGAL).to_audience(),
+            limited("notes.a").to_recipient(),
+        ] {
+            let problems = EventCatalog::new(vec![("notes", vec![wrong])]).unwrap_err();
+            assert_eq!(problems.len(), 1, "{problems:#?}");
+            assert!(problems[0].contains("activity_only_for"), "{problems:#?}");
+        }
+    }
 }

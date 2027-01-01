@@ -78,6 +78,8 @@ pub struct EventInfo {
     recipient: bool,
     /// Payload fields (dotted paths) a long-term store keeps only as a hash.
     hashed: &'static [&'static str],
+    /// Who sees this event in the activity of a record: holders of one of these; `None`: whoever reads the record.
+    activity_only_for: Option<&'static [crate::access::Permission]>,
 }
 
 // Kiểu payload của một event, giữ dạng con trỏ hàm vì `EventInfo` là hằng (`const`) dựng lúc biên dịch: chưa gọi được
@@ -139,6 +141,7 @@ impl EventInfo {
             personal: None,
             recipient: false,
             hashed: &[],
+            activity_only_for: None,
         }
     }
 
@@ -223,6 +226,61 @@ impl EventInfo {
         self
     }
 
+    /// In the activity of a record (`GET /api/v1/kernel/records/{kind}/{id}/activity` and the tool
+    /// `kernel.get_record_activity`), only callers who hold one of `readers` across the whole tenant see this event.
+    /// For anyone else who may read the record the line does not exist: pages stay full and the total does not count
+    /// it. Without this, whoever may read the record sees that the event happened, when, and who caused it.
+    ///
+    /// What it covers:
+    ///
+    /// - It applies when the activity is read, so it also covers lines recorded before it was added.
+    /// - Keep declaring an event the module no longer records: its old lines follow the declaration.
+    /// - It still applies while the module is turned off. Once the module is removed from the program, its old lines
+    ///   are no longer limited.
+    /// - A caller who must confirm their identity again to use the permission, and has not, does not see the event.
+    ///
+    /// What the program refuses at start:
+    ///
+    /// - An empty list, or a permission no module declares. Name permissions of this module or of one it
+    ///   [`depends_on`](crate::module::Manifest::depends_on): the module of any other may be turned off.
+    /// - A permission of [`activity`](Self::activity) or [`streamable`](Self::streamable) that is not among `readers`.
+    /// - [`to_audience`](Self::to_audience): it sends the event to people who hold no permission.
+    ///
+    /// What it does not limit:
+    ///
+    /// - Recent activity (`GET /api/v1/audit/activity`) and the real-time stream apply their own permission with its
+    ///   scope: holding it at one unit can be enough there.
+    /// - Holders of `audit.read` see the event in the audit log.
+    /// - A webhook endpoint (`webhooks.manage`) may subscribe to it, unless [`streamable`](Self::streamable) or
+    ///   [`personal`](Self::personal) asks its creator for more.
+    /// - The export of a person's own data (`GET /api/v1/auth/me/export`) lists the events about their account and
+    ///   those they caused.
+    ///
+    /// ```
+    /// use autoxide_kernel::access::Permission;
+    /// use autoxide_kernel::event::EventInfo;
+    ///
+    /// const NOTES_MODERATE: Permission = Permission::new("notes.moderate", "Moderate notes.");
+    /// const NOTES_LEGAL: Permission = Permission::new("notes.legal", "Handle legal requests about notes.");
+    ///
+    /// const NOTE_REPORTED: EventInfo = EventInfo::new("notes.note_reported", "A note was reported.")
+    ///     .activity_only_for(&[NOTES_MODERATE, NOTES_LEGAL]);
+    /// assert_eq!(NOTE_REPORTED.activity_readers(), Some(&[NOTES_MODERATE, NOTES_LEGAL][..]));
+    /// ```
+    pub const fn activity_only_for(
+        mut self,
+        readers: &'static [crate::access::Permission],
+    ) -> Self {
+        self.activity_only_for = Some(readers);
+        self
+    }
+
+    /// The permissions of which a caller needs one to see the event in the activity of a record, when the event
+    /// declares [`activity_only_for`](Self::activity_only_for).
+    pub fn activity_readers(&self) -> Option<&'static [crate::access::Permission]> {
+        self.activity_only_for
+    }
+
     /// This event is pushed through the real-time stream (`GET /api/v1/kernel/events/stream`) to
     /// people with `reader` - the same permission as reading the record through REST, because the payload
     /// contains the record's data. Not streamed by default: only events a module explicitly declares go out
@@ -265,7 +323,8 @@ impl EventInfo {
     /// ids) lists the people who receive the event through the stream even without the `reader` permission of
     /// [`streamable`](Self::streamable) at tenant-wide depth - e.g. the end user and the assigned staff of a
     /// conversation. The `audience` field is removed from the payload sent to the client. Only
-    /// effective together with `streamable`.
+    /// effective together with `streamable`. Do not combine it with [`activity_only_for`](Self::activity_only_for): the
+    /// catalog refuses such an event.
     pub const fn to_audience(mut self) -> Self {
         self.audience = true;
         self
@@ -303,7 +362,8 @@ impl EventInfo {
     ///   it is not audited and never leaves the server; a module that needs it subscribes to it by name.
     ///
     /// Do not combine it with [`streamable`](Self::streamable), [`to_audience`](Self::to_audience),
-    /// [`activity`](Self::activity) or [`personal`](Self::personal): the catalog refuses such an event. Keep the
+    /// [`activity`](Self::activity), [`activity_only_for`](Self::activity_only_for) or [`personal`](Self::personal):
+    /// the catalog refuses such an event. Keep the
     /// payload to ids and states (the client reads the content over REST): it stays in the module's event
     /// table for the stream's backfill window.
     pub const fn to_recipient(mut self) -> Self {
