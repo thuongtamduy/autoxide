@@ -46,7 +46,9 @@ impl Shares {
         let Some(now) = authenticator.principal_of(&latest, principal.user_id()).await? else {
             return Err(access_ended());
         };
-        if !self.recheck.keeps_reach(&latest, principal, &now).await? {
+        // Chỉ hỏi quyền, không đòi cùng đơn vị: quyền đọc lại có thể mang nút khác (role quản trị kèm một quyền bị cấm chỉ còn
+        // grant ở gốc) dù người đó không mất gì.
+        if !self.recheck.keeps_permissions(&latest, principal, &now).await? {
             return Err(access_ended());
         }
         // Kết thúc rồi kích hoạt lại cùng role với hạn gần hơn: vẫn đủ quyền, nhưng chia sẻ không được sống quá hạn mới (hết

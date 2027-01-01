@@ -95,14 +95,37 @@ impl Recheck {
         then: &Principal,
         now: &Principal,
     ) -> Result<bool, Error> {
+        let both = self.still_held(tenant, then, now).await?;
+        Ok(both.is_some_and(|both| both.keeps_units_of(then)))
+    }
+
+    /// [`keeps_reach`](Self::keeps_reach) without the units shares go to: whether `now` still holds every permission, fence
+    /// and role `then` did. For a request still running, whose person is the same but may be read with their grants at other
+    /// units (every permission but a denied one counts at the root only): nothing they were let in with is gone.
+    pub(crate) async fn keeps_permissions(
+        &self,
+        tenant: &TenantContext,
+        then: &Principal,
+        now: &Principal,
+    ) -> Result<bool, Error> {
+        Ok(self.still_held(tenant, then, now).await?.is_some())
+    }
+
+    // Phần chung của hai bên khi nó còn đủ quyền của `then`; `None` khi đã mất gì đó.
+    async fn still_held(
+        &self,
+        tenant: &TenantContext,
+        then: &Principal,
+        now: &Principal,
+    ) -> Result<Option<Principal>, Error> {
         // Key chỉ-bản-ghi-đã-chọn: hai key cùng chủ có grant và rào y hệt nhau, chỉ khác bản ghi được chia cho từng key.
         let other_key = now.has_record_fence() && then.api_key_id() != now.api_key_id();
         if then.user_id() != now.user_id() || then.tenant_id() != now.tenant_id() || other_key {
-            return Ok(false);
+            return Ok(None);
         }
         let mut both = then.clone().bounded_by(tenant, now, &self.catalog).await?;
         both.narrow_sharing_to(now);
-        Ok(both.covers_grants_of(then))
+        Ok(both.covers_grants_of(then).then_some(both))
     }
 }
 

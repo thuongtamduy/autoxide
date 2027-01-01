@@ -32,9 +32,14 @@ impl Principal {
         });
     }
 
+    /// Whether this caller, narrowed from `other`, still gets what is shared with every unit `other` was a member of.
+    pub(crate) fn keeps_units_of(&self, other: &Principal) -> bool {
+        self.member_units() == other.member_units()
+    }
+
     /// The units the caller is a member of for shares; `None` with every permission (a member of the root only, but no
     /// share adds to what they reach).
-    pub(super) fn member_units(&self) -> Option<Vec<Uuid>> {
+    fn member_units(&self) -> Option<Vec<Uuid>> {
         match &self.grants {
             Grants::All => None,
             Grants::Only(_) => Some(self.shared_units().iter().map(OrgId::as_uuid).collect()),

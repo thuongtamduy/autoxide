@@ -150,11 +150,11 @@ impl Principal {
         self.has_record_fence() && self.sharing.fenced.iter().any(|name| name == permission.name())
     }
 
-    /// Whether this caller, narrowed from `other`, still gets every share `other` got: the same roles and units, no tighter
-    /// "selected records only" fence. What limits the shares a caller GIVES (their own roles and units) does not count.
+    /// Whether this caller, narrowed from `other`, still gets every share `other` got by role: the same roles, no tighter
+    /// "selected records only" fence. Units are asked apart ([`keeps_units_of`](Self::keeps_units_of)). What limits the shares a
+    /// caller GIVES (their own roles and units) does not count.
     pub(super) fn keeps_shares_of(&self, other: &Principal) -> bool {
         self.sharing.roles == other.sharing.roles
-            && self.member_units() == other.member_units()
             && self.sharing.record_fence == other.sharing.record_fence
             && self.sharing.fenced == other.sharing.fenced
     }

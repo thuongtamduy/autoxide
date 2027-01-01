@@ -1133,7 +1133,8 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   theo permission khác mà kernel không biết; thà bắt xuất lại còn hơn giao file rộng hơn quyền hiện tại.
   Giới hạn: một bản ghi tự đổi đơn vị hay chủ thì file cũ không đóng (kernel không biết bản ghi nào nằm trong file).
   Lên quyền cả khách mà rời đơn vị cũ thì vẫn mất chia sẻ cho đơn vị đó (file cũ đóng, job đang chờ không thấy bản ghi ấy);
-  chỉ người có mọi quyền là không mất gì (điều phối, 01/01/2027). Vì: xét theo từng permission phức tạp hơn nhiều, cái giá chỉ là
+  chỉ người có mọi quyền là không mất gì (điều phối, 01/01/2027). Role admin kèm một quyền bị cấm chỉ tính là thành viên
+  ở gốc, nên file cũ của họ có thể phải xuất lại dù chưa rời đơn vị. Vì: xét theo từng permission phức tạp hơn nhiều, cái giá chỉ là
   xuất lại hay xếp lại.
   `kernel.exports.manage` thấy và xoá mọi lượt, không tải được: người giữ nó có thể không có quyền xem dữ liệu của module.
 - **Hạn giữ `AUTOXIDE_EXPORT_RETENTION_DAYS` (7, tối đa 30)**, `Manifest::retention` `kernel.exports`, loại `sensitive` vì kernel không

@@ -271,3 +271,32 @@ async fn phan_chung_cua_lenh_da_duyet_khong_muon_don_vi_cua_nguoi_duyet() {
     .await
     .unwrap();
 }
+
+// Người duyệt có MỌI quyền tới bản ghi bằng phạm vi, không phải nhờ chia sẻ: lệnh đang chạy coi là phạm vi (không phải cả hai đều
+// được chia), còn job nó xếp tính theo đơn vị của chủ agent — ở A1 thì nhận chia sẻ của A1, rời A1 thì mất.
+#[tokio::test]
+async fn nguoi_duyet_co_moi_quyen_thi_job_theo_don_vi_cua_chu_agent() {
+    TestDatabase::run(async |test| {
+        let tree = tree(test).await;
+        let note = shared_with(&tree, tree.a1).await;
+        let catalog = PermissionCatalog::new(vec![("notes", vec![READ, WRITE])]).unwrap();
+        let agent = branch(tree.a1).via_api_key(KEY).with_actor_kind(ActorKind::Agent);
+        let approver = Principal::with_all_permissions(Uuid::from_u128(2));
+        let approval = CommandApproval {
+            id: Uuid::from_u128(5),
+            approved_by: approver.user_id(),
+            requested_at: Timestamp::now(),
+        };
+        let mut both = agent.clone().bounded_by(&tree.tenant, &approver, &catalog).await.unwrap();
+        both.narrow_sharing_to(&approver);
+        let run = both.approved_between(approval, agent.clone(), agent.clone(), approver);
+        assert_eq!(reads(&tree, &agent, note).await, SHARE);
+        assert_eq!(reads(&tree, &run, note).await, SCOPE);
+        let job = run.snapshot();
+        for (owner, expected) in [(branch(tree.a1), SHARE), (branch(tree.a), None)] {
+            assert_eq!(reads(&tree, &rechecked(&tree, &job, &owner).await, note).await, expected);
+        }
+    })
+    .await
+    .unwrap();
+}
