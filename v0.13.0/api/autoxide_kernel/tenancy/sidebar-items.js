@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["UnitScope"],"fn":["link_token","parsed_setting","root_of","split_link_token"],"struct":["CallerScope","CrossTenant","OptionalTenant","OrgId","OrgTree","ProposedSetting","RequestDomain","SettingChanged","SettingValue","SiteLinks","TenantContext","TenantDirectory","TenantId","TenantSetting"],"trait":["SettingGuard","TenantSeed","TenantSettings"]};

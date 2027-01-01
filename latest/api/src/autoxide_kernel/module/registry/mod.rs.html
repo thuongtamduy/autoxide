@@ -65,9 +65,9 @@
 <a href=#65 id=65 data-nosnippet>65</a>    </span>processors: <span class="kw">crate</span>::privacy::DataProcessorRegistry,
 <a href=#66 id=66 data-nosnippet>66</a>    retention: <span class="kw">crate</span>::privacy::RetentionCatalog,
 <a href=#67 id=67 data-nosnippet>67</a>    <span class="doccomment">/// The object kinds modules register at startup.
-<a href=#68 id=68 data-nosnippet>68</a>    </span>resources: <span class="kw">crate</span>::resource::ResourceDirectory,
+<a href=#68 id=68 data-nosnippet>68</a>    </span>resources: <span class="kw">crate</span>::resource::directory::ResourceDirectory,
 <a href=#69 id=69 data-nosnippet>69</a>    <span class="doccomment">/// Lifecycle events modules declare (`Manifest::resource_events`), already checked.
-<a href=#70 id=70 data-nosnippet>70</a>    </span>resource_events: Vec&lt;<span class="kw">crate</span>::resource::ResourceEvent&gt;,
+<a href=#70 id=70 data-nosnippet>70</a>    </span>resource_events: Vec&lt;<span class="kw">crate</span>::resource::companions::ResourceEvent&gt;,
 <a href=#71 id=71 data-nosnippet>71</a>    <span class="doccomment">/// The registry of installed modules (served by the `kernel` module); filled in at the end of
 <a href=#72 id=72 data-nosnippet>72</a>    /// [`start`](Self::start).
 <a href=#73 id=73 data-nosnippet>73</a>    </span>catalog: <span class="kw">crate</span>::module_catalog::ModuleCatalog,
@@ -327,7 +327,7 @@
 <a href=#327 id=327 data-nosnippet>327</a>                personal_data: PersonalDataExport::default(),
 <a href=#328 id=328 data-nosnippet>328</a>                processors: <span class="kw">crate</span>::privacy::DataProcessorRegistry::default(),
 <a href=#329 id=329 data-nosnippet>329</a>                retention: <span class="kw">crate</span>::privacy::RetentionCatalog::default(),
-<a href=#330 id=330 data-nosnippet>330</a>                resources: <span class="kw">crate</span>::resource::ResourceDirectory::default(),
+<a href=#330 id=330 data-nosnippet>330</a>                resources: <span class="kw">crate</span>::resource::directory::ResourceDirectory::default(),
 <a href=#331 id=331 data-nosnippet>331</a>                resource_events,
 <a href=#332 id=332 data-nosnippet>332</a>                apis: Apis::default(),
 <a href=#333 id=333 data-nosnippet>333</a>                catalog,
@@ -517,7 +517,7 @@
 <a href=#517 id=517 data-nosnippet>517</a>    }
 <a href=#518 id=518 data-nosnippet>518</a>
 <a href=#519 id=519 data-nosnippet>519</a>    <span class="doccomment">/// The object registry the modules registered (call after [`start`](Self::start)).
-<a href=#520 id=520 data-nosnippet>520</a>    </span><span class="kw">pub fn </span>resources(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw">crate</span>::resource::ResourceDirectory {
+<a href=#520 id=520 data-nosnippet>520</a>    </span><span class="kw">pub fn </span>resources(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw">crate</span>::resource::directory::ResourceDirectory {
 <a href=#521 id=521 data-nosnippet>521</a>        <span class="self">self</span>.resources.clone()
 <a href=#522 id=522 data-nosnippet>522</a>    }
 <a href=#523 id=523 data-nosnippet>523</a>
@@ -601,7 +601,7 @@
 <a href=#601 id=601 data-nosnippet>601</a>    }
 <a href=#602 id=602 data-nosnippet>602</a>
 <a href=#603 id=603 data-nosnippet>603</a>    <span class="doccomment">/// A module that owns object `shop.item` and declares a lifecycle event.
-<a href=#604 id=604 data-nosnippet>604</a>    </span><span class="kw">struct </span>Shop(Vec&lt;<span class="kw">crate</span>::resource::ResourceEvent&gt;);
+<a href=#604 id=604 data-nosnippet>604</a>    </span><span class="kw">struct </span>Shop(Vec&lt;<span class="kw">crate</span>::resource::companions::ResourceEvent&gt;);
 <a href=#605 id=605 data-nosnippet>605</a>
 <a href=#606 id=606 data-nosnippet>606</a>    <span class="kw">impl </span>Module <span class="kw">for </span>Shop {
 <a href=#607 id=607 data-nosnippet>607</a>        <span class="kw">fn </span>manifest(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw">crate</span>::module::Manifest {
@@ -613,7 +613,7 @@
 <a href=#613 id=613 data-nosnippet>613</a>
 <a href=#614 id=614 data-nosnippet>614</a>    <span class="attr">#[test]
 <a href=#615 id=615 data-nosnippet>615</a>    </span><span class="kw">fn </span>event_vong_doi_duoc_kiem_luc_khoi_dong() {
-<a href=#616 id=616 data-nosnippet>616</a>        <span class="kw">use </span><span class="kw">crate</span>::resource::{ResourceChange, ResourceEvent};
+<a href=#616 id=616 data-nosnippet>616</a>        <span class="kw">use </span><span class="kw">crate</span>::resource::companions::{ResourceChange, ResourceEvent};
 <a href=#617 id=617 data-nosnippet>617</a>        <span class="kw">let </span>good = ResourceEvent::new(<span class="string">"shop.item_deleted"</span>, <span class="string">"shop.item"</span>, ResourceChange::Removed);
 <a href=#618 id=618 data-nosnippet>618</a>        <span class="kw">let </span>modules = Modules::new(<span class="macro">vec!</span>[Box::new(Shop(<span class="macro">vec!</span>[good]))]).unwrap();
 <a href=#619 id=619 data-nosnippet>619</a>        <span class="macro">assert_eq!</span>(modules.resource_events, [good]);

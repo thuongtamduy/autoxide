@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"fn":["all_tenants","registry","watch"],"struct":["RegistryWatch"]};

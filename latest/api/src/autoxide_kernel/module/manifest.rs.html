@@ -73,7 +73,7 @@
 <a href=#73 id=73 data-nosnippet>73</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) permissions: Vec&lt;Permission&gt;,
 <a href=#74 id=74 data-nosnippet>74</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) conflicts: Vec&lt;<span class="kw">crate</span>::access::PermissionConflict&gt;,
 <a href=#75 id=75 data-nosnippet>75</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) events: Vec&lt;EventInfo&gt;,
-<a href=#76 id=76 data-nosnippet>76</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) resource_events: Vec&lt;<span class="kw">crate</span>::resource::ResourceEvent&gt;,
+<a href=#76 id=76 data-nosnippet>76</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) resource_events: Vec&lt;<span class="kw">crate</span>::resource::companions::ResourceEvent&gt;,
 <a href=#77 id=77 data-nosnippet>77</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) schedules: Vec&lt;<span class="kw">crate</span>::job::Schedule&gt;,
 <a href=#78 id=78 data-nosnippet>78</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) after_missed_events: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="lifetime">'static </span>str&gt;,
 <a href=#79 id=79 data-nosnippet>79</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) deprecations: Vec&lt;<span class="kw">crate</span>::http::Deprecation&gt;,
@@ -179,7 +179,7 @@
 <a href=#179 id=179 data-nosnippet>179</a>
 <a href=#180 id=180 data-nosnippet>180</a>    <span class="doccomment">/// The declared lifecycle events of the module's object kinds.
 <a href=#181 id=181 data-nosnippet>181</a>    </span><span class="attr">#[cfg(feature = <span class="string">"unstable"</span>)]
-<a href=#182 id=182 data-nosnippet>182</a>    </span><span class="kw">pub fn </span>declared_resource_events(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>[<span class="kw">crate</span>::resource::ResourceEvent] {
+<a href=#182 id=182 data-nosnippet>182</a>    </span><span class="kw">pub fn </span>declared_resource_events(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="kw-2">&amp;</span>[<span class="kw">crate</span>::resource::companions::ResourceEvent] {
 <a href=#183 id=183 data-nosnippet>183</a>        <span class="kw-2">&amp;</span><span class="self">self</span>.resource_events
 <a href=#184 id=184 data-nosnippet>184</a>    }
 <a href=#185 id=185 data-nosnippet>185</a>
@@ -449,7 +449,7 @@
 <a href=#449 id=449 data-nosnippet>449</a>    </span><span class="attr">#[cfg(feature = <span class="string">"unstable"</span>)]
 <a href=#450 id=450 data-nosnippet>450</a>    </span><span class="kw">pub fn </span>resource_events(
 <a href=#451 id=451 data-nosnippet>451</a>        <span class="kw-2">mut </span><span class="self">self</span>,
-<a href=#452 id=452 data-nosnippet>452</a>        events: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::resource::ResourceEvent&gt;,
+<a href=#452 id=452 data-nosnippet>452</a>        events: <span class="kw">impl </span>IntoIterator&lt;Item = <span class="kw">crate</span>::resource::companions::ResourceEvent&gt;,
 <a href=#453 id=453 data-nosnippet>453</a>    ) -&gt; <span class="self">Self </span>{
 <a href=#454 id=454 data-nosnippet>454</a>        <span class="self">self</span>.resource_events.extend(events);
 <a href=#455 id=455 data-nosnippet>455</a>        <span class="self">self

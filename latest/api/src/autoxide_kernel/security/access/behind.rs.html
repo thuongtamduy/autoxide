@@ -251,57 +251,76 @@
 <a href=#251 id=251 data-nosnippet>251</a>        <span class="macro">assert_eq!</span>(plain.ask(needs_give).unwrap_err().code(), <span class="string">"demo.own_refusal"</span>);
 <a href=#252 id=252 data-nosnippet>252</a>    }
 <a href=#253 id=253 data-nosnippet>253</a>
-<a href=#254 id=254 data-nosnippet>254</a>    <span class="comment">// Hỏi lần lượt agent rồi người duyệt, mỗi người với quyền của chính họ.
-<a href=#255 id=255 data-nosnippet>255</a>    </span><span class="attr">#[test]
-<a href=#256 id=256 data-nosnippet>256</a>    </span><span class="kw">fn </span>hoi_dung_nguoi_theo_thu_tu() {
-<a href=#257 id=257 data-nosnippet>257</a>        <span class="kw">let </span>run = command(<span class="kw-2">&amp;</span>[GIVE, <span class="string">"demo.new"</span>], <span class="kw-2">&amp;</span>[GIVE], <span class="kw-2">&amp;</span>[GIVE, <span class="string">"demo.other"</span>]);
-<a href=#258 id=258 data-nosnippet>258</a>        <span class="kw">let </span><span class="kw-2">mut </span>asked = Vec::new();
-<a href=#259 id=259 data-nosnippet>259</a>        run.each_behind(|who| {
-<a href=#260 id=260 data-nosnippet>260</a>            asked.push((who.user_id(), who.allows(<span class="string">"demo.other"</span>), who.allows(<span class="string">"demo.new"</span>)));
-<a href=#261 id=261 data-nosnippet>261</a>            <span class="prelude-val">Ok</span>(())
-<a href=#262 id=262 data-nosnippet>262</a>        })
-<a href=#263 id=263 data-nosnippet>263</a>        .unwrap();
-<a href=#264 id=264 data-nosnippet>264</a>        <span class="macro">assert_eq!</span>(asked, [(Uuid::from_u128(<span class="number">1</span>), <span class="bool-val">false</span>, <span class="bool-val">false</span>), (Uuid::from_u128(<span class="number">2</span>), <span class="bool-val">true</span>, <span class="bool-val">false</span>)]);
-<a href=#265 id=265 data-nosnippet>265</a>        <span class="kw">let </span>alone = run.alone().unwrap();
-<a href=#266 id=266 data-nosnippet>266</a>        <span class="macro">assert!</span>(alone.allows(<span class="string">"demo.new"</span>), <span class="string">"một mình: quyền agent có lúc này"</span>);
-<a href=#267 id=267 data-nosnippet>267</a>        <span class="comment">// Người đứng sau, hỏi riêng, không còn là một lệnh có nhiều người.
-<a href=#268 id=268 data-nosnippet>268</a>        </span><span class="macro">assert!</span>(alone.alone().is_none() &amp;&amp; alone.approval().is_some());
-<a href=#269 id=269 data-nosnippet>269</a>    }
-<a href=#270 id=270 data-nosnippet>270</a>
-<a href=#271 id=271 data-nosnippet>271</a>    <span class="comment">// Luật về một tài khoản ("không phải cho chính mình"): chỉ đổi câu khi đó là người duyệt mà không phải người gọi.
-<a href=#272 id=272 data-nosnippet>272</a>    </span><span class="attr">#[test]
-<a href=#273 id=273 data-nosnippet>273</a>    </span><span class="kw">fn </span>cau_tu_choi_ve_mot_tai_khoan() {
-<a href=#274 id=274 data-nosnippet>274</a>        <span class="kw">let </span>refusal = || Error::forbidden(<span class="string">"demo.not_yourself"</span>, <span class="string">"Not for yourself."</span>);
-<a href=#275 id=275 data-nosnippet>275</a>        <span class="kw">let </span>run = command(<span class="kw-2">&amp;</span>[GIVE], <span class="kw-2">&amp;</span>[GIVE], <span class="kw-2">&amp;</span>[GIVE]);
-<a href=#276 id=276 data-nosnippet>276</a>        <span class="kw">let </span>about = |caller: <span class="kw-2">&amp;</span>Principal, person: u128| {
-<a href=#277 id=277 data-nosnippet>277</a>            caller.refusal_about(Uuid::from_u128(person), refusal()).code().to_owned()
-<a href=#278 id=278 data-nosnippet>278</a>        };
-<a href=#279 id=279 data-nosnippet>279</a>        <span class="macro">assert_eq!</span>(about(<span class="kw-2">&amp;</span>run, <span class="number">2</span>), TOO_NARROW, <span class="string">"người duyệt"</span>);
-<a href=#280 id=280 data-nosnippet>280</a>        <span class="macro">assert_eq!</span>(about(<span class="kw-2">&amp;</span>run, <span class="number">1</span>), <span class="string">"demo.not_yourself"</span>, <span class="string">"chính agent"</span>);
-<a href=#281 id=281 data-nosnippet>281</a>        <span class="macro">assert_eq!</span>(about(<span class="kw-2">&amp;</span>run, <span class="number">3</span>), <span class="string">"demo.not_yourself"</span>, <span class="string">"người khác"</span>);
-<a href=#282 id=282 data-nosnippet>282</a>        <span class="macro">assert_eq!</span>(about(<span class="kw-2">&amp;</span>holding(<span class="number">2</span>, <span class="kw-2">&amp;</span>[]), <span class="number">2</span>), <span class="string">"demo.not_yourself"</span>, <span class="string">"không phải lệnh đã duyệt"</span>);
-<a href=#283 id=283 data-nosnippet>283</a>        <span class="comment">// Chủ agent tự duyệt: người gọi cũng là người duyệt, câu của chính họ.
-<a href=#284 id=284 data-nosnippet>284</a>        </span><span class="kw">let </span>approval = CommandApproval {
-<a href=#285 id=285 data-nosnippet>285</a>            id: Uuid::from_u128(<span class="number">5</span>),
-<a href=#286 id=286 data-nosnippet>286</a>            approved_by: Uuid::from_u128(<span class="number">1</span>),
-<a href=#287 id=287 data-nosnippet>287</a>            requested_at: Timestamp::now(),
-<a href=#288 id=288 data-nosnippet>288</a>        };
-<a href=#289 id=289 data-nosnippet>289</a>        <span class="kw">let </span>own = robot(<span class="kw-2">&amp;</span>[]).approved_between(approval, robot(<span class="kw-2">&amp;</span>[]), robot(<span class="kw-2">&amp;</span>[]), holding(<span class="number">1</span>, <span class="kw-2">&amp;</span>[]));
-<a href=#290 id=290 data-nosnippet>290</a>        <span class="macro">assert_eq!</span>(about(<span class="kw-2">&amp;</span>own, <span class="number">1</span>), <span class="string">"demo.not_yourself"</span>);
-<a href=#291 id=291 data-nosnippet>291</a>    }
-<a href=#292 id=292 data-nosnippet>292</a>
-<a href=#293 id=293 data-nosnippet>293</a>    <span class="comment">// Lỗi tạm giữ nguyên (gửi lại là được); lỗi đầu vào của người duyệt giữ từng ô sai; câu đã nói về người duyệt không bọc thêm.
-<a href=#294 id=294 data-nosnippet>294</a>    </span><span class="attr">#[test]
-<a href=#295 id=295 data-nosnippet>295</a>    </span><span class="kw">fn </span>loi_tam_va_o_sai_giu_nguyen() {
-<a href=#296 id=296 data-nosnippet>296</a>        <span class="kw">let </span>busy = || Error::unavailable(<span class="string">"demo.busy"</span>, <span class="string">"Try again."</span>);
-<a href=#297 id=297 data-nosnippet>297</a>        <span class="macro">assert_eq!</span>(of_approver(busy()).code(), <span class="string">"demo.busy"</span>);
-<a href=#298 id=298 data-nosnippet>298</a>        <span class="kw">let </span>own = Error::forbidden(<span class="string">"demo.own_refusal"</span>, <span class="string">"No."</span>);
-<a href=#299 id=299 data-nosnippet>299</a>        <span class="macro">assert_eq!</span>(who_lacks(busy(), <span class="prelude-val">Err</span>::&lt;(), <span class="kw">_</span>&gt;(own)).code(), <span class="string">"demo.busy"</span>);
-<a href=#300 id=300 data-nosnippet>300</a>        <span class="kw">let </span>field = Error::validation(<span class="macro">vec!</span>[FieldError::new(<span class="string">"role_ids"</span>, <span class="string">"exceeds_own"</span>, <span class="string">"too much"</span>)]);
-<a href=#301 id=301 data-nosnippet>301</a>        <span class="kw">let </span>told = of_approver(field);
-<a href=#302 id=302 data-nosnippet>302</a>        <span class="macro">assert_eq!</span>((told.code(), told.fields().len()), (TOO_NARROW, <span class="number">1</span>));
-<a href=#303 id=303 data-nosnippet>303</a>        <span class="kw">let </span>again = of_approver(told);
-<a href=#304 id=304 data-nosnippet>304</a>        <span class="macro">assert_eq!</span>(again.params().collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;(), [(<span class="string">"reason"</span>, <span class="string">"validation_failed"</span>)]);
-<a href=#305 id=305 data-nosnippet>305</a>    }
-<a href=#306 id=306 data-nosnippet>306</a>}
+<a href=#254 id=254 data-nosnippet>254</a>    <span class="comment">// Luật tách vai (giữ quyền soát thì không được trao): agent nhận quyền soát SAU khi xin nên phần đã duyệt không có nó;
+<a href=#255 id=255 data-nosnippet>255</a>    // người duyệt giữ nó nên bị từ chối. Câu trả lời phải nói về người duyệt, không đổ cho quyền agent mới có.
+<a href=#256 id=256 data-nosnippet>256</a>    </span><span class="attr">#[test]
+<a href=#257 id=257 data-nosnippet>257</a>    </span><span class="kw">fn </span>nguoi_duyet_vuong_thi_noi_ve_nguoi_duyet() {
+<a href=#258 id=258 data-nosnippet>258</a>        <span class="kw">const </span>AUDIT: <span class="kw-2">&amp;</span>str = <span class="string">"demo.audit"</span>;
+<a href=#259 id=259 data-nosnippet>259</a>        <span class="kw">let </span>apart = |who: <span class="kw-2">&amp;</span>Principal| {
+<a href=#260 id=260 data-nosnippet>260</a>            <span class="kw">if </span>who.allows(AUDIT) {
+<a href=#261 id=261 data-nosnippet>261</a>                <span class="kw">return </span><span class="prelude-val">Err</span>(Error::forbidden(<span class="string">"demo.own_refusal"</span>, <span class="string">"Auditors do not give."</span>));
+<a href=#262 id=262 data-nosnippet>262</a>            }
+<a href=#263 id=263 data-nosnippet>263</a>            <span class="prelude-val">Ok</span>(())
+<a href=#264 id=264 data-nosnippet>264</a>        };
+<a href=#265 id=265 data-nosnippet>265</a>        <span class="kw">let </span>run = command(<span class="kw-2">&amp;</span>[GIVE, AUDIT], <span class="kw-2">&amp;</span>[GIVE], <span class="kw-2">&amp;</span>[GIVE, AUDIT]);
+<a href=#266 id=266 data-nosnippet>266</a>        <span class="macro">assert_eq!</span>(run.each_behind(apart).unwrap_err().code(), TOO_NARROW);
+<a href=#267 id=267 data-nosnippet>267</a>        <span class="comment">// Chính agent vướng từ lúc xin: câu của nó.
+<a href=#268 id=268 data-nosnippet>268</a>        </span><span class="kw">let </span>run = command(<span class="kw-2">&amp;</span>[GIVE, AUDIT], <span class="kw-2">&amp;</span>[GIVE, AUDIT], <span class="kw-2">&amp;</span>[GIVE]);
+<a href=#269 id=269 data-nosnippet>269</a>        <span class="macro">assert_eq!</span>(run.each_behind(apart).unwrap_err().code(), <span class="string">"demo.own_refusal"</span>);
+<a href=#270 id=270 data-nosnippet>270</a>        <span class="macro">assert!</span>(command(<span class="kw-2">&amp;</span>[GIVE], <span class="kw-2">&amp;</span>[GIVE], <span class="kw-2">&amp;</span>[GIVE]).each_behind(apart).is_ok());
+<a href=#271 id=271 data-nosnippet>271</a>    }
+<a href=#272 id=272 data-nosnippet>272</a>
+<a href=#273 id=273 data-nosnippet>273</a>    <span class="comment">// Hỏi lần lượt agent rồi người duyệt, mỗi người với quyền của chính họ.
+<a href=#274 id=274 data-nosnippet>274</a>    </span><span class="attr">#[test]
+<a href=#275 id=275 data-nosnippet>275</a>    </span><span class="kw">fn </span>hoi_dung_nguoi_theo_thu_tu() {
+<a href=#276 id=276 data-nosnippet>276</a>        <span class="kw">let </span>run = command(<span class="kw-2">&amp;</span>[GIVE, <span class="string">"demo.new"</span>], <span class="kw-2">&amp;</span>[GIVE], <span class="kw-2">&amp;</span>[GIVE, <span class="string">"demo.other"</span>]);
+<a href=#277 id=277 data-nosnippet>277</a>        <span class="kw">let </span><span class="kw-2">mut </span>asked = Vec::new();
+<a href=#278 id=278 data-nosnippet>278</a>        run.each_behind(|who| {
+<a href=#279 id=279 data-nosnippet>279</a>            asked.push((who.user_id(), who.allows(<span class="string">"demo.other"</span>), who.allows(<span class="string">"demo.new"</span>)));
+<a href=#280 id=280 data-nosnippet>280</a>            <span class="prelude-val">Ok</span>(())
+<a href=#281 id=281 data-nosnippet>281</a>        })
+<a href=#282 id=282 data-nosnippet>282</a>        .unwrap();
+<a href=#283 id=283 data-nosnippet>283</a>        <span class="macro">assert_eq!</span>(asked, [(Uuid::from_u128(<span class="number">1</span>), <span class="bool-val">false</span>, <span class="bool-val">false</span>), (Uuid::from_u128(<span class="number">2</span>), <span class="bool-val">true</span>, <span class="bool-val">false</span>)]);
+<a href=#284 id=284 data-nosnippet>284</a>        <span class="kw">let </span>alone = run.alone().unwrap();
+<a href=#285 id=285 data-nosnippet>285</a>        <span class="macro">assert!</span>(alone.allows(<span class="string">"demo.new"</span>), <span class="string">"một mình: quyền agent có lúc này"</span>);
+<a href=#286 id=286 data-nosnippet>286</a>        <span class="comment">// Người đứng sau, hỏi riêng, không còn là một lệnh có nhiều người.
+<a href=#287 id=287 data-nosnippet>287</a>        </span><span class="macro">assert!</span>(alone.alone().is_none() &amp;&amp; alone.approval().is_some());
+<a href=#288 id=288 data-nosnippet>288</a>    }
+<a href=#289 id=289 data-nosnippet>289</a>
+<a href=#290 id=290 data-nosnippet>290</a>    <span class="comment">// Luật về một tài khoản ("không phải cho chính mình"): chỉ đổi câu khi đó là người duyệt mà không phải người gọi.
+<a href=#291 id=291 data-nosnippet>291</a>    </span><span class="attr">#[test]
+<a href=#292 id=292 data-nosnippet>292</a>    </span><span class="kw">fn </span>cau_tu_choi_ve_mot_tai_khoan() {
+<a href=#293 id=293 data-nosnippet>293</a>        <span class="kw">let </span>refusal = || Error::forbidden(<span class="string">"demo.not_yourself"</span>, <span class="string">"Not for yourself."</span>);
+<a href=#294 id=294 data-nosnippet>294</a>        <span class="kw">let </span>run = command(<span class="kw-2">&amp;</span>[GIVE], <span class="kw-2">&amp;</span>[GIVE], <span class="kw-2">&amp;</span>[GIVE]);
+<a href=#295 id=295 data-nosnippet>295</a>        <span class="kw">let </span>about = |caller: <span class="kw-2">&amp;</span>Principal, person: u128| {
+<a href=#296 id=296 data-nosnippet>296</a>            caller.refusal_about(Uuid::from_u128(person), refusal()).code().to_owned()
+<a href=#297 id=297 data-nosnippet>297</a>        };
+<a href=#298 id=298 data-nosnippet>298</a>        <span class="macro">assert_eq!</span>(about(<span class="kw-2">&amp;</span>run, <span class="number">2</span>), TOO_NARROW, <span class="string">"người duyệt"</span>);
+<a href=#299 id=299 data-nosnippet>299</a>        <span class="macro">assert_eq!</span>(about(<span class="kw-2">&amp;</span>run, <span class="number">1</span>), <span class="string">"demo.not_yourself"</span>, <span class="string">"chính agent"</span>);
+<a href=#300 id=300 data-nosnippet>300</a>        <span class="macro">assert_eq!</span>(about(<span class="kw-2">&amp;</span>run, <span class="number">3</span>), <span class="string">"demo.not_yourself"</span>, <span class="string">"người khác"</span>);
+<a href=#301 id=301 data-nosnippet>301</a>        <span class="macro">assert_eq!</span>(about(<span class="kw-2">&amp;</span>holding(<span class="number">2</span>, <span class="kw-2">&amp;</span>[]), <span class="number">2</span>), <span class="string">"demo.not_yourself"</span>, <span class="string">"không phải lệnh đã duyệt"</span>);
+<a href=#302 id=302 data-nosnippet>302</a>        <span class="comment">// Chủ agent tự duyệt: người gọi cũng là người duyệt, câu của chính họ.
+<a href=#303 id=303 data-nosnippet>303</a>        </span><span class="kw">let </span>approval = CommandApproval {
+<a href=#304 id=304 data-nosnippet>304</a>            id: Uuid::from_u128(<span class="number">5</span>),
+<a href=#305 id=305 data-nosnippet>305</a>            approved_by: Uuid::from_u128(<span class="number">1</span>),
+<a href=#306 id=306 data-nosnippet>306</a>            requested_at: Timestamp::now(),
+<a href=#307 id=307 data-nosnippet>307</a>        };
+<a href=#308 id=308 data-nosnippet>308</a>        <span class="kw">let </span>own = robot(<span class="kw-2">&amp;</span>[]).approved_between(approval, robot(<span class="kw-2">&amp;</span>[]), robot(<span class="kw-2">&amp;</span>[]), holding(<span class="number">1</span>, <span class="kw-2">&amp;</span>[]));
+<a href=#309 id=309 data-nosnippet>309</a>        <span class="macro">assert_eq!</span>(about(<span class="kw-2">&amp;</span>own, <span class="number">1</span>), <span class="string">"demo.not_yourself"</span>);
+<a href=#310 id=310 data-nosnippet>310</a>    }
+<a href=#311 id=311 data-nosnippet>311</a>
+<a href=#312 id=312 data-nosnippet>312</a>    <span class="comment">// Lỗi tạm giữ nguyên (gửi lại là được); lỗi đầu vào của người duyệt giữ từng ô sai; câu đã nói về người duyệt không bọc thêm.
+<a href=#313 id=313 data-nosnippet>313</a>    </span><span class="attr">#[test]
+<a href=#314 id=314 data-nosnippet>314</a>    </span><span class="kw">fn </span>loi_tam_va_o_sai_giu_nguyen() {
+<a href=#315 id=315 data-nosnippet>315</a>        <span class="kw">let </span>busy = || Error::unavailable(<span class="string">"demo.busy"</span>, <span class="string">"Try again."</span>);
+<a href=#316 id=316 data-nosnippet>316</a>        <span class="macro">assert_eq!</span>(of_approver(busy()).code(), <span class="string">"demo.busy"</span>);
+<a href=#317 id=317 data-nosnippet>317</a>        <span class="kw">let </span>own = Error::forbidden(<span class="string">"demo.own_refusal"</span>, <span class="string">"No."</span>);
+<a href=#318 id=318 data-nosnippet>318</a>        <span class="macro">assert_eq!</span>(who_lacks(busy(), <span class="prelude-val">Err</span>::&lt;(), <span class="kw">_</span>&gt;(own)).code(), <span class="string">"demo.busy"</span>);
+<a href=#319 id=319 data-nosnippet>319</a>        <span class="kw">let </span>field = Error::validation(<span class="macro">vec!</span>[FieldError::new(<span class="string">"role_ids"</span>, <span class="string">"exceeds_own"</span>, <span class="string">"too much"</span>)]);
+<a href=#320 id=320 data-nosnippet>320</a>        <span class="kw">let </span>told = of_approver(field);
+<a href=#321 id=321 data-nosnippet>321</a>        <span class="macro">assert_eq!</span>((told.code(), told.fields().len()), (TOO_NARROW, <span class="number">1</span>));
+<a href=#322 id=322 data-nosnippet>322</a>        <span class="kw">let </span>again = of_approver(told);
+<a href=#323 id=323 data-nosnippet>323</a>        <span class="macro">assert_eq!</span>(again.params().collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;(), [(<span class="string">"reason"</span>, <span class="string">"validation_failed"</span>)]);
+<a href=#324 id=324 data-nosnippet>324</a>    }
+<a href=#325 id=325 data-nosnippet>325</a>}
 </code></pre></div></section></main></body></html>

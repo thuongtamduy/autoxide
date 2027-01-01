@@ -80,484 +80,485 @@
 <a href=#80 id=80 data-nosnippet>80</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>over_mcp::{OverMcp, pending_body};
 <a href=#81 id=81 data-nosnippet>81</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>people::ApprovalSubjects;
 <a href=#82 id=82 data-nosnippet>82</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>personal::{CLEAN_APPROVALS, CleanApprovals, WithApprovals, retention_policy};
-<a href=#83 id=83 data-nosnippet>83</a><span class="kw">pub use </span>raise::{NewApproval, decider, raise, withdraw};
-<a href=#84 id=84 data-nosnippet>84</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>rest::{ApprovalsState, decisions, routes, tools};
-<a href=#85 id=85 data-nosnippet>85</a><span class="kw">use </span>store::<span class="kw-2">*</span>;
-<a href=#86 id=86 data-nosnippet>86</a><span class="kw">use </span>who::<span class="kw-2">*</span>;
-<a href=#87 id=87 data-nosnippet>87</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>work::ApprovalsWork;
-<a href=#88 id=88 data-nosnippet>88</a>
-<a href=#89 id=89 data-nosnippet>89</a><span class="kw">const </span>TABLE: <span class="kw-2">&amp;</span>str = <span class="string">"kernel_approval_requests"</span>;
-<a href=#90 id=90 data-nosnippet>90</a><span class="doccomment">/// An approval request lives this many hours.
-<a href=#91 id=91 data-nosnippet>91</a></span><span class="kw">const </span>LIFETIME_HOURS: i64 = <span class="number">24</span>;
-<a href=#92 id=92 data-nosnippet>92</a><span class="doccomment">/// A request body larger than this cannot ask for approval (a risky command does not need a large body).
-<a href=#93 id=93 data-nosnippet>93</a></span><span class="kw">const </span>MAX_BODY: usize = <span class="number">1024 </span>* <span class="number">1024</span>;
-<a href=#94 id=94 data-nosnippet>94</a><span class="doccomment">/// Header the agent sends back with an approved command.
-<a href=#95 id=95 data-nosnippet>95</a></span><span class="kw">pub const </span>APPROVAL_HEADER: HeaderName = HeaderName::from_static(<span class="string">"autoxide-approval"</span>);
-<a href=#96 id=96 data-nosnippet>96</a>
-<a href=#97 id=97 data-nosnippet>97</a><span class="doccomment">/// Event: an approval request was approved or rejected (the agent learns the outcome without polling forever).
-<a href=#98 id=98 data-nosnippet>98</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>APPROVAL_DECIDED: EventInfo = EventInfo::of::&lt;ApprovalDecided&gt;(
-<a href=#99 id=99 data-nosnippet>99</a>    <span class="string">"A person approved or rejected a command an agent asked to run."</span>,
-<a href=#100 id=100 data-nosnippet>100</a>)
-<a href=#101 id=101 data-nosnippet>101</a><span class="comment">// Lý do là chữ tự do, có thể nêu người: audit giữ nhiều năm nên chỉ giữ mã băm; bản đọc được nằm ở yêu cầu (30 ngày).
-<a href=#102 id=102 data-nosnippet>102</a></span>.hashed(<span class="kw-2">&amp;</span>[<span class="string">"reason"</span>]);
-<a href=#103 id=103 data-nosnippet>103</a>
-<a href=#104 id=104 data-nosnippet>104</a><span class="doccomment">/// Payload of `kernel.approval_decided`. A module that raised a request ([`raise`]) subscribes to the event and acts
-<a href=#105 id=105 data-nosnippet>105</a>/// on the requests of its own `kind`.
-<a href=#106 id=106 data-nosnippet>106</a></span><span class="attr">#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
-<a href=#107 id=107 data-nosnippet>107</a>#[non_exhaustive]
-<a href=#108 id=108 data-nosnippet>108</a></span><span class="kw">pub struct </span>ApprovalDecided {
-<a href=#109 id=109 data-nosnippet>109</a>    <span class="doccomment">/// The request.
-<a href=#110 id=110 data-nosnippet>110</a>    </span><span class="kw">pub </span>approval_id: Uuid,
-<a href=#111 id=111 data-nosnippet>111</a>    <span class="doccomment">/// `approved` or `rejected`.
-<a href=#112 id=112 data-nosnippet>112</a>    </span><span class="kw">pub </span>status: String,
-<a href=#113 id=113 data-nosnippet>113</a>    <span class="doccomment">/// Who asked.
-<a href=#114 id=114 data-nosnippet>114</a>    </span><span class="kw">pub </span>requested_by: Uuid,
-<a href=#115 id=115 data-nosnippet>115</a>    <span class="doccomment">/// The module's kind of request; `None` for a command an AI agent asked to run.
-<a href=#116 id=116 data-nosnippet>116</a>    </span><span class="attr">#[serde(default, skip_serializing_if = <span class="string">"Option::is_none"</span>)]
-<a href=#117 id=117 data-nosnippet>117</a>    </span><span class="kw">pub </span>kind: <span class="prelude-ty">Option</span>&lt;String&gt;,
-<a href=#118 id=118 data-nosnippet>118</a>    <span class="doccomment">/// The module's record the request is about.
-<a href=#119 id=119 data-nosnippet>119</a>    </span><span class="attr">#[serde(default, skip_serializing_if = <span class="string">"Option::is_none"</span>)]
-<a href=#120 id=120 data-nosnippet>120</a>    </span><span class="kw">pub </span>reference: <span class="prelude-ty">Option</span>&lt;String&gt;,
-<a href=#121 id=121 data-nosnippet>121</a>    <span class="doccomment">/// Who decided.
-<a href=#122 id=122 data-nosnippet>122</a>    </span><span class="attr">#[serde(default, skip_serializing_if = <span class="string">"Option::is_none"</span>)]
-<a href=#123 id=123 data-nosnippet>123</a>    </span><span class="kw">pub </span>decided_by: <span class="prelude-ty">Option</span>&lt;Uuid&gt;,
-<a href=#124 id=124 data-nosnippet>124</a>    <span class="doccomment">/// Why it was rejected.
-<a href=#125 id=125 data-nosnippet>125</a>    </span><span class="attr">#[serde(default, skip_serializing_if = <span class="string">"Option::is_none"</span>)]
-<a href=#126 id=126 data-nosnippet>126</a>    </span><span class="kw">pub </span>reason: <span class="prelude-ty">Option</span>&lt;String&gt;,
-<a href=#127 id=127 data-nosnippet>127</a>}
-<a href=#128 id=128 data-nosnippet>128</a>
-<a href=#129 id=129 data-nosnippet>129</a><span class="kw">impl </span><span class="kw">crate</span>::event::Event <span class="kw">for </span>ApprovalDecided {
-<a href=#130 id=130 data-nosnippet>130</a>    <span class="kw">const </span>NAME: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str = <span class="string">"kernel.approval_decided"</span>;
-<a href=#131 id=131 data-nosnippet>131</a>}
-<a href=#132 id=132 data-nosnippet>132</a>
-<a href=#133 id=133 data-nosnippet>133</a><span class="doccomment">/// Marker on the 202 response: the idempotency layer does not keep it, so the agent can resend the same key
-<a href=#134 id=134 data-nosnippet>134</a>/// after approval.
-<a href=#135 id=135 data-nosnippet>135</a></span><span class="attr">#[derive(Debug, Clone, Copy)]
-<a href=#136 id=136 data-nosnippet>136</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>Pending(<span class="kw">pub</span>(<span class="kw">crate</span>) Uuid);
-<a href=#137 id=137 data-nosnippet>137</a>
-<a href=#138 id=138 data-nosnippet>138</a><span class="doccomment">/// Marker on a refusal of the gate itself, or a 403 or 404 of an approved command: it did nothing, and the same request may well
-<a href=#139 id=139 data-nosnippet>139</a>/// be accepted later (the approval was still waiting; someone else approves). The idempotency layer does not keep it.
-<a href=#140 id=140 data-nosnippet>140</a></span><span class="attr">#[derive(Debug, Clone, Copy)]
-<a href=#141 id=141 data-nosnippet>141</a></span><span class="kw">struct </span>Refused;
-<a href=#142 id=142 data-nosnippet>142</a>
-<a href=#143 id=143 data-nosnippet>143</a><span class="doccomment">/// The gate answered `response` without the command doing anything: the idempotency layer keeps nothing for its key.
-<a href=#144 id=144 data-nosnippet>144</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>did_not_run(response: <span class="kw-2">&amp;</span>Response) -&gt; bool {
-<a href=#145 id=145 data-nosnippet>145</a>    <span class="kw">let </span>extensions = response.extensions();
-<a href=#146 id=146 data-nosnippet>146</a>    extensions.get::&lt;Pending&gt;().is_some() || extensions.get::&lt;Refused&gt;().is_some()
-<a href=#147 id=147 data-nosnippet>147</a>}
-<a href=#148 id=148 data-nosnippet>148</a>
-<a href=#149 id=149 data-nosnippet>149</a><span class="doccomment">/// Whether `error` says the approval step stopped a command, waiting for a person or refused: it did not run.
-<a href=#150 id=150 data-nosnippet>150</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>stopped_by(error: <span class="kw-2">&amp;</span>Error) -&gt; bool {
-<a href=#151 id=151 data-nosnippet>151</a>    error.code() == <span class="string">"approval_required" </span>|| error.code().starts_with(<span class="string">"kernel.approval_"</span>)
-<a href=#152 id=152 data-nosnippet>152</a>}
-<a href=#153 id=153 data-nosnippet>153</a>
-<a href=#154 id=154 data-nosnippet>154</a><span class="doccomment">/// The approval request the header `Autoxide-Approval` names, if it is an id.
-<a href=#155 id=155 data-nosnippet>155</a></span><span class="kw">fn </span>named_in(headers: <span class="kw-2">&amp;</span>axum::http::HeaderMap) -&gt; <span class="prelude-ty">Option</span>&lt;Uuid&gt; {
-<a href=#156 id=156 data-nosnippet>156</a>    headers.get(<span class="kw-2">&amp;</span>APPROVAL_HEADER)<span class="question-mark">?</span>.to_str().ok()<span class="question-mark">?</span>.trim().parse::&lt;Uuid&gt;().ok()
-<a href=#157 id=157 data-nosnippet>157</a>}
-<a href=#158 id=158 data-nosnippet>158</a>
-<a href=#159 id=159 data-nosnippet>159</a><span class="doccomment">/// A module's command that needs approval when an agent calls it.
-<a href=#160 id=160 data-nosnippet>160</a></span><span class="attr">#[derive(Debug, Clone)]
-<a href=#161 id=161 data-nosnippet>161</a></span><span class="kw">struct </span>Command {
-<a href=#162 id=162 data-nosnippet>162</a>    method: Method,
-<a href=#163 id=163 data-nosnippet>163</a>    <span class="doccomment">/// Full path template, `/api/v1/&lt;module&gt;/…`.
-<a href=#164 id=164 data-nosnippet>164</a>    </span>path: String,
-<a href=#165 id=165 data-nosnippet>165</a>    permissions: Vec&lt;String&gt;,
-<a href=#166 id=166 data-nosnippet>166</a>    <span class="doccomment">/// Which preconditions the endpoint takes: an agent must name the version of the record (see [`version`]).
-<a href=#167 id=167 data-nosnippet>167</a>    </span>takes: version::Takes,
-<a href=#168 id=168 data-nosnippet>168</a>    <span class="doccomment">/// What the request schema says about the body's fields (secrets, declared names), for the details.
-<a href=#169 id=169 data-nosnippet>169</a>    </span>schema: details::BodySchema,
-<a href=#170 id=170 data-nosnippet>170</a>    <span class="doccomment">/// `x-approval-unless`: a body with exactly these values runs at once (empty: every body waits).
-<a href=#171 id=171 data-nosnippet>171</a>    </span>unless: serde_json::Map&lt;String, serde_json::Value&gt;,
-<a href=#172 id=172 data-nosnippet>172</a>}
-<a href=#173 id=173 data-nosnippet>173</a>
-<a href=#174 id=174 data-nosnippet>174</a><span class="doccomment">/// The commands that need approval when an agent calls them.
-<a href=#175 id=175 data-nosnippet>175</a></span><span class="attr">#[derive(Debug, Clone, Default)]
-<a href=#176 id=176 data-nosnippet>176</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>Rules {
-<a href=#177 id=177 data-nosnippet>177</a>    commands: Vec&lt;Command&gt;,
-<a href=#178 id=178 data-nosnippet>178</a>    <span class="doccomment">/// Permission catalog of every module: which permissions are scoped, when narrowing a resent command.
-<a href=#179 id=179 data-nosnippet>179</a>    </span>catalog: <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::access::PermissionCatalog&gt;,
-<a href=#180 id=180 data-nosnippet>180</a>}
-<a href=#181 id=181 data-nosnippet>181</a>
-<a href=#182 id=182 data-nosnippet>182</a><span class="kw">impl </span>Rules {
-<a href=#183 id=183 data-nosnippet>183</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>with_catalog(
-<a href=#184 id=184 data-nosnippet>184</a>        <span class="kw-2">mut </span><span class="self">self</span>,
-<a href=#185 id=185 data-nosnippet>185</a>        catalog: <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::access::PermissionCatalog&gt;,
-<a href=#186 id=186 data-nosnippet>186</a>    ) -&gt; <span class="self">Self </span>{
-<a href=#187 id=187 data-nosnippet>187</a>        <span class="self">self</span>.catalog = catalog;
-<a href=#188 id=188 data-nosnippet>188</a>        <span class="self">self
-<a href=#189 id=189 data-nosnippet>189</a>    </span>}
-<a href=#190 id=190 data-nosnippet>190</a>
-<a href=#191 id=191 data-nosnippet>191</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>is_empty(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
-<a href=#192 id=192 data-nosnippet>192</a>        <span class="self">self</span>.commands.is_empty()
-<a href=#193 id=193 data-nosnippet>193</a>    }
-<a href=#194 id=194 data-nosnippet>194</a>
-<a href=#195 id=195 data-nosnippet>195</a>    <span class="kw">fn </span>find(<span class="kw-2">&amp;</span><span class="self">self</span>, method: <span class="kw-2">&amp;</span>Method, path: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Command&gt; {
-<a href=#196 id=196 data-nosnippet>196</a>        <span class="self">self</span>.commands.iter().find(|command| command.method == method &amp;&amp; command.path == path)
-<a href=#197 id=197 data-nosnippet>197</a>    }
-<a href=#198 id=198 data-nosnippet>198</a>}
-<a href=#199 id=199 data-nosnippet>199</a>
-<a href=#200 id=200 data-nosnippet>200</a><span class="doccomment">/// Commands with `x-approval: "agent"` in the documentation of module `module` (full path
-<a href=#201 id=201 data-nosnippet>201</a>/// `/api/v1/&lt;module&gt;...`), and writes `202` into their documentation.
-<a href=#202 id=202 data-nosnippet>202</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>rules(module: <span class="kw-2">&amp;</span>str, openapi: <span class="kw-2">&amp;mut </span>OpenApi) -&gt; Rules {
-<a href=#203 id=203 data-nosnippet>203</a>    <span class="kw">let </span><span class="kw-2">mut </span>commands = Vec::new();
-<a href=#204 id=204 data-nosnippet>204</a>    <span class="comment">// Bản JSON của tài liệu: đọc schema thân lệnh (và `$ref` tới `components`) để biết trường nào là bí mật.
-<a href=#205 id=205 data-nosnippet>205</a>    </span><span class="kw">let </span>document = serde_json::to_value(<span class="kw-2">&amp;*</span>openapi).unwrap_or_default();
-<a href=#206 id=206 data-nosnippet>206</a>    <span class="kw">for </span>(path, item) <span class="kw">in </span><span class="kw-2">&amp;mut </span>openapi.paths.paths {
-<a href=#207 id=207 data-nosnippet>207</a>        <span class="kw">let </span>methods = [
-<a href=#208 id=208 data-nosnippet>208</a>            (Method::POST, item.post.as_mut()),
-<a href=#209 id=209 data-nosnippet>209</a>            (Method::PUT, item.put.as_mut()),
-<a href=#210 id=210 data-nosnippet>210</a>            (Method::PATCH, item.patch.as_mut()),
-<a href=#211 id=211 data-nosnippet>211</a>            (Method::DELETE, item.delete.as_mut()),
-<a href=#212 id=212 data-nosnippet>212</a>        ];
-<a href=#213 id=213 data-nosnippet>213</a>        <span class="kw">for </span>(method, operation) <span class="kw">in </span>methods {
-<a href=#214 id=214 data-nosnippet>214</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(operation) = operation <span class="kw">else </span>{ <span class="kw">continue </span>};
-<a href=#215 id=215 data-nosnippet>215</a>            <span class="kw">let </span>marked = operation
-<a href=#216 id=216 data-nosnippet>216</a>                .extensions
-<a href=#217 id=217 data-nosnippet>217</a>                .as_ref()
-<a href=#218 id=218 data-nosnippet>218</a>                .and_then(|extensions| extensions.get(<span class="string">"x-approval"</span>))
-<a href=#219 id=219 data-nosnippet>219</a>                .is_some_and(|value| value == <span class="string">"agent"</span>);
-<a href=#220 id=220 data-nosnippet>220</a>            <span class="kw">if </span>!marked {
-<a href=#221 id=221 data-nosnippet>221</a>                <span class="kw">continue</span>;
-<a href=#222 id=222 data-nosnippet>222</a>            }
-<a href=#223 id=223 data-nosnippet>223</a>            <span class="kw">let </span>names = |key: <span class="kw-2">&amp;</span>str| {
-<a href=#224 id=224 data-nosnippet>224</a>                operation
-<a href=#225 id=225 data-nosnippet>225</a>                    .extensions
-<a href=#226 id=226 data-nosnippet>226</a>                    .as_ref()
-<a href=#227 id=227 data-nosnippet>227</a>                    .and_then(|extensions| extensions.get(key))
-<a href=#228 id=228 data-nosnippet>228</a>                    .and_then(|value| value.as_array().cloned())
-<a href=#229 id=229 data-nosnippet>229</a>                    .map(|values| {
-<a href=#230 id=230 data-nosnippet>230</a>                        values
-<a href=#231 id=231 data-nosnippet>231</a>                            .into_iter()
-<a href=#232 id=232 data-nosnippet>232</a>                            .filter_map(|value| value.as_str().map(str::to_owned))
-<a href=#233 id=233 data-nosnippet>233</a>                            .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;()
-<a href=#234 id=234 data-nosnippet>234</a>                    })
-<a href=#235 id=235 data-nosnippet>235</a>            };
-<a href=#236 id=236 data-nosnippet>236</a>            <span class="kw">let </span>permissions = names(<span class="string">"x-permissions"</span>).unwrap_or_default();
-<a href=#237 id=237 data-nosnippet>237</a>            <span class="kw">let </span><span class="kw-2">mut </span>unless = operation
-<a href=#238 id=238 data-nosnippet>238</a>                .extensions
-<a href=#239 id=239 data-nosnippet>239</a>                .as_ref()
-<a href=#240 id=240 data-nosnippet>240</a>                .and_then(|extensions| extensions.get(<span class="string">"x-approval-unless"</span>))
-<a href=#241 id=241 data-nosnippet>241</a>                .and_then(|value| value.as_object().cloned())
-<a href=#242 id=242 data-nosnippet>242</a>                .unwrap_or_default();
-<a href=#243 id=243 data-nosnippet>243</a>            <span class="kw">let </span>at = <span class="macro">format!</span>(
-<a href=#244 id=244 data-nosnippet>244</a>                <span class="string">"/paths/{}/{}"</span>,
-<a href=#245 id=245 data-nosnippet>245</a>                path.replace(<span class="string">'~'</span>, <span class="string">"~0"</span>).replace(<span class="string">'/'</span>, <span class="string">"~1"</span>),
-<a href=#246 id=246 data-nosnippet>246</a>                method.as_str().to_ascii_lowercase()
-<a href=#247 id=247 data-nosnippet>247</a>            );
-<a href=#248 id=248 data-nosnippet>248</a>            <span class="comment">// Kiểu JSON có tham số (`application/json; charset=utf-8`) hay hậu tố `+json` vẫn là JSON.
-<a href=#249 id=249 data-nosnippet>249</a>            </span><span class="kw">let </span>body = document
-<a href=#250 id=250 data-nosnippet>250</a>                .pointer(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"{at}/requestBody/content"</span>))
-<a href=#251 id=251 data-nosnippet>251</a>                .and_then(serde_json::Value::as_object)
-<a href=#252 id=252 data-nosnippet>252</a>                .and_then(|content| {
-<a href=#253 id=253 data-nosnippet>253</a>                    content.iter().find_map(|(media, value)| {
-<a href=#254 id=254 data-nosnippet>254</a>                        <span class="kw">let </span>media = media.split(<span class="string">';'</span>).next().unwrap_or_default().trim();
-<a href=#255 id=255 data-nosnippet>255</a>                        (media == <span class="string">"application/json" </span>|| media.ends_with(<span class="string">"+json"</span>))
-<a href=#256 id=256 data-nosnippet>256</a>                            .then(|| value.get(<span class="string">"schema"</span>))
-<a href=#257 id=257 data-nosnippet>257</a>                            .flatten()
-<a href=#258 id=258 data-nosnippet>258</a>                    })
-<a href=#259 id=259 data-nosnippet>259</a>                });
-<a href=#260 id=260 data-nosnippet>260</a>            <span class="kw">let </span>schema =
-<a href=#261 id=261 data-nosnippet>261</a>                body.map(|schema| details::BodySchema::of(<span class="kw-2">&amp;</span>document, schema)).unwrap_or_default();
-<a href=#262 id=262 data-nosnippet>262</a>            <span class="comment">// Trường gõ sai tên: thân có tên sai đó sẽ qua mặt bước duyệt mà lệnh vẫn đọc trường thật. Bỏ hẳn miễn duyệt.
-<a href=#263 id=263 data-nosnippet>263</a>            </span><span class="kw">if let </span><span class="prelude-val">Some</span>(field) = unless
-<a href=#264 id=264 data-nosnippet>264</a>                .keys()
-<a href=#265 id=265 data-nosnippet>265</a>                .find(|field| !body.is_some_and(|body| details::has_field(<span class="kw-2">&amp;</span>document, body, field)))
-<a href=#266 id=266 data-nosnippet>266</a>                .cloned()
-<a href=#267 id=267 data-nosnippet>267</a>            {
-<a href=#268 id=268 data-nosnippet>268</a>                <span class="macro">tracing::error!</span>(%path, field, <span class="string">"`approval_unless` names a field the body does not declare; every call waits"</span>);
-<a href=#269 id=269 data-nosnippet>269</a>                unless.clear();
-<a href=#270 id=270 data-nosnippet>270</a>            }
-<a href=#271 id=271 data-nosnippet>271</a>            <span class="kw">let </span>takes_header = |header: <span class="kw-2">&amp;</span>str| {
-<a href=#272 id=272 data-nosnippet>272</a>                document
-<a href=#273 id=273 data-nosnippet>273</a>                    .pointer(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"{at}/parameters"</span>))
-<a href=#274 id=274 data-nosnippet>274</a>                    .and_then(serde_json::Value::as_array)
-<a href=#275 id=275 data-nosnippet>275</a>                    .into_iter()
-<a href=#276 id=276 data-nosnippet>276</a>                    .flatten()
-<a href=#277 id=277 data-nosnippet>277</a>                    .any(|parameter| {
-<a href=#278 id=278 data-nosnippet>278</a>                        parameter.get(<span class="string">"in"</span>).is_some_and(|place| place == <span class="string">"header"</span>)
-<a href=#279 id=279 data-nosnippet>279</a>                            &amp;&amp; parameter
-<a href=#280 id=280 data-nosnippet>280</a>                                .get(<span class="string">"name"</span>)
-<a href=#281 id=281 data-nosnippet>281</a>                                .and_then(serde_json::Value::as_str)
-<a href=#282 id=282 data-nosnippet>282</a>                                .is_some_and(|name| name.eq_ignore_ascii_case(header))
-<a href=#283 id=283 data-nosnippet>283</a>                    })
-<a href=#284 id=284 data-nosnippet>284</a>            };
-<a href=#285 id=285 data-nosnippet>285</a>            <span class="kw">let </span>takes = version::Takes {
-<a href=#286 id=286 data-nosnippet>286</a>                version: takes_header(<span class="string">"if-match"</span>),
-<a href=#287 id=287 data-nosnippet>287</a>                absence: takes_header(<span class="string">"if-none-match"</span>),
-<a href=#288 id=288 data-nosnippet>288</a>            };
-<a href=#289 id=289 data-nosnippet>289</a>            <span class="kw">let </span>spared = <span class="kw">if </span>unless.is_empty() {
-<a href=#290 id=290 data-nosnippet>290</a>                String::new()
-<a href=#291 id=291 data-nosnippet>291</a>            } <span class="kw">else </span>{
-<a href=#292 id=292 data-nosnippet>292</a>                <span class="macro">format!</span>(<span class="string">" A body with {} runs at once, without approval."</span>, unless::listed(<span class="kw-2">&amp;</span>unless))
-<a href=#293 id=293 data-nosnippet>293</a>            };
-<a href=#294 id=294 data-nosnippet>294</a>            <span class="kw">let </span>response = utoipa::openapi::ResponseBuilder::new()
-<a href=#295 id=295 data-nosnippet>295</a>                .description(<span class="macro">format!</span>(
-<a href=#296 id=296 data-nosnippet>296</a>                    <span class="string">"Called by an AI agent (API key of kind `agent`): nothing was done yet. The \
-<a href=#297 id=297 data-nosnippet>297</a>                     body is the approval request (`data`; `details` shows the person who decides \
-<a href=#298 id=298 data-nosnippet>298</a>                     every field of this command); sending the same command again while \
-<a href=#299 id=299 data-nosnippet>299</a>                     it waits returns this same request. Once a person approves it, send the \
-<a href=#300 id=300 data-nosnippet>300</a>                     same request again, with the same `Idempotency-Key`, and the header \
-<a href=#301 id=301 data-nosnippet>301</a>                     `Autoxide-Approval: &lt;id&gt;`.{spared}"</span>,
-<a href=#302 id=302 data-nosnippet>302</a>                ))
-<a href=#303 id=303 data-nosnippet>303</a>                .content(
-<a href=#304 id=304 data-nosnippet>304</a>                    <span class="string">"application/json"</span>,
-<a href=#305 id=305 data-nosnippet>305</a>                    utoipa::openapi::ContentBuilder::new()
-<a href=#306 id=306 data-nosnippet>306</a>                        .schema(<span class="prelude-val">Some</span>(utoipa::openapi::schema::Object::new()))
-<a href=#307 id=307 data-nosnippet>307</a>                        .build(),
-<a href=#308 id=308 data-nosnippet>308</a>                )
-<a href=#309 id=309 data-nosnippet>309</a>                .build();
-<a href=#310 id=310 data-nosnippet>310</a>            operation.responses.responses.insert(<span class="string">"202"</span>.to_owned(), response.into());
-<a href=#311 id=311 data-nosnippet>311</a>            <span class="kw">let </span>problem = |description: <span class="kw-2">&amp;</span>str| {
-<a href=#312 id=312 data-nosnippet>312</a>                utoipa::openapi::ResponseBuilder::new()
-<a href=#313 id=313 data-nosnippet>313</a>                    .description(description)
-<a href=#314 id=314 data-nosnippet>314</a>                    .content(
-<a href=#315 id=315 data-nosnippet>315</a>                        <span class="string">"application/problem+json"</span>,
-<a href=#316 id=316 data-nosnippet>316</a>                        utoipa::openapi::ContentBuilder::new()
-<a href=#317 id=317 data-nosnippet>317</a>                            .schema(<span class="prelude-val">Some</span>(utoipa::openapi::Ref::from_schema_name(<span class="string">"Problem"</span>)))
-<a href=#318 id=318 data-nosnippet>318</a>                            .build(),
-<a href=#319 id=319 data-nosnippet>319</a>                    )
-<a href=#320 id=320 data-nosnippet>320</a>                    .build()
-<a href=#321 id=321 data-nosnippet>321</a>            };
-<a href=#322 id=322 data-nosnippet>322</a>            <span class="comment">// Lệnh tự khai 409 của mình thì nối câu này vào mô tả đó, không bỏ qua.
-<a href=#323 id=323 data-nosnippet>323</a>            </span><span class="kw">const </span>REFUSED: <span class="kw-2">&amp;</span>str = <span class="string">"The `Autoxide-Approval` header names no approved request for exactly this \
-<a href=#324 id=324 data-nosnippet>324</a>                command by this credential (`kernel.approval_invalid`): it may be pending, \
-<a href=#325 id=325 data-nosnippet>325</a>                rejected, expired, already used, or for another command. Or the person who \
-<a href=#326 id=326 data-nosnippet>326</a>                approved it can no longer approve it (`kernel.approval_approver_revoked`): ask \
-<a href=#327 id=327 data-nosnippet>327</a>                again without the header."</span>;
-<a href=#328 id=328 data-nosnippet>328</a>            <span class="kw">match </span>operation.responses.responses.entry(<span class="string">"409"</span>.to_owned()) {
-<a href=#329 id=329 data-nosnippet>329</a>                std::collections::btree_map::Entry::Vacant(none) =&gt; {
-<a href=#330 id=330 data-nosnippet>330</a>                    none.insert(problem(REFUSED).into());
-<a href=#331 id=331 data-nosnippet>331</a>                }
-<a href=#332 id=332 data-nosnippet>332</a>                std::collections::btree_map::Entry::Occupied(<span class="kw-2">mut </span>own) =&gt; {
-<a href=#333 id=333 data-nosnippet>333</a>                    <span class="kw">if let </span>utoipa::openapi::RefOr::T(own) = own.get_mut() {
-<a href=#334 id=334 data-nosnippet>334</a>                        own.description = <span class="macro">format!</span>(<span class="string">"{} {REFUSED}"</span>, own.description.trim_end());
-<a href=#335 id=335 data-nosnippet>335</a>                    }
-<a href=#336 id=336 data-nosnippet>336</a>                }
-<a href=#337 id=337 data-nosnippet>337</a>            }
-<a href=#338 id=338 data-nosnippet>338</a>            <span class="kw">if </span>takes.version || takes.absence {
-<a href=#339 id=339 data-nosnippet>339</a>                operation.responses.responses.entry(<span class="string">"412"</span>.to_owned()).or_insert_with(|| {
-<a href=#340 id=340 data-nosnippet>340</a>                    problem(<span class="string">"The record changed since you read it (`precondition_failed`)."</span>).into()
-<a href=#341 id=341 data-nosnippet>341</a>                });
-<a href=#342 id=342 data-nosnippet>342</a>                operation.responses.responses.entry(<span class="string">"428"</span>.to_owned()).or_insert_with(|| {
-<a href=#343 id=343 data-nosnippet>343</a>                    problem(
-<a href=#344 id=344 data-nosnippet>344</a>                        <span class="kw">if </span>takes.absence {
-<a href=#345 id=345 data-nosnippet>345</a>                            <span class="string">"Called by an AI agent without the version of the record in `If-Match`, or \
-<a href=#346 id=346 data-nosnippet>346</a>                             `If-None-Match: *` when there is no record yet \
-<a href=#347 id=347 data-nosnippet>347</a>                             (`kernel.approval_version_required`): a person approves the command for \
-<a href=#348 id=348 data-nosnippet>348</a>                             what the agent saw. If the record changed, or was created, by the time the \
-<a href=#349 id=349 data-nosnippet>349</a>                             approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask \
-<a href=#350 id=350 data-nosnippet>350</a>                             again."
-<a href=#351 id=351 data-nosnippet>351</a>                        </span>} <span class="kw">else </span>{
-<a href=#352 id=352 data-nosnippet>352</a>                            <span class="string">"Called by an AI agent without the version of the record in `If-Match` \
-<a href=#353 id=353 data-nosnippet>353</a>                             (`kernel.approval_version_required`): a person approves the command for \
-<a href=#354 id=354 data-nosnippet>354</a>                             that version. If the record changed by the time the approved command runs, \
-<a href=#355 id=355 data-nosnippet>355</a>                             nothing is done: 412 `kernel.approval_outdated`, ask again."
-<a href=#356 id=356 data-nosnippet>356</a>                        </span>},
-<a href=#357 id=357 data-nosnippet>357</a>                    )
-<a href=#358 id=358 data-nosnippet>358</a>                    .into()
-<a href=#359 id=359 data-nosnippet>359</a>                });
-<a href=#360 id=360 data-nosnippet>360</a>            }
-<a href=#361 id=361 data-nosnippet>361</a>            operation.responses.responses.entry(<span class="string">"422"</span>.to_owned()).or_insert_with(|| {
-<a href=#362 id=362 data-nosnippet>362</a>                problem(
-<a href=#363 id=363 data-nosnippet>363</a>                    <span class="string">"Invalid values; see `errors`. Called by an AI agent: also when the command is too large \
-<a href=#364 id=364 data-nosnippet>364</a>                     to show in full to the person who approves it (`body`, code `too_large`)."</span>,
-<a href=#365 id=365 data-nosnippet>365</a>                )
-<a href=#366 id=366 data-nosnippet>366</a>                .into()
-<a href=#367 id=367 data-nosnippet>367</a>            });
-<a href=#368 id=368 data-nosnippet>368</a>            operation.responses.responses.entry(<span class="string">"503"</span>.to_owned()).or_insert_with(|| {
-<a href=#369 id=369 data-nosnippet>369</a>                problem(
-<a href=#370 id=370 data-nosnippet>370</a>                    <span class="string">"The approval request of this command is changing (`kernel.approval_busy`): \
-<a href=#371 id=371 data-nosnippet>371</a>                     send the same request again."</span>,
-<a href=#372 id=372 data-nosnippet>372</a>                )
-<a href=#373 id=373 data-nosnippet>373</a>                .into()
-<a href=#374 id=374 data-nosnippet>374</a>            });
-<a href=#375 id=375 data-nosnippet>375</a>            commands.push(Command {
-<a href=#376 id=376 data-nosnippet>376</a>                method,
-<a href=#377 id=377 data-nosnippet>377</a>                path: <span class="macro">format!</span>(<span class="string">"{}/{module}{path}"</span>, <span class="kw">crate</span>::http::API_PREFIX),
-<a href=#378 id=378 data-nosnippet>378</a>                permissions,
-<a href=#379 id=379 data-nosnippet>379</a>                takes,
-<a href=#380 id=380 data-nosnippet>380</a>                schema,
-<a href=#381 id=381 data-nosnippet>381</a>                unless,
-<a href=#382 id=382 data-nosnippet>382</a>            });
-<a href=#383 id=383 data-nosnippet>383</a>        }
-<a href=#384 id=384 data-nosnippet>384</a>    }
-<a href=#385 id=385 data-nosnippet>385</a>    Rules { commands, catalog: <span class="prelude-val">None </span>}
-<a href=#386 id=386 data-nosnippet>386</a>}
-<a href=#387 id=387 data-nosnippet>387</a>
-<a href=#388 id=388 data-nosnippet>388</a><span class="doccomment">/// Layer in front of commands that need approval (see the top of the file). Not an agent, or a command that is not marked: passes through.
-<a href=#389 id=389 data-nosnippet>389</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>gate(rules: Arc&lt;Rules&gt;, request: Request, next: Next) -&gt; Response {
-<a href=#390 id=390 data-nosnippet>390</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(command) = request
-<a href=#391 id=391 data-nosnippet>391</a>        .extensions()
-<a href=#392 id=392 data-nosnippet>392</a>        .get::&lt;MatchedPath&gt;()
-<a href=#393 id=393 data-nosnippet>393</a>        .and_then(|matched| rules.find(request.method(), matched.as_str()))
-<a href=#394 id=394 data-nosnippet>394</a>        .cloned()
-<a href=#395 id=395 data-nosnippet>395</a>    <span class="kw">else </span>{
-<a href=#396 id=396 data-nosnippet>396</a>        <span class="kw">return </span>next.run(request).<span class="kw">await</span>;
-<a href=#397 id=397 data-nosnippet>397</a>    };
-<a href=#398 id=398 data-nosnippet>398</a>    <span class="kw">match </span>checked(command, rules.catalog.as_ref(), request, next).<span class="kw">await </span>{
-<a href=#399 id=399 data-nosnippet>399</a>        <span class="prelude-val">Ok</span>(response) =&gt; response,
-<a href=#400 id=400 data-nosnippet>400</a>        <span class="prelude-val">Err</span>(error) =&gt; {
-<a href=#401 id=401 data-nosnippet>401</a>            <span class="kw">let </span><span class="kw-2">mut </span>response = error.into_response();
-<a href=#402 id=402 data-nosnippet>402</a>            response.extensions_mut().insert(Refused);
-<a href=#403 id=403 data-nosnippet>403</a>            response
-<a href=#404 id=404 data-nosnippet>404</a>        }
-<a href=#405 id=405 data-nosnippet>405</a>    }
-<a href=#406 id=406 data-nosnippet>406</a>}
-<a href=#407 id=407 data-nosnippet>407</a>
-<a href=#408 id=408 data-nosnippet>408</a><span class="kw">async fn </span>checked(
-<a href=#409 id=409 data-nosnippet>409</a>    command: Command,
-<a href=#410 id=410 data-nosnippet>410</a>    catalog: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">crate</span>::access::PermissionCatalog&gt;,
-<a href=#411 id=411 data-nosnippet>411</a>    request: Request,
-<a href=#412 id=412 data-nosnippet>412</a>    next: Next,
-<a href=#413 id=413 data-nosnippet>413</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Response, Error&gt; {
-<a href=#414 id=414 data-nosnippet>414</a>    <span class="kw">let </span>Command { permissions, schema, takes, unless, .. } = command;
-<a href=#415 id=415 data-nosnippet>415</a>    <span class="kw">let </span>(<span class="kw-2">mut </span>parts, body) = request.into_parts();
-<a href=#416 id=416 data-nosnippet>416</a>    <span class="comment">// Không xác thực được thì để handler trả 401 như thường.
-<a href=#417 id=417 data-nosnippet>417</a>    </span><span class="kw">let </span><span class="prelude-val">Ok</span>(principal) = Principal::from_request_parts(<span class="kw-2">&amp;mut </span>parts, <span class="kw-2">&amp;</span>()).<span class="kw">await else </span>{
-<a href=#418 id=418 data-nosnippet>418</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(next.run(Request::from_parts(parts, body)).<span class="kw">await</span>);
-<a href=#419 id=419 data-nosnippet>419</a>    };
-<a href=#420 id=420 data-nosnippet>420</a>    <span class="kw">if </span>principal.actor_kind() != ActorKind::Agent {
-<a href=#421 id=421 data-nosnippet>421</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(next.run(Request::from_parts(parts, body)).<span class="kw">await</span>);
-<a href=#422 id=422 data-nosnippet>422</a>    }
-<a href=#423 id=423 data-nosnippet>423</a>    <span class="kw">let </span>tenant = TenantContext::from_request_parts(<span class="kw-2">&amp;mut </span>parts, <span class="kw-2">&amp;</span>()).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#424 id=424 data-nosnippet>424</a>    <span class="kw">let </span>bytes = axum::body::to_bytes(body, MAX_BODY).<span class="kw">await</span>.map_err(|<span class="kw">_</span>| {
-<a href=#425 id=425 data-nosnippet>425</a>        Error::validation(<span class="macro">vec!</span>[FieldError::new(
-<a href=#426 id=426 data-nosnippet>426</a>            <span class="string">"body"</span>,
-<a href=#427 id=427 data-nosnippet>427</a>            <span class="string">"invalid"</span>,
-<a href=#428 id=428 data-nosnippet>428</a>            <span class="string">"is too large for a command that needs approval"</span>,
-<a href=#429 id=429 data-nosnippet>429</a>        )])
-<a href=#430 id=430 data-nosnippet>430</a>    })<span class="question-mark">?</span>;
-<a href=#431 id=431 data-nosnippet>431</a>    <span class="comment">// Khách có thể bị tạm khoá, đặt chỉ đọc hay xoá trong lúc chờ thân: không ghi yêu cầu duyệt cho khách đó.
-<a href=#432 id=432 data-nosnippet>432</a>    </span>Box::pin(<span class="kw">crate</span>::tenancy::request::after_body(<span class="kw-2">&amp;</span>parts.method, <span class="kw-2">&amp;</span>parts.extensions)).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#433 id=433 data-nosnippet>433</a>    <span class="kw">if </span>unless::spared(<span class="kw-2">&amp;</span>unless, <span class="kw-2">&amp;</span>bytes) {
-<a href=#434 id=434 data-nosnippet>434</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(next.run(Request::from_parts(parts, Body::from(bytes))).<span class="kw">await</span>);
-<a href=#435 id=435 data-nosnippet>435</a>    }
-<a href=#436 id=436 data-nosnippet>436</a>    <span class="comment">// Địa chỉ ĐẦY ĐỦ (`/api/v1/&lt;module&gt;/…`): `parts.uri` đã bị router lồng cắt tiền tố của module, nên hai module có
-<a href=#437 id=437 data-nosnippet>437</a>    // cùng đuôi đường dẫn sẽ chung băm — duyệt lệnh của module này dùng được cho module kia.
-<a href=#438 id=438 data-nosnippet>438</a>    </span><span class="kw">let </span>full = parts.extensions.get::&lt;axum::extract::OriginalUri&gt;().map(|original| <span class="kw-2">&amp;</span>original.<span class="number">0</span>);
-<a href=#439 id=439 data-nosnippet>439</a>    <span class="kw">let </span>target = full
-<a href=#440 id=440 data-nosnippet>440</a>        .unwrap_or(<span class="kw-2">&amp;</span>parts.uri)
-<a href=#441 id=441 data-nosnippet>441</a>        .path_and_query()
-<a href=#442 id=442 data-nosnippet>442</a>        .map_or_else(|| parts.uri.path(), |path| path.as_str());
-<a href=#443 id=443 data-nosnippet>443</a>    <span class="kw">let </span>version = version::of(<span class="kw-2">&amp;</span>parts.headers, takes)<span class="question-mark">?</span>;
-<a href=#444 id=444 data-nosnippet>444</a>    <span class="comment">// Băm byte thô của thân (không qua `from_utf8_lossy`: hai thân khác byte không được ra cùng băm).
-<a href=#445 id=445 data-nosnippet>445</a>    // Dòng phiên bản đứng TRƯỚC method (method không chứa `:`): không trùng được với thân của lệnh khác, và lệnh không gửi
-<a href=#446 id=446 data-nosnippet>446</a>    // hai header này băm như bản trước (yêu cầu đang chờ lúc nâng cấp vẫn dùng được).
-<a href=#447 id=447 data-nosnippet>447</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>head: String = version.hashed.iter().map(|line| <span class="macro">format!</span>(<span class="string">"{line}\n"</span>)).collect();
-<a href=#448 id=448 data-nosnippet>448</a>    head.push_str(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"{}\n{target}\n"</span>, parts.method));
-<a href=#449 id=449 data-nosnippet>449</a>    <span class="kw">let </span>hash = hashed(<span class="kw-2">&amp;</span>tenant, <span class="string">"autoxide/approvals/command/v1"</span>, <span class="kw-2">&amp;</span>head, <span class="kw-2">&amp;</span>bytes).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#450 id=450 data-nosnippet>450</a>    <span class="kw">if </span>parts.headers.contains_key(<span class="kw-2">&amp;</span>APPROVAL_HEADER) {
-<a href=#451 id=451 data-nosnippet>451</a>        <span class="comment">// Vào được cửa quyền của endpoint nhờ một permission thì phần chung cũng phải còn permission mở được nó: handler có thể
-<a href=#452 id=452 data-nosnippet>452</a>        // không tự hỏi lại. (Người dùng cuối vào bằng `end_users` thì không nhờ permission nào.)
-<a href=#453 id=453 data-nosnippet>453</a>        </span><span class="kw">let </span>by_permission = permissions.iter().any(|name| principal.allows(name));
-<a href=#454 id=454 data-nosnippet>454</a>        <span class="kw">let </span>used = <span class="kw">match </span>named_in(<span class="kw-2">&amp;</span>parts.headers) {
-<a href=#455 id=455 data-nosnippet>455</a>            <span class="prelude-val">Some</span>(id) =&gt; {
-<a href=#456 id=456 data-nosnippet>456</a>                <span class="kw">let </span>authenticator = parts.extensions.get::&lt;Arc&lt;<span class="kw">dyn </span><span class="kw">crate</span>::access::Authenticator&gt;&gt;();
-<a href=#457 id=457 data-nosnippet>457</a>                <span class="kw">let </span>authenticator = authenticator.map(Arc::as_ref);
-<a href=#458 id=458 data-nosnippet>458</a>                command::consume(<span class="kw-2">&amp;</span>tenant, id, principal, <span class="kw-2">&amp;</span>hash, authenticator, catalog).<span class="kw">await</span><span class="question-mark">?
-<a href=#459 id=459 data-nosnippet>459</a>            </span>}
-<a href=#460 id=460 data-nosnippet>460</a>            <span class="prelude-val">None </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#461 id=461 data-nosnippet>461</a>        };
-<a href=#462 id=462 data-nosnippet>462</a>        <span class="comment">// Lệnh chạy trong phạm vi agent có LÚC XIN và không quá quyền của người duyệt: chủ key được nới quyền trong lúc chờ
-<a href=#463 id=463 data-nosnippet>463</a>        // duyệt thì lần gửi lại không rộng hơn, và thứ người duyệt không tự làm được thì handler từ chối. Handler đọc
-<a href=#464 id=464 data-nosnippet>464</a>        // `Principal` đã xác thực từ extension của request.
-<a href=#465 id=465 data-nosnippet>465</a>        // Người duyệt đã xác nhận lại lúc duyệt (`decide`): việc đòi xác nhận riêng trong service không chặn key của agent.
-<a href=#466 id=466 data-nosnippet>466</a>        </span><span class="kw">let </span><span class="prelude-val">Some</span>(bounded) = used <span class="kw">else </span>{
-<a href=#467 id=467 data-nosnippet>467</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(Error::conflict(
-<a href=#468 id=468 data-nosnippet>468</a>                <span class="string">"kernel.approval_invalid"</span>,
-<a href=#469 id=469 data-nosnippet>469</a>                <span class="string">"The `Autoxide-Approval` header names no approved request for exactly this \
-<a href=#470 id=470 data-nosnippet>470</a>                 command (same method, address, `If-Match`, `If-None-Match` and body) by you: it may be pending, rejected, \
-<a href=#471 id=471 data-nosnippet>471</a>                 expired, already used, or for another command. `GET \
-<a href=#472 id=472 data-nosnippet>472</a>                 /api/v1/kernel/approvals` tells which. If it is used but you never got an answer, check \
-<a href=#473 id=473 data-nosnippet>473</a>                 whether the command took effect; to ask again, send the command without this header."</span>,
-<a href=#474 id=474 data-nosnippet>474</a>            ));
-<a href=#475 id=475 data-nosnippet>475</a>        };
-<a href=#476 id=476 data-nosnippet>476</a>        <span class="kw">if </span>by_permission {
-<a href=#477 id=477 data-nosnippet>477</a>            bounded.require_any_named(<span class="kw-2">&amp;</span>permissions)<span class="question-mark">?</span>;
-<a href=#478 id=478 data-nosnippet>478</a>        }
-<a href=#479 id=479 data-nosnippet>479</a>        parts.extensions.insert(<span class="kw">crate</span>::tenancy::request::Authenticated(bounded));
-<a href=#480 id=480 data-nosnippet>480</a>        <span class="kw">let </span><span class="kw-2">mut </span>response = next.run(Request::from_parts(parts, Body::from(bytes))).<span class="kw">await</span>;
-<a href=#481 id=481 data-nosnippet>481</a>        <span class="comment">// Bị từ chối vì quyền (404: có bản ghi, nhưng ngoài tầm của một trong hai người): lượt duyệt đã dùng, và người khác
-<a href=#482 id=482 data-nosnippet>482</a>        // duyệt thì có thể được, nên không giữ câu này theo `Idempotency-Key` — xin lại cùng key thành một yêu cầu mới.
-<a href=#483 id=483 data-nosnippet>483</a>        </span><span class="kw">if </span><span class="macro">matches!</span>(response.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND) {
-<a href=#484 id=484 data-nosnippet>484</a>            response.extensions_mut().insert(Refused);
-<a href=#485 id=485 data-nosnippet>485</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(response);
-<a href=#486 id=486 data-nosnippet>486</a>        }
-<a href=#487 id=487 data-nosnippet>487</a>        <span class="comment">// Bản ghi đổi sau lúc xin: lượt duyệt là cho phiên bản cũ, nói rõ phải xin lại thay vì "gửi ETag mới".
-<a href=#488 id=488 data-nosnippet>488</a>        </span><span class="kw">if </span>version.seen.is_some() &amp;&amp; response.status() == StatusCode::PRECONDITION_FAILED {
-<a href=#489 id=489 data-nosnippet>489</a>            <span class="kw">let </span>refused = response.extensions().get::&lt;Arc&lt;Error&gt;&gt;().map(Arc::as_ref);
-<a href=#490 id=490 data-nosnippet>490</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(version::outdated(refused).into_response());
-<a href=#491 id=491 data-nosnippet>491</a>        }
-<a href=#492 id=492 data-nosnippet>492</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(response);
-<a href=#493 id=493 data-nosnippet>493</a>    }
-<a href=#494 id=494 data-nosnippet>494</a>    <span class="comment">// Cùng credential gửi lại đúng lệnh này khi yêu cầu cũ còn chờ: trả lại chính yêu cầu đó (không tạo thêm).
-<a href=#495 id=495 data-nosnippet>495</a>    </span><span class="kw">let </span>asked = command::Asked {
-<a href=#496 id=496 data-nosnippet>496</a>        what: command::What::Rest { method: <span class="kw-2">&amp;</span>parts.method, target, seen: version.seen.as_ref() },
-<a href=#497 id=497 data-nosnippet>497</a>        schema: <span class="kw-2">&amp;</span>schema,
-<a href=#498 id=498 data-nosnippet>498</a>        body: <span class="kw-2">&amp;</span>bytes,
-<a href=#499 id=499 data-nosnippet>499</a>        permissions: <span class="kw-2">&amp;</span>permissions,
-<a href=#500 id=500 data-nosnippet>500</a>        requester: requester_snapshot(<span class="kw-2">&amp;</span>principal)<span class="question-mark">?</span>,
-<a href=#501 id=501 data-nosnippet>501</a>        hash: <span class="kw-2">&amp;</span>hash,
-<a href=#502 id=502 data-nosnippet>502</a>        <span class="comment">// Dấu của route (`route_marks`), đúng thứ `tenancy::ensure_writable` hỏi khi lệnh chạy.
-<a href=#503 id=503 data-nosnippet>503</a>        </span>while_read_only: parts.extensions.get::&lt;<span class="kw">crate</span>::tenancy::AllowedWhileReadOnly&gt;().is_some(),
-<a href=#504 id=504 data-nosnippet>504</a>    };
-<a href=#505 id=505 data-nosnippet>505</a>    <span class="kw">let </span>id = command::ask(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, asked).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#506 id=506 data-nosnippet>506</a>    <span class="comment">// Vừa ghi: đọc qua kết nối ghi, bản sao đọc có thể chưa có dòng này.
-<a href=#507 id=507 data-nosnippet>507</a>    </span><span class="kw">let </span>view = find_view_latest(<span class="kw-2">&amp;</span>tenant, id).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#508 id=508 data-nosnippet>508</a>    <span class="kw">let </span><span class="kw-2">mut </span>response = (StatusCode::ACCEPTED, axum::Json(Data { data: view })).into_response();
-<a href=#509 id=509 data-nosnippet>509</a>    response.extensions_mut().insert(Pending(id));
-<a href=#510 id=510 data-nosnippet>510</a>    <span class="prelude-val">Ok</span>(response)
-<a href=#511 id=511 data-nosnippet>511</a>}
-<a href=#512 id=512 data-nosnippet>512</a>
-<a href=#513 id=513 data-nosnippet>513</a><span class="doccomment">/// The hash an approval is bound to: `head` (which command) and `body` (its exact input), keyed for `purpose`.
-<a href=#514 id=514 data-nosnippet>514</a></span><span class="comment">//
-<a href=#515 id=515 data-nosnippet>515</a>// HMAC với khoá máy chủ (không phải SHA-256 trần): băm giữ trong database, mà thân có thể là mật khẩu
-<a href=#516 id=516 data-nosnippet>516</a>// (`PUT /users/{id}/password`) — ai có bản backup cũng không đoán ngược được khi không có khoá. Mỗi đường (REST, MCP) một
-<a href=#517 id=517 data-nosnippet>517</a>// khoá dẫn xuất: lượt duyệt của đường này không bao giờ khớp lệnh của đường kia.
-<a href=#518 id=518 data-nosnippet>518</a></span><span class="kw">async fn </span>hashed(
-<a href=#519 id=519 data-nosnippet>519</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#520 id=520 data-nosnippet>520</a>    purpose: <span class="kw-2">&amp;</span>str,
-<a href=#521 id=521 data-nosnippet>521</a>    head: <span class="kw-2">&amp;</span>str,
-<a href=#522 id=522 data-nosnippet>522</a>    body: <span class="kw-2">&amp;</span>[u8],
-<a href=#523 id=523 data-nosnippet>523</a>) -&gt; <span class="prelude-ty">Result</span>&lt;String, Error&gt; {
-<a href=#524 id=524 data-nosnippet>524</a>    <span class="kw">use </span>hmac::{Hmac, KeyInit, Mac};
-<a href=#525 id=525 data-nosnippet>525</a>    <span class="kw">let </span>secret = tenant.secret().ok_or_else(|| {
-<a href=#526 id=526 data-nosnippet>526</a>        Error::internal(<span class="string">"a command that needs approval reached a tenant without the server key"</span>)
-<a href=#527 id=527 data-nosnippet>527</a>    })<span class="question-mark">?</span>;
-<a href=#528 id=528 data-nosnippet>528</a>    <span class="kw">let </span>key = secret.derive(purpose).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#529 id=529 data-nosnippet>529</a>    <span class="kw">let </span><span class="kw-2">mut </span>mac = &lt;Hmac&lt;sha2::Sha256&gt; <span class="kw">as </span>KeyInit&gt;::new_from_slice(<span class="kw-2">&amp;</span>key)
-<a href=#530 id=530 data-nosnippet>530</a>        .map_err(|error| Error::internal(<span class="macro">format!</span>(<span class="string">"hmac key: {error}"</span>)))<span class="question-mark">?</span>;
-<a href=#531 id=531 data-nosnippet>531</a>    mac.update(head.as_bytes());
-<a href=#532 id=532 data-nosnippet>532</a>    mac.update(body);
-<a href=#533 id=533 data-nosnippet>533</a>    <span class="prelude-val">Ok</span>(base64::Engine::encode(
-<a href=#534 id=534 data-nosnippet>534</a>        <span class="kw-2">&amp;</span>base64::engine::general_purpose::URL_SAFE_NO_PAD,
-<a href=#535 id=535 data-nosnippet>535</a>        mac.finalize().into_bytes(),
-<a href=#536 id=536 data-nosnippet>536</a>    ))
-<a href=#537 id=537 data-nosnippet>537</a>}
-<a href=#538 id=538 data-nosnippet>538</a>
-<a href=#539 id=539 data-nosnippet>539</a><span class="doccomment">/// `now` (the agent resending an approved command) narrowed to what it could do when it asked (`requester`, see
-<a href=#540 id=540 data-nosnippet>540</a>/// [`requester_snapshot`]; empty for a request recorded before that was kept), then also to what `approver` may do.
-<a href=#541 id=541 data-nosnippet>541</a></span><span class="kw">async fn </span>within_approved(
-<a href=#542 id=542 data-nosnippet>542</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
-<a href=#543 id=543 data-nosnippet>543</a>    now: Principal,
-<a href=#544 id=544 data-nosnippet>544</a>    requester: <span class="kw-2">&amp;</span>str,
-<a href=#545 id=545 data-nosnippet>545</a>    approver: Principal,
-<a href=#546 id=546 data-nosnippet>546</a>    approval: <span class="kw">crate</span>::access::CommandApproval,
-<a href=#547 id=547 data-nosnippet>547</a>    catalog: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">crate</span>::access::PermissionCatalog&gt;,
-<a href=#548 id=548 data-nosnippet>548</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Principal, Error&gt; {
-<a href=#549 id=549 data-nosnippet>549</a>    <span class="comment">// Lệnh sắp chạy trong phần chung này: cây tổ chức đọc bản vừa commit (đơn vị vừa chuyển nhánh).
-<a href=#550 id=550 data-nosnippet>550</a>    </span><span class="kw">let </span>latest = tenant.reading_latest();
-<a href=#551 id=551 data-nosnippet>551</a>    <span class="kw">let </span><span class="kw-2">mut </span>agent = now.clone();
-<a href=#552 id=552 data-nosnippet>552</a>    <span class="kw">if </span>!requester.is_empty() {
-<a href=#553 id=553 data-nosnippet>553</a>        <span class="kw">let </span>asked: <span class="kw">crate</span>::access::PrincipalSnapshot =
-<a href=#554 id=554 data-nosnippet>554</a>            serde_json::from_str(requester).map_err(Error::internal)<span class="question-mark">?</span>;
-<a href=#555 id=555 data-nosnippet>555</a>        agent = common(<span class="kw-2">&amp;</span>latest, agent, <span class="kw-2">&amp;</span>asked.restore(), catalog).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#556 id=556 data-nosnippet>556</a>    }
-<a href=#557 id=557 data-nosnippet>557</a>    <span class="kw">let </span>both = common(<span class="kw-2">&amp;</span>latest, agent.clone(), <span class="kw-2">&amp;</span>approver, catalog).<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#558 id=558 data-nosnippet>558</a>    <span class="prelude-val">Ok</span>(both.approved_between(approval, now, agent, approver))
-<a href=#559 id=559 data-nosnippet>559</a>}
-<a href=#560 id=560 data-nosnippet>560</a>
-<a href=#561 id=561 data-nosnippet>561</a><span class="attr">#[cfg(test)]
-<a href=#562 id=562 data-nosnippet>562</a></span><span class="kw">mod </span>rules_tests;
+<a href=#83 id=83 data-nosnippet>83</a><span class="attr">#[cfg(feature = <span class="string">"unstable"</span>)]
+<a href=#84 id=84 data-nosnippet>84</a></span><span class="kw">pub use </span>raise::{NewApproval, decider, raise, withdraw};
+<a href=#85 id=85 data-nosnippet>85</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>rest::{ApprovalsState, decisions, routes, tools};
+<a href=#86 id=86 data-nosnippet>86</a><span class="kw">use </span>store::<span class="kw-2">*</span>;
+<a href=#87 id=87 data-nosnippet>87</a><span class="kw">use </span>who::<span class="kw-2">*</span>;
+<a href=#88 id=88 data-nosnippet>88</a><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">use </span>work::ApprovalsWork;
+<a href=#89 id=89 data-nosnippet>89</a>
+<a href=#90 id=90 data-nosnippet>90</a><span class="kw">const </span>TABLE: <span class="kw-2">&amp;</span>str = <span class="string">"kernel_approval_requests"</span>;
+<a href=#91 id=91 data-nosnippet>91</a><span class="doccomment">/// An approval request lives this many hours.
+<a href=#92 id=92 data-nosnippet>92</a></span><span class="kw">const </span>LIFETIME_HOURS: i64 = <span class="number">24</span>;
+<a href=#93 id=93 data-nosnippet>93</a><span class="doccomment">/// A request body larger than this cannot ask for approval (a risky command does not need a large body).
+<a href=#94 id=94 data-nosnippet>94</a></span><span class="kw">const </span>MAX_BODY: usize = <span class="number">1024 </span>* <span class="number">1024</span>;
+<a href=#95 id=95 data-nosnippet>95</a><span class="doccomment">/// Header the agent sends back with an approved command.
+<a href=#96 id=96 data-nosnippet>96</a></span><span class="kw">pub const </span>APPROVAL_HEADER: HeaderName = HeaderName::from_static(<span class="string">"autoxide-approval"</span>);
+<a href=#97 id=97 data-nosnippet>97</a>
+<a href=#98 id=98 data-nosnippet>98</a><span class="doccomment">/// Event: an approval request was approved or rejected (the agent learns the outcome without polling forever).
+<a href=#99 id=99 data-nosnippet>99</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">const </span>APPROVAL_DECIDED: EventInfo = EventInfo::of::&lt;ApprovalDecided&gt;(
+<a href=#100 id=100 data-nosnippet>100</a>    <span class="string">"A person approved or rejected a command an agent asked to run."</span>,
+<a href=#101 id=101 data-nosnippet>101</a>)
+<a href=#102 id=102 data-nosnippet>102</a><span class="comment">// Lý do là chữ tự do, có thể nêu người: audit giữ nhiều năm nên chỉ giữ mã băm; bản đọc được nằm ở yêu cầu (30 ngày).
+<a href=#103 id=103 data-nosnippet>103</a></span>.hashed(<span class="kw-2">&amp;</span>[<span class="string">"reason"</span>]);
+<a href=#104 id=104 data-nosnippet>104</a>
+<a href=#105 id=105 data-nosnippet>105</a><span class="doccomment">/// Payload of `kernel.approval_decided`. A module that raised a request ([`raise`]) subscribes to the event and acts
+<a href=#106 id=106 data-nosnippet>106</a>/// on the requests of its own `kind`.
+<a href=#107 id=107 data-nosnippet>107</a></span><span class="attr">#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
+<a href=#108 id=108 data-nosnippet>108</a>#[non_exhaustive]
+<a href=#109 id=109 data-nosnippet>109</a></span><span class="kw">pub struct </span>ApprovalDecided {
+<a href=#110 id=110 data-nosnippet>110</a>    <span class="doccomment">/// The request.
+<a href=#111 id=111 data-nosnippet>111</a>    </span><span class="kw">pub </span>approval_id: Uuid,
+<a href=#112 id=112 data-nosnippet>112</a>    <span class="doccomment">/// `approved` or `rejected`.
+<a href=#113 id=113 data-nosnippet>113</a>    </span><span class="kw">pub </span>status: String,
+<a href=#114 id=114 data-nosnippet>114</a>    <span class="doccomment">/// Who asked.
+<a href=#115 id=115 data-nosnippet>115</a>    </span><span class="kw">pub </span>requested_by: Uuid,
+<a href=#116 id=116 data-nosnippet>116</a>    <span class="doccomment">/// The module's kind of request; `None` for a command an AI agent asked to run.
+<a href=#117 id=117 data-nosnippet>117</a>    </span><span class="attr">#[serde(default, skip_serializing_if = <span class="string">"Option::is_none"</span>)]
+<a href=#118 id=118 data-nosnippet>118</a>    </span><span class="kw">pub </span>kind: <span class="prelude-ty">Option</span>&lt;String&gt;,
+<a href=#119 id=119 data-nosnippet>119</a>    <span class="doccomment">/// The module's record the request is about.
+<a href=#120 id=120 data-nosnippet>120</a>    </span><span class="attr">#[serde(default, skip_serializing_if = <span class="string">"Option::is_none"</span>)]
+<a href=#121 id=121 data-nosnippet>121</a>    </span><span class="kw">pub </span>reference: <span class="prelude-ty">Option</span>&lt;String&gt;,
+<a href=#122 id=122 data-nosnippet>122</a>    <span class="doccomment">/// Who decided.
+<a href=#123 id=123 data-nosnippet>123</a>    </span><span class="attr">#[serde(default, skip_serializing_if = <span class="string">"Option::is_none"</span>)]
+<a href=#124 id=124 data-nosnippet>124</a>    </span><span class="kw">pub </span>decided_by: <span class="prelude-ty">Option</span>&lt;Uuid&gt;,
+<a href=#125 id=125 data-nosnippet>125</a>    <span class="doccomment">/// Why it was rejected.
+<a href=#126 id=126 data-nosnippet>126</a>    </span><span class="attr">#[serde(default, skip_serializing_if = <span class="string">"Option::is_none"</span>)]
+<a href=#127 id=127 data-nosnippet>127</a>    </span><span class="kw">pub </span>reason: <span class="prelude-ty">Option</span>&lt;String&gt;,
+<a href=#128 id=128 data-nosnippet>128</a>}
+<a href=#129 id=129 data-nosnippet>129</a>
+<a href=#130 id=130 data-nosnippet>130</a><span class="kw">impl </span><span class="kw">crate</span>::event::Event <span class="kw">for </span>ApprovalDecided {
+<a href=#131 id=131 data-nosnippet>131</a>    <span class="kw">const </span>NAME: <span class="kw-2">&amp;</span><span class="lifetime">'static </span>str = <span class="string">"kernel.approval_decided"</span>;
+<a href=#132 id=132 data-nosnippet>132</a>}
+<a href=#133 id=133 data-nosnippet>133</a>
+<a href=#134 id=134 data-nosnippet>134</a><span class="doccomment">/// Marker on the 202 response: the idempotency layer does not keep it, so the agent can resend the same key
+<a href=#135 id=135 data-nosnippet>135</a>/// after approval.
+<a href=#136 id=136 data-nosnippet>136</a></span><span class="attr">#[derive(Debug, Clone, Copy)]
+<a href=#137 id=137 data-nosnippet>137</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>Pending(<span class="kw">pub</span>(<span class="kw">crate</span>) Uuid);
+<a href=#138 id=138 data-nosnippet>138</a>
+<a href=#139 id=139 data-nosnippet>139</a><span class="doccomment">/// Marker on a refusal of the gate itself, or a 403 or 404 of an approved command: it did nothing, and the same request may well
+<a href=#140 id=140 data-nosnippet>140</a>/// be accepted later (the approval was still waiting; someone else approves). The idempotency layer does not keep it.
+<a href=#141 id=141 data-nosnippet>141</a></span><span class="attr">#[derive(Debug, Clone, Copy)]
+<a href=#142 id=142 data-nosnippet>142</a></span><span class="kw">struct </span>Refused;
+<a href=#143 id=143 data-nosnippet>143</a>
+<a href=#144 id=144 data-nosnippet>144</a><span class="doccomment">/// The gate answered `response` without the command doing anything: the idempotency layer keeps nothing for its key.
+<a href=#145 id=145 data-nosnippet>145</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>did_not_run(response: <span class="kw-2">&amp;</span>Response) -&gt; bool {
+<a href=#146 id=146 data-nosnippet>146</a>    <span class="kw">let </span>extensions = response.extensions();
+<a href=#147 id=147 data-nosnippet>147</a>    extensions.get::&lt;Pending&gt;().is_some() || extensions.get::&lt;Refused&gt;().is_some()
+<a href=#148 id=148 data-nosnippet>148</a>}
+<a href=#149 id=149 data-nosnippet>149</a>
+<a href=#150 id=150 data-nosnippet>150</a><span class="doccomment">/// Whether `error` says the approval step stopped a command, waiting for a person or refused: it did not run.
+<a href=#151 id=151 data-nosnippet>151</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>stopped_by(error: <span class="kw-2">&amp;</span>Error) -&gt; bool {
+<a href=#152 id=152 data-nosnippet>152</a>    error.code() == <span class="string">"approval_required" </span>|| error.code().starts_with(<span class="string">"kernel.approval_"</span>)
+<a href=#153 id=153 data-nosnippet>153</a>}
+<a href=#154 id=154 data-nosnippet>154</a>
+<a href=#155 id=155 data-nosnippet>155</a><span class="doccomment">/// The approval request the header `Autoxide-Approval` names, if it is an id.
+<a href=#156 id=156 data-nosnippet>156</a></span><span class="kw">fn </span>named_in(headers: <span class="kw-2">&amp;</span>axum::http::HeaderMap) -&gt; <span class="prelude-ty">Option</span>&lt;Uuid&gt; {
+<a href=#157 id=157 data-nosnippet>157</a>    headers.get(<span class="kw-2">&amp;</span>APPROVAL_HEADER)<span class="question-mark">?</span>.to_str().ok()<span class="question-mark">?</span>.trim().parse::&lt;Uuid&gt;().ok()
+<a href=#158 id=158 data-nosnippet>158</a>}
+<a href=#159 id=159 data-nosnippet>159</a>
+<a href=#160 id=160 data-nosnippet>160</a><span class="doccomment">/// A module's command that needs approval when an agent calls it.
+<a href=#161 id=161 data-nosnippet>161</a></span><span class="attr">#[derive(Debug, Clone)]
+<a href=#162 id=162 data-nosnippet>162</a></span><span class="kw">struct </span>Command {
+<a href=#163 id=163 data-nosnippet>163</a>    method: Method,
+<a href=#164 id=164 data-nosnippet>164</a>    <span class="doccomment">/// Full path template, `/api/v1/&lt;module&gt;/…`.
+<a href=#165 id=165 data-nosnippet>165</a>    </span>path: String,
+<a href=#166 id=166 data-nosnippet>166</a>    permissions: Vec&lt;String&gt;,
+<a href=#167 id=167 data-nosnippet>167</a>    <span class="doccomment">/// Which preconditions the endpoint takes: an agent must name the version of the record (see [`version`]).
+<a href=#168 id=168 data-nosnippet>168</a>    </span>takes: version::Takes,
+<a href=#169 id=169 data-nosnippet>169</a>    <span class="doccomment">/// What the request schema says about the body's fields (secrets, declared names), for the details.
+<a href=#170 id=170 data-nosnippet>170</a>    </span>schema: details::BodySchema,
+<a href=#171 id=171 data-nosnippet>171</a>    <span class="doccomment">/// `x-approval-unless`: a body with exactly these values runs at once (empty: every body waits).
+<a href=#172 id=172 data-nosnippet>172</a>    </span>unless: serde_json::Map&lt;String, serde_json::Value&gt;,
+<a href=#173 id=173 data-nosnippet>173</a>}
+<a href=#174 id=174 data-nosnippet>174</a>
+<a href=#175 id=175 data-nosnippet>175</a><span class="doccomment">/// The commands that need approval when an agent calls them.
+<a href=#176 id=176 data-nosnippet>176</a></span><span class="attr">#[derive(Debug, Clone, Default)]
+<a href=#177 id=177 data-nosnippet>177</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">struct </span>Rules {
+<a href=#178 id=178 data-nosnippet>178</a>    commands: Vec&lt;Command&gt;,
+<a href=#179 id=179 data-nosnippet>179</a>    <span class="doccomment">/// Permission catalog of every module: which permissions are scoped, when narrowing a resent command.
+<a href=#180 id=180 data-nosnippet>180</a>    </span>catalog: <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::access::PermissionCatalog&gt;,
+<a href=#181 id=181 data-nosnippet>181</a>}
+<a href=#182 id=182 data-nosnippet>182</a>
+<a href=#183 id=183 data-nosnippet>183</a><span class="kw">impl </span>Rules {
+<a href=#184 id=184 data-nosnippet>184</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>with_catalog(
+<a href=#185 id=185 data-nosnippet>185</a>        <span class="kw-2">mut </span><span class="self">self</span>,
+<a href=#186 id=186 data-nosnippet>186</a>        catalog: <span class="prelude-ty">Option</span>&lt;<span class="kw">crate</span>::access::PermissionCatalog&gt;,
+<a href=#187 id=187 data-nosnippet>187</a>    ) -&gt; <span class="self">Self </span>{
+<a href=#188 id=188 data-nosnippet>188</a>        <span class="self">self</span>.catalog = catalog;
+<a href=#189 id=189 data-nosnippet>189</a>        <span class="self">self
+<a href=#190 id=190 data-nosnippet>190</a>    </span>}
+<a href=#191 id=191 data-nosnippet>191</a>
+<a href=#192 id=192 data-nosnippet>192</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>is_empty(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; bool {
+<a href=#193 id=193 data-nosnippet>193</a>        <span class="self">self</span>.commands.is_empty()
+<a href=#194 id=194 data-nosnippet>194</a>    }
+<a href=#195 id=195 data-nosnippet>195</a>
+<a href=#196 id=196 data-nosnippet>196</a>    <span class="kw">fn </span>find(<span class="kw-2">&amp;</span><span class="self">self</span>, method: <span class="kw-2">&amp;</span>Method, path: <span class="kw-2">&amp;</span>str) -&gt; <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>Command&gt; {
+<a href=#197 id=197 data-nosnippet>197</a>        <span class="self">self</span>.commands.iter().find(|command| command.method == method &amp;&amp; command.path == path)
+<a href=#198 id=198 data-nosnippet>198</a>    }
+<a href=#199 id=199 data-nosnippet>199</a>}
+<a href=#200 id=200 data-nosnippet>200</a>
+<a href=#201 id=201 data-nosnippet>201</a><span class="doccomment">/// Commands with `x-approval: "agent"` in the documentation of module `module` (full path
+<a href=#202 id=202 data-nosnippet>202</a>/// `/api/v1/&lt;module&gt;...`), and writes `202` into their documentation.
+<a href=#203 id=203 data-nosnippet>203</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>rules(module: <span class="kw-2">&amp;</span>str, openapi: <span class="kw-2">&amp;mut </span>OpenApi) -&gt; Rules {
+<a href=#204 id=204 data-nosnippet>204</a>    <span class="kw">let </span><span class="kw-2">mut </span>commands = Vec::new();
+<a href=#205 id=205 data-nosnippet>205</a>    <span class="comment">// Bản JSON của tài liệu: đọc schema thân lệnh (và `$ref` tới `components`) để biết trường nào là bí mật.
+<a href=#206 id=206 data-nosnippet>206</a>    </span><span class="kw">let </span>document = serde_json::to_value(<span class="kw-2">&amp;*</span>openapi).unwrap_or_default();
+<a href=#207 id=207 data-nosnippet>207</a>    <span class="kw">for </span>(path, item) <span class="kw">in </span><span class="kw-2">&amp;mut </span>openapi.paths.paths {
+<a href=#208 id=208 data-nosnippet>208</a>        <span class="kw">let </span>methods = [
+<a href=#209 id=209 data-nosnippet>209</a>            (Method::POST, item.post.as_mut()),
+<a href=#210 id=210 data-nosnippet>210</a>            (Method::PUT, item.put.as_mut()),
+<a href=#211 id=211 data-nosnippet>211</a>            (Method::PATCH, item.patch.as_mut()),
+<a href=#212 id=212 data-nosnippet>212</a>            (Method::DELETE, item.delete.as_mut()),
+<a href=#213 id=213 data-nosnippet>213</a>        ];
+<a href=#214 id=214 data-nosnippet>214</a>        <span class="kw">for </span>(method, operation) <span class="kw">in </span>methods {
+<a href=#215 id=215 data-nosnippet>215</a>            <span class="kw">let </span><span class="prelude-val">Some</span>(operation) = operation <span class="kw">else </span>{ <span class="kw">continue </span>};
+<a href=#216 id=216 data-nosnippet>216</a>            <span class="kw">let </span>marked = operation
+<a href=#217 id=217 data-nosnippet>217</a>                .extensions
+<a href=#218 id=218 data-nosnippet>218</a>                .as_ref()
+<a href=#219 id=219 data-nosnippet>219</a>                .and_then(|extensions| extensions.get(<span class="string">"x-approval"</span>))
+<a href=#220 id=220 data-nosnippet>220</a>                .is_some_and(|value| value == <span class="string">"agent"</span>);
+<a href=#221 id=221 data-nosnippet>221</a>            <span class="kw">if </span>!marked {
+<a href=#222 id=222 data-nosnippet>222</a>                <span class="kw">continue</span>;
+<a href=#223 id=223 data-nosnippet>223</a>            }
+<a href=#224 id=224 data-nosnippet>224</a>            <span class="kw">let </span>names = |key: <span class="kw-2">&amp;</span>str| {
+<a href=#225 id=225 data-nosnippet>225</a>                operation
+<a href=#226 id=226 data-nosnippet>226</a>                    .extensions
+<a href=#227 id=227 data-nosnippet>227</a>                    .as_ref()
+<a href=#228 id=228 data-nosnippet>228</a>                    .and_then(|extensions| extensions.get(key))
+<a href=#229 id=229 data-nosnippet>229</a>                    .and_then(|value| value.as_array().cloned())
+<a href=#230 id=230 data-nosnippet>230</a>                    .map(|values| {
+<a href=#231 id=231 data-nosnippet>231</a>                        values
+<a href=#232 id=232 data-nosnippet>232</a>                            .into_iter()
+<a href=#233 id=233 data-nosnippet>233</a>                            .filter_map(|value| value.as_str().map(str::to_owned))
+<a href=#234 id=234 data-nosnippet>234</a>                            .collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;()
+<a href=#235 id=235 data-nosnippet>235</a>                    })
+<a href=#236 id=236 data-nosnippet>236</a>            };
+<a href=#237 id=237 data-nosnippet>237</a>            <span class="kw">let </span>permissions = names(<span class="string">"x-permissions"</span>).unwrap_or_default();
+<a href=#238 id=238 data-nosnippet>238</a>            <span class="kw">let </span><span class="kw-2">mut </span>unless = operation
+<a href=#239 id=239 data-nosnippet>239</a>                .extensions
+<a href=#240 id=240 data-nosnippet>240</a>                .as_ref()
+<a href=#241 id=241 data-nosnippet>241</a>                .and_then(|extensions| extensions.get(<span class="string">"x-approval-unless"</span>))
+<a href=#242 id=242 data-nosnippet>242</a>                .and_then(|value| value.as_object().cloned())
+<a href=#243 id=243 data-nosnippet>243</a>                .unwrap_or_default();
+<a href=#244 id=244 data-nosnippet>244</a>            <span class="kw">let </span>at = <span class="macro">format!</span>(
+<a href=#245 id=245 data-nosnippet>245</a>                <span class="string">"/paths/{}/{}"</span>,
+<a href=#246 id=246 data-nosnippet>246</a>                path.replace(<span class="string">'~'</span>, <span class="string">"~0"</span>).replace(<span class="string">'/'</span>, <span class="string">"~1"</span>),
+<a href=#247 id=247 data-nosnippet>247</a>                method.as_str().to_ascii_lowercase()
+<a href=#248 id=248 data-nosnippet>248</a>            );
+<a href=#249 id=249 data-nosnippet>249</a>            <span class="comment">// Kiểu JSON có tham số (`application/json; charset=utf-8`) hay hậu tố `+json` vẫn là JSON.
+<a href=#250 id=250 data-nosnippet>250</a>            </span><span class="kw">let </span>body = document
+<a href=#251 id=251 data-nosnippet>251</a>                .pointer(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"{at}/requestBody/content"</span>))
+<a href=#252 id=252 data-nosnippet>252</a>                .and_then(serde_json::Value::as_object)
+<a href=#253 id=253 data-nosnippet>253</a>                .and_then(|content| {
+<a href=#254 id=254 data-nosnippet>254</a>                    content.iter().find_map(|(media, value)| {
+<a href=#255 id=255 data-nosnippet>255</a>                        <span class="kw">let </span>media = media.split(<span class="string">';'</span>).next().unwrap_or_default().trim();
+<a href=#256 id=256 data-nosnippet>256</a>                        (media == <span class="string">"application/json" </span>|| media.ends_with(<span class="string">"+json"</span>))
+<a href=#257 id=257 data-nosnippet>257</a>                            .then(|| value.get(<span class="string">"schema"</span>))
+<a href=#258 id=258 data-nosnippet>258</a>                            .flatten()
+<a href=#259 id=259 data-nosnippet>259</a>                    })
+<a href=#260 id=260 data-nosnippet>260</a>                });
+<a href=#261 id=261 data-nosnippet>261</a>            <span class="kw">let </span>schema =
+<a href=#262 id=262 data-nosnippet>262</a>                body.map(|schema| details::BodySchema::of(<span class="kw-2">&amp;</span>document, schema)).unwrap_or_default();
+<a href=#263 id=263 data-nosnippet>263</a>            <span class="comment">// Trường gõ sai tên: thân có tên sai đó sẽ qua mặt bước duyệt mà lệnh vẫn đọc trường thật. Bỏ hẳn miễn duyệt.
+<a href=#264 id=264 data-nosnippet>264</a>            </span><span class="kw">if let </span><span class="prelude-val">Some</span>(field) = unless
+<a href=#265 id=265 data-nosnippet>265</a>                .keys()
+<a href=#266 id=266 data-nosnippet>266</a>                .find(|field| !body.is_some_and(|body| details::has_field(<span class="kw-2">&amp;</span>document, body, field)))
+<a href=#267 id=267 data-nosnippet>267</a>                .cloned()
+<a href=#268 id=268 data-nosnippet>268</a>            {
+<a href=#269 id=269 data-nosnippet>269</a>                <span class="macro">tracing::error!</span>(%path, field, <span class="string">"`approval_unless` names a field the body does not declare; every call waits"</span>);
+<a href=#270 id=270 data-nosnippet>270</a>                unless.clear();
+<a href=#271 id=271 data-nosnippet>271</a>            }
+<a href=#272 id=272 data-nosnippet>272</a>            <span class="kw">let </span>takes_header = |header: <span class="kw-2">&amp;</span>str| {
+<a href=#273 id=273 data-nosnippet>273</a>                document
+<a href=#274 id=274 data-nosnippet>274</a>                    .pointer(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"{at}/parameters"</span>))
+<a href=#275 id=275 data-nosnippet>275</a>                    .and_then(serde_json::Value::as_array)
+<a href=#276 id=276 data-nosnippet>276</a>                    .into_iter()
+<a href=#277 id=277 data-nosnippet>277</a>                    .flatten()
+<a href=#278 id=278 data-nosnippet>278</a>                    .any(|parameter| {
+<a href=#279 id=279 data-nosnippet>279</a>                        parameter.get(<span class="string">"in"</span>).is_some_and(|place| place == <span class="string">"header"</span>)
+<a href=#280 id=280 data-nosnippet>280</a>                            &amp;&amp; parameter
+<a href=#281 id=281 data-nosnippet>281</a>                                .get(<span class="string">"name"</span>)
+<a href=#282 id=282 data-nosnippet>282</a>                                .and_then(serde_json::Value::as_str)
+<a href=#283 id=283 data-nosnippet>283</a>                                .is_some_and(|name| name.eq_ignore_ascii_case(header))
+<a href=#284 id=284 data-nosnippet>284</a>                    })
+<a href=#285 id=285 data-nosnippet>285</a>            };
+<a href=#286 id=286 data-nosnippet>286</a>            <span class="kw">let </span>takes = version::Takes {
+<a href=#287 id=287 data-nosnippet>287</a>                version: takes_header(<span class="string">"if-match"</span>),
+<a href=#288 id=288 data-nosnippet>288</a>                absence: takes_header(<span class="string">"if-none-match"</span>),
+<a href=#289 id=289 data-nosnippet>289</a>            };
+<a href=#290 id=290 data-nosnippet>290</a>            <span class="kw">let </span>spared = <span class="kw">if </span>unless.is_empty() {
+<a href=#291 id=291 data-nosnippet>291</a>                String::new()
+<a href=#292 id=292 data-nosnippet>292</a>            } <span class="kw">else </span>{
+<a href=#293 id=293 data-nosnippet>293</a>                <span class="macro">format!</span>(<span class="string">" A body with {} runs at once, without approval."</span>, unless::listed(<span class="kw-2">&amp;</span>unless))
+<a href=#294 id=294 data-nosnippet>294</a>            };
+<a href=#295 id=295 data-nosnippet>295</a>            <span class="kw">let </span>response = utoipa::openapi::ResponseBuilder::new()
+<a href=#296 id=296 data-nosnippet>296</a>                .description(<span class="macro">format!</span>(
+<a href=#297 id=297 data-nosnippet>297</a>                    <span class="string">"Called by an AI agent (API key of kind `agent`): nothing was done yet. The \
+<a href=#298 id=298 data-nosnippet>298</a>                     body is the approval request (`data`; `details` shows the person who decides \
+<a href=#299 id=299 data-nosnippet>299</a>                     every field of this command); sending the same command again while \
+<a href=#300 id=300 data-nosnippet>300</a>                     it waits returns this same request. Once a person approves it, send the \
+<a href=#301 id=301 data-nosnippet>301</a>                     same request again, with the same `Idempotency-Key`, and the header \
+<a href=#302 id=302 data-nosnippet>302</a>                     `Autoxide-Approval: &lt;id&gt;`.{spared}"</span>,
+<a href=#303 id=303 data-nosnippet>303</a>                ))
+<a href=#304 id=304 data-nosnippet>304</a>                .content(
+<a href=#305 id=305 data-nosnippet>305</a>                    <span class="string">"application/json"</span>,
+<a href=#306 id=306 data-nosnippet>306</a>                    utoipa::openapi::ContentBuilder::new()
+<a href=#307 id=307 data-nosnippet>307</a>                        .schema(<span class="prelude-val">Some</span>(utoipa::openapi::schema::Object::new()))
+<a href=#308 id=308 data-nosnippet>308</a>                        .build(),
+<a href=#309 id=309 data-nosnippet>309</a>                )
+<a href=#310 id=310 data-nosnippet>310</a>                .build();
+<a href=#311 id=311 data-nosnippet>311</a>            operation.responses.responses.insert(<span class="string">"202"</span>.to_owned(), response.into());
+<a href=#312 id=312 data-nosnippet>312</a>            <span class="kw">let </span>problem = |description: <span class="kw-2">&amp;</span>str| {
+<a href=#313 id=313 data-nosnippet>313</a>                utoipa::openapi::ResponseBuilder::new()
+<a href=#314 id=314 data-nosnippet>314</a>                    .description(description)
+<a href=#315 id=315 data-nosnippet>315</a>                    .content(
+<a href=#316 id=316 data-nosnippet>316</a>                        <span class="string">"application/problem+json"</span>,
+<a href=#317 id=317 data-nosnippet>317</a>                        utoipa::openapi::ContentBuilder::new()
+<a href=#318 id=318 data-nosnippet>318</a>                            .schema(<span class="prelude-val">Some</span>(utoipa::openapi::Ref::from_schema_name(<span class="string">"Problem"</span>)))
+<a href=#319 id=319 data-nosnippet>319</a>                            .build(),
+<a href=#320 id=320 data-nosnippet>320</a>                    )
+<a href=#321 id=321 data-nosnippet>321</a>                    .build()
+<a href=#322 id=322 data-nosnippet>322</a>            };
+<a href=#323 id=323 data-nosnippet>323</a>            <span class="comment">// Lệnh tự khai 409 của mình thì nối câu này vào mô tả đó, không bỏ qua.
+<a href=#324 id=324 data-nosnippet>324</a>            </span><span class="kw">const </span>REFUSED: <span class="kw-2">&amp;</span>str = <span class="string">"The `Autoxide-Approval` header names no approved request for exactly this \
+<a href=#325 id=325 data-nosnippet>325</a>                command by this credential (`kernel.approval_invalid`): it may be pending, \
+<a href=#326 id=326 data-nosnippet>326</a>                rejected, expired, already used, or for another command. Or the person who \
+<a href=#327 id=327 data-nosnippet>327</a>                approved it can no longer approve it (`kernel.approval_approver_revoked`): ask \
+<a href=#328 id=328 data-nosnippet>328</a>                again without the header."</span>;
+<a href=#329 id=329 data-nosnippet>329</a>            <span class="kw">match </span>operation.responses.responses.entry(<span class="string">"409"</span>.to_owned()) {
+<a href=#330 id=330 data-nosnippet>330</a>                std::collections::btree_map::Entry::Vacant(none) =&gt; {
+<a href=#331 id=331 data-nosnippet>331</a>                    none.insert(problem(REFUSED).into());
+<a href=#332 id=332 data-nosnippet>332</a>                }
+<a href=#333 id=333 data-nosnippet>333</a>                std::collections::btree_map::Entry::Occupied(<span class="kw-2">mut </span>own) =&gt; {
+<a href=#334 id=334 data-nosnippet>334</a>                    <span class="kw">if let </span>utoipa::openapi::RefOr::T(own) = own.get_mut() {
+<a href=#335 id=335 data-nosnippet>335</a>                        own.description = <span class="macro">format!</span>(<span class="string">"{} {REFUSED}"</span>, own.description.trim_end());
+<a href=#336 id=336 data-nosnippet>336</a>                    }
+<a href=#337 id=337 data-nosnippet>337</a>                }
+<a href=#338 id=338 data-nosnippet>338</a>            }
+<a href=#339 id=339 data-nosnippet>339</a>            <span class="kw">if </span>takes.version || takes.absence {
+<a href=#340 id=340 data-nosnippet>340</a>                operation.responses.responses.entry(<span class="string">"412"</span>.to_owned()).or_insert_with(|| {
+<a href=#341 id=341 data-nosnippet>341</a>                    problem(<span class="string">"The record changed since you read it (`precondition_failed`)."</span>).into()
+<a href=#342 id=342 data-nosnippet>342</a>                });
+<a href=#343 id=343 data-nosnippet>343</a>                operation.responses.responses.entry(<span class="string">"428"</span>.to_owned()).or_insert_with(|| {
+<a href=#344 id=344 data-nosnippet>344</a>                    problem(
+<a href=#345 id=345 data-nosnippet>345</a>                        <span class="kw">if </span>takes.absence {
+<a href=#346 id=346 data-nosnippet>346</a>                            <span class="string">"Called by an AI agent without the version of the record in `If-Match`, or \
+<a href=#347 id=347 data-nosnippet>347</a>                             `If-None-Match: *` when there is no record yet \
+<a href=#348 id=348 data-nosnippet>348</a>                             (`kernel.approval_version_required`): a person approves the command for \
+<a href=#349 id=349 data-nosnippet>349</a>                             what the agent saw. If the record changed, or was created, by the time the \
+<a href=#350 id=350 data-nosnippet>350</a>                             approved command runs, nothing is done: 412 `kernel.approval_outdated`, ask \
+<a href=#351 id=351 data-nosnippet>351</a>                             again."
+<a href=#352 id=352 data-nosnippet>352</a>                        </span>} <span class="kw">else </span>{
+<a href=#353 id=353 data-nosnippet>353</a>                            <span class="string">"Called by an AI agent without the version of the record in `If-Match` \
+<a href=#354 id=354 data-nosnippet>354</a>                             (`kernel.approval_version_required`): a person approves the command for \
+<a href=#355 id=355 data-nosnippet>355</a>                             that version. If the record changed by the time the approved command runs, \
+<a href=#356 id=356 data-nosnippet>356</a>                             nothing is done: 412 `kernel.approval_outdated`, ask again."
+<a href=#357 id=357 data-nosnippet>357</a>                        </span>},
+<a href=#358 id=358 data-nosnippet>358</a>                    )
+<a href=#359 id=359 data-nosnippet>359</a>                    .into()
+<a href=#360 id=360 data-nosnippet>360</a>                });
+<a href=#361 id=361 data-nosnippet>361</a>            }
+<a href=#362 id=362 data-nosnippet>362</a>            operation.responses.responses.entry(<span class="string">"422"</span>.to_owned()).or_insert_with(|| {
+<a href=#363 id=363 data-nosnippet>363</a>                problem(
+<a href=#364 id=364 data-nosnippet>364</a>                    <span class="string">"Invalid values; see `errors`. Called by an AI agent: also when the command is too large \
+<a href=#365 id=365 data-nosnippet>365</a>                     to show in full to the person who approves it (`body`, code `too_large`)."</span>,
+<a href=#366 id=366 data-nosnippet>366</a>                )
+<a href=#367 id=367 data-nosnippet>367</a>                .into()
+<a href=#368 id=368 data-nosnippet>368</a>            });
+<a href=#369 id=369 data-nosnippet>369</a>            operation.responses.responses.entry(<span class="string">"503"</span>.to_owned()).or_insert_with(|| {
+<a href=#370 id=370 data-nosnippet>370</a>                problem(
+<a href=#371 id=371 data-nosnippet>371</a>                    <span class="string">"The approval request of this command is changing (`kernel.approval_busy`): \
+<a href=#372 id=372 data-nosnippet>372</a>                     send the same request again."</span>,
+<a href=#373 id=373 data-nosnippet>373</a>                )
+<a href=#374 id=374 data-nosnippet>374</a>                .into()
+<a href=#375 id=375 data-nosnippet>375</a>            });
+<a href=#376 id=376 data-nosnippet>376</a>            commands.push(Command {
+<a href=#377 id=377 data-nosnippet>377</a>                method,
+<a href=#378 id=378 data-nosnippet>378</a>                path: <span class="macro">format!</span>(<span class="string">"{}/{module}{path}"</span>, <span class="kw">crate</span>::http::API_PREFIX),
+<a href=#379 id=379 data-nosnippet>379</a>                permissions,
+<a href=#380 id=380 data-nosnippet>380</a>                takes,
+<a href=#381 id=381 data-nosnippet>381</a>                schema,
+<a href=#382 id=382 data-nosnippet>382</a>                unless,
+<a href=#383 id=383 data-nosnippet>383</a>            });
+<a href=#384 id=384 data-nosnippet>384</a>        }
+<a href=#385 id=385 data-nosnippet>385</a>    }
+<a href=#386 id=386 data-nosnippet>386</a>    Rules { commands, catalog: <span class="prelude-val">None </span>}
+<a href=#387 id=387 data-nosnippet>387</a>}
+<a href=#388 id=388 data-nosnippet>388</a>
+<a href=#389 id=389 data-nosnippet>389</a><span class="doccomment">/// Layer in front of commands that need approval (see the top of the file). Not an agent, or a command that is not marked: passes through.
+<a href=#390 id=390 data-nosnippet>390</a></span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">async fn </span>gate(rules: Arc&lt;Rules&gt;, request: Request, next: Next) -&gt; Response {
+<a href=#391 id=391 data-nosnippet>391</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(command) = request
+<a href=#392 id=392 data-nosnippet>392</a>        .extensions()
+<a href=#393 id=393 data-nosnippet>393</a>        .get::&lt;MatchedPath&gt;()
+<a href=#394 id=394 data-nosnippet>394</a>        .and_then(|matched| rules.find(request.method(), matched.as_str()))
+<a href=#395 id=395 data-nosnippet>395</a>        .cloned()
+<a href=#396 id=396 data-nosnippet>396</a>    <span class="kw">else </span>{
+<a href=#397 id=397 data-nosnippet>397</a>        <span class="kw">return </span>next.run(request).<span class="kw">await</span>;
+<a href=#398 id=398 data-nosnippet>398</a>    };
+<a href=#399 id=399 data-nosnippet>399</a>    <span class="kw">match </span>checked(command, rules.catalog.as_ref(), request, next).<span class="kw">await </span>{
+<a href=#400 id=400 data-nosnippet>400</a>        <span class="prelude-val">Ok</span>(response) =&gt; response,
+<a href=#401 id=401 data-nosnippet>401</a>        <span class="prelude-val">Err</span>(error) =&gt; {
+<a href=#402 id=402 data-nosnippet>402</a>            <span class="kw">let </span><span class="kw-2">mut </span>response = error.into_response();
+<a href=#403 id=403 data-nosnippet>403</a>            response.extensions_mut().insert(Refused);
+<a href=#404 id=404 data-nosnippet>404</a>            response
+<a href=#405 id=405 data-nosnippet>405</a>        }
+<a href=#406 id=406 data-nosnippet>406</a>    }
+<a href=#407 id=407 data-nosnippet>407</a>}
+<a href=#408 id=408 data-nosnippet>408</a>
+<a href=#409 id=409 data-nosnippet>409</a><span class="kw">async fn </span>checked(
+<a href=#410 id=410 data-nosnippet>410</a>    command: Command,
+<a href=#411 id=411 data-nosnippet>411</a>    catalog: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">crate</span>::access::PermissionCatalog&gt;,
+<a href=#412 id=412 data-nosnippet>412</a>    request: Request,
+<a href=#413 id=413 data-nosnippet>413</a>    next: Next,
+<a href=#414 id=414 data-nosnippet>414</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Response, Error&gt; {
+<a href=#415 id=415 data-nosnippet>415</a>    <span class="kw">let </span>Command { permissions, schema, takes, unless, .. } = command;
+<a href=#416 id=416 data-nosnippet>416</a>    <span class="kw">let </span>(<span class="kw-2">mut </span>parts, body) = request.into_parts();
+<a href=#417 id=417 data-nosnippet>417</a>    <span class="comment">// Không xác thực được thì để handler trả 401 như thường.
+<a href=#418 id=418 data-nosnippet>418</a>    </span><span class="kw">let </span><span class="prelude-val">Ok</span>(principal) = Principal::from_request_parts(<span class="kw-2">&amp;mut </span>parts, <span class="kw-2">&amp;</span>()).<span class="kw">await else </span>{
+<a href=#419 id=419 data-nosnippet>419</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(next.run(Request::from_parts(parts, body)).<span class="kw">await</span>);
+<a href=#420 id=420 data-nosnippet>420</a>    };
+<a href=#421 id=421 data-nosnippet>421</a>    <span class="kw">if </span>principal.actor_kind() != ActorKind::Agent {
+<a href=#422 id=422 data-nosnippet>422</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(next.run(Request::from_parts(parts, body)).<span class="kw">await</span>);
+<a href=#423 id=423 data-nosnippet>423</a>    }
+<a href=#424 id=424 data-nosnippet>424</a>    <span class="kw">let </span>tenant = TenantContext::from_request_parts(<span class="kw-2">&amp;mut </span>parts, <span class="kw-2">&amp;</span>()).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#425 id=425 data-nosnippet>425</a>    <span class="kw">let </span>bytes = axum::body::to_bytes(body, MAX_BODY).<span class="kw">await</span>.map_err(|<span class="kw">_</span>| {
+<a href=#426 id=426 data-nosnippet>426</a>        Error::validation(<span class="macro">vec!</span>[FieldError::new(
+<a href=#427 id=427 data-nosnippet>427</a>            <span class="string">"body"</span>,
+<a href=#428 id=428 data-nosnippet>428</a>            <span class="string">"invalid"</span>,
+<a href=#429 id=429 data-nosnippet>429</a>            <span class="string">"is too large for a command that needs approval"</span>,
+<a href=#430 id=430 data-nosnippet>430</a>        )])
+<a href=#431 id=431 data-nosnippet>431</a>    })<span class="question-mark">?</span>;
+<a href=#432 id=432 data-nosnippet>432</a>    <span class="comment">// Khách có thể bị tạm khoá, đặt chỉ đọc hay xoá trong lúc chờ thân: không ghi yêu cầu duyệt cho khách đó.
+<a href=#433 id=433 data-nosnippet>433</a>    </span>Box::pin(<span class="kw">crate</span>::tenancy::request::after_body(<span class="kw-2">&amp;</span>parts.method, <span class="kw-2">&amp;</span>parts.extensions)).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#434 id=434 data-nosnippet>434</a>    <span class="kw">if </span>unless::spared(<span class="kw-2">&amp;</span>unless, <span class="kw-2">&amp;</span>bytes) {
+<a href=#435 id=435 data-nosnippet>435</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(next.run(Request::from_parts(parts, Body::from(bytes))).<span class="kw">await</span>);
+<a href=#436 id=436 data-nosnippet>436</a>    }
+<a href=#437 id=437 data-nosnippet>437</a>    <span class="comment">// Địa chỉ ĐẦY ĐỦ (`/api/v1/&lt;module&gt;/…`): `parts.uri` đã bị router lồng cắt tiền tố của module, nên hai module có
+<a href=#438 id=438 data-nosnippet>438</a>    // cùng đuôi đường dẫn sẽ chung băm — duyệt lệnh của module này dùng được cho module kia.
+<a href=#439 id=439 data-nosnippet>439</a>    </span><span class="kw">let </span>full = parts.extensions.get::&lt;axum::extract::OriginalUri&gt;().map(|original| <span class="kw-2">&amp;</span>original.<span class="number">0</span>);
+<a href=#440 id=440 data-nosnippet>440</a>    <span class="kw">let </span>target = full
+<a href=#441 id=441 data-nosnippet>441</a>        .unwrap_or(<span class="kw-2">&amp;</span>parts.uri)
+<a href=#442 id=442 data-nosnippet>442</a>        .path_and_query()
+<a href=#443 id=443 data-nosnippet>443</a>        .map_or_else(|| parts.uri.path(), |path| path.as_str());
+<a href=#444 id=444 data-nosnippet>444</a>    <span class="kw">let </span>version = version::of(<span class="kw-2">&amp;</span>parts.headers, takes)<span class="question-mark">?</span>;
+<a href=#445 id=445 data-nosnippet>445</a>    <span class="comment">// Băm byte thô của thân (không qua `from_utf8_lossy`: hai thân khác byte không được ra cùng băm).
+<a href=#446 id=446 data-nosnippet>446</a>    // Dòng phiên bản đứng TRƯỚC method (method không chứa `:`): không trùng được với thân của lệnh khác, và lệnh không gửi
+<a href=#447 id=447 data-nosnippet>447</a>    // hai header này băm như bản trước (yêu cầu đang chờ lúc nâng cấp vẫn dùng được).
+<a href=#448 id=448 data-nosnippet>448</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>head: String = version.hashed.iter().map(|line| <span class="macro">format!</span>(<span class="string">"{line}\n"</span>)).collect();
+<a href=#449 id=449 data-nosnippet>449</a>    head.push_str(<span class="kw-2">&amp;</span><span class="macro">format!</span>(<span class="string">"{}\n{target}\n"</span>, parts.method));
+<a href=#450 id=450 data-nosnippet>450</a>    <span class="kw">let </span>hash = hashed(<span class="kw-2">&amp;</span>tenant, <span class="string">"autoxide/approvals/command/v1"</span>, <span class="kw-2">&amp;</span>head, <span class="kw-2">&amp;</span>bytes).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#451 id=451 data-nosnippet>451</a>    <span class="kw">if </span>parts.headers.contains_key(<span class="kw-2">&amp;</span>APPROVAL_HEADER) {
+<a href=#452 id=452 data-nosnippet>452</a>        <span class="comment">// Vào được cửa quyền của endpoint nhờ một permission thì phần chung cũng phải còn permission mở được nó: handler có thể
+<a href=#453 id=453 data-nosnippet>453</a>        // không tự hỏi lại. (Người dùng cuối vào bằng `end_users` thì không nhờ permission nào.)
+<a href=#454 id=454 data-nosnippet>454</a>        </span><span class="kw">let </span>by_permission = permissions.iter().any(|name| principal.allows(name));
+<a href=#455 id=455 data-nosnippet>455</a>        <span class="kw">let </span>used = <span class="kw">match </span>named_in(<span class="kw-2">&amp;</span>parts.headers) {
+<a href=#456 id=456 data-nosnippet>456</a>            <span class="prelude-val">Some</span>(id) =&gt; {
+<a href=#457 id=457 data-nosnippet>457</a>                <span class="kw">let </span>authenticator = parts.extensions.get::&lt;Arc&lt;<span class="kw">dyn </span><span class="kw">crate</span>::access::Authenticator&gt;&gt;();
+<a href=#458 id=458 data-nosnippet>458</a>                <span class="kw">let </span>authenticator = authenticator.map(Arc::as_ref);
+<a href=#459 id=459 data-nosnippet>459</a>                command::consume(<span class="kw-2">&amp;</span>tenant, id, principal, <span class="kw-2">&amp;</span>hash, authenticator, catalog).<span class="kw">await</span><span class="question-mark">?
+<a href=#460 id=460 data-nosnippet>460</a>            </span>}
+<a href=#461 id=461 data-nosnippet>461</a>            <span class="prelude-val">None </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#462 id=462 data-nosnippet>462</a>        };
+<a href=#463 id=463 data-nosnippet>463</a>        <span class="comment">// Lệnh chạy trong phạm vi agent có LÚC XIN và không quá quyền của người duyệt: chủ key được nới quyền trong lúc chờ
+<a href=#464 id=464 data-nosnippet>464</a>        // duyệt thì lần gửi lại không rộng hơn, và thứ người duyệt không tự làm được thì handler từ chối. Handler đọc
+<a href=#465 id=465 data-nosnippet>465</a>        // `Principal` đã xác thực từ extension của request.
+<a href=#466 id=466 data-nosnippet>466</a>        // Người duyệt đã xác nhận lại lúc duyệt (`decide`): việc đòi xác nhận riêng trong service không chặn key của agent.
+<a href=#467 id=467 data-nosnippet>467</a>        </span><span class="kw">let </span><span class="prelude-val">Some</span>(bounded) = used <span class="kw">else </span>{
+<a href=#468 id=468 data-nosnippet>468</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(Error::conflict(
+<a href=#469 id=469 data-nosnippet>469</a>                <span class="string">"kernel.approval_invalid"</span>,
+<a href=#470 id=470 data-nosnippet>470</a>                <span class="string">"The `Autoxide-Approval` header names no approved request for exactly this \
+<a href=#471 id=471 data-nosnippet>471</a>                 command (same method, address, `If-Match`, `If-None-Match` and body) by you: it may be pending, rejected, \
+<a href=#472 id=472 data-nosnippet>472</a>                 expired, already used, or for another command. `GET \
+<a href=#473 id=473 data-nosnippet>473</a>                 /api/v1/kernel/approvals` tells which. If it is used but you never got an answer, check \
+<a href=#474 id=474 data-nosnippet>474</a>                 whether the command took effect; to ask again, send the command without this header."</span>,
+<a href=#475 id=475 data-nosnippet>475</a>            ));
+<a href=#476 id=476 data-nosnippet>476</a>        };
+<a href=#477 id=477 data-nosnippet>477</a>        <span class="kw">if </span>by_permission {
+<a href=#478 id=478 data-nosnippet>478</a>            bounded.require_any_named(<span class="kw-2">&amp;</span>permissions)<span class="question-mark">?</span>;
+<a href=#479 id=479 data-nosnippet>479</a>        }
+<a href=#480 id=480 data-nosnippet>480</a>        parts.extensions.insert(<span class="kw">crate</span>::tenancy::request::Authenticated(bounded));
+<a href=#481 id=481 data-nosnippet>481</a>        <span class="kw">let </span><span class="kw-2">mut </span>response = next.run(Request::from_parts(parts, Body::from(bytes))).<span class="kw">await</span>;
+<a href=#482 id=482 data-nosnippet>482</a>        <span class="comment">// Bị từ chối vì quyền (404: có bản ghi, nhưng ngoài tầm của một trong hai người): lượt duyệt đã dùng, và người khác
+<a href=#483 id=483 data-nosnippet>483</a>        // duyệt thì có thể được, nên không giữ câu này theo `Idempotency-Key` — xin lại cùng key thành một yêu cầu mới.
+<a href=#484 id=484 data-nosnippet>484</a>        </span><span class="kw">if </span><span class="macro">matches!</span>(response.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND) {
+<a href=#485 id=485 data-nosnippet>485</a>            response.extensions_mut().insert(Refused);
+<a href=#486 id=486 data-nosnippet>486</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(response);
+<a href=#487 id=487 data-nosnippet>487</a>        }
+<a href=#488 id=488 data-nosnippet>488</a>        <span class="comment">// Bản ghi đổi sau lúc xin: lượt duyệt là cho phiên bản cũ, nói rõ phải xin lại thay vì "gửi ETag mới".
+<a href=#489 id=489 data-nosnippet>489</a>        </span><span class="kw">if </span>version.seen.is_some() &amp;&amp; response.status() == StatusCode::PRECONDITION_FAILED {
+<a href=#490 id=490 data-nosnippet>490</a>            <span class="kw">let </span>refused = response.extensions().get::&lt;Arc&lt;Error&gt;&gt;().map(Arc::as_ref);
+<a href=#491 id=491 data-nosnippet>491</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(version::outdated(refused).into_response());
+<a href=#492 id=492 data-nosnippet>492</a>        }
+<a href=#493 id=493 data-nosnippet>493</a>        <span class="kw">return </span><span class="prelude-val">Ok</span>(response);
+<a href=#494 id=494 data-nosnippet>494</a>    }
+<a href=#495 id=495 data-nosnippet>495</a>    <span class="comment">// Cùng credential gửi lại đúng lệnh này khi yêu cầu cũ còn chờ: trả lại chính yêu cầu đó (không tạo thêm).
+<a href=#496 id=496 data-nosnippet>496</a>    </span><span class="kw">let </span>asked = command::Asked {
+<a href=#497 id=497 data-nosnippet>497</a>        what: command::What::Rest { method: <span class="kw-2">&amp;</span>parts.method, target, seen: version.seen.as_ref() },
+<a href=#498 id=498 data-nosnippet>498</a>        schema: <span class="kw-2">&amp;</span>schema,
+<a href=#499 id=499 data-nosnippet>499</a>        body: <span class="kw-2">&amp;</span>bytes,
+<a href=#500 id=500 data-nosnippet>500</a>        permissions: <span class="kw-2">&amp;</span>permissions,
+<a href=#501 id=501 data-nosnippet>501</a>        requester: requester_snapshot(<span class="kw-2">&amp;</span>principal)<span class="question-mark">?</span>,
+<a href=#502 id=502 data-nosnippet>502</a>        hash: <span class="kw-2">&amp;</span>hash,
+<a href=#503 id=503 data-nosnippet>503</a>        <span class="comment">// Dấu của route (`route_marks`), đúng thứ `tenancy::ensure_writable` hỏi khi lệnh chạy.
+<a href=#504 id=504 data-nosnippet>504</a>        </span>while_read_only: parts.extensions.get::&lt;<span class="kw">crate</span>::tenancy::AllowedWhileReadOnly&gt;().is_some(),
+<a href=#505 id=505 data-nosnippet>505</a>    };
+<a href=#506 id=506 data-nosnippet>506</a>    <span class="kw">let </span>id = command::ask(<span class="kw-2">&amp;</span>tenant, <span class="kw-2">&amp;</span>principal, asked).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#507 id=507 data-nosnippet>507</a>    <span class="comment">// Vừa ghi: đọc qua kết nối ghi, bản sao đọc có thể chưa có dòng này.
+<a href=#508 id=508 data-nosnippet>508</a>    </span><span class="kw">let </span>view = find_view_latest(<span class="kw-2">&amp;</span>tenant, id).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#509 id=509 data-nosnippet>509</a>    <span class="kw">let </span><span class="kw-2">mut </span>response = (StatusCode::ACCEPTED, axum::Json(Data { data: view })).into_response();
+<a href=#510 id=510 data-nosnippet>510</a>    response.extensions_mut().insert(Pending(id));
+<a href=#511 id=511 data-nosnippet>511</a>    <span class="prelude-val">Ok</span>(response)
+<a href=#512 id=512 data-nosnippet>512</a>}
+<a href=#513 id=513 data-nosnippet>513</a>
+<a href=#514 id=514 data-nosnippet>514</a><span class="doccomment">/// The hash an approval is bound to: `head` (which command) and `body` (its exact input), keyed for `purpose`.
+<a href=#515 id=515 data-nosnippet>515</a></span><span class="comment">//
+<a href=#516 id=516 data-nosnippet>516</a>// HMAC với khoá máy chủ (không phải SHA-256 trần): băm giữ trong database, mà thân có thể là mật khẩu
+<a href=#517 id=517 data-nosnippet>517</a>// (`PUT /users/{id}/password`) — ai có bản backup cũng không đoán ngược được khi không có khoá. Mỗi đường (REST, MCP) một
+<a href=#518 id=518 data-nosnippet>518</a>// khoá dẫn xuất: lượt duyệt của đường này không bao giờ khớp lệnh của đường kia.
+<a href=#519 id=519 data-nosnippet>519</a></span><span class="kw">async fn </span>hashed(
+<a href=#520 id=520 data-nosnippet>520</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#521 id=521 data-nosnippet>521</a>    purpose: <span class="kw-2">&amp;</span>str,
+<a href=#522 id=522 data-nosnippet>522</a>    head: <span class="kw-2">&amp;</span>str,
+<a href=#523 id=523 data-nosnippet>523</a>    body: <span class="kw-2">&amp;</span>[u8],
+<a href=#524 id=524 data-nosnippet>524</a>) -&gt; <span class="prelude-ty">Result</span>&lt;String, Error&gt; {
+<a href=#525 id=525 data-nosnippet>525</a>    <span class="kw">use </span>hmac::{Hmac, KeyInit, Mac};
+<a href=#526 id=526 data-nosnippet>526</a>    <span class="kw">let </span>secret = tenant.secret().ok_or_else(|| {
+<a href=#527 id=527 data-nosnippet>527</a>        Error::internal(<span class="string">"a command that needs approval reached a tenant without the server key"</span>)
+<a href=#528 id=528 data-nosnippet>528</a>    })<span class="question-mark">?</span>;
+<a href=#529 id=529 data-nosnippet>529</a>    <span class="kw">let </span>key = secret.derive(purpose).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#530 id=530 data-nosnippet>530</a>    <span class="kw">let </span><span class="kw-2">mut </span>mac = &lt;Hmac&lt;sha2::Sha256&gt; <span class="kw">as </span>KeyInit&gt;::new_from_slice(<span class="kw-2">&amp;</span>key)
+<a href=#531 id=531 data-nosnippet>531</a>        .map_err(|error| Error::internal(<span class="macro">format!</span>(<span class="string">"hmac key: {error}"</span>)))<span class="question-mark">?</span>;
+<a href=#532 id=532 data-nosnippet>532</a>    mac.update(head.as_bytes());
+<a href=#533 id=533 data-nosnippet>533</a>    mac.update(body);
+<a href=#534 id=534 data-nosnippet>534</a>    <span class="prelude-val">Ok</span>(base64::Engine::encode(
+<a href=#535 id=535 data-nosnippet>535</a>        <span class="kw-2">&amp;</span>base64::engine::general_purpose::URL_SAFE_NO_PAD,
+<a href=#536 id=536 data-nosnippet>536</a>        mac.finalize().into_bytes(),
+<a href=#537 id=537 data-nosnippet>537</a>    ))
+<a href=#538 id=538 data-nosnippet>538</a>}
+<a href=#539 id=539 data-nosnippet>539</a>
+<a href=#540 id=540 data-nosnippet>540</a><span class="doccomment">/// `now` (the agent resending an approved command) narrowed to what it could do when it asked (`requester`, see
+<a href=#541 id=541 data-nosnippet>541</a>/// [`requester_snapshot`]; empty for a request recorded before that was kept), then also to what `approver` may do.
+<a href=#542 id=542 data-nosnippet>542</a></span><span class="kw">async fn </span>within_approved(
+<a href=#543 id=543 data-nosnippet>543</a>    tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#544 id=544 data-nosnippet>544</a>    now: Principal,
+<a href=#545 id=545 data-nosnippet>545</a>    requester: <span class="kw-2">&amp;</span>str,
+<a href=#546 id=546 data-nosnippet>546</a>    approver: Principal,
+<a href=#547 id=547 data-nosnippet>547</a>    approval: <span class="kw">crate</span>::access::CommandApproval,
+<a href=#548 id=548 data-nosnippet>548</a>    catalog: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span><span class="kw">crate</span>::access::PermissionCatalog&gt;,
+<a href=#549 id=549 data-nosnippet>549</a>) -&gt; <span class="prelude-ty">Result</span>&lt;Principal, Error&gt; {
+<a href=#550 id=550 data-nosnippet>550</a>    <span class="comment">// Lệnh sắp chạy trong phần chung này: cây tổ chức đọc bản vừa commit (đơn vị vừa chuyển nhánh).
+<a href=#551 id=551 data-nosnippet>551</a>    </span><span class="kw">let </span>latest = tenant.reading_latest();
+<a href=#552 id=552 data-nosnippet>552</a>    <span class="kw">let </span><span class="kw-2">mut </span>agent = now.clone();
+<a href=#553 id=553 data-nosnippet>553</a>    <span class="kw">if </span>!requester.is_empty() {
+<a href=#554 id=554 data-nosnippet>554</a>        <span class="kw">let </span>asked: <span class="kw">crate</span>::access::PrincipalSnapshot =
+<a href=#555 id=555 data-nosnippet>555</a>            serde_json::from_str(requester).map_err(Error::internal)<span class="question-mark">?</span>;
+<a href=#556 id=556 data-nosnippet>556</a>        agent = common(<span class="kw-2">&amp;</span>latest, agent, <span class="kw-2">&amp;</span>asked.restore(), catalog).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#557 id=557 data-nosnippet>557</a>    }
+<a href=#558 id=558 data-nosnippet>558</a>    <span class="kw">let </span>both = common(<span class="kw-2">&amp;</span>latest, agent.clone(), <span class="kw-2">&amp;</span>approver, catalog).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#559 id=559 data-nosnippet>559</a>    <span class="prelude-val">Ok</span>(both.approved_between(approval, now, agent, approver))
+<a href=#560 id=560 data-nosnippet>560</a>}
+<a href=#561 id=561 data-nosnippet>561</a>
+<a href=#562 id=562 data-nosnippet>562</a><span class="attr">#[cfg(test)]
+<a href=#563 id=563 data-nosnippet>563</a></span><span class="kw">mod </span>rules_tests;
 </code></pre></div></section></main></body></html>

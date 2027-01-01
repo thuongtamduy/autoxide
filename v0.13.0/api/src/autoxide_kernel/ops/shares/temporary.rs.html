@@ -1,0 +1,59 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Source of the Rust file `crates/kernel/src/ops/shares/temporary.rs`."><title>temporary.rs - source</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../../../" data-static-root-path="../../../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../../../static.files/storage-41dd4d93.js"></script><script defer src="../../../../static.files/src-script-813739b1.js"></script><script defer src="../../../../src-files.js"></script><script defer src="../../../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../../../static.files/favicon-044be391.svg"></head><body class="rustdoc src"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><nav class="sidebar"><div class="src-sidebar-title"><h2>Files</h2></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><h1><div class="sub-heading">autoxide_kernel/ops/shares/</div>temporary.rs</h1><rustdoc-toolbar></rustdoc-toolbar></div><div class="example-wrap digits-2"><pre class="rust"><code><a href=#1 id=1 data-nosnippet>1</a><span class="comment">// Chia sẻ bằng quyền tạm (role đang kích hoạt) đúng lúc quyền tạm đó kết thúc sớm.
+<a href=#2 id=2 data-nosnippet>2</a>//
+<a href=#3 id=3 data-nosnippet>3</a>// Quyền của người gọi nạp lúc xác thực request; kết thúc sớm có thể commit sau đó, trước khi dòng chia sẻ được ghi:
+<a href=#4 id=4 data-nosnippet>4</a>// `withdraw_temporary` chạy khi chưa có dòng nào để rút, rồi chia sẻ được ghi và sống tới hạn cũ của quyền tạm. Nên lượt
+<a href=#5 id=5 data-nosnippet>5</a>// chia bằng quyền tạm hỏi lại quyền SAU khi lấy cùng khoá với lượt rút: lượt rút commit trước thì lần hỏi thấy quyền đã
+<a href=#6 id=6 data-nosnippet>6</a>// mất; lượt rút tới sau thì chờ khoá và thấy dòng vừa ghi.
+<a href=#7 id=7 data-nosnippet>7</a>
+<a href=#8 id=8 data-nosnippet>8</a></span><span class="kw">use </span><span class="kw">super</span>::Shares;
+<a href=#9 id=9 data-nosnippet>9</a><span class="kw">use </span><span class="kw">crate</span>::access::{AccessPath, Principal};
+<a href=#10 id=10 data-nosnippet>10</a><span class="kw">use </span><span class="kw">crate</span>::error::Error;
+<a href=#11 id=11 data-nosnippet>11</a><span class="kw">use </span><span class="kw">crate</span>::tenancy::TenantContext;
+<a href=#12 id=12 data-nosnippet>12</a><span class="kw">use </span><span class="kw">crate</span>::time::Timestamp;
+<a href=#13 id=13 data-nosnippet>13</a>
+<a href=#14 id=14 data-nosnippet>14</a><span class="doccomment">/// The temporary access the shares were being made with ended while they were being made.
+<a href=#15 id=15 data-nosnippet>15</a></span><span class="kw">fn </span>access_ended() -&gt; Error {
+<a href=#16 id=16 data-nosnippet>16</a>    Error::conflict(
+<a href=#17 id=17 data-nosnippet>17</a>        <span class="string">"kernel.share_access_ended"</span>,
+<a href=#18 id=18 data-nosnippet>18</a>        <span class="string">"Your temporary access changed or ended while the record was being shared; nothing was shared. Send the \
+<a href=#19 id=19 data-nosnippet>19</a>         request again to share it with the access you have now."</span>,
+<a href=#20 id=20 data-nosnippet>20</a>    )
+<a href=#21 id=21 data-nosnippet>21</a>}
+<a href=#22 id=22 data-nosnippet>22</a>
+<a href=#23 id=23 data-nosnippet>23</a><span class="kw">impl </span>Shares {
+<a href=#24 id=24 data-nosnippet>24</a>    <span class="doccomment">/// Called in the write transaction of a share, before any share row is touched: when the share must end at the latest,
+<a href=#25 id=25 data-nosnippet>25</a>    /// because `principal` shares with temporary access (`None`: standing access, which costs nothing here). Refused when
+<a href=#26 id=26 data-nosnippet>26</a>    /// they no longer hold what they were let in with.
+<a href=#27 id=27 data-nosnippet>27</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>temporary_access_end(
+<a href=#28 id=28 data-nosnippet>28</a>        <span class="kw-2">&amp;</span><span class="self">self</span>,
+<a href=#29 id=29 data-nosnippet>29</a>        transaction: <span class="kw-2">&amp;</span><span class="kw">crate</span>::db::TenantTx,
+<a href=#30 id=30 data-nosnippet>30</a>        tenant: <span class="kw-2">&amp;</span>TenantContext,
+<a href=#31 id=31 data-nosnippet>31</a>        principal: <span class="kw-2">&amp;</span>Principal,
+<a href=#32 id=32 data-nosnippet>32</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;Timestamp&gt;, Error&gt; {
+<a href=#33 id=33 data-nosnippet>33</a>        <span class="comment">// Người vào từ khách khác: quyền của họ thuộc lối vào của request, ở khách này không có ai để hỏi và không lượt
+<a href=#34 id=34 data-nosnippet>34</a>        // rút nào của khách này nhắm tới họ.
+<a href=#35 id=35 data-nosnippet>35</a>        </span><span class="kw">let </span><span class="prelude-val">Some</span>(until) = principal.temporary_until() <span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">None</span>) };
+<a href=#36 id=36 data-nosnippet>36</a>        <span class="kw">if </span>principal.operator_from().is_some()
+<a href=#37 id=37 data-nosnippet>37</a>            || <span class="macro">matches!</span>(principal.access(), AccessPath::Support(<span class="kw">_</span>))
+<a href=#38 id=38 data-nosnippet>38</a>        {
+<a href=#39 id=39 data-nosnippet>39</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(until));
+<a href=#40 id=40 data-nosnippet>40</a>        }
+<a href=#41 id=41 data-nosnippet>41</a>        <span class="comment">// Không module nào công bố bộ xác thực thì cũng không module nào kết thúc quyền tạm.
+<a href=#42 id=42 data-nosnippet>42</a>        </span><span class="kw">let </span><span class="prelude-val">Some</span>(authenticator) = <span class="self">self</span>.recheck.authenticator()<span class="question-mark">? </span><span class="kw">else </span>{ <span class="kw">return </span><span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(until)) };
+<a href=#43 id=43 data-nosnippet>43</a>        <span class="kw">super</span>::forget::lock_shares(transaction, tenant).<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#44 id=44 data-nosnippet>44</a>        <span class="comment">// Hai câu đọc dưới chạy trên pool đọc bản vừa commit, không lấy thêm kết nối ghi trong lúc giữ một cái.
+<a href=#45 id=45 data-nosnippet>45</a>        </span><span class="kw">let </span>latest = tenant.reading_latest();
+<a href=#46 id=46 data-nosnippet>46</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(now) = authenticator.principal_of(<span class="kw-2">&amp;</span>latest, principal.user_id()).<span class="kw">await</span><span class="question-mark">? </span><span class="kw">else </span>{
+<a href=#47 id=47 data-nosnippet>47</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(access_ended());
+<a href=#48 id=48 data-nosnippet>48</a>        };
+<a href=#49 id=49 data-nosnippet>49</a>        <span class="comment">// Chỉ hỏi quyền, không đòi cùng đơn vị: quyền đọc lại có thể mang nút khác (role quản trị kèm một quyền bị cấm chỉ còn
+<a href=#50 id=50 data-nosnippet>50</a>        // grant ở gốc) dù người đó không mất gì.
+<a href=#51 id=51 data-nosnippet>51</a>        </span><span class="kw">if </span>!<span class="self">self</span>.recheck.keeps_permissions(<span class="kw-2">&amp;</span>latest, principal, <span class="kw-2">&amp;</span>now).<span class="kw">await</span><span class="question-mark">? </span>{
+<a href=#52 id=52 data-nosnippet>52</a>            <span class="kw">return </span><span class="prelude-val">Err</span>(access_ended());
+<a href=#53 id=53 data-nosnippet>53</a>        }
+<a href=#54 id=54 data-nosnippet>54</a>        <span class="comment">// Kết thúc rồi kích hoạt lại cùng role với hạn gần hơn: vẫn đủ quyền, nhưng chia sẻ không được sống quá hạn mới (hết
+<a href=#55 id=55 data-nosnippet>55</a>        // hạn tự nhiên thì không lượt rút nào chạy). Hạn mới xa hơn thì giữ hạn lúc xác thực.
+<a href=#56 id=56 data-nosnippet>56</a>        </span><span class="prelude-val">Ok</span>(<span class="prelude-val">Some</span>(now.temporary_until().map_or(until, |renewed| Ord::min(renewed, until))))
+<a href=#57 id=57 data-nosnippet>57</a>    }
+<a href=#58 id=58 data-nosnippet>58</a>}
+</code></pre></div></section></main></body></html>

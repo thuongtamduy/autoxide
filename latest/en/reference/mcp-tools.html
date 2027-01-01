@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>MCP tools - Autoxide documentation v0.12.0</title>
+        <title>MCP tools - Autoxide documentation v0.13.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-2f80afae.js";
+            window.path_to_searchindex_js = "../searchindex-66c18749.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-12c3a150.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.12.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.13.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -318,7 +318,7 @@
 <li><strong><code>kernel.get_job</code></strong> (read-only): Get a tracked background job: its status, progress, result, and the error when it failed.</li>
 <li><strong><code>kernel.get_module</code></strong> (read-only): Describe one installed module, like an item of <code>kernel.list_modules</code>, plus whether each of its migrations is applied to the database.</li>
 <li><strong><code>kernel.get_my_usage</code></strong> (read-only): Tell the current tenant’s limits and how much of each is used.</li>
-<li><strong><code>kernel.get_record_activity</code></strong> (read-only): Get the activity of a record you may read: the events the audit log recorded about it (who did what, when), newest first. Needs the <code>audit</code> module.</li>
+<li><strong><code>kernel.get_record_activity</code></strong> (read-only): Get the activity of a record you may read: the events the audit log recorded about it (who did what, when), newest first. Lines about sharing the record appear only if you may list its shares; reads of its sensitive data are only in the audit log. Needs the <code>audit</code> module.</li>
 <li><strong><code>kernel.get_tenant</code></strong> (read-only): Get one tenant of the platform by id or slug (platform staff only).</li>
 <li><strong><code>kernel.get_tenant_export</code></strong> (read-only): Get a data export of a tenant: its <code>status</code> (<code>pending</code>, <code>running</code>, <code>ready</code>, <code>failed</code>, <code>expired</code>), rows per table and size.</li>
 <li><strong><code>kernel.get_tenant_limits</code></strong> (read-only): Get a tenant’s own limit levels, and every limit with the level that applies and its current use (platform staff only).</li>

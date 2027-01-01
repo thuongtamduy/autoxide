@@ -3,7 +3,7 @@
     <head>
         <!-- Book generated using mdBook -->
         <meta charset="UTF-8">
-        <title>Writing a module - Autoxide documentation v0.12.0</title>
+        <title>Writing a module - Autoxide documentation v0.13.0</title>
 
 
         <!-- Custom HTML head -->
@@ -35,7 +35,7 @@
             const path_to_root = "../";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "../searchindex-2f80afae.js";
+            window.path_to_searchindex_js = "../searchindex-66c18749.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="../toc-12c3a150.js"></script>
@@ -137,7 +137,7 @@
                         </button>
                     </div>
 
-                    <h1 class="menu-title">Autoxide documentation v0.12.0</h1>
+                    <h1 class="menu-title">Autoxide documentation v0.13.0</h1>
 
                     <div class="right-buttons">
                         <a href="../print.html" title="Print this book" aria-label="Print this book">
@@ -191,9 +191,9 @@ Working examples, built and tested by CI on both databases:</p>
 <tr><th>Example</th><th>Shows</th></tr>
 </thead>
 <tbody>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.12.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.12.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
-<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.12.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, limits, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.13.0/examples/external-module"><code>examples/external-module</code></a></td><td>a module (<code>bookmarks/</code>) and its server (<code>server/</code>) in a repository of their own — what <code>cargo autoxide new</code> generates</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/blob/v0.13.0/examples/external-module/hello/src/lib.rs"><code>examples/external-module/hello</code></a></td><td>the smallest module: one public endpoint, no table</td></tr>
+<tr><td><a href="https://github.com/thuongtamduy/autoxide/tree/v0.13.0/modules/notes"><code>modules/notes</code></a></td><td>a tenant-scoped, shareable record end to end (tenants, units, sync, trash, limits, import, a setting); the <a href="#what-notes-leaves-out">parts it leaves out</a> point to other examples</td></tr>
 </tbody>
 </table>
 </div>
@@ -849,10 +849,21 @@ do without: if a module publishes it after you asked and found nothing, the star
 <p><strong>Two modules that need each other</strong>: neither can start first, so take <code>context.later::&lt;dyn Trait&gt;()</code> in <code>start</code> and read it
 with <code>handle.get()?</code> while serving (<code>None</code>: nobody publishes the trait). <code>context.later_contributions::&lt;dyn Trait&gt;()</code>
 is the same for contributed traits.</p>
-<p><strong>Records others attach things to</strong> (<code>autoxide_kernel::unstable::resource</code>): <code>context.resource_type("shop.item", resolver)</code> (exists, public, title, path, <code>Resource::image</code>; <code>resolve_many</code>, <code>has_children</code>, <code>children</code> have defaults;
-override <code>resolve_many_for</code> when not every caller may know the titles, such as people’s names, or that the record exists);
-<code>Manifest::resource_events</code> maps your events to <code>ResourceChange::Closed</code> / <code>Removed</code>;
-<code>context.badge_source(kind, &amp;["seller"], resolver)</code> gives author badges (stable codes).</p>
+<p><strong>Records others attach things to</strong> (<code>autoxide_kernel::resource</code>, stable): <code>context.resource_type("shop.item", Arc::new(ItemResolver))?</code> in <code>start</code>, for each kind of record people may meet outside your module. <code>ResourceResolver</code> has
+one function, <code>resolve(tenant, caller, ids, language)</code>: it returns a <code>Resource</code> (<code>Resource::new(title)</code>, <code>.url(…)</code>) for each
+record the caller may know of. Copy <a href="https://github.com/thuongtamduy/autoxide/blob/v0.13.0/modules/notes/src/resource.rs"><code>modules/notes/src/resource.rs</code></a>:</p>
+<ul>
+<li>Filter as your own list does (<code>caller.scope(…)</code>: permission, units, the unit an API key is bound to). Nobody checks after
+you: a filter you forget shows names, and that the record exists, to people who may not see it. Mask a title you mask elsewhere.</li>
+<li>The ids may be typed by the caller. Malformed, missing, in the trash and forbidden are all left out alike, never an error.</li>
+<li>One query for all the ids, on <code>tenant.db().read_latest()</code>.</li>
+</ul>
+<p>Name a permission of the module exactly <code>&lt;module&gt;.read</code>: the kernel and <code>files</code> ask your resolver only for callers who hold it
+across the whole tenant, so without that permission nobody is told anything.</p>
+<p>Without a registered kind <code>GET /api/v1/files?attached_to=…</code> is empty for your records, <code>GET /api/v1/files/{id}/usages</code> does not name them, and
+they have no activity page. Experimental companions (feature <code>unstable</code>, <code>autoxide_kernel::unstable::resource</code>):
+<code>Manifest::resource_events</code> maps your events to <code>ResourceChange::Closed</code> / <code>Removed</code>; <code>context.badge_source(kind, &amp;["seller"], resolver)</code> gives author badges (stable codes);
+<code>ResourceDirectory</code> asks about other modules’ records.</p>
 <p><strong>Files on your records</strong> (<code>autoxide_files::api</code>, stable). <code>Attachments</code> links uploaded files to a record
 (<code>&lt;module&gt;.&lt;kind&gt;:&lt;id&gt;</code>). <code>Files::public_files</code> gives the addresses of public ones, up to 200 per call; for an image also
 its width and height, the thumbnails that exist, narrowest first, enough for a <code>srcset</code> (do not guess <code>?variant=</code>
@@ -919,15 +930,14 @@ attached to your record; <code>Files::open_cleaned</code> for a user who may vie
 may tell where it was taken; <code>Attachments::open</code> gives the original.</li>
 <li>Attach every file a record shows, at every write: a record that only stores a file’s id does not keep it public.</li>
 <li><code>GET /api/v1/files/{id}/usages</code> tells people which records use a file. It names yours only if you register the kind
-(<code>resource_type</code>, above), to callers who hold <code>&lt;module&gt;.read</code> across the tenant and whom <code>resolve_many_for</code> answers;
+(<code>resource_type</code>, above), to callers who hold <code>&lt;module&gt;.read</code> across the tenant and whom your <code>ResourceResolver</code> answers;
 otherwise it says “a record you may not see”. <code>GET /api/v1/files?attached_to=…</code> follows the same rule, and lists nothing for a
-record the caller may not see. So for a confidential kind (a complaint) override <code>resolve_many_for</code> to answer by caller. The
-ids it gets may be typed by the caller: leave out the malformed, the missing and the forbidden alike, never answer an error.
-For callers whose right is narrower than the tenant, list the files in your own route with <code>Attachments::list</code>.</li>
+record the caller may not see. For callers whose right is narrower than the tenant, list the files in your own route with
+<code>Attachments::list</code>.</li>
 <li>Mark the route or tool that takes content down <code>allowed_while_read_only()</code> (<a href="#work-that-must-run-while-a-tenant-is-read-only">below</a>),
 not the one that shows it again.</li>
 <li>This server refuses the file at once; a CDN and signed download addresses take a little longer. Limits and the rest of
-the rules: the documentation of <code>RecordFiles</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.12.0/modules/files/src/api.rs">modules/files/src/api.rs</a>).</li>
+the rules: the documentation of <code>RecordFiles</code> (<a href="https://github.com/thuongtamduy/autoxide/blob/v0.13.0/modules/files/src/api.rs">modules/files/src/api.rs</a>).</li>
 </ul>
 <p><strong>Telling people</strong> (<code>autoxide_notifications::api</code>, stable). Declare each kind in <code>start</code> with <code>Notifier::declare</code>, then call
 <code>notify</code> from a job or an event receiver, never inside your write transaction. <code>Recipient::Holders</code> reaches everyone who
@@ -1436,10 +1446,10 @@ concurrently (unique values, single-use tokens, counters), a tenant leak test, t
 </ol>
 <p>Dependencies are <code>&lt;library&gt;.workspace = true</code>, with <code>license.workspace = true</code> and <code>[lints] workspace = true</code>. Done
 means <code>./gate.sh --quick</code> green before each commit; CI runs both databases before a release
-(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.12.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
+(<a href="https://github.com/thuongtamduy/autoxide/blob/v0.13.0/AGENTS.md"><code>AGENTS.md</code></a>).</p>
 <h2 id="a-module-in-its-own-repository"><a class="header" href="#a-module-in-its-own-repository">A module in its own repository</a></h2>
 <p><code>cargo autoxide new &lt;module&gt;</code> writes a workspace with the module, a server, <code>check.sh</code>, CI, a README and <code>AGENTS.md</code>
-for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.12.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
+for AI agents; <a href="https://github.com/thuongtamduy/autoxide/tree/v0.13.0/examples/external-module"><code>examples/external-module</code></a> is its source. Options: <code>--entity &lt;name&gt;</code>
 (when the singular is not the name without its final <code>s</code>), <code>--dir</code>, <code>--db postgres</code> (for <code>.env.example</code>),
 <code>--core-path &lt;checkout&gt;</code> (a local Autoxide instead of the tag; the way to build on a version that has no release yet:
 <a href="GETTING-STARTED.html#3-your-own-module-cargo-autoxide-new">Getting started</a>).</p>

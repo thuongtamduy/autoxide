@@ -21,7 +21,7 @@
 <a href=#21 id=21 data-nosnippet>21</a>) {
 <a href=#22 id=22 data-nosnippet>22</a>    <span class="kw">let </span><span class="prelude-val">Some</span>(resources) = <span class="kw-2">&amp;</span>state.resources <span class="kw">else </span>{ <span class="kw">return </span>};
 <a href=#23 id=23 data-nosnippet>23</a>    <span class="comment">// Gom ID theo module trả lời (theo con trỏ của `Arc`): một lần hỏi cho mỗi module, không phải mỗi trường.
-<a href=#24 id=24 data-nosnippet>24</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>asked: Vec&lt;(Arc&lt;<span class="kw">dyn </span><span class="kw">crate</span>::resource::RecordLabels&gt;, Vec&lt;Uuid&gt;)&gt; = Vec::new();
+<a href=#24 id=24 data-nosnippet>24</a>    </span><span class="kw">let </span><span class="kw-2">mut </span>asked: Vec&lt;(Arc&lt;<span class="kw">dyn </span><span class="kw">crate</span>::resource::labels::RecordLabels&gt;, Vec&lt;Uuid&gt;)&gt; = Vec::new();
 <a href=#25 id=25 data-nosnippet>25</a>    <span class="kw">let </span><span class="kw-2">mut </span>total = <span class="number">0</span>;
 <a href=#26 id=26 data-nosnippet>26</a>    <span class="kw">for </span>field <span class="kw">in </span><span class="kw-2">&amp;mut </span>details.fields {
 <a href=#27 id=27 data-nosnippet>27</a>        <span class="kw">let </span>name = field.name.strip_prefix(<span class="string">'?'</span>).unwrap_or(<span class="kw-2">&amp;</span>field.name);

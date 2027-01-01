@@ -1,0 +1,48 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Names of a module’s records for the rest of the program. A module registers each kind of record it owns (`&#60;module&#62;.&#60;kind&#62;`, e.g. `notes.note`) with a `ResourceResolver`; whoever holds only the ID of such a record asks the kernel for its name, without depending on the owning module or reading its tables."><title>autoxide_kernel::resource - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-203241e4.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="autoxide_kernel" data-themes="" data-resource-suffix="" data-rustdoc-version="1.100.1 (20ddd0171 2026-11-25)" data-channel="1.100.1" data-search-js="search-b167f383.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-170eb4bf.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../sidebar-items.js"></script><script defer src="../../static.files/main-1814ead3.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-9f56287d.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc mod"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Module resource</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../autoxide_kernel/index.html">autoxide_<wbr>kernel</a><span class="version">0.13.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Module resource</a></h2><h3><a href="#structs">Module Items</a></h3><ul class="block"><li><a href="#structs" title="Structs">Structs</a></li><li><a href="#traits" title="Traits">Traits</a></li></ul></section><div id="rustdoc-modnav"><h2 class="in-crate"><a href="../index.html">In crate autoxide_<wbr>kernel</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../index.html">autoxide_kernel</a></div><h1>Module <span>resource</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../src/autoxide_kernel/contracts/resource.rs.html#1-115">Source</a> </span></div><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Names of a module’s records for the rest of the program. A module registers each kind of record it owns
+(<code>&lt;module&gt;.&lt;kind&gt;</code>, e.g. <code>notes.note</code>) with a <a href="trait.ResourceResolver.html" title="trait autoxide_kernel::resource::ResourceResolver"><code>ResourceResolver</code></a>; whoever holds only the ID of such a record asks
+the kernel for its name, without depending on the owning module or reading its tables.</p>
+<ul>
+<li>Register in <code>Module::start</code>:
+<a href="../module/struct.StartContext.html#method.resource_type" title="method autoxide_kernel::module::StartContext::resource_type"><code>context.resource_type("notes.note", Arc::new(NoteResolver))?</code></a>.</li>
+<li>Used by <code>GET /api/v1/files/{id}/usages</code> and <code>GET /api/v1/files?attached_to=…</code> (which records a file is attached to),
+the names in the audit log, and the activity of a record (<code>GET /api/v1/kernel/records/{kind}/{id}/activity</code>). A kind
+nobody registers has no name there and no activity: a caller learns nothing about its records.</li>
+<li>The routes on files and on the activity of a record ask only for a caller who holds the permission named exactly <code>&lt;module&gt;.read</code> across
+the whole tenant, so declare one: without it the kind is registered but never named. The registry does not tell which unit a record belongs to;
+for callers limited to some units, show what your records hold in your own routes.</li>
+<li>Every question carries the caller. Only the owning module knows who may see a record, so it decides; the kernel
+and the other modules show what it answers.</li>
+</ul>
+
+<div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="kw">use </span>std::collections::HashMap;
+<span class="kw">use </span>std::sync::Arc;
+
+<span class="kw">use </span>autoxide_kernel::access::Principal;
+<span class="kw">use </span>autoxide_kernel::error::Error;
+<span class="kw">use </span>autoxide_kernel::i18n::Language;
+<span class="kw">use </span>autoxide_kernel::module::StartContext;
+<span class="kw">use </span>autoxide_kernel::resource::{Resource, ResourceResolver};
+<span class="kw">use </span>autoxide_kernel::tenancy::TenantContext;
+
+<span class="doccomment">/// Everybody has one profile, known only to themselves. A kind with a table runs one query for all `ids`.
+</span><span class="kw">struct </span>Profiles;
+
+<span class="attr">#[autoxide_kernel::async_trait]
+</span><span class="kw">impl </span>ResourceResolver <span class="kw">for </span>Profiles {
+    <span class="kw">async fn </span>resolve(
+        <span class="kw-2">&amp;</span><span class="self">self</span>,
+        _tenant: <span class="kw-2">&amp;</span>TenantContext,
+        caller: <span class="kw-2">&amp;</span>Principal,
+        ids: <span class="kw-2">&amp;</span>[String],
+        _language: Language,
+    ) -&gt; <span class="prelude-ty">Result</span>&lt;HashMap&lt;String, Resource&gt;, Error&gt; {
+        <span class="kw">let </span>own = caller.user_id().to_string();
+        <span class="kw">let </span>asked = ids.contains(<span class="kw-2">&amp;</span>own);
+        <span class="prelude-val">Ok</span>(asked.then(|| (own, Resource::new(<span class="string">"Your profile"</span>))).into_iter().collect())
+    }
+}
+
+<span class="kw">fn </span>start(context: <span class="kw-2">&amp;mut </span>StartContext&lt;<span class="lifetime">'_</span>&gt;) -&gt; <span class="prelude-ty">Result</span>&lt;(), Error&gt; {
+    context.resource_type(<span class="string">"people.profile"</span>, Arc::new(Profiles))
+}</code></pre></div></div></details><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.Resource.html" title="struct autoxide_kernel::resource::Resource">Resource</a></dt><dd>What the caller may know about a record. Build it with <a href="struct.Resource.html#method.new" title="associated function autoxide_kernel::resource::Resource::new"><code>Resource::new</code></a>.</dd></dl><h2 id="traits" class="section-header">Traits<a href="#traits" class="anchor">§</a></h2><dl class="item-table"><dt><a class="trait" href="trait.ResourceResolver.html" title="trait autoxide_kernel::resource::ResourceResolver">Resource<wbr>Resolver</a></dt><dd>Names the records of one kind for a caller. Register it with
+<a href="../module/struct.StartContext.html#method.resource_type" title="method autoxide_kernel::module::StartContext::resource_type"><code>StartContext::resource_type</code></a>.</dd></dl></section></div></main></body></html>
