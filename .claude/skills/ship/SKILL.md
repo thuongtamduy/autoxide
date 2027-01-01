@@ -127,6 +127,10 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
   3. Push `main` và mỗi đêm: đầy đủ (cả hai database, ví dụ module ngoài, test nâng cấp…); dựng thử image
      chỉ ở lượt đêm.
      Đêm đỏ thì tự mở issue; lỗi ở mức này sửa trên `develop` như thường.
+  Push `main` / `develop` có cây mã giống hệt bản đã xanh ở lần chạy khác thì không chạy lại phần gate đã xanh
+  (`scripts/ci-reuse.py`; tóm tắt của job `plan` ghi phần bỏ và link bằng chứng). Lượt `main` ngắn nhất khi đầu nhánh lô /
+  phát hành đã có lần chạy tay `databases` = `all` xanh TRƯỚC khi gộp (trong 3 ngày); chỉ có PR thì `main` bỏ được nhiều nhất là shard
+  PostgreSQL và `develop` chạy đủ như thường. Nghi kết quả dùng lại sai: đặt biến repo `CI_REUSE` = `off`.
   Chi tiết bước bỏ ở từng mức và lý do: `docs/DECISIONS.md`, mục "CI (GitHub Actions)". Muốn kiểm đủ trên một nhánh ngay: `gh api -X POST repos/<owner>/<repo>/actions/workflows/ci.yml/dispatches -f ref=<nhánh>
   -f 'inputs[databases]=all'`. Xanh ở mức 1 KHÔNG có nghĩa là đã kiểm Postgres; luật "chạy được trên cả hai database"
   vẫn nguyên, chỉ dời lúc kiểm.

@@ -4,6 +4,10 @@
 # Input `databases` = `sqlite` (push develop, chạy tay mặc định của ci.yml): chỉ shard SQLite, ví dụ module ngoài không chạy phần Postgres;
 # mặc định `all` giữ đúng hành vi cũ cho mọi nơi gọi khác.
 #
+# Input `reuse` (push `main`): phần đã xanh trên đúng cây mã này ở một lần chạy khác, không chạy lại (`example`, `sqlite`,
+# `postgres`). `scripts/ci-reuse.py` quyết ở job `plan` của ci.yml và tìm bằng chứng THEO TÊN JOB: đổi tên job ở đây thì
+# sửa script đó.
+#
 # Gọi bằng `uses: ./.github/workflows/gate.yml`; ngữ cảnh `github` là của workflow gọi (`event_name`,
 # `ref`, `event.pull_request.title`…), nên pull request vẫn chạy `--pr`, còn push và chạy tay chạy
 # gate đầy đủ. Điều kiện "repo công khai" và "PR ghép lô" do workflow gọi kiểm (ở job gọi), không ở đây.
@@ -28,6 +32,10 @@ on:
         description: "Databases the tests run on: all (SQLite and PostgreSQL) or sqlite (no PostgreSQL shard and no PostgreSQL in the external module example)"
         type: string
         default: all
+      reuse:
+        description: "Comma-separated parts that are already green on this exact tree and do not run again: example, sqlite, postgres"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -77,6 +85,7 @@ jobs:
   # song song với `build tests` (đường dài nhất của gate), nên không kéo dài gate. Test trên SQLite rồi Postgres.
   example:
     name: external module example
+    if: ${{ !contains(inputs.reuse, 'example') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
@@ -156,6 +165,7 @@ jobs:
     outputs:
       run: ${{ steps.changed.outputs.run }}
       matrix: ${{ steps.shards.outputs.matrix }}
+      complete: ${{ steps.shards.outputs.complete }}
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: always
@@ -226,16 +236,29 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           DATABASES: ${{ inputs.databases }}
+          REUSE: ${{ inputs.reuse }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           args=()
           [ "$EVENT_NAME" = pull_request ] && args+=(--tests target/gate-archive/tests.json --filter target/gate-archive/filter)
           # `sqlite`: không shard PostgreSQL nào.
           if [ "$DATABASES" = sqlite ]; then args+=(--sqlite-only); fi
           matrix="$(cargo xtask test-shards "${args[@]}")"
+          # Database đã xanh trên đúng cây mã này: không shard nào.
+          matrix="$(jq -c --arg reuse "$REUSE" 'map(select(.part as $part | $reuse | split(",") | index($part) | not))' <<<"$matrix")"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          # Shard có chạy MỌI test không: pull request chỉ khi filterset là `all()`, và chỉ PR vào `main` (bản gộp tạm với
+          # nhánh khác không phải cây mã sẽ vào `main`). Không thì tên shard có đuôi, để `scripts/ci-reuse.py` không lấy
+          # lần chạy đó làm chứng.
+          complete=true
+          if [ "$EVENT_NAME" = pull_request ]; then
+            if [ "$(cat target/gate-archive/filter)" != "all()" ] || [ "$BASE_REF" != main ]; then complete=false; fi
+          fi
+          echo "complete=$complete" >> "$GITHUB_OUTPUT"
           echo "$matrix" | jq -r '.[].name'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.changed.outputs.run == 'true'
+        # Không shard nào chạy thì không ai tải archive.
+        if: steps.changed.outputs.run == 'true' && steps.shards.outputs.matrix != '[]'
         with:
           name: test-archive
           path: target/gate-archive
@@ -245,7 +268,7 @@ jobs:
           compression-level: 0
 
   tests:
-    name: ${{ matrix.target.name }}
+    name: ${{ matrix.target.name }}${{ needs.build.outputs.complete != 'true' && ' (affected crates only)' || '' }}
     needs: build
     # Pull request không chạm Rust (`build tests` bỏ qua) hay không test nào được chọn: không xin máy nào. Job bị bỏ
     # qua được tính là đạt; job gộp `gate (PostgreSQL …)` của ci.yml vẫn đỏ khi một shard đỏ.
@@ -350,12 +373,13 @@ jobs:
 
   # Độ phủ API: mọi endpoint trong `docs/openapi.json` và tool trong `docs/mcp-tools.json` phải được một test gọi
   # thành công. Chỉ ở lần chạy đủ mọi test (push `main`, mỗi đêm, chạy tay): pull request chỉ chạy test của crate bị sửa nên
-  # độ phủ đo được không đầy đủ. Không biên dịch (chỉ cần `cargo xtask` nhỏ).
+  # độ phủ đo được không đầy đủ. Không biên dịch (chỉ cần `cargo xtask` nhỏ). Shard SQLite được dùng lại (`reuse`) thì job
+  # này cũng vậy: `scripts/ci-reuse.py` chỉ dùng lại SQLite khi độ phủ đã xanh trên cùng cây mã.
   api-coverage:
     name: api coverage
     needs: tests
     # Công tắc: biến repo `API_COVERAGE_GATE` = `true` (Settings → Variables). Bật khi `cargo xtask coverage-api --run` báo 100%.
-    if: ${{ always() && github.event_name != 'pull_request' && needs.tests.result == 'success' && vars.API_COVERAGE_GATE == 'true' }}
+    if: ${{ always() && github.event_name != 'pull_request' && needs.tests.result == 'success' && vars.API_COVERAGE_GATE == 'true' && !contains(inputs.reuse, 'sqlite') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

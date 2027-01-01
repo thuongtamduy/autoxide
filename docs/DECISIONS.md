@@ -4566,12 +4566,23 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   MCP OAuth, test nâng cấp (luôn chạy), và giữ đủ để `auto-release` dùng CI xanh của đúng commit. Chạy tay mặc định chỉ SQLite.
   Vì: các job bỏ ở bản nhanh chỉ cần trước phát hành (`scripts/ci-full-run.sh`); chỉ dời lúc kiểm Postgres, không bỏ
   yêu cầu chạy trên cả hai database.
+- **Không chạy lại phần đã xanh trên cùng cây mã** (chủ dự án, 01/01/2027; `scripts/ci-reuse.py`, job `plan`): push `main` /
+  `develop` mà git tree giống hệt bản một lần chạy `ci.yml` khác đã xanh thì bỏ phần gate lần đó đã thật sự chạy. `main`:
+  bỏ được shard PostgreSQL, shard SQLite (chỉ khi độ phủ API cũng đã xanh), ví dụ module ngoài; lint, dựng test (doc-test,
+  ghi cache), test nâng cấp và mọi job khác luôn chạy. `develop`: bỏ cả gate khi đủ lint, test SQLite, doc-test, độ phủ. PR chỉ
+  làm chứng khi đã chạy mọi test (filterset `all()`, như PR phát hành) và là PR vào `main` không tụt sau `main`. Bằng chứng
+  tối đa 3 ngày tuổi, không nhận lần chạy từ fork. Lượt đêm, chạy tay, PR không bỏ gì. Phần từng đỏ trên
+  cùng tree chỉ được bỏ khi có lần xanh bắt đầu sau lúc đỏ; Re-run chạy đủ. Tắt: biến repo `CI_REUSE` = `off`.
+  Vì: một tree từng chạy CI ba lần, mà phát hành phải chờ lượt `main`. `auto-release` giữ nguyên nghĩa: phần thiếu bằng
+  chứng vẫn chạy, nên `success` trên `main` là đủ mọi phần của mức 3 xanh trên tree đó; không chắc hay lỗi API thì chạy đủ.
+  Giới hạn: bằng chứng tìm theo tên job (test giữ khớp với `gate.yml`). Cache: lint và dựng test luôn chạy trên `main`; ví
+  dụ vẫn chạy khi thư viện ngoài, `Cargo.toml` hay toolchain đổi (khoá cache đổi), còn lại lượt đêm giữ nó khỏi bị xoá.
 - **Dựng thử image chỉ ở lượt đêm** (và chạy tay), không trên PR hay push (chủ dự án, 25/12/2026): job `image-build` của
   `ci.yml` dựng Dockerfile rồi đi hết Quickstart của README (`scripts/quickstart-check.sh`). Vì: không bản phát hành nào
   đăng image nữa, job ~25 phút. Giới hạn: Dockerfile hỏng lộ ra sau tối đa một ngày, có thể sau khi tag đã gắn.
 - **Không nhãn `full-ci`:** PR luôn mức 2; kiểm đủ một nhánh thì chạy tay `databases` = `all`.
 - **Chọn test:** PR chỉ test crate bị sửa + crate phụ thuộc (`cargo xtask test-filter`, không doc-test); push `main` chạy
-  mọi test kèm doc-test. Danh sách test lạ thì đỏ (fail-closed).
+  mọi test kèm doc-test (trừ shard đã xanh trên cùng cây mã). Danh sách test lạ thì đỏ (fail-closed).
 - **Build một lần, shard chạy:** archive nextest (`--only build`), shard tải về chạy; thư viện ngoài build `opt-level = 0`
   (`GATE_DEPS_OPT_LEVEL`) vì build ngắn bù được test chậm hơn; sccache (fail-open).
 - **Archive CI không giữ bảng dòng debuginfo** (`GATE_DEBUG`, mặc định `0` trên GitHub Actions): archive nhỏ hơn ~29%
