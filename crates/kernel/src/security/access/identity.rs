@@ -368,6 +368,7 @@ mod tests {
         let now = Timestamp::now();
         let owner = |method| IdentityVerification::by_owner(method, "acme", now).unwrap();
         for electronic in [IdentityMethod::ElectronicId1, IdentityMethod::ElectronicId] {
+            assert!(owner(electronic.clone()).is_by_owner());
             assert!(owner(electronic).owner_linked_electronic_id());
         }
         let chip = owner(IdentityMethod::IdCardChip);

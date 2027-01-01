@@ -251,6 +251,25 @@ mod tests {
         assert_eq!(plain.ask(needs_give).unwrap_err().code(), "demo.own_refusal");
     }
 
+    // Luật tách vai (giữ quyền soát thì không được trao): agent nhận quyền soát SAU khi xin nên phần đã duyệt không có nó;
+    // người duyệt giữ nó nên bị từ chối. Câu trả lời phải nói về người duyệt, không đổ cho quyền agent mới có.
+    #[test]
+    fn nguoi_duyet_vuong_thi_noi_ve_nguoi_duyet() {
+        const AUDIT: &str = "demo.audit";
+        let apart = |who: &Principal| {
+            if who.allows(AUDIT) {
+                return Err(Error::forbidden("demo.own_refusal", "Auditors do not give."));
+            }
+            Ok(())
+        };
+        let run = command(&[GIVE, AUDIT], &[GIVE], &[GIVE, AUDIT]);
+        assert_eq!(run.each_behind(apart).unwrap_err().code(), TOO_NARROW);
+        // Chính agent vướng từ lúc xin: câu của nó.
+        let run = command(&[GIVE, AUDIT], &[GIVE, AUDIT], &[GIVE]);
+        assert_eq!(run.each_behind(apart).unwrap_err().code(), "demo.own_refusal");
+        assert!(command(&[GIVE], &[GIVE], &[GIVE]).each_behind(apart).is_ok());
+    }
+
     // Hỏi lần lượt agent rồi người duyệt, mỗi người với quyền của chính họ.
     #[test]
     fn hoi_dung_nguoi_theo_thu_tu() {

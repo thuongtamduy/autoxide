@@ -188,6 +188,63 @@ fn chi_doc_bo_moi_quyen_ghi() {
     assert!(writer.ensure_may_write(&Method::DELETE).is_ok());
 }
 
+// Chốt ở extractor: người vào chỉ đọc không gửi được request ghi, trừ route tự khai là không đổi gì.
+#[test]
+fn nguoi_chi_doc_chi_gui_duoc_request_doc() {
+    use axum::http::{Method, Request};
+    let parts = |method: Method, reads_only: bool| {
+        let (mut parts, ()) = Request::builder().method(method).body(()).unwrap().into_parts();
+        if reads_only {
+            parts.extensions.insert(limits::ReadsOnly);
+        }
+        parts
+    };
+    let writer = Principal::with_all_permissions(user());
+    let reader = writer.clone().viewed_by(Uuid::from_u128(5));
+    let refused = reader.ensure_may_send(&parts(Method::POST, false)).unwrap_err();
+    assert_eq!(refused.code(), "read_only_access");
+    assert!(reader.ensure_may_send(&parts(Method::GET, false)).is_ok());
+    assert!(reader.ensure_may_send(&parts(Method::POST, true)).is_ok(), "route chỉ đọc");
+    assert!(writer.ensure_may_send(&parts(Method::POST, false)).is_ok());
+}
+
+// Lý do từ chối phải chỉ đúng cách mở: lệnh cấm của role đứng trước rào chỉ đọc; "chờ bật MFA" nhường mọi lý do khác, vì
+// bật MFA không mở được thứ rào chỉ đọc hay danh sách của key đã bỏ.
+#[test]
+fn ly_do_tu_choi_noi_dung_cach_mo() {
+    let member = Principal::new(user(), [READ.name().to_owned()]).in_tenant(tenant(7));
+    let refusal = |principal: &Principal| {
+        let error = principal.require(&WRITE).unwrap_err();
+        (error.code().to_owned(), error.reason().map(str::to_owned))
+    };
+    let denied = |reason: &str| ("permission_denied".to_owned(), Some(reason.to_owned()));
+    let waiting = member.clone().awaiting_mfa([WRITE.name().to_owned()]);
+    assert_eq!(refusal(&waiting).0, "mfa_enrollment_required");
+    assert_eq!(refusal(&waiting.clone().read_only(&catalog())), denied("read_only"));
+    let banned = member.without([WRITE.name().to_owned()], &catalog());
+    assert_eq!(refusal(&banned.read_only(&catalog())), denied("denied_by_role"));
+    // Key không liệt kê quyền đang chờ MFA: thiếu hẳn. Key có liệt kê: vẫn gợi ý bật MFA.
+    assert_eq!(refusal(&waiting.clone().only([READ.name()])), denied("missing"));
+    assert_eq!(refusal(&waiting.only([WRITE.name()])).0, "mfa_enrollment_required");
+}
+
+// Nhánh mà tầm với đổi theo khi dời đơn vị: nhánh của grant `subtree` và rào của key; gốc khách và grant một nút thì không.
+#[test]
+fn nhanh_doi_theo_cay_la_grant_subtree_va_rao() {
+    let root = root_of(tenant(7));
+    let member = holding(&[
+        (SCOPED_READ, unit(1), Scope::Subtree),
+        (WRITE, unit(1), Scope::Subtree),
+        (SCOPED_READ, unit(2), Scope::Unit),
+        (SCOPED_READ, root, Scope::Subtree),
+    ]);
+    assert_eq!(member.branches(), [unit(1)]);
+    assert_eq!(member.with_fence(unit(3)).branches(), [unit(1), unit(3)]);
+    let admin = Principal::with_all_permissions(user()).in_tenant(tenant(7));
+    assert!(admin.branches().is_empty());
+    assert_eq!(admin.with_fence(unit(3)).branches(), [unit(3)]);
+}
+
 #[test]
 fn giu_kin_va_xem_nhu() {
     let principal = Principal::new(user(), Vec::<String>::new());
@@ -276,6 +333,32 @@ fn chia_se_sau_khi_gioi_han_theo_phan_chat_hon() {
     assert!(!selected.keeps_shares_of(&plain));
 }
 
+// Một bên có quyền theo điều kiện (địa chỉ, khung giờ) là đủ để không tự chia cho mình; hạn tạm lấy từ bên nào có.
+#[test]
+fn gioi_han_chia_se_giu_dieu_kien_cua_ca_hai_ben() {
+    let until = crate::time::Timestamp::now() + Duration::from_hours(1);
+    let person = |until, conditional| {
+        holding(&[(SCOPED_READ, unit(1), Scope::Unit)]).with_temporary_access(
+            until,
+            conditional,
+            [],
+            [],
+        )
+    };
+    let narrowed = |mut snapshot: Principal, current: Principal| {
+        snapshot.narrow_sharing_to(&current);
+        (snapshot.self_share(), snapshot.temporary_until())
+    };
+    let (lasting, temporary, conditional) =
+        (person(None, false), person(Some(until), false), person(None, true));
+    assert_eq!(narrowed(lasting.clone(), conditional.clone()), (SelfShare::Refused, None));
+    assert_eq!(narrowed(conditional, lasting.clone()), (SelfShare::Refused, None));
+    assert_eq!(narrowed(lasting.clone(), lasting.clone()), (SelfShare::Free, None));
+    for (snapshot, current) in [(lasting.clone(), temporary.clone()), (temporary, lasting)] {
+        assert_eq!(narrowed(snapshot, current), (SelfShare::Until(until), Some(until)));
+    }
+}
+
 #[test]
 fn xac_nhan_lai_bao_so_phut_cua_cua_so() {
     const DROP: Permission =
@@ -319,6 +402,21 @@ impl Authenticator for Silent {
 #[test]
 fn bo_xac_thuc_mac_dinh_khong_tu_quyet_vao_khach() {
     assert!(!Silent.decides_entry());
+}
+
+// Bộ xác thực không giữ role trả "không biết", không phải "có" hay "không có": bên gọi nhận ID như trước.
+#[tokio::test]
+async fn bo_xac_thuc_khong_giu_role_tra_khong_biet() {
+    assert_eq!(Silent.role_exists(&test_tenant(), Uuid::from_u128(3)).await.unwrap(), None);
+}
+
+#[test]
+fn kiem_lai_dung_bo_xac_thuc_da_cong_bo() {
+    let recheck = |published: Option<Arc<dyn Authenticator>>| {
+        Recheck::new(crate::module::Later::ready(published), catalog())
+    };
+    assert!(recheck(Some(Arc::new(Silent))).authenticator().unwrap().is_some());
+    assert!(recheck(None).authenticator().unwrap().is_none());
 }
 
 #[tokio::test]
@@ -512,6 +610,7 @@ fn quyen_theo_nut_chot_som() {
     const NOTES: ScopedPermission = ScopedPermission::new("notes.read", "Read notes.");
     assert!(NOTES.permission().is_scoped());
     assert_eq!(Permission::from(NOTES).name(), "notes.read");
+    assert_eq!((NOTES.name(), NOTES.description()), ("notes.read", "Read notes."));
     let one = holding(&[(SCOPED_READ, unit(1), Scope::Unit)]);
     one.may_attempt(&NOTES).unwrap();
     let none = holding(&[]);
