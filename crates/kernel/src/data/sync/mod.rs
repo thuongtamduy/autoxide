@@ -46,6 +46,7 @@ use crate::database::Database;
 use crate::error::Error;
 use crate::tenancy::TenantContext;
 
+#[cfg(feature = "unstable")]
 pub use migration::{create_record_index, create_table, drop_record_index, drop_table};
 
 /// Number of days the change feed is kept.

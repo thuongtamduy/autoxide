@@ -80,6 +80,7 @@ use details::ApprovalDetails;
 pub(crate) use over_mcp::{OverMcp, pending_body};
 pub(crate) use people::ApprovalSubjects;
 pub(crate) use personal::{CLEAN_APPROVALS, CleanApprovals, WithApprovals, retention_policy};
+#[cfg(feature = "unstable")]
 pub use raise::{NewApproval, decider, raise, withdraw};
 pub(crate) use rest::{ApprovalsState, decisions, routes, tools};
 use store::*;
