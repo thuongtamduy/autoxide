@@ -1,0 +1,5 @@
+- A record shared with an organization unit stops reaching the pending jobs (`PrincipalSnapshot::recheck`) and the exported files
+  of a person who left that unit: a file made while they were a member is refused with `export_access_narrowed`. Work queued by an
+  approved command reaches such a record only when both the agent and the person who approved it are members of the unit.
+- `Principal::access_on` and `Principal::access_on_many` give the same answer for an approved command: `RecordAccess::Share` only
+  when the record is shared with both the agent and the person who approved it.

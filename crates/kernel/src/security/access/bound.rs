@@ -17,7 +17,8 @@ impl Principal {
     /// Keeps only what `limit` also allows: per permission, the part of the tree both reach (a grant of one
     /// side inside a grant of the other keeps the narrower one; grants at unrelated units drop). An `own` grant means the
     /// records of ITS holder: it stays when the other side reaches everywhere it does, and `limit`'s stays only when both are
-    /// the same person. The node fence is
+    /// the same person. A record shared with a unit still reaches the result only when both sides are a member of that unit: the
+    /// grant that stays may be the other side's. The node fence is
     /// the narrower of the two (fences on unrelated branches leave no grant), and the record fence of `limit` is
     /// kept. Every other property of `self` (user, tenant, credential, banned permissions) stays. A permission that is not
     /// `scoped` in `catalog` takes effect across the whole tenant whatever its grants, so having it on both
@@ -35,6 +36,8 @@ impl Principal {
     ) -> Result<Self, Error> {
         // Rào bản ghi của bản chụp (key chỉ bản ghi đã chọn) đi theo: không bao giờ rộng hơn lúc chụp.
         self.keep_record_fence_of(limit);
+        // Trước khi đổi grant: tư cách thành viên của mỗi bên đọc từ grant của chính họ.
+        self.keep_units_of(limit);
         let mut tree = Tree::new(tenant);
         // Rào nút của bản chụp (API key gắn một nhánh) cũng đi theo: giữ rào hẹp hơn của hai bên; hai nhánh rời nhau thì
         // không còn phần chung — không grant nào. Trước đây bên gọi phải tự `with_fence`, quên là thoát rào.
@@ -128,7 +131,8 @@ impl Principal {
 /// for `tenant` and `own`, whose records may sit at any unit) is reached by one of them. `same_user`: both sides are
 /// the same person — only then does an `own` grant cover another `own` grant.
 ///
-/// A record whose unit is not in the tenant's tree is not counted: the per-record decision refuses it at every depth.
+/// A record whose unit is not in the tenant's tree is not counted when several grants are put together: the per-record decision
+/// refuses it at every depth, except to a `unit` or `own` grant at that very unit.
 pub(crate) async fn covered(
     tenant: &TenantContext,
     outer: &[Grant],

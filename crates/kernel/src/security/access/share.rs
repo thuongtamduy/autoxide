@@ -21,12 +21,13 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::decision::Purpose;
-use super::{Decision, Grants, OrgTarget, Permission, Principal, org_out_of_scope, who_lacks};
+use super::{Decision, OrgTarget, Permission, Principal, org_out_of_scope, who_lacks};
 use crate::error::Error;
-use crate::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of};
+use crate::tenancy::{OrgId, OrgTree, TenantContext, TenantId};
 use crate::time::Timestamp;
 
 mod kinds;
+mod members;
 
 pub use kinds::{RecordAccess, ShareKind, ShareRelation, ShareSubject, ShareTarget};
 
@@ -36,6 +37,14 @@ pub(super) struct Sharing {
     /// Roles the caller holds (shares to a role).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     roles: Vec<Uuid>,
+    /// Left by a narrowing ([`Principal::bounded_by`]): the only units whose shares still reach the caller, the ones both
+    /// sides were a member of (sorted). `None`: every unit of their grants, as on a request; also in a snapshot stored
+    /// before this was kept, whose units are then compared again at the next narrowing.
+    //
+    // Cần riêng vì grant còn lại sau khi thu hẹp là grant HẸP HƠN của một trong hai bên: nút của nó có thể là đơn vị mà bên kia
+    // không thuộc về.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    units: Option<Vec<Uuid>>,
     /// API key "for selected records only": reaches only records shared with the key.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     record_fence: bool,
@@ -103,24 +112,13 @@ impl Principal {
         self
     }
 
-    /// How far the caller may share a record with themselves ([`with_temporary_access`](Self::with_temporary_access)).
-    /// Whether a share to `subject` reaches the caller: themselves, a role or unit they hold now, or — with temporary
-    /// access — any role or unit of their memberships ([`with_temporary_access`](Self::with_temporary_access)).
-    pub(crate) fn is_own_subject(&self, subject: &ShareSubject) -> bool {
-        self.share_subjects().contains(subject)
-            || match subject {
-                ShareSubject::Role(role) => self.sharing.own_roles.contains(role),
-                ShareSubject::Org(org) => self.sharing.own_units.contains(&org.as_uuid()),
-                _ => false,
-            }
-    }
-
     /// The earliest end of the temporary access the caller holds now ([`with_temporary_access`](Self::with_temporary_access));
     /// `None`: no temporary access.
     pub(crate) fn temporary_until(&self) -> Option<Timestamp> {
         self.sharing.temporary_until
     }
 
+    /// How far the caller may share a record with themselves ([`with_temporary_access`](Self::with_temporary_access)).
     pub(crate) fn self_share(&self) -> SelfShare {
         if self.sharing.conditional {
             SelfShare::Refused
@@ -152,17 +150,19 @@ impl Principal {
         self.has_record_fence() && self.sharing.fenced.iter().any(|name| name == permission.name())
     }
 
-    /// Whether this caller, narrowed from `other`, still gets every share `other` got: the same roles, no tighter
+    /// Whether this caller, narrowed from `other`, still gets every share `other` got: the same roles and units, no tighter
     /// "selected records only" fence. What limits the shares a caller GIVES (their own roles and units) does not count.
     pub(super) fn keeps_shares_of(&self, other: &Principal) -> bool {
         self.sharing.roles == other.sharing.roles
+            && self.member_units() == other.member_units()
             && self.sharing.record_fence == other.sharing.record_fence
             && self.sharing.fenced == other.sharing.fenced
     }
 
     /// Narrows what shares see of the caller (a snapshot checked again, [`PrincipalSnapshot::recheck`](super::PrincipalSnapshot::recheck))
     /// to what `current` (the same person now) also holds: only the roles both hold, the earlier end and the
-    /// conditions of temporary access of either.
+    /// conditions of temporary access of either. The units both are a member of are kept by
+    /// [`bounded_by`](Self::bounded_by), which comes first.
     pub(crate) fn narrow_sharing_to(&mut self, current: &Principal) {
         let now = &current.sharing;
         // Role bị gỡ khỏi người đó thì bản ghi chia sẻ cho role đó không còn tới job.
@@ -203,21 +203,6 @@ impl Principal {
         self.sharing.record_fence && self.api_key_id().is_some()
     }
 
-    /// Who the caller is for shares: themselves, their roles and the units of their memberships (the nodes of
-    /// their grants; every permission held means a membership at the root).
-    pub(crate) fn share_subjects(&self) -> Vec<ShareSubject> {
-        let mut subjects = vec![ShareSubject::User(self.user_id())];
-        subjects.extend(self.sharing.roles.iter().map(|role| ShareSubject::Role(*role)));
-        let mut units: Vec<OrgId> = match &self.grants {
-            Grants::All => vec![root_of(self.tenant_id())],
-            Grants::Only(map) => map.values().flatten().map(|grant| grant.org).collect(),
-        };
-        units.sort_by_key(OrgId::as_uuid);
-        units.dedup();
-        subjects.extend(units.into_iter().map(ShareSubject::Org));
-        subjects
-    }
-
     /// The single decision for READING one shareable record `id` of kind `kind`, whose unit and owner are `target`:
     /// like [`check`](Self::check), plus the shares of the record (and, for an API key for selected records, only
     /// what is shared with the key).
@@ -238,7 +223,8 @@ impl Principal {
     /// key), even if their own permissions also reach it; [`RecordAccess::Scope`] when only their own permissions at
     /// the record's unit reach it; `None` when they may not read it — the same decision as
     /// [`check_on`](Self::check_on). A module uses it to treat a reader the record was shared with as its owner chose,
-    /// e.g. show fields it hides from people who only reach it by scope without a further permission.
+    /// e.g. show fields it hides from people who only reach it by scope without a further permission. For an approved
+    /// command of an AI agent it is [`RecordAccess::Share`] only when the record is shared with both people behind it.
     #[autoxide_macros::unstable_pub]
     pub async fn access_on<D: crate::db::Executor, P: AsRef<Permission> + ?Sized>(
         &self,
@@ -249,13 +235,38 @@ impl Principal {
         target: OrgTarget,
     ) -> Result<Option<RecordAccess>, Error> {
         let permission = permission.as_ref();
-        let source = self.source_on(db, permission, (kind, id), target).await?.ok().flatten();
+        let db = &crate::db::Via::of(db);
+        // Lệnh đã duyệt: mỗi người đứng sau một câu trả lời, rồi lấy phần chung (như `access_on_many`).
+        let mut common = Some(RecordAccess::Share);
+        for who in self.behind() {
+            common =
+                common_access(common, who.access_alone(db, permission, kind, id, target).await?);
+            if common.is_none() {
+                break;
+            }
+        }
+        Ok(common)
+    }
+
+    // `access_on` cho riêng người này.
+    async fn access_alone(
+        &self,
+        db: &crate::db::Via<'_>,
+        permission: &Permission,
+        kind: &ShareKind,
+        id: Uuid,
+        target: OrgTarget,
+    ) -> Result<Option<RecordAccess>, Error> {
+        let source = self
+            .source_alone(db, permission, (kind, id), target, Purpose::Read)
+            .await?
+            .ok()
+            .flatten();
         // Chia sẻ thắng phạm vi: người vừa có phạm vi vừa được chia sẻ được đối xử như người chủ bản ghi chọn (thấy
-        // bản đủ). Chỉ ở đây, không ở `source_on`: `check_on` / `require_on` chỉ cần "được hay không", khỏi tốn câu.
+        // bản đủ). Chỉ ở đây, không ở `source_alone`: `check_on` / `require_on` chỉ cần "được hay không", khỏi tốn câu.
         // Bản ghi phạm vi phủ đã nằm trong rào nhánh của key (`Reach::covers` áp rào), nên không kiểm rào lại.
         if source == Some(RecordAccess::Scope) {
             let relations = kind.relations_giving(permission);
-            let db = &crate::db::Via::of(db);
             if !relations.is_empty()
                 && is_shared(db, self.tenant_id(), kind, id, &relations, &self.share_subjects())
                     .await?
@@ -284,13 +295,13 @@ impl Principal {
         let permission = permission.as_ref();
         let db = &crate::db::Via::of(db);
         let mut sources: Option<Vec<Option<RecordAccess>>> = None;
-        // Lệnh đã duyệt: mỗi người đứng sau đều phải với tới bản ghi; nguồn là của người gọi.
+        // Lệnh đã duyệt: mỗi người đứng sau đều phải với tới bản ghi, và chỉ là chia sẻ khi cả hai được chia.
         for who in self.behind() {
             let theirs = who.sources_of(db, permission, kind, records).await?;
             sources = Some(match sources {
                 None => theirs,
                 Some(first) => {
-                    first.into_iter().zip(theirs).map(|(first, theirs)| theirs.and(first)).collect()
+                    first.into_iter().zip(theirs).map(|(a, b)| common_access(a, b)).collect()
                 }
             });
         }
@@ -393,25 +404,6 @@ impl Principal {
             }
         }
         Ok(Decision::Allow)
-    }
-
-    // Nguồn quyền ĐỌC của người gọi, khi mọi người đứng sau lệnh đều với tới bản ghi.
-    async fn source_on<D: crate::db::Executor>(
-        &self,
-        db: &D,
-        permission: &Permission,
-        record: (&ShareKind, Uuid),
-        target: OrgTarget,
-    ) -> Result<Result<Option<RecordAccess>, Decision>, Error> {
-        let mut first = None;
-        for who in self.behind() {
-            let source = who.source_alone(db, permission, record, target, Purpose::Read).await?;
-            if decision_of(&source) != Decision::Allow {
-                return Ok(source);
-            }
-            first = first.or(Some(source));
-        }
-        Ok(first.unwrap_or(Err(Decision::Missing)))
     }
 
     // Quyết định duy nhất cho một người, kèm NGUỒN của quyền: `Err(Missing)` khi thiếu permission, `Ok(None)` khi ngoài phạm
@@ -604,6 +596,14 @@ impl Principal {
             };
         }
         Ok(condition)
+    }
+}
+
+// Hai người đứng sau một lệnh: cả hai phải đọc được; là chia sẻ (mở bản không che) chỉ khi bản ghi được chia cho cả hai.
+fn common_access(one: Option<RecordAccess>, other: Option<RecordAccess>) -> Option<RecordAccess> {
+    match (one?, other?) {
+        (RecordAccess::Share, RecordAccess::Share) => Some(RecordAccess::Share),
+        _ => Some(RecordAccess::Scope),
     }
 }
 

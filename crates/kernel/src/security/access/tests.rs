@@ -139,6 +139,7 @@ fn phien_xem_nhu_chi_co_khi_dang_xem() {
 }
 
 mod bound;
+mod membership;
 mod principal;
 mod shared;
 mod tree;

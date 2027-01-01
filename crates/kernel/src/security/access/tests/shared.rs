@@ -150,6 +150,47 @@ async fn lenh_da_duyet_can_ca_agent_lan_nguoi_duyet() {
     .unwrap();
 }
 
+// Nguồn "chia sẻ" mở bản không che, nên với lệnh đã duyệt nó chỉ đúng khi bản ghi được chia cho CẢ HAI người; chỉ một người thì
+// là phạm vi. Hỏi một bản ghi hay cả trang như nhau.
+#[tokio::test]
+async fn lenh_da_duyet_la_chia_se_chi_khi_ca_hai_duoc_chia() {
+    TestDatabase::run(async |test| {
+        let tree = tree(test).await;
+        let (mine, common_role) = (Uuid::from_u128(11), Uuid::from_u128(12));
+        let approver = Uuid::from_u128(2);
+        let [to_agent, to_role, to_approver, to_both] = [(); 4].map(|()| Uuid::now_v7());
+        for (note, subject) in [
+            (to_agent, ShareSubject::User(user())),
+            (to_role, ShareSubject::Role(mine)),
+            (to_approver, ShareSubject::User(approver)),
+            (to_both, ShareSubject::Role(common_role)),
+        ] {
+            share(&tree, &NOTE_SHARES, note, subject, "viewer", None).await;
+        }
+        let reads = (READ.name().to_owned(), Grant::new(tree.a, Scope::Unit));
+        let person = Principal::with_grants(approver, [reads]).with_roles([common_role]);
+        let robot = |roles: &[Uuid]| {
+            holding(&[(READ, tree.a, Scope::Unit)])
+                .with_roles(roles.iter().copied())
+                .via_api_key(Uuid::from_u128(77))
+                .with_actor_kind(ActorKind::Agent)
+        };
+        let agent = robot(&[mine, common_role]);
+        let approval = CommandApproval {
+            id: Uuid::from_u128(5),
+            approved_by: approver,
+            requested_at: Timestamp::now(),
+        };
+        let run = robot(&[common_role]).approved_between(approval, agent.clone(), agent, person);
+        let page = [to_agent, to_role, to_approver, to_both]
+            .map(|note| (note, OrgTarget::unowned(tree.a)));
+        let got = sources(&tree, &run, &READ, &NOTE_SHARES, &page).await;
+        assert_eq!(got, [SCOPE, SCOPE, SCOPE, SHARE]);
+    })
+    .await
+    .unwrap();
+}
+
 // Mỗi đơn vị của cây đóng vai một bản ghi nằm ở chính nó (`id` là cả mã bản ghi lẫn đơn vị), nên điều kiện viết tay của
 // luồng đồng bộ chạy thẳng trên bảng có sẵn.
 async fn rows(tenant: &TenantContext, condition: Condition) -> HashSet<OrgId> {

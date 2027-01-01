@@ -160,6 +160,7 @@ mod setting_guard;
 mod setting_system;
 mod share_guard;
 mod shares_latest;
+mod shares_moved;
 mod shares_temporary;
 mod slow_body;
 mod stack;
