@@ -87,7 +87,8 @@ ghi chú từ `CHANGELOG.md` và gọi `Docs site`, trong vài giây.
    `upgrade` xanh ở đúng SHA đầu PR; đỏ, hay `upgrade` bị bỏ qua, thì không phát hành. PR không đổi `version` thì CI bỏ `semver`.
    Dockerfile đổi từ bản trước thì chạy tay CI đầy đủ (có dựng thử image, bình thường chỉ ở lượt đêm), chờ xanh trên đúng
    SHA đầu PR: `gh api -X POST repos/<owner>/<repo>/actions/workflows/ci.yml/dispatches -f ref=<nhánh>
-   -f 'inputs[databases]=all'`.
+   -f 'inputs[databases]=all'`. Lần chạy tay này xanh trước khi merge còn làm CI trên `main` (thứ quyết lúc gắn tag) ngắn
+   đi: phần test và ví dụ module ngoài không chạy lại trên cùng cây mã (`scripts/ci-reuse.py`).
 6. Đẩy nhánh, mở PR vào `main` — **không** auto-merge: merge là phát hành, chỉ merge khi chủ dự án đồng ý; merge commit.
    Xong thì fast-forward `develop` lên `main` để mảnh đã gộp không vào lại.
 7. Tag tự gắn (bước "Merge PR phát hành là đủ" ở trên); tag đã có thì `Auto release` không làm gì. CI đỏ thì sửa, merge;

@@ -13,6 +13,13 @@
 # Chạy tay mặc định chỉ SQLite (input `databases` = `sqlite`). Tên job `gate (…)` và `ci-ok` nói rõ lần chạy không có
 # PostgreSQL, để không ai tưởng đã kiểm nó. Mức nào chạy đủ do `scripts/ci-full-run.sh` quyết.
 #
+# Dùng lại kết quả (chủ dự án, 01/01/2027): push `main` / `develop` mà cây mã (git tree) giống hệt bản một lần chạy CI
+# khác đã kiểm xanh thì không chạy lại phần gate đã xanh ở đó; phần chưa có bằng chứng vẫn chạy, nên `success` trên `main`
+# vẫn nghĩa là đủ mọi phần của mức 3 xanh trên cây mã của commit. Ở `main`: bỏ được shard test từng database và ví dụ
+# module ngoài; lint, dựng test (kèm doc-test, ghi cache), test nâng cấp và mọi job còn lại luôn chạy. Ở `develop`: bỏ
+# được cả gate. Lượt đêm, chạy tay và pull request không dùng lại gì. `scripts/ci-reuse.py` quyết (bằng chứng tối đa 3 ngày
+# tuổi); không chắc thì chạy đủ. Tắt: biến repo `CI_REUSE` = `off`.
+#
 # Mọi job chỉ chạy khi repo công khai: repo riêng tư thì GitHub tính phí runner, nên
 # job bị bỏ qua trước khi xin runner — không tốn phút nào.
 name: CI
@@ -114,7 +121,8 @@ jobs:
   # chỉ áp cho pull request. Dựng thử image chỉ ở lượt đêm và chạy tay (chủ dự án, 25/12/2026).
   # Theo mẫu ở cả push `main`: MCP OAuth, luật cảnh báo, MSRV. Commit phát hành luôn đổi `Cargo.toml` và `Cargo.lock` nên MCP
   # OAuth và MSRV chạy trên đúng commit được phát hành; luật cảnh báo chỉ chạy khi `deploy/prometheus` đổi (kết quả chỉ
-  # phụ thuộc thư mục đó). Gate (gate.yml) không thuộc job này: push `main` luôn chạy đủ.
+  # phụ thuộc thư mục đó). Gate (gate.yml) không lọc theo mẫu file; push `main` / `develop` chỉ bỏ phần đã xanh trên cùng
+  # cây mã (bước `reuse`).
   plan:
     name: plan
     if: ${{ !github.event.repository.private }}
@@ -136,6 +144,8 @@ jobs:
       signatures: ${{ steps.plan.outputs.signatures }}
       msrv: ${{ steps.plan.outputs.msrv }}
       full: ${{ steps.plan.outputs.full }}
+      gate: ${{ steps.reuse.outputs.gate }}
+      reuse: ${{ steps.reuse.outputs.reuse }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -261,25 +271,36 @@ jobs:
             echo "full=$full"
           } >> "$GITHUB_OUTPUT"
           cat "$GITHUB_OUTPUT"
+      # Phần gate đã xanh trên đúng cây mã này ở lần chạy khác (chỉ push `main` và `develop`).
+      - name: What is already green on this exact tree
+        id: reuse
+        env:
+          GH_TOKEN: ${{ github.token }}
+          API_COVERAGE_GATE: ${{ vars.API_COVERAGE_GATE }}
+          # Biến repo `CI_REUSE` = `off`: không dùng lại gì.
+          CI_REUSE: ${{ vars.CI_REUSE }}
+        run: scripts/ci-reuse.py | tee -a "$GITHUB_OUTPUT"
 
   # Gate chia nhiều máy, định nghĩa ở gate.yml. Tên job gọi `gate` nên các
   # check vẫn tên "gate / lint", "gate / build tests", "gate / sqlite 1/4"… như khi còn nằm ở đây.
   parts:
     name: gate
-    if: ${{ !github.event.repository.private }}
+    needs: plan
+    if: ${{ !github.event.repository.private && needs.plan.outputs.gate != 'false' }}
     uses: ./.github/workflows/gate.yml
     with:
+      reuse: ${{ needs.plan.outputs.reuse }}
       # Push `develop` (mức 1) và chạy tay mặc định chỉ SQLite; mọi sự kiện khác chạy cả hai database.
       databases: ${{ (inputs.databases == 'sqlite' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) && 'sqlite' || 'all' }}
 
   # Tên check cũ, có thể là check bắt buộc của branch protection: chỉ xanh khi mọi phần của gate
   # xanh. `always()`: phần nào đỏ thì job này vẫn chạy và báo đỏ, không bị bỏ qua (check bị bỏ qua
-  # được tính là đạt).
+  # được tính là đạt). Cả gate bị bỏ qua chỉ đạt khi chính job `plan` xanh và nói đã có bằng chứng xanh (`gate` = false).
   gate:
     # Chạy tay chỉ SQLite: tên nói rõ không có PostgreSQL (check bắt buộc của `main` không bao giờ là lần chạy tay).
     name: gate (${{ (inputs.databases == 'sqlite' || (github.event_name == 'push' && github.ref == 'refs/heads/develop')) && 'SQLite only, NO PostgreSQL' || 'SQLite and PostgreSQL' }})
     if: ${{ always() && !github.event.repository.private }}
-    needs: parts
+    needs: [plan, parts]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -289,6 +310,8 @@ jobs:
       - name: Every part of the gate passed
         env:
           GATE: ${{ needs.parts.result }}
+          PLAN: ${{ needs.plan.result }}
+          PLANNED: ${{ needs.plan.outputs.gate }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
@@ -311,7 +334,12 @@ jobs:
             esac
           }
           [ "$GATE" = success ] && exit 0
-          if [ "$GATE" = cancelled ] && superseded; then
+          if [ "$GATE" = skipped ] && [ "$PLAN" = success ] && [ "$PLANNED" = false ]; then
+            echo "::notice title=Already green on this tree::the gate did not run again; the evidence is in the summary of the plan job"
+            exit 0
+          fi
+          # `plan` bị huỷ thì gate chưa kịp chạy: `parts` là `skipped`, không phải `cancelled`.
+          if { [ "$GATE" = cancelled ] || [ "$PLAN" = cancelled ]; } && superseded; then
             echo "::notice title=Superseded::this run was cancelled by a newer commit"
             exit 0
           fi
@@ -737,6 +765,8 @@ jobs:
         run: zizmor --format=github .github
       - name: The release metrics script behaves (scripts/test-release-metrics.py)
         run: python3 scripts/test-release-metrics.py
+      - name: The reuse of earlier results behaves (scripts/test-ci-reuse.py)
+        run: python3 scripts/test-ci-reuse.py
 
   secrets:
     name: secret scan (gitleaks)
