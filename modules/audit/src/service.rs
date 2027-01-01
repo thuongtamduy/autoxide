@@ -273,8 +273,9 @@ impl AuditService {
             return Ok(std::collections::HashMap::new());
         }
         let keys: Vec<String> = ids.iter().map(ToString::to_string).collect();
-        let found =
-            self.resources.resolve_many_for(tenant, USER_KIND, principal, &keys, None).await?;
+        // Tên người không có bản dịch: hỏi bằng tiếng nào cũng được.
+        let language = autoxide_kernel::i18n::Language::En;
+        let found = self.resources.resolve(tenant, USER_KIND, principal, &keys, language).await?;
         Ok(found
             .into_iter()
             .filter_map(|(id, resource)| Some((id.parse().ok()?, resource.title)))

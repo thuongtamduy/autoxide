@@ -5,13 +5,16 @@
 //! `organizations.unit`, `organizations.store` không có permission đọc trùng tên module), nên bài thêm một module
 //! giả `library` cạnh mọi module của binary để kiểm đường của kernel.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use autoxide_kernel::access::Permission;
+use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::i18n::Language;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::resource::{Resource, ResourceResolver};
+use autoxide_kernel::unstable::resource::{ResourceRef, ResourceTree};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::Value;
@@ -23,19 +26,32 @@ const LIBRARY_READ: Permission = Permission::new("library.read", "See the librar
 /// Module giả: kệ sách có cây (kệ con), sách không có.
 struct Library;
 
-/// Resolver không tìm thấy gì; `tree` là cờ "có cây".
-struct Kind {
-    tree: bool,
+/// Resolver không tìm thấy gì, kệ nào cũng không có kệ con.
+struct Nothing;
+
+#[async_trait::async_trait]
+impl ResourceResolver for Nothing {
+    async fn resolve(
+        &self,
+        _: &TenantContext,
+        _: &Principal,
+        _: &[String],
+        _: Language,
+    ) -> Result<HashMap<String, Resource>, Error> {
+        Ok(HashMap::new())
+    }
 }
 
 #[async_trait::async_trait]
-impl ResourceResolver for Kind {
-    async fn resolve(&self, _: &TenantContext, _: &str) -> Result<Option<Resource>, Error> {
-        Ok(None)
-    }
-
-    fn has_children(&self) -> bool {
-        self.tree
+impl ResourceTree for Nothing {
+    async fn children(
+        &self,
+        _: &TenantContext,
+        _: &str,
+        _: Language,
+        _: usize,
+    ) -> Result<Vec<ResourceRef>, Error> {
+        Ok(Vec::new())
     }
 }
 
@@ -46,8 +62,9 @@ impl Module for Library {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.resource_type("library.shelf", Arc::new(Kind { tree: true }))?;
-        context.resource_type("library.book", Arc::new(Kind { tree: false }))
+        context.resource_type("library.shelf", Arc::new(Nothing))?;
+        context.resource_tree("library.shelf", Arc::new(Nothing))?;
+        context.resource_type("library.book", Arc::new(Nothing))
     }
 }
 

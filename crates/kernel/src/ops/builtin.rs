@@ -91,7 +91,8 @@ pub(crate) struct KernelModule {
     /// SSE event stream hub; available after `start`.
     stream: Option<crate::event::StreamHub>,
     /// Object registry and permission registry (activity of records); available after `start`.
-    resources: Option<(crate::resource::ResourceDirectory, crate::access::PermissionCatalog)>,
+    resources:
+        Option<(crate::resource::directory::ResourceDirectory, crate::access::PermissionCatalog)>,
     /// Translations of all modules (translating permission and event descriptions in the module registry); available after `start`.
     translations: crate::i18n::Translations,
     /// Scheduled backup: settings, and the runner available after `start`.

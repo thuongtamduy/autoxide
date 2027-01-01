@@ -1,15 +1,17 @@
 //! Loại đối tượng `organizations.unit` trong sổ đối tượng của kernel: module khác lấy
-//! tên của nút tổ chức theo lô — vd `compliance` hiện tên người bán trên hồ sơ định danh trước khi
-//! xác minh — mà không phụ thuộc module `organizations`. Nút luôn riêng tư (`public = false`).
-//! Cùng file: tên nút cho người đọc yêu cầu duyệt (`org_id` / `org_ids` trong chi tiết lệnh), theo phạm vi của họ.
+//! tên của nút tổ chức theo lô mà không phụ thuộc module `organizations`. Nút luôn riêng tư (`public = false`).
+//! Cùng file: tên nút cho người đọc yêu cầu duyệt (`org_id` / `org_ids` trong chi tiết lệnh). Hai đường một luật: chỉ nút
+//! trong phạm vi `organizations.units.read` của người hỏi.
 
 use std::collections::HashMap;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Col, Queries as _};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::i18n::Language;
+use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::unstable::resource::{RecordLabels, Resource, ResourceResolver};
+use autoxide_kernel::unstable::resource::RecordLabels;
 use uuid::Uuid;
 
 use crate::entity::Unit;
@@ -21,35 +23,17 @@ pub(crate) struct UnitResolver;
 
 #[autoxide_kernel::async_trait]
 impl ResourceResolver for UnitResolver {
-    async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
-        // Bản vừa commit, như hợp đồng `ResourceResolver::resolve` đòi: bên hỏi MỘT đối tượng thường quyết theo câu trả lời.
-        let Ok(unit) = id.parse::<Uuid>() else { return Ok(None) };
-        let read = tenant.db().read_latest();
-        let found = read.find::<Unit>().filter(Unit::ID.eq(unit));
-        let mut names: Vec<(String,)> = found.select((Unit::NAME,)).all().await?;
-        Ok(names.pop().map(|(name,)| Resource::new(name)))
-    }
-
-    /// Một câu truy vấn cho mọi id; id không phải UUID hay không có nút thì vắng.
-    async fn resolve_many(
+    /// Một câu truy vấn cho mọi id; id không phải UUID, không có nút, hay nút người gọi không đọc được thì vắng.
+    async fn resolve(
         &self,
         tenant: &TenantContext,
+        caller: &Principal,
         ids: &[String],
-        _locale: Option<&str>,
+        _language: Language,
     ) -> Result<HashMap<String, Resource>, Error> {
-        let ids: Vec<Uuid> = ids.iter().filter_map(|id| id.parse().ok()).collect();
-        if ids.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let rows: Vec<(Uuid, String)> = tenant
-            .db()
-            .read()
-            .find::<Unit>()
-            .filter(Unit::ID.is_in(ids))
-            .select((Unit::ID, Unit::NAME))
-            .all()
-            .await?;
-        Ok(rows.into_iter().map(|(id, name)| (id.to_string(), Resource::new(name))).collect())
+        let ids = ids.iter().filter_map(|id| id.parse().ok()).collect();
+        let names = names(tenant, caller, ids).await?;
+        Ok(names.into_iter().map(|(id, name)| (id.to_string(), Resource::new(name))).collect())
     }
 }
 
@@ -67,23 +51,25 @@ impl RecordLabels for UnitLabels {
         principal: &Principal,
         ids: &[Uuid],
     ) -> Result<HashMap<Uuid, String>, Error> {
-        // Không có `organizations.units.read` ở đâu cả: không thấy nút nào, không phải lỗi.
-        let Ok(scope) = principal.scope(&UNITS_READ, Unit::ID, None::<Col<Unit, Uuid>>) else {
-            return Ok(HashMap::new());
-        };
-        if ids.is_empty() {
-            return Ok(HashMap::new());
-        }
-        // Cùng điều kiện phạm vi với danh sách nút: chỉ tên nút người đọc được thấy, của đúng khách (`tenant.db()`).
-        let rows: Vec<(Uuid, String)> = tenant
-            .db()
-            .read()
-            .find::<Unit>()
-            .filter(scope)
-            .filter(Unit::ID.is_in(ids.to_vec()))
-            .select((Unit::ID, Unit::NAME))
-            .all()
-            .await?;
-        Ok(rows.into_iter().collect())
+        Ok(names(tenant, principal, ids.to_vec()).await?.into_iter().collect())
     }
+}
+
+/// Tên những nút trong `ids` mà `caller` thấy trong danh sách nút: cùng điều kiện phạm vi, của đúng khách (`tenant.db()`).
+async fn names(
+    tenant: &TenantContext,
+    caller: &Principal,
+    ids: Vec<Uuid>,
+) -> Result<Vec<(Uuid, String)>, Error> {
+    // Không có `organizations.units.read` ở đâu cả: không thấy nút nào, không phải lỗi.
+    let Ok(scope) = caller.scope(&UNITS_READ, Unit::ID, None::<Col<Unit, Uuid>>) else {
+        return Ok(Vec::new());
+    };
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    // Bản vừa commit: nút vừa dời khỏi phạm vi người gọi thì không còn nêu tên.
+    let read = tenant.db().read_latest();
+    let found = read.find::<Unit>().filter(scope).filter(Unit::ID.is_in(ids));
+    found.select((Unit::ID, Unit::NAME)).all().await
 }

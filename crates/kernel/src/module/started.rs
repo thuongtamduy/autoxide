@@ -201,7 +201,7 @@ kernel_handles! {
     crate::privacy::PersonalDataExport => |context| Ok(context.personal_data_export());
     crate::privacy::DataProcessorRegistry => |context| Ok(context.data_processors());
     crate::privacy::RetentionCatalog => |context| Ok(context.retention_catalog());
-    crate::resource::ResourceDirectory => |context| Ok(context.resources());
+    crate::resource::directory::ResourceDirectory => |context| Ok(context.resources());
     crate::ops::connections::ConnectionStatus => |context| Ok(context.connection_status());
     crate::contracts::content::Contents => |context| Ok(context.contents());
 }

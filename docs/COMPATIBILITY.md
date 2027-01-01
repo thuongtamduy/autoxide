@@ -224,6 +224,7 @@ public Rust API — what a module needs to declare itself, serve endpoints, stor
 | `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `RequestDomain` (the tenant's own domain a request came through), `CrossTenant`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting`, `SettingGuard` with `ProposedSetting`, `SettingChanged`; links in mail: `link_token`, `split_link_token`, `OptionalTenant`, `TenantDirectory` (`resolve_link_token`, `ensure_writable`), `SiteLinks` (`link`); `CallerScope` and `UnitScope` (who asks a search source or a figure, and about which units) |
 | `autoxide_kernel::find` | Global search: `FinderSource`, `Found`, `SearchQuery`, `SearchFilter`, `SearchOp` |
 | `autoxide_kernel::figures` | Overview figures: `FigureSource`, `Figure`, `FigureValue` |
+| `autoxide_kernel::resource` | naming your records for other modules: `ResourceResolver`, `Resource` (`new`, `title`, `url`), registered with `StartContext::resource_type` |
 | `autoxide_kernel::content` | [Content a scanner may read](guides/content-scanning.md). Declaring and loading: `ContentKind`, `ContentField`, `Reading`, `EVERY_OTHER_INPUT`, `ContentSource`, `MAX_IDS`, `ContentRecord`, `ContentText`, `ContentPicture`, `Want`. Scanning: `Contents`, `ContentChange`, `ContentChecker`, `Verdict`, `Coverage`, `Finding`, `Place`, `OutsideUse` |
 | `autoxide_kernel::mail` | `Mailer` (`send`, `send_in`, `rate`), `Mail`, `MailPriority`, `MailRate`, `MailRecheck`, `MailTemplate`, `Rendered`, `DELIVERY_FAILED` |
 | `autoxide_kernel::inbound` | webhooks a tenant's provider sends to a module: `InboundWebhook`, `InboundReceiver`, `InboundRequest`, `InboundCheck`, `InboundAnswer`, `InboundWebhooks` (`url`, `path`), `REMEMBERED_DAYS` |
@@ -289,13 +290,16 @@ The unstable tier holds:
 - `unstable::module` (registry `Modules`, client-configuration sections, `navigation`); `unstable::config` (the
   kernel's `Config`, `ConfigSource`, configuration errors and value types such as `IpRange`);
 - shared services not yet settled, each whole path moved (e.g. `autoxide_kernel::unstable::accounts`): `accounts`,
-  `storage`, `provider`, `resource`, `entitlement`, `tokens`, `net`,
+  `storage`, `provider`, `entitlement`, `tokens`, `net`,
   `ip_hash`, `idempotency`, `upload`, `task`, `doctor`, `tls`, and value helpers `template`, `email`, `phone`;
 - registries and helpers only the binary or a few foundation modules use: `unstable::privacy` (`PersonalDataExport`,
   `RetentionCatalog`), `unstable::search` (recognising a text index in a schema), `unstable::telemetry::propagate`,
   `unstable::response` (`WithStatus`, `problem_type`), `unstable::version` (`Precondition`: `If-Match` or
   `If-None-Match: *` of a command that creates or replaces), `unstable::db::is_transient`,
   `unstable::pagination::text_key_cursor` (with `PageRequest::text_key_after`: lists ordered by an aggregate);
+- the rest of `resource`: `unstable::resource` (asking: `ResourceDirectory`; `ResourceEvent`, `BadgeResolver`, `ResourceTree`,
+  `RecordLabels`, `RecordHistory`) and the other fields of `Resource` (`public`, `summary`, `locale`, `owner_user_ids`,
+  `image`), which nothing in the core reads;
 - the non-stable parts of `antispam` and `throttle`: `unstable::antispam` (building a `SpamGuard` by hand, issuing a
   token, replacing the challenge, a content classifier), `Throttle::{check, record, take, purge}` with
   `unstable::throttle::Taken`;

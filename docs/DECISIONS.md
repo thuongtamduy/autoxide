@@ -322,6 +322,17 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   - Đang lọc theo một trường thì loại không có trường đó không bị hỏi (trước đây trả cả những dòng không lọc).
   - Không nêu đơn vị thì quyền theo đơn vị giữ ở đâu cũng được hỏi, trong phạm vi người đó thấy; trước đây đòi quyền ở gốc nên
     người một nhánh không tìm được gì. REST: `scope` là `unit` hay `subtree` (mặc định khi có `org_id`).
+- **Khai loại bản ghi là ổn định** (01/01/2027; chủ dự án duyệt việc, hình dạng do AI chọn): `StartContext::resource_type`,
+  `resource::{ResourceResolver, Resource}`; đường `unstable::resource` cũ của hai kiểu đã gỡ. Vì: `GET /files?attached_to=` và
+  `GET /files/{id}/usages` chỉ kể bản ghi của loại đã khai, mà module nghiệp vụ chỉ dùng API ổn định. Hình dạng chốt trước khi hứa:
+  - `ResourceResolver` có MỘT hàm, bắt buộc cài, theo lô, luôn nhận người gọi: `resolve(tenant, caller, ids, language)`. Đã gỡ
+    `resolve` không người gọi, `resolve_many` và `resolve_many_for` có mặc định "trả hết": quên ghi đè là lộ tên và sự tồn tại của bản
+    ghi, không có gì báo. Trang hoạt động của bản ghi nay cũng hỏi theo người gọi.
+  - Sai dạng, không có, trong thùng rác, không được biết: cùng VẮNG, không lỗi. Đọc `read_latest()`: câu trả lời quyết định người
+    gọi mở được gì, và quyền vừa thu hồi không được còn hiệu lực trên bản sao trễ.
+  - `Resource` ổn định chỉ có `title`, `url`; năm trường kia không ai trong core đọc nên còn thử nghiệm. Cây (`has_children`,
+    `children`) tách thành `ResourceTree`, đăng ký bằng `resource_tree`; bên hỏi và các sổ đi kèm giữ hạng thử nghiệm.
+  - Tên nút của `organizations` nay theo `organizations.units.read` của người hỏi, như nhãn trong yêu cầu duyệt.
 - **`http::PublicCache` và `http::NoStore` lên ổn định** (21/12/2026, do AI chọn): module nào có endpoint công khai
   cần `Cache-Control: public, no-cache` + ETag cho lớp cache / CDN của kernel, hay trả secret chỉ hiện một lần, đều cần
   hai kiểu bọc này; bắt module bật `unstable` cho chúng là trái hợp đồng "module chỉ dùng API ổn định". Chữ ký không lộ
@@ -1909,7 +1920,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   `auth.target_has_more_permissions` (mọi lệnh ghi xét lại dưới khoá dòng tài khoản và khoá chia sẻ ở nút gốc của cây, nên lần dời
   cả đơn vị ra khỏi nhánh cũng nối đuôi; `By::recheck`), đứng trước mọi câu trả lời khác nên ID
   không có thật cũng nhận đúng mã đó; nhãn tên trong yêu cầu duyệt cũng lọc theo nó; tên người làm
-  trong nhật ký cũng lọc theo nó (`ResourceResolver::resolve_many_for`): ngoài nhánh thì như không tìm thấy, ID vẫn còn; thứ của cả khách (người dùng cuối,
+  trong nhật ký cũng lọc theo nó (`ResourceResolver::resolve`): ngoài nhánh thì như không tìm thấy, ID vẫn còn; thứ của cả khách (người dùng cuối,
   tài khoản mới, tạo / sửa / xoá role và luật kích hoạt của nó, tài khoản khẩn cấp, xoá nhà cung cấp OIDC, mọi lệnh và
   danh sách về quyền hỗ trợ) → `org_out_of_scope`. Người chưa ở đơn vị nào là của cả khách: đưa họ vào nhánh bằng lời
   mời. Vì: permission quản lý tài khoản không theo nút, role không có permission nào thì không có gì để so, và gán được
@@ -2864,8 +2875,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
 ## Module nền: file, liên lạc, địa chỉ
 
 ### Chung
-- **Link chéo module qua `ResourceDirectory`** (`resolve`, `resolve_many`, `children`); bộ tra không trả `title` /
-  `summary` khi `public = false`.
+- **Link chéo module qua `ResourceDirectory`** (`resolve`, `children`): hỏi cho một người gọi, bản ghi họ không được biết thì vắng.
 
 ### mail
 - **Gửi qua job.** `Mailer::send` chỉ kiểm rồi xếp job `mail.send` trên database của khách; `lettre` (rustls / `aws-lc-rs`)
@@ -3236,7 +3246,7 @@ chốt gì → `Vì:` → `Căn cứ:` → `Giới hạn:`. "(chủ dự án…)
   Giới hạn: danh sách nhãn đang dùng đếm trên mọi nhãn của khách ở mỗi trang. Đo câu đó với 100.000 file, 300.000 nhãn: 0,2 giây trên
   SQLite, 0,05 giây trên PostgreSQL, nên chưa cần bảng đếm riêng.
 - **"File đang dùng ở đâu" nêu bản ghi theo quyền trên bản ghi, không theo quyền trên file** (31/12/2026, do AI chọn): cần
-  `<module>.read` trên cả khách VÀ sổ đối tượng trả bản ghi cho đúng người gọi (`resolve_many_for`), như trang hoạt động của kernel. Bản
+  `<module>.read` trên cả khách VÀ sổ đối tượng trả bản ghi cho đúng người gọi (`ResourceResolver::resolve`), như trang hoạt động của kernel. Bản
   ghi không xem được vẫn là một dòng, không loại, không khoá, không tên; loại không ai đăng ký thì không ai thấy chi tiết.
   Lọc file theo bản ghi (`GET /files?attached_to=`, tool `list_files`) theo đúng luật đó, cả với `files.manage`: bản ghi không xem được
   thì trả y hệt bản ghi không có file nào, không phải 403 hay 404 (chủ dự án, 31/12/2026).

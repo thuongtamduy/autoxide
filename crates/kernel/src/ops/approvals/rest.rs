@@ -25,7 +25,7 @@ pub(crate) struct ApprovalsState {
     /// treated as scoped (stricter).
     pub permissions: Option<crate::access::PermissionCatalog>,
     /// The object registry: who names the record IDs a request's details hold (`None`: IDs shown bare).
-    pub resources: Option<crate::resource::ResourceDirectory>,
+    pub resources: Option<crate::resource::directory::ResourceDirectory>,
 }
 
 /// List approval requests.

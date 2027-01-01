@@ -147,7 +147,7 @@ pub struct StartContext<'a> {
     personal_data: &'a PersonalDataExport,
     processors: &'a crate::privacy::DataProcessorRegistry,
     retention: &'a crate::privacy::RetentionCatalog,
-    resources: &'a crate::resource::ResourceDirectory,
+    resources: &'a crate::resource::directory::ResourceDirectory,
     work: &'a crate::ops::work::WorkSources,
     finders: &'a crate::ops::find::FinderSources,
     figures: &'a crate::ops::figures::FigureSources,
@@ -155,7 +155,7 @@ pub struct StartContext<'a> {
     contents: &'a crate::contracts::content::Contents,
     probes: &'a crate::ops::connections::ConnectionProbes,
     shareables: &'a crate::ops::shares::Shareables,
-    resource_events: &'a [crate::resource::ResourceEvent],
+    resource_events: &'a [crate::resource::companions::ResourceEvent],
     tenancy: &'a crate::tenancy::DatabaseRegistry,
     /// The cross-tenant reasons the module declares (`Manifest::cross_tenant`), for its `TenantDirectory`.
     cross_tenant: Vec<crate::tenancy::CrossTenant>,
@@ -373,9 +373,8 @@ impl StartContext<'_> {
         self.retention.clone()
     }
 
-    /// Registers an object kind `kind` (`<module>.<kind>`) of this module, with its lookup (see
-    /// [`crate::resource`]).
-    #[cfg(feature = "unstable")]
+    /// Registers a kind of record `kind` (`<module>.<kind>`) of this module: `resolver` names its records for the callers
+    /// who may see them (see [`crate::resource`]). A name that is not the module's own, or registered twice, is an error.
     pub fn resource_type(
         &mut self,
         kind: &'static str,
@@ -424,29 +423,39 @@ impl StartContext<'_> {
 
     /// The object registry of every module, for looking up objects of other modules. The registry includes
     /// kinds registered by modules that start later.
-    pub(crate) fn resources(&self) -> crate::resource::ResourceDirectory {
+    pub(crate) fn resources(&self) -> crate::resource::directory::ResourceDirectory {
         self.resources.clone()
     }
 
+    /// The records of this module's kind `kind` form a tree: `tree` lists the children of one.
+    #[cfg(feature = "unstable")]
+    pub fn resource_tree(
+        &mut self,
+        kind: &'static str,
+        tree: Arc<dyn crate::resource::companions::ResourceTree>,
+    ) -> Result<(), Error> {
+        self.resources.register_tree(self.module, kind, tree)
+    }
+
     /// Registers an author-label calculator for object kind `kind` (of any module), with every label
-    /// `codes` it may return (see [`crate::resource`]).
+    /// `codes` it may return (see `unstable::resource`).
     #[cfg(feature = "unstable")]
     pub fn badge_source(
         &mut self,
         kind: &'static str,
         codes: &'static [&'static str],
-        resolver: Arc<dyn crate::resource::BadgeResolver>,
+        resolver: Arc<dyn crate::resource::companions::BadgeResolver>,
     ) -> Result<(), Error> {
         self.resources.register_badges(self.module, kind, codes, resolver)
     }
 
     /// Names this module's records for the person reading an approval request: every top-level field named one of
-    /// `fields` holds IDs of them (see [`crate::resource::RecordLabels`]). A field name belongs to one module.
+    /// `fields` holds IDs of them (see [`crate::resource::labels::RecordLabels`]). A field name belongs to one module.
     #[cfg(feature = "unstable")]
     pub fn record_labels(
         &mut self,
         fields: &[&'static str],
-        labels: Arc<dyn crate::resource::RecordLabels>,
+        labels: Arc<dyn crate::resource::labels::RecordLabels>,
     ) -> Result<(), Error> {
         self.resources.register_labels(self.module, fields, labels)
     }
@@ -454,7 +463,7 @@ impl StartContext<'_> {
     /// Lifecycle events of every module declared through [`Manifest::resource_events`] - complete from the
     /// very first module's start.
     #[cfg(feature = "unstable")]
-    pub fn resource_events(&self) -> &[crate::resource::ResourceEvent] {
+    pub fn resource_events(&self) -> &[crate::resource::companions::ResourceEvent] {
         self.resource_events
     }
 

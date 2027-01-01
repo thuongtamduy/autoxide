@@ -134,7 +134,8 @@ async fn nhan_trong_yeu_cau_duyet_chi_neu_nguoi_trong_nhanh() {
 async fn ten_cho_module_khac_chi_nguoi_trong_nhanh() {
     use crate::resource::UserResolver;
     use autoxide_kernel::access::Principal;
-    use autoxide_kernel::unstable::resource::ResourceResolver as _;
+    use autoxide_kernel::i18n::Language;
+    use autoxide_kernel::resource::ResourceResolver as _;
     TestDatabase::run(async |test| {
         let shop = Shop::open(test).await;
         let tenant = &shop.services.tenant;
@@ -147,7 +148,7 @@ async fn ten_cho_module_khac_chi_nguoi_trong_nhanh() {
         for (caller, seen) in
             [(&session, &everyone), (&key, &everyone), (&key.clone().with_fence(shop.a), &inside)]
         {
-            let found = UserResolver.resolve_many_for(tenant, caller, &asked, None).await.unwrap();
+            let found = UserResolver.resolve(tenant, caller, &asked, Language::En).await.unwrap();
             let ids: BTreeSet<Uuid> = found.keys().map(|id| id.parse().unwrap()).collect();
             assert_eq!(&ids, seen);
             assert_eq!(found[&shop.id("in-a").to_string()].title, "in-a");

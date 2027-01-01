@@ -18,9 +18,9 @@ use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::resource::Resource;
 use autoxide_kernel::tenancy::{TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::resource::Resource;
 use uuid::Uuid;
 
 use crate::api::RecordKey;
@@ -103,9 +103,8 @@ impl FileService {
                 continue;
             }
             let ids: Vec<String> = keys.iter().map(|key| key.id().to_owned()).collect();
-            let locale = Some(language.tag());
             let mut found =
-                self.resources.resolve_many_for(tenant, &kind, principal, &ids, locale).await?;
+                self.resources.resolve(tenant, &kind, principal, &ids, language).await?;
             seen.extend(keys.into_iter().filter_map(|key| {
                 let resource = found.remove(key.id())?;
                 Some((key.as_str().to_owned(), (key, resource)))

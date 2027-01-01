@@ -39,8 +39,8 @@ mod security;
 mod untrusted;
 mod values;
 
-pub(crate) use contracts::{accounts, provider, resource, storage};
-pub use contracts::{content, inbound, mail, privacy};
+pub(crate) use contracts::{accounts, provider, storage};
+pub use contracts::{content, inbound, mail, privacy, resource};
 pub(crate) use data::sync;
 pub use data::{database, db, migration, pagination, search, tenancy, version};
 // Hạng thử nghiệm: `unstable::version`.

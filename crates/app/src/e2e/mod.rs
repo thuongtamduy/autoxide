@@ -14,6 +14,7 @@ mod doctor_tenants;
 pub(crate) mod faults;
 pub(crate) mod file_upload;
 pub(crate) mod files_detach;
+mod files_on_notes;
 pub(crate) mod guides;
 pub(crate) mod guides_endpoints;
 pub(crate) mod idle_polling;

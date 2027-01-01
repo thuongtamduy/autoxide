@@ -4,7 +4,7 @@
 //!   log is the only store of it: the `audit` module publishes it as `RecordHistory` (keyset page on its index
 //!   `(tenant_id, subject, id)`). A program without that module answers 404 `kernel.record_history_unavailable`.
 //!
-//! "Able to read the record": the object registry's lookup sees the record, and the caller has the
+//! "Able to read the record": the module that owns the kind names the record for this caller, and the caller has the
 //! permission `<module>.read` of the module that owns that kind across the whole tenant (the registry does not
 //! tell which unit a record belongs to, so a permission held only at some units does not count). Otherwise 404 as if it did not exist
 //! (existence is not disclosed).
@@ -24,7 +24,8 @@ use crate::error::Error;
 use crate::i18n::Language;
 use crate::module::WeakSlot;
 use crate::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
-use crate::resource::{RecordHistory, ResourceDirectory};
+use crate::resource::companions::RecordHistory;
+use crate::resource::directory::ResourceDirectory;
 use crate::response::Problem;
 use crate::tenancy::TenantContext;
 
@@ -90,7 +91,10 @@ impl RecordsState {
         if !crate::ops::holds_tenant_wide(principal, &permission) || !self.resources.knows(kind) {
             return Ok(false);
         }
-        Ok(self.resources.resolve(tenant, kind, id).await?.is_some())
+        // Chỉ hỏi có hay không: tên bằng tiếng nào cũng được.
+        let ids = [id.to_owned()];
+        let found = self.resources.resolve(tenant, kind, principal, &ids, Language::En).await?;
+        Ok(found.contains_key(id))
     }
 
     async fn require_read(

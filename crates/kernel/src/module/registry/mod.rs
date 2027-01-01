@@ -65,9 +65,9 @@ pub struct Modules {
     processors: crate::privacy::DataProcessorRegistry,
     retention: crate::privacy::RetentionCatalog,
     /// The object kinds modules register at startup.
-    resources: crate::resource::ResourceDirectory,
+    resources: crate::resource::directory::ResourceDirectory,
     /// Lifecycle events modules declare (`Manifest::resource_events`), already checked.
-    resource_events: Vec<crate::resource::ResourceEvent>,
+    resource_events: Vec<crate::resource::companions::ResourceEvent>,
     /// The registry of installed modules (served by the `kernel` module); filled in at the end of
     /// [`start`](Self::start).
     catalog: crate::module_catalog::ModuleCatalog,
@@ -327,7 +327,7 @@ impl Modules {
                 personal_data: PersonalDataExport::default(),
                 processors: crate::privacy::DataProcessorRegistry::default(),
                 retention: crate::privacy::RetentionCatalog::default(),
-                resources: crate::resource::ResourceDirectory::default(),
+                resources: crate::resource::directory::ResourceDirectory::default(),
                 resource_events,
                 apis: Apis::default(),
                 catalog,
@@ -517,7 +517,7 @@ impl Modules {
     }
 
     /// The object registry the modules registered (call after [`start`](Self::start)).
-    pub fn resources(&self) -> crate::resource::ResourceDirectory {
+    pub fn resources(&self) -> crate::resource::directory::ResourceDirectory {
         self.resources.clone()
     }
 
@@ -601,7 +601,7 @@ mod tests {
     }
 
     /// A module that owns object `shop.item` and declares a lifecycle event.
-    struct Shop(Vec<crate::resource::ResourceEvent>);
+    struct Shop(Vec<crate::resource::companions::ResourceEvent>);
 
     impl Module for Shop {
         fn manifest(&self) -> crate::module::Manifest {
@@ -613,7 +613,7 @@ mod tests {
 
     #[test]
     fn event_vong_doi_duoc_kiem_luc_khoi_dong() {
-        use crate::resource::{ResourceChange, ResourceEvent};
+        use crate::resource::companions::{ResourceChange, ResourceEvent};
         let good = ResourceEvent::new("shop.item_deleted", "shop.item", ResourceChange::Removed);
         let modules = Modules::new(vec![Box::new(Shop(vec![good]))]).unwrap();
         assert_eq!(modules.resource_events, [good]);

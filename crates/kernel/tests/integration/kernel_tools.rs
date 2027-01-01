@@ -99,14 +99,19 @@ impl autoxide_kernel::unstable::resource::RecordHistory for TwoLines {
 struct Everything;
 
 #[async_trait::async_trait]
-impl autoxide_kernel::unstable::resource::ResourceResolver for Everything {
+impl autoxide_kernel::resource::ResourceResolver for Everything {
     async fn resolve(
         &self,
         _: &autoxide_kernel::tenancy::TenantContext,
-        id: &str,
-    ) -> Result<Option<autoxide_kernel::unstable::resource::Resource>, autoxide_kernel::error::Error>
-    {
-        Ok(Some(autoxide_kernel::unstable::resource::Resource::new(format!("Probe {id}"))))
+        _: &autoxide_kernel::access::Principal,
+        ids: &[String],
+        _: autoxide_kernel::i18n::Language,
+    ) -> Result<
+        std::collections::HashMap<String, autoxide_kernel::resource::Resource>,
+        autoxide_kernel::error::Error,
+    > {
+        let probe = |id: &String| autoxide_kernel::resource::Resource::new(format!("Probe {id}"));
+        Ok(ids.iter().map(|id| (id.clone(), probe(id))).collect())
     }
 }
 
