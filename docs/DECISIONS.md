@@ -4547,7 +4547,7 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
 - **Chọn test:** PR chỉ test crate bị sửa + crate phụ thuộc (`cargo xtask test-filter`, không doc-test); push `main` chạy
   mọi test kèm doc-test. Danh sách test lạ thì đỏ (fail-closed).
 - **Build một lần, shard chạy:** archive nextest (`--only build`), shard tải về chạy; thư viện ngoài build `opt-level = 0`
-  (`GATE_DEPS_OPT_LEVEL`) vì build ngắn bù được test chậm hơn; sccache (fail-open) và mold.
+  (`GATE_DEPS_OPT_LEVEL`) vì build ngắn bù được test chậm hơn; sccache (fail-open).
 - **Archive CI không giữ bảng dòng debuginfo** (`GATE_DEBUG`, mặc định `0` trên GitHub Actions): archive nhỏ hơn ~29%
   (748 → 534 MiB, run 49178441334 so với 49178508479) nên mỗi shard tải nhanh hơn; panic vẫn báo file:dòng, chỉ backtrace
   mất số dòng. Thời gian bước build chưa chứng minh được là nhanh hơn (nhiễu giữa các run lớn hơn mức chênh).
@@ -4579,7 +4579,7 @@ Quy trình gate / nhánh / gộp / CI ba mức / phát hành: skill `ship` (ngu�
   sqlite 1472 → 1203 s, postgres 1363 → 1131 s (build bản phát hành −120–150 s, `cargo install oha` ~120 s → 0).
   Vì: phần lớn build là crate của workspace (LTO thin, 1 codegen unit), cache chỉ cứu phần thư viện ngoài.
   Giới hạn: không thêm cache vào workflow chạy trên tag (docs-site): zizmor báo cache-poisoning.
-- **mold không có tác dụng** với toolchain ghim: từ Rust 1.90 `x86_64-unknown-linux-gnu` mặc định `-fuse-ld=lld`, và bước link
+- **Không dùng mold:** với toolchain ghim nó không có tác dụng — từ Rust 1.90 `x86_64-unknown-linux-gnu` mặc định `-fuse-ld=lld`, và bước link
   một chương trình test của kernel chỉ ~0,7 s với cả lld lẫn mold (đo máy cloud). Bước cần thời gian là rustc (frontend), không phải linker.
 - **Chuỗi cung ứng:** mọi `uses:` ghim SHA kèm comment phiên bản; công cụ cài qua `taiki-e/install-action` ghi phiên bản;
   image nền ghim digest; `permissions: contents: read`, `persist-credentials: false`, ngữ cảnh vào `run:` qua `env:`,
