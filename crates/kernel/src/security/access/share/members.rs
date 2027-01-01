@@ -21,12 +21,13 @@ impl Principal {
     /// Shares to a unit go on reaching the caller only for the units they and `limit` are both a member of. A side with
     /// every permission reaches every record without a share, so it takes none of the other side's units away.
     pub(crate) fn keep_units_of(&mut self, limit: &Principal) {
-        self.sharing.units = match (self.member_units(), limit.member_units()) {
-            (Some(mine), Some(theirs)) => {
-                Some(mine.into_iter().filter(|unit| theirs.binary_search(unit).is_ok()).collect())
+        let Some(theirs) = limit.member_units() else { return };
+        self.sharing.units = Some(match self.member_units() {
+            Some(mine) => {
+                mine.into_iter().filter(|unit| theirs.binary_search(unit).is_ok()).collect()
             }
-            (mine, theirs) => mine.or(theirs),
-        };
+            None => theirs,
+        });
     }
 
     /// The units the caller is a member of for shares; `None` with every permission (a member of the root only, but no

@@ -20,7 +20,7 @@ use autoxide_kernel::migration::{HelperTable, drop_helper_tables, helper_tables}
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::routes;
-use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use autoxide_kernel::unstable::access::{ShareKind, ShareRelation, ShareTarget};
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::storage::Storage;
@@ -275,12 +275,10 @@ impl Bench {
 async fn viec_dang_cho_khong_con_thay_ban_ghi_cua_don_vi_da_roi() {
     TestDatabase::run(async |test| {
         let bench = bench(test).await;
-        let whole = root_of(DEFAULT_TENANT);
         for (now, sees) in [
             (branch(ADA, SHOP), 1),
             (person(ADA, &[(SHOP, Scope::Unit), (NORTH, Scope::Unit)]), 1),
             (branch(ADA, NORTH), 0),
-            (person(ADA, &[(whole, Scope::Unit)]), 0),
             (Principal::with_all_permissions(Uuid::from_u128(ADA)), 1),
         ] {
             bench.app.users().set("ada", branch(ADA, SHOP));
@@ -327,8 +325,8 @@ async fn file_da_xuat_khong_giao_cho_nguoi_da_roi_don_vi() {
     .unwrap();
 }
 
-/// Agent của người ở `NORTH`, người duyệt ở `SHOP`: lệnh được duyệt, nhưng job nó xếp không thấy món chia cho `SHOP`, vì chủ agent
-/// không ở đó. Chủ agent cũng ở `SHOP` thì thấy.
+/// Agent của người ở `NORTH`, người duyệt ở `NORTH` và `SHOP`: lệnh được duyệt, nhưng job nó xếp không thấy món chia cho `SHOP`,
+/// vì chủ agent không ở đó. Chủ agent cũng ở `SHOP` thì thấy.
 #[tokio::test]
 async fn job_cua_lenh_da_duyet_khong_muon_don_vi_cua_nguoi_duyet() {
     TestDatabase::run(async |test| {

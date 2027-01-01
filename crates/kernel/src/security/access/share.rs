@@ -39,7 +39,7 @@ pub(super) struct Sharing {
     roles: Vec<Uuid>,
     /// Left by a narrowing ([`Principal::bounded_by`]): the only units whose shares still reach the caller, the ones both
     /// sides were a member of (sorted). `None`: every unit of their grants, as on a request; also in a snapshot stored
-    /// before this was kept, whose units are then compared again at the next narrowing.
+    /// before this was kept: only the person it is checked against next is then compared, not one it was narrowed to before.
     //
     // Cần riêng vì grant còn lại sau khi thu hẹp là grant HẸP HƠN của một trong hai bên: nút của nó có thể là đơn vị mà bên kia
     // không thuộc về.

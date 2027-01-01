@@ -17,8 +17,8 @@ impl Principal {
     /// Keeps only what `limit` also allows: per permission, the part of the tree both reach (a grant of one
     /// side inside a grant of the other keeps the narrower one; grants at unrelated units drop). An `own` grant means the
     /// records of ITS holder: it stays when the other side reaches everywhere it does, and `limit`'s stays only when both are
-    /// the same person. A record shared with a unit still reaches the result only when both sides are a member of that unit: the
-    /// grant that stays may be the other side's. The node fence is
+    /// the same person. A record shared with a unit still reaches the result only when both sides are a member of that unit (a side
+    /// with every permission asks nothing of the other): the grant that stays may be the other side's. The node fence is
     /// the narrower of the two (fences on unrelated branches leave no grant), and the record fence of `limit` is
     /// kept. Every other property of `self` (user, tenant, credential, banned permissions) stays. A permission that is not
     /// `scoped` in `catalog` takes effect across the whole tenant whatever its grants, so having it on both

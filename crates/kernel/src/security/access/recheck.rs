@@ -86,7 +86,7 @@ fn permission_revoked(permission: &Permission) -> Error {
 
 impl Recheck {
     /// Whether `now` still reaches everything `then` did (both the same person): every permission, at every unit and
-    /// depth, within the same fences, with the same roles for record shares. Compares what they HOLD: a unit moved out
+    /// depth, within the same fences, with the same roles and units for record shares. Compares what they HOLD: a unit moved out
     /// of a branch, or a share that ended, is for the caller to look for. For something made of what `then` could
     /// see, before it is handed to `now`.
     pub(crate) async fn keeps_reach(
