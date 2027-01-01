@@ -21,7 +21,11 @@ pub(crate) struct UserResolver;
 #[autoxide_kernel::async_trait]
 impl ResourceResolver for UserResolver {
     /// Một câu truy vấn cho mọi id; id không phải UUID hay không có tài khoản thì vắng — và tài khoản ngoài nhánh của key gắn
-    /// đơn vị cũng vậy: cùng luật với danh sách người dùng và nhãn trong yêu cầu duyệt.
+    /// đơn vị cũng vậy.
+    //
+    // Ngoại lệ có chủ ý của hợp đồng "lọc như danh sách của module": KHÔNG xét `auth.users.read`, vì người đọc nhật ký cần tên người
+    // làm mà không cần quyền xem tài khoản. An toàn vì trong core chỉ `audit` hỏi được loại này, với ID nó đã ghi: route file và trang hoạt động
+    // (nơi người gọi tự gõ ID) đòi permission `auth.read`, mà module không khai. Khai permission tên đó thì phải xét quyền ở đây.
     async fn resolve(
         &self,
         tenant: &TenantContext,
