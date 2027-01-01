@@ -132,7 +132,11 @@ async fn lenh_da_duyet_can_ca_agent_lan_nguoi_duyet() {
             approved_by: approver,
             requested_at: Timestamp::now(),
         };
-        let run = agent.clone().approved_between(approval, agent.clone(), agent, person);
+        // Phần chung của hai người: chỉ A1.
+        let both = holding(&[(READ, tree.a1, Scope::Unit)])
+            .via_api_key(Uuid::from_u128(77))
+            .with_actor_kind(ActorKind::Agent);
+        let run = both.approved_between(approval, agent.clone(), agent, person);
         let page = [
             (only_agent, OrgTarget::unowned(tree.a)),
             (common, OrgTarget::unowned(tree.a1)),
