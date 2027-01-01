@@ -7,9 +7,12 @@
 
 use std::sync::Arc;
 
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::event::{Delivered, EventHandler, Outbox};
+use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
+use autoxide_kernel::resource::ResourceResolver as _;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_testkit::http::StatusCode;
@@ -19,6 +22,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::Bookmarks;
+use crate::resource::BookmarkResolver;
 use crate::service::{Bookmark, BookmarkService};
 
 const ALL: [&str; 2] = ["bookmarks.read", "bookmarks.write"];
@@ -342,6 +346,30 @@ async fn bookmarks_of_a_deleted_user_are_removed() {
 
         assert_eq!(service.count(&tenant, Uuid::from_u128(ADA)).await.unwrap(), 0);
         assert_eq!(service.count(&tenant, Uuid::from_u128(BOB)).await.unwrap(), 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Other modules learn the name of a bookmark only for its owner; for anyone else it is as if it did not exist.
+#[tokio::test]
+async fn a_bookmark_is_named_only_for_its_owner() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let (_, created) = create(&app, "ada", "https://example.com", "Example").await;
+        let id = created["data"]["id"].as_str().unwrap().to_owned();
+        let asked = [id.clone(), Uuid::now_v7().to_string(), "not-an-id".to_owned()];
+        let tenant = app.default_tenant();
+        for (user, permissions, known) in
+            [(ADA, &ALL[..], true), (ADA, &[][..], false), (BOB, &ALL[..], false)]
+        {
+            let permissions = permissions.iter().map(|one| (*one).to_owned());
+            let caller = Principal::new(Uuid::from_u128(user), permissions);
+            let found =
+                BookmarkResolver.resolve(&tenant, &caller, &asked, Language::En).await.unwrap();
+            assert_eq!(found.len(), usize::from(known), "{found:?}");
+            assert_eq!(found.get(&id).is_some_and(|one| one.title == "Example"), known);
+        }
     })
     .await
     .unwrap();

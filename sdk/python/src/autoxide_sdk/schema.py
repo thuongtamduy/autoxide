@@ -6697,10 +6697,6 @@ class RecordRequestBody(TypedDict):
 class RecordType(TypedDict):
     """A type of record in the resource directory."""
 
-    #: `true` when records of this type form a tree (e.g. categories): a menu item can list a
-    #: record's children automatically.
-    has_children: bool
-
     #: `<module>.<type>`, e.g. `notes.note`.
     kind: str
 

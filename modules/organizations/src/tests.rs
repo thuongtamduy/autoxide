@@ -2,8 +2,9 @@
 //! Postgres): dựng cây, đọc theo phạm vi, vòng đời nút (khoá nhánh), dời nút, loại nút, không rò
 //! rỉ giữa hai nhánh anh em hay giữa hai khách.
 
-use autoxide_kernel::access::Scope;
+use autoxide_kernel::access::{Principal, Scope};
 use autoxide_kernel::db::TenantKey;
+use autoxide_kernel::i18n::Language;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
@@ -672,18 +673,44 @@ async fn so_doi_tuong_tra_ten_nut_theo_lo() {
         let tree = tree(&app).await;
         let resources = app.modules().resources();
         let tenant = app.default_tenant();
-        let caller = autoxide_kernel::access::Principal::with_all_permissions(Uuid::now_v7());
+        let caller = Principal::with_all_permissions(Uuid::now_v7());
         let ids =
             vec![tree.r1.clone(), tree.s1.clone(), Uuid::now_v7().to_string(), "x".to_owned()];
         let found = resources
-            .resolve_many_for(&tenant, "organizations.unit", &caller, &ids, None)
+            .resolve(&tenant, "organizations.unit", &caller, &ids, Language::En)
             .await
             .unwrap();
         assert_eq!(found.len(), 2);
         assert_eq!(found[&tree.r1].title, "Region North");
         assert_eq!(found[&tree.s1].title, "Store Hà Nội");
-        // Tên nội bộ, không công khai.
-        assert!(!found[&tree.s1].public);
+        // Cùng luật với danh sách nút: nút ngoài phạm vi vắng như nút không có; không có quyền xem nút thì vắng hết, không lỗi.
+        let read = crate::permissions::UNITS_READ.permission().name().to_owned();
+        let grant = autoxide_kernel::access::Grant::new(org(&tree.r1), Scope::Subtree);
+        let north = Principal::with_grants(Uuid::now_v7(), [(read, grant)]);
+        let asked = vec![tree.r1.clone(), tree.r2.clone(), tree.s1.clone()];
+        let key = caller.clone().via_api_key(Uuid::now_v7()).with_fence(org(&tree.r1));
+        for caller in [&north, &key] {
+            let found = resources
+                .resolve(&tenant, "organizations.unit", caller, &asked, Language::En)
+                .await
+                .unwrap();
+            assert!(!found.contains_key(&tree.r2), "{found:?}");
+            assert_eq!(found[&tree.r1].title, "Region North");
+        }
+        // Nút vừa dời khỏi phạm vi thì mất tên ngay, dù bản sao đọc còn cũ.
+        test.freeze_reads(app.database()).await.unwrap();
+        let to = json!({"parent_id": tree.r2});
+        let path = format!("/units/{}/move", tree.s1);
+        expect(&app, "POST", &path, "admin", Some(to), StatusCode::OK).await;
+        let found = resources
+            .resolve(&tenant, "organizations.unit", &north, &asked, Language::En)
+            .await
+            .unwrap();
+        assert_eq!(found.keys().collect::<Vec<_>>(), [&tree.r1]);
+        let nobody = Principal::new(Uuid::now_v7(), ["organizations.other".to_owned()]);
+        let found =
+            resources.resolve(&tenant, "organizations.unit", &nobody, &asked, Language::En).await;
+        assert!(found.unwrap().is_empty());
     })
     .await
     .unwrap();

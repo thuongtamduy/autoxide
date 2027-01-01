@@ -67,16 +67,26 @@ pub(crate) async fn mask_unless_allowed<D: autoxide_kernel::db::Executor>(
     }
     let records: Vec<(Uuid, OrgTarget)> =
         others.iter().map(|&at| (notes[at].id, target(notes[at]))).collect();
-    let access = principal.access_on_many(db, &NOTES_READ, &NOTE_SHARES, &records).await?;
-    for (&at, access) in others.iter().zip(access) {
-        // Chia sẻ thì thấy đủ. Phạm vi thì che. Không đọc được (không xảy ra: ghi chú đã qua bộ lọc phạm vi) cũng che,
-        // để lỗi ở đây không bao giờ làm lộ dữ liệu.
-        if access != Some(RecordAccess::Share) {
+    for (&at, hidden) in others.iter().zip(only_by_scope(db, principal, &records).await?) {
+        if hidden {
             mask(notes[at]);
             masked[at] = true;
         }
     }
     Ok(masked)
+}
+
+/// Với từng ghi chú CỦA NGƯỜI KHÁC trong `records` (ID, nút và chủ): người gọi chỉ tới nó qua phạm vi, không qua chia sẻ, nên
+/// chỉ được thấy bản che nếu thiếu `notes.read_personal`. Cùng thứ tự; một số câu cố định cho cả lô.
+pub(crate) async fn only_by_scope<D: autoxide_kernel::db::Executor>(
+    db: &D,
+    principal: &Principal,
+    records: &[(Uuid, OrgTarget)],
+) -> Result<Vec<bool>, Error> {
+    let access = principal.access_on_many(db, &NOTES_READ, &NOTE_SHARES, records).await?;
+    // Chia sẻ thì thấy đủ. Phạm vi thì che. Không đọc được (không xảy ra: ghi chú đã qua bộ lọc phạm vi) cũng che,
+    // để lỗi ở đây không bao giờ làm lộ dữ liệu.
+    Ok(access.into_iter().map(|access| access != Some(RecordAccess::Share)).collect())
 }
 
 /// Che ghi chú của người khác trong thùng rác. Khác [`mask_unless_allowed`]: chia sẻ không bỏ che, vì thùng rác chỉ theo

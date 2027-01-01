@@ -10,9 +10,10 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::i18n::Language;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSetting};
-use autoxide_kernel::unstable::resource::{Resource, ResourceResolver};
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
 use uuid::Uuid;
 
@@ -99,9 +100,16 @@ struct Resolver(Arc<Store>);
 
 #[autoxide_kernel::async_trait]
 impl ResourceResolver for Resolver {
-    async fn resolve(&self, tenant: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
-        let Ok(id) = id.parse::<Uuid>() else { return Ok(None) };
-        Ok(self.0.get(tenant.id(), id).map(|item| Resource::new(item.title)))
+    async fn resolve(
+        &self,
+        tenant: &TenantContext,
+        _: &Principal,
+        ids: &[String],
+        _: Language,
+    ) -> Result<HashMap<String, Resource>, Error> {
+        let item = |id: &String| self.0.get(tenant.id(), id.parse().ok()?);
+        let named = |id: &String| Some((id.clone(), Resource::new(item(id)?.title)));
+        Ok(ids.iter().filter_map(named).collect())
     }
 }
 

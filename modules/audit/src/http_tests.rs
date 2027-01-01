@@ -127,28 +127,19 @@ struct FakeAuth(Uuid);
 struct Names(Uuid);
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::unstable::resource::ResourceResolver for Names {
+impl autoxide_kernel::resource::ResourceResolver for Names {
+    // Như module `auth` thật: key gắn đơn vị không biết tên người ngoài đơn vị (Ada ở ngoài mọi đơn vị).
     async fn resolve(
         &self,
         _: &TenantContext,
-        id: &str,
-    ) -> Result<Option<autoxide_kernel::unstable::resource::Resource>, Error> {
-        Ok((id == self.0.to_string())
-            .then(|| autoxide_kernel::unstable::resource::Resource::new("Ada")))
-    }
-
-    // Như module `auth` thật: key gắn đơn vị không biết tên người ngoài đơn vị (Ada ở ngoài mọi đơn vị).
-    async fn resolve_many_for(
-        &self,
-        tenant: &TenantContext,
         caller: &Principal,
         ids: &[String],
-        locale: Option<&str>,
-    ) -> Result<HashMap<String, autoxide_kernel::unstable::resource::Resource>, Error> {
-        if caller.fence().is_some() {
-            return Ok(HashMap::new());
-        }
-        self.resolve_many(tenant, ids, locale).await
+        _: autoxide_kernel::i18n::Language,
+    ) -> Result<HashMap<String, autoxide_kernel::resource::Resource>, Error> {
+        let ada = self.0.to_string();
+        let known = caller.fence().is_none() && ids.contains(&ada);
+        let named = known.then(|| (ada, autoxide_kernel::resource::Resource::new("Ada")));
+        Ok(named.into_iter().collect())
     }
 }
 
@@ -278,6 +269,7 @@ async fn ten_nguoi_ngoai_don_vi_khong_toi_key_gan_don_vi() {
                     &app.default_tenant(),
                     &caller,
                     "branch.note:1",
+                    &[],
                     &PageRequest::first(5, Order::Desc),
                     autoxide_kernel::i18n::Language::En,
                 )

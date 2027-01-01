@@ -15,7 +15,7 @@ Endpoint details (filters, paging, errors): OpenAPI under `/api/v1/audit`; MCP t
 | Export (NDJSON / CSV) | `GET /api/v1/audit/export?format=ndjson\|csv` | `audit.read` |
 | Tamper check: start / latest result | `POST` / `GET /api/v1/audit/verification` | `audit.verify` at the root unit |
 | Recent activity as sentences | `GET /api/v1/audit/activity` | signed in |
-| Activity of one record | `GET /api/v1/kernel/records/{kind}/{id}/activity` | able to read the record |
+| Activity of one record | `GET /api/v1/kernel/records/{kind}/{id}/activity` | able to read the record; lines about sharing it: able to list its shares; never who read its sensitive data |
 
 - Filters (AND, same on list, export and tool): `actor_user_id`, `actor_kind` (`user`, `agent`, `service`, `support`,
   `app`, `system`, `public`; `scim` finds entries of 0.9 and earlier), `subject` (`auth.user:<id>`), `action` (event

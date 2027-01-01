@@ -18,7 +18,7 @@
 // Hợp đồng của bộ nối nhà cung cấp.
 pub use crate::contracts::{provider, push, sms};
 // Hợp đồng giữa module với module và dịch vụ dùng chung chưa chốt hình dạng.
-pub use crate::contracts::{accounts, resource, storage};
+pub use crate::contracts::{accounts, storage};
 pub use crate::ops::{doctor, task};
 pub use crate::security::{entitlement, idempotency, ip_hash, net, tls, tokens};
 pub use crate::values::{email, phone, template};
@@ -35,6 +35,17 @@ pub mod privacy {
     pub use crate::contracts::privacy::registries::{
         PeopleFound, PersonalDataExport, RetentionCatalog, SubjectDataRegistry,
     };
+}
+
+/// Asking about the records of other modules ([`resource::ResourceDirectory`]), and what goes with their kinds: lifecycle
+/// events, author badges, the history of a record, names in approval requests. Registering a kind, with the names
+/// of its records, stays in [`crate::resource`].
+pub mod resource {
+    pub use crate::contracts::resource::companions::{
+        BadgeResolver, HistoryLine, RecordHistory, ResourceChange, ResourceEvent,
+    };
+    pub use crate::contracts::resource::directory::ResourceDirectory;
+    pub use crate::contracts::resource::labels::RecordLabels;
 }
 
 /// The experimental part of the spam protection: building a [`SpamGuard`](crate::antispam::SpamGuard) by hand (its

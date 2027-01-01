@@ -2,6 +2,7 @@
 
 pub mod currency;
 pub mod email;
+#[cfg(feature = "unstable")]
 pub mod phone;
 pub mod public_url;
 pub mod template;

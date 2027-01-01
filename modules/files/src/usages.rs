@@ -4,9 +4,10 @@
 //! - Người xem được file thì hỏi được. Xem được file KHÔNG có nghĩa là xem được bản ghi: một người có thể thấy ảnh của mình bị gắn
 //!   vào hồ sơ khiếu nại. Bản ghi người gọi không xem được vẫn được tính (không thì họ tưởng file không ai dùng), nhưng chỉ còn là
 //!   "một bản ghi bạn không xem được": không loại, không khoá, không tên.
-//! - "Xem được bản ghi": cùng luật với trang hoạt động của kernel (`GET /kernel/records/{kind}/{id}/activity`): có `<module>.read`
+//! - "Xem được bản ghi": như trang hoạt động của kernel (`GET /kernel/records/{kind}/{id}/activity`): có `<module>.read`
 //!   trên cả khách, và sổ đối tượng (`resource_type` module chủ đăng ký) trả bản ghi đó cho đúng người gọi. Module không đăng ký
 //!   loại bản ghi thì không ai xem được chi tiết ở đây: đóng khi không biết.
+//!   Chặt hơn trang đó một chút: quyền chỉ giữ ở một nhánh và key chỉ vài bản ghi luôn không đủ.
 //! - Cùng luật đó cho danh sách file lọc theo bản ghi (`GET /files?attached_to=…`, [`FileService::sees_record`]): người tải ảnh đoán đúng
 //!   khoá thì không được biết bản ghi có dùng ảnh của mình.
 //! - Thứ tự và con trỏ trang đi theo lúc gắn, không theo khoá bản ghi: con trỏ là chữ client giải mã được.
@@ -18,9 +19,9 @@ use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::resource::Resource;
 use autoxide_kernel::tenancy::{TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::resource::Resource;
 use uuid::Uuid;
 
 use crate::api::RecordKey;
@@ -103,9 +104,8 @@ impl FileService {
                 continue;
             }
             let ids: Vec<String> = keys.iter().map(|key| key.id().to_owned()).collect();
-            let locale = Some(language.tag());
             let mut found =
-                self.resources.resolve_many_for(tenant, &kind, principal, &ids, locale).await?;
+                self.resources.resolve(tenant, &kind, principal, &ids, language).await?;
             seen.extend(keys.into_iter().filter_map(|key| {
                 let resource = found.remove(key.id())?;
                 Some((key.as_str().to_owned(), (key, resource)))

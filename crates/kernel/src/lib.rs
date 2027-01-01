@@ -21,12 +21,10 @@
 //! source on GitHub or build the docs with `--features unstable`. Everything outside `unstable` is the stable tier.
 
 // Phần chỉ module (`unstable`) hay chỉ binary (`host`) gọi thì ở bản thiếu feature đó là "không ai gọi" — không phải mã
-// chết. Tắt ba lint này cho riêng bản thiếu feature, ở MỘT chỗ; bản dựng đủ (binary, `clippy --workspace`) có cả hai feature
-// nên mã chết thật vẫn báo. Không gắn `cfg_attr` lẻ ở từng mục.
-#![cfg_attr(
-    not(all(feature = "unstable", feature = "host")),
-    allow(dead_code, unused_imports, unreachable_pub)
-)]
+// chết. Tắt hai lint này cho riêng bản thiếu feature, ở MỘT chỗ; bản dựng đủ (binary, `clippy --workspace`) có cả hai feature
+// nên mã chết thật vẫn báo. Không gắn `cfg_attr` lẻ ở từng mục. `unused_imports` thì KHÔNG tắt: `use` chỉ dành cho một hạng
+// mang `cfg` của hạng đó, và gate dựng bản không feature để bắt chỗ thiếu.
+#![cfg_attr(not(all(feature = "unstable", feature = "host")), allow(dead_code, unreachable_pub))]
 
 // `#[derive(Record)]` sinh mã gọi `::autoxide_kernel::…`; dòng này cho chính kernel dùng được derive đó.
 extern crate self as autoxide_kernel;
@@ -41,8 +39,8 @@ mod security;
 mod untrusted;
 mod values;
 
-pub(crate) use contracts::{accounts, provider, resource, storage};
-pub use contracts::{content, inbound, mail, privacy};
+pub(crate) use contracts::{accounts, provider, storage};
+pub use contracts::{content, inbound, mail, privacy, resource};
 pub(crate) use data::sync;
 pub use data::{database, db, migration, pagination, search, tenancy, version};
 // Hạng thử nghiệm: `unstable::version`.

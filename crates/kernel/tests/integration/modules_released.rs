@@ -13,9 +13,11 @@ use autoxide_kernel::db::TenantTx;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::figures::{Figure, FigureSource, FigureValue};
 use autoxide_kernel::find::{FinderSource, Found, SearchQuery};
+use autoxide_kernel::i18n::Language;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_kernel::privacy::{DataProcessors, PersonalData, Processor, Subject, SubjectData};
+use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::stream::ByteStream;
 use autoxide_kernel::tenancy::{
     CallerScope, OrgId, ProposedSetting, SettingGuard, TenantContext, TenantSeed, TenantSetting,
@@ -25,7 +27,7 @@ use autoxide_kernel::unstable::access::{ShareKind, ShareRelation, ShareTarget, S
 use autoxide_kernel::unstable::connections::ConnectionProbe;
 use autoxide_kernel::unstable::entitlement::{Limit, UsageCounter};
 use autoxide_kernel::unstable::resource::{
-    BadgeResolver, HistoryLine, RecordHistory, RecordLabels, Resource, ResourceResolver,
+    BadgeResolver, HistoryLine, RecordHistory, RecordLabels,
 };
 use autoxide_kernel::unstable::storage::{Storage, StoredFile};
 use autoxide_kernel::unstable::tenancy::{
@@ -135,6 +137,7 @@ implement! {
             _: &TenantContext,
             _: &Principal,
             _: &str,
+            _: &[&'static str],
             page: &autoxide_kernel::pagination::PageRequest,
             _: autoxide_kernel::i18n::Language,
         ) -> Result<autoxide_kernel::pagination::Page<HistoryLine>, Error> {
@@ -226,8 +229,14 @@ implement! {
         }
     }
     ResourceResolver {
-        async fn resolve(&self, _: &TenantContext, _: &str) -> Result<Option<Resource>, Error> {
-            Ok(None)
+        async fn resolve(
+            &self,
+            _: &TenantContext,
+            _: &Principal,
+            _: &[String],
+            _: Language,
+        ) -> Result<HashMap<String, Resource>, Error> {
+            Ok(HashMap::new())
         }
     }
     BadgeResolver {

@@ -4,13 +4,15 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Grant, Permission, Principal, Scope, ScopedPermission};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::i18n::Language;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
-use autoxide_kernel::unstable::resource::{Resource, ResourceResolver};
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -21,13 +23,25 @@ const READ: Permission =
 const WRITE: Permission =
     ScopedPermission::new("probe.write", "Edit probes in your scope.").permission();
 
+/// Bản ghi kín: chỉ [`HANDLER`] được biết là có.
+const CONFIDENTIAL: &str = "complaint";
+const HANDLER: Uuid = Uuid::from_u128(8);
+
 /// Mọi id đều "có" — bản ghi của nhánh nào thì kernel không biết.
 struct Everything;
 
 #[async_trait::async_trait]
 impl ResourceResolver for Everything {
-    async fn resolve(&self, _: &TenantContext, id: &str) -> Result<Option<Resource>, Error> {
-        Ok(Some(Resource::new(format!("Probe {id}"))))
+    async fn resolve(
+        &self,
+        _: &TenantContext,
+        caller: &Principal,
+        ids: &[String],
+        _: Language,
+    ) -> Result<HashMap<String, Resource>, Error> {
+        let known = |id: &&String| *id != CONFIDENTIAL || caller.user_id() == HANDLER;
+        let probe = |id: &String| Resource::new(format!("Probe {id}"));
+        Ok(ids.iter().filter(known).map(|id| (id.clone(), probe(id))).collect())
     }
 }
 
@@ -82,6 +96,31 @@ async fn nguoi_chi_co_quyen_mot_nhanh_khong_doc_duoc_hoat_dong_cua_ban_ghi() {
             let answer = app.get(activity).token(token).unchecked().send().await.unwrap();
             assert_eq!(answer.status_code(), StatusCode::NOT_FOUND, "{token}: {}", answer.text());
             assert_eq!(answer.json()["code"], "kernel.record_history_unavailable", "{token}");
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Đọc được cả module vẫn chưa đủ: bản ghi mà module chủ không nêu cho người này thì như không có, kể cả mã lỗi.
+#[tokio::test]
+async fn ban_ghi_kin_khong_co_hoat_dong_cho_nguoi_khong_duoc_biet() {
+    TestDatabase::run(async |test| {
+        let handler = Principal::new(HANDLER, ["probe.read".to_owned()]);
+        let app = TestApp::builder(test)
+            .user("reader", 7, &["probe.read"])
+            .principal("handler", handler)
+            .module(Probe)
+            .build()
+            .await
+            .unwrap();
+        let activity = format!("/api/v1/kernel/records/probe.item/{CONFIDENTIAL}/activity");
+        for (token, code) in [
+            ("reader", "kernel.record_not_found"),
+            ("handler", "kernel.record_history_unavailable"),
+        ] {
+            let answer = app.get(&activity).token(token).unchecked().send().await.unwrap();
+            assert_eq!(answer.json()["code"], code, "{token}");
         }
     })
     .await

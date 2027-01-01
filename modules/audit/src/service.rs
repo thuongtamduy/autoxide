@@ -273,8 +273,9 @@ impl AuditService {
             return Ok(std::collections::HashMap::new());
         }
         let keys: Vec<String> = ids.iter().map(ToString::to_string).collect();
-        let found =
-            self.resources.resolve_many_for(tenant, USER_KIND, principal, &keys, None).await?;
+        // Tên người không có bản dịch: hỏi bằng tiếng nào cũng được.
+        let language = autoxide_kernel::i18n::Language::En;
+        let found = self.resources.resolve(tenant, USER_KIND, principal, &keys, language).await?;
         Ok(found
             .into_iter()
             .filter_map(|(id, resource)| Some((id.parse().ok()?, resource.title)))
@@ -627,16 +628,19 @@ impl autoxide_kernel::unstable::resource::RecordHistory for AuditService {
         tenant: &TenantContext,
         principal: &Principal,
         subject: &str,
+        hidden: &[&'static str],
         page: &PageRequest,
         language: autoxide_kernel::i18n::Language,
     ) -> Result<Page<autoxide_kernel::unstable::resource::HistoryLine>, Error> {
-        let Page { data, pagination } = tenant
-            .db()
-            .read()
-            .find::<AuditEntry>()
-            .filter(AuditEntry::SUBJECT.eq(Some(subject.to_owned())))
-            .page(AuditEntry::ID, page)
-            .await?;
+        let read = tenant.db().read();
+        let mut lines =
+            read.find::<AuditEntry>().filter(AuditEntry::SUBJECT.eq(Some(subject.to_owned())));
+        // Event người gọi không được biết: bỏ ngay trong câu truy vấn, nên trang vẫn đầy và tổng không đếm chúng.
+        if !hidden.is_empty() {
+            lines =
+                lines.filter(!AuditEntry::ACTION.is_in(hidden.iter().map(|&name| name.to_owned())));
+        }
+        let Page { data, pagination } = lines.page(AuditEntry::ID, page).await?;
         let rows = self.shown_all(tenant, principal, data).await?;
         let ids: Vec<Uuid> = rows.iter().filter_map(|row| row.actor_user_id).collect();
         let names = self.actor_names(tenant, principal, &ids).await?;

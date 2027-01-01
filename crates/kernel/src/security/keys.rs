@@ -30,15 +30,21 @@ mod sealing;
 mod store;
 mod tenant_key;
 
+#[cfg(feature = "unstable")]
 pub use anchor::{AuditAnchor, Checkpoint};
 pub(crate) use errors::{data_key_changed, key_store_not_configured};
+#[cfg(feature = "unstable")]
 pub use local::LocalKeyProvider;
 pub(crate) use local::{KEK_PURPOSE, LOCAL_PROVIDER, file_name as key_file_name, kek_marker};
 pub(crate) use probe::KeysProbe;
-pub use provider::{KeyCheck, KeyProvider, KeyVersion, WrapKey};
+pub use provider::KeyCheck;
+#[cfg(feature = "unstable")]
+pub use provider::{KeyProvider, KeyVersion, WrapKey};
 pub(crate) use retain::{delete_unretained, mark_tenant_key_destroyed, unretained_count};
 pub(crate) use store::check_purpose;
-pub use store::{ACTIVE_TTL, DataKey, DataKeys, DataKeysOn, KeyCount, KeyKind, TenantKeyState};
+#[cfg(feature = "unstable")]
+pub use store::{ACTIVE_TTL, DataKey, DataKeysOn, KeyCount, KeyKind};
+pub use store::{DataKeys, TenantKeyState};
 
 use crate::config::{ConfigReader, Invalid, Setting};
 

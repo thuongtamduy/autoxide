@@ -46,7 +46,7 @@ pub(crate) use helpers::helper_table_names;
 pub use helpers::{HelperTable, drop_helper_tables, helper_tables};
 pub(crate) use history::{has_table, installed as module_installed};
 use migrator::{Entry, failure};
-pub(crate) use migrator::{MigrationError, MigrationState, Migrator};
+pub(crate) use migrator::{MigrationError, Migrator};
 pub use plan::{Alter, DataStep, ForeignKey, ForeignKeyAction, Index, Migration, Plan, Table};
 pub use rebuild::Rebuild;
 
