@@ -11,18 +11,26 @@ là mọi file giống nhau, kể cả workflow và chính script này). Job b�
 tính. Pull request chạy trên bản gộp tạm với nhánh đích, nên chỉ tính khi bản gộp đó chắc chắn là cùng tree (xem
 `merged_pull_request`) và PR đã chạy MỌI test (gate.yml gắn đuôi vào tên shard khi không phải vậy).
 
-Chỗ nào không chắc, hay lỗi khi hỏi GitHub: chạy đủ. Test: scripts/test-ci-reuse.py.
+Chỗ nào không chắc, hay lỗi khi hỏi GitHub: chạy đủ. Tắt hẳn mà không cần commit: biến repo `CI_REUSE` = `off` (Settings →
+Variables). Test: scripts/test-ci-reuse.py.
 """
 import json
 import os
 import re
 import subprocess
 import sys
+import tomllib
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 # Đủ để đi qua một merge commit tới đầu nhánh của nó; tree trùng ở xa hơn không đáng tìm.
 ANCESTORS = 200
+# Kết quả còn phụ thuộc thứ ngoài cây mã (image `postgres:19-alpine`, máy của GitHub, lỗ hổng mới công bố). Ba ngày đủ cho
+# một nhánh lô chờ qua cuối tuần; lượt đêm vẫn kiểm đủ mỗi ngày. Tính từ lúc lần chạy được TẠO: chạy lại không làm trẻ ra.
+MAX_AGE = timedelta(days=3)
+# Cùng với thư viện ngoài trong Cargo.lock, các file này quyết khoá `rust-cache` của job ví dụ.
+TOOLCHAIN_FILES = ("rust-toolchain.toml", ".cargo/config.toml")
 
 
 def git(*args: str) -> str:
@@ -99,6 +107,8 @@ def evidence(repo: str, head: str, on_main: bool, own_run: str) -> tuple[set[str
         for run in gh_json(f"repos/{repo}/actions/workflows/ci.yml/runs?{query}")["workflow_runs"]:
             if run["conclusion"] != "success" or run["head_sha"] != commit or str(run["id"]) == own_run:
                 continue
+            if datetime.now(timezone.utc) - datetime.fromisoformat(run["created_at"]) > MAX_AGE:
+                continue
             # PR từ fork: tên nhánh và code là của người ngoài, không dùng làm chứng.
             if (run["head_repository"] or {}).get("full_name") != repo:
                 continue
@@ -113,18 +123,28 @@ def evidence(repo: str, head: str, on_main: bool, own_run: str) -> tuple[set[str
     return parts, links
 
 
-def decide(event: str, ref: str, parts: set[str], on_main: bool, coverage_gate: bool) -> tuple[bool, list[str]]:
+def example_cache_changed(head: str) -> bool:
+    """Thư viện ngoài hay toolchain đổi so với `main` liền trước: chỉ `main` ghi cache của job ví dụ, nên nó phải chạy."""
+    def key(commit: str):
+        lock = tomllib.loads(git("show", f"{commit}:Cargo.lock"))
+        # Crate của workspace không có `source`; đổi phiên bản phát hành không đổi khoá cache.
+        external = sorted((package["name"], package["version"]) for package in lock["package"] if "source" in package)
+        return external, git("ls-tree", commit, *TOOLCHAIN_FILES)
+    return key(head) != key(f"{head}^1")
+
+
+def decide(event: str, ref: str, parts: set[str], coverage_gate: bool, cache_changed: bool) -> tuple[bool, list[str]]:
     """(có chạy gate không, các phần của gate không chạy lại)."""
     coverage = "coverage" in parts or not coverage_gate
     if event == "push" and ref == "refs/heads/develop":
-        # Mức 1 là lint và mọi test SQLite. Doc-test và độ phủ API còn thiếu (chỉ có bằng chứng từ PR) thì lần push
-        # `main` của chính commit này chạy chúng.
-        rest = on_main or ("doc-tests" in parts and coverage)
-        return not ({"lint", "sqlite"} <= parts and rest), []
+        # Mọi thứ gate của mức 1 chạy. Chỉ có bằng chứng từ PR thì thiếu doc-test (và độ phủ API): chạy như thường.
+        return not ({"lint", "sqlite", "doc-tests"} <= parts and coverage), []
     if event == "push" and ref == "refs/heads/main":
         # Lint và dựng test luôn chạy: hai job đó ghi cache mà mọi nhánh đọc, kiểm phần đổi theo thời gian (lỗ hổng mới
         # công bố) và doc-test, và không dài hơn test nâng cấp là phần luôn chạy.
         reuse = [part for part in ("example", "postgres") if part in parts]
+        if cache_changed and "example" in reuse:
+            reuse.remove("example")
         # Độ phủ API đo từ chính các shard SQLite.
         if "sqlite" in parts and coverage:
             reuse.append("sqlite")
@@ -135,12 +155,13 @@ def decide(event: str, ref: str, parts: set[str], on_main: bool, coverage_gate: 
 def main() -> int:
     event, ref = os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"]
     gate, reuse, links = True, [], []
-    if event == "push":
+    if event == "push" and os.environ.get("CI_REUSE") != "off":
         try:
             head = git("rev-parse", "HEAD")
             on_main = head in git("rev-list", "--first-parent", "origin/main").split()
             parts, links = evidence(os.environ["GITHUB_REPOSITORY"], head, on_main, os.environ["GITHUB_RUN_ID"])
-            gate, reuse = decide(event, ref, parts, on_main, os.environ.get("API_COVERAGE_GATE") == "true")
+            coverage_gate = os.environ.get("API_COVERAGE_GATE") == "true"
+            gate, reuse = decide(event, ref, parts, coverage_gate, "example" in parts and example_cache_changed(head))
         except (subprocess.CalledProcessError, OSError, ValueError, KeyError, TypeError) as error:
             detail = (getattr(error, "stderr", None) or str(error)).strip().replace("\n", " ")
             print(f"::warning title=CI reuse::could not look for earlier results, running everything: {detail}", file=sys.stderr)

@@ -17,7 +17,8 @@
 # khác đã kiểm xanh thì không chạy lại phần gate đã xanh ở đó; phần chưa có bằng chứng vẫn chạy, nên `success` trên `main`
 # vẫn nghĩa là đủ mọi phần của mức 3 xanh trên cây mã của commit. Ở `main`: bỏ được shard test từng database và ví dụ
 # module ngoài; lint, dựng test (kèm doc-test, ghi cache), test nâng cấp và mọi job còn lại luôn chạy. Ở `develop`: bỏ
-# được cả gate. Lượt đêm, chạy tay và pull request không dùng lại gì. `scripts/ci-reuse.py` quyết; không chắc thì chạy đủ.
+# được cả gate. Lượt đêm, chạy tay và pull request không dùng lại gì. `scripts/ci-reuse.py` quyết (bằng chứng tối đa 3 ngày
+# tuổi); không chắc thì chạy đủ. Tắt: biến repo `CI_REUSE` = `off`.
 #
 # Mọi job chỉ chạy khi repo công khai: repo riêng tư thì GitHub tính phí runner, nên
 # job bị bỏ qua trước khi xin runner — không tốn phút nào.
@@ -276,6 +277,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           API_COVERAGE_GATE: ${{ vars.API_COVERAGE_GATE }}
+          # Biến repo `CI_REUSE` = `off`: không dùng lại gì.
+          CI_REUSE: ${{ vars.CI_REUSE }}
         run: scripts/ci-reuse.py | tee -a "$GITHUB_OUTPUT"
 
   # Gate chia nhiều máy, định nghĩa ở gate.yml. Tên job gọi `gate` nên các
